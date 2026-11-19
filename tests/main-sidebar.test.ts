@@ -250,3 +250,16 @@ it('正式配置中心路由归属工作台外壳，保持原有链接地址', (
   expect(configuration.name).toBe('shop-manage')
   expect(configuration.query.panel).toBe('shops')
 })
+it('首页将持久保存的模型失败标为上次请求，不冒充实时服务状态', async () => {
+  const { wrapper, runtime, run } = await fixture()
+  runtime.snapshot.modelIssue = {
+    code: 'model_unavailable',
+    message: '托管模型暂不可用',
+    at: 123,
+    requiresReview: false,
+  }
+  await flushPromises()
+  expect(wrapper.get('.store-sidebar .el-alert').text()).toContain('上次托管请求失败')
+  expect(wrapper.get('.store-sidebar .el-alert').text()).not.toContain('托管模型暂不可用')
+  expect(run).not.toHaveBeenCalled()
+})
