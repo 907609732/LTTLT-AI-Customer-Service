@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import { cpSync, mkdirSync } from 'node:fs'
 import { createKnowledgeRepository } from './knowledge/repository'
+import { createKnowledgeProductProfileService } from './knowledge/product-profile'
 import {
   inspectKnowledgeBackup,
   knowledgeBackupScope,
@@ -17,6 +18,7 @@ import type {
   KnowledgeClearPreview,
 } from '../src/shared/contracts/knowledge-client'
 import type { KnowledgeCitation, KnowledgeResolution } from '../src/shared/contracts/knowledge'
+import { isKnowledgeProductProfileSource } from '../src/shared/contracts/knowledge-product-profile'
 import { modelMessagesSchema, CONTEXT_TRIGGER, type ModelMessages } from './context-compression'
 import { estimateKnowledgeCitationTokens, estimateKnowledgeTokens } from './knowledge/budget'
 import type { ManagedContextPolicy } from './managed-context-policy'
@@ -39,11 +41,37 @@ export interface KnowledgePipelinePort {
   dispose(): void
 }
 
+export type KnowledgeLearningSource = 'pdd_detail_text' | 'pdd_detail_image'
+
+/**
+ * Main-process only learning request. The adapter derives purpose/version/source
+ * from the owned source and current managed policy; callers cannot supply them.
+ */
+export interface KnowledgeLearningRequest {
+  sourceId: string
+  withImages: boolean
+  /**
+   * Called exactly once after all local policy/source checks and immediately
+   * before the paid request. A checkpoint must not claim submission earlier.
+   */
+  beforeSubmit(approval: { maxTokens: number; maxCallsPerProduct: number }): void
+}
+
 /** Main-process only. Neither keys, arbitrary URLs nor publication are part of this model port. */
 export interface KnowledgeModelPort {
   identity?(): string
   minimumIntervalMs?(): number
   vision(): { supported: boolean; reason: string; maxImages: number }
+  /**
+   * Optional managed-only learning preflight. Local Key ports omit it so the
+   * existing learning path and request shape remain unchanged.
+   */
+  prepareLearning?(input: {
+    sourceId: string
+    withImages: boolean
+    signal?: AbortSignal
+    isCurrent?: () => boolean
+  }): Promise<{ maxTokens: number; maxCallsPerProduct: number }>
   complete(input: {
     messages: ModelMessages
     maxTokens?: number
@@ -51,13 +79,15 @@ export interface KnowledgeModelPort {
     signal?: AbortSignal
     isCurrent?: () => boolean
     traceId?: string
+    /** Managed only; ordinary reply/trial calls omit it. */
+    learning?: KnowledgeLearningRequest
     /**
-     * Opt-in managed-policy metadata for an approved direct-learning caller.
-     * Existing reply/trial calls omit all three, so their wire body is unchanged.
+     * Internal forwarding fields populated only by the managed adapter after
+     * its preflight. Existing reply/trial calls omit all three.
      */
     purpose?: 'reply' | 'learning'
     policyVersion?: number
-    learningSource?: 'pdd_detail_text' | 'pdd_detail_image'
+    learningSource?: KnowledgeLearningSource
   }): Promise<string>
 }
 export function createKnowledgeRuntime(options: {
@@ -67,6 +97,8 @@ export function createKnowledgeRuntime(options: {
   stores(): { id: string; storeName: string; platform: string }[]
   changed(): void
   chooseRestore?(): Promise<string | undefined>
+  /** Native file picker owned by the knowledge runtime; renderer receives only staged previews/tokens. */
+  chooseProductImages?(): Promise<{ name: string; bytes: Uint8Array }[]>
   resolveSku?(storeId: string, productId: string, question: string): string
   /**
    * Managed reception reads the current safe projection from the main-process
@@ -128,6 +160,13 @@ export function createKnowledgeRuntime(options: {
     active()
     if (!options.stores().some((s) => s.id === id)) throw Error('店铺不存在或已移除')
   }
+  const productProfile = createKnowledgeProductProfileService({
+    repository: repo,
+    workspaceId: options.workspaceId,
+    assertActive: active,
+    assertStore: store,
+    chooseProductImages: options.chooseProductImages,
+  })
   const skuIdentity = (storeId: string, productId: string, query: string, requested = '') =>
     requested ||
     options.resolveSku?.(storeId, productId, query) ||
@@ -312,6 +351,19 @@ export function createKnowledgeRuntime(options: {
       pipeline = port
     },
     complete,
+    /**
+     * Dynamic capability: local Key ports do not expose this property, so the
+     * learner keeps the legacy path and does not require managed metadata.
+     */
+    get prepareLearning(): KnowledgeModelPort['prepareLearning'] {
+      if (!model?.prepareLearning) return undefined
+      return async (input) => {
+        active()
+        const current = model
+        if (!current?.prepareLearning) throw Error('当前模型服务尚未就绪')
+        return current.prepareLearning(input)
+      }
+    },
     vision() {
       active()
       if (!model) throw Error('当前模型服务尚未就绪')
@@ -679,8 +731,10 @@ export function createKnowledgeRuntime(options: {
         }
         if ('sourceIds' in input)
           for (const id of input.sourceIds) {
-            if (repo.getSource(id)?.storeId !== input.storeId)
-              throw Error('所选来源与当前任务店铺不符')
+            const source = repo.getSource(id)
+            if (source?.storeId !== input.storeId) throw Error('所选来源与当前任务店铺不符')
+            if (source && isKnowledgeProductProfileSource(source))
+              throw Error('商品手工资料不参与学习，请在知识点中单独编辑并审核')
           }
         if ('jobId' in input && repo.getJob(input.jobId)?.storeId !== input.storeId)
           throw Error('任务与当前店铺不符')
@@ -823,6 +877,23 @@ export function createKnowledgeRuntime(options: {
           throw Error('仅支持预览已登记的安全图片（20MB以内）')
         return `data:${mime};base64,${bytes.toString('base64')}`
       }
+      if (request.operation === 'product-profile')
+        return productProfile.read(request.storeId, request.bindingId)
+      if (request.operation === 'product-image-stage')
+        return productProfile.stage({
+          storeId: request.storeId,
+          bindingId: request.bindingId,
+          expectedBindingRevision: request.expectedBindingRevision,
+          expectedManualSourceId: request.expectedManualSourceId,
+          expectedManualSourceRevision: request.expectedManualSourceRevision,
+        })
+      if (request.operation === 'product-image-discard')
+        return productProfile.discard(request.tokens)
+      if (request.operation === 'product-profile-save') {
+        const result = await productProfile.save(request.input)
+        options.changed()
+        return result
+      }
       if (request.operation === 'backup') {
         if (request.storeId) store(request.storeId)
         return repo.createBackup(
@@ -923,6 +994,7 @@ export function createKnowledgeRuntime(options: {
       controllers.clear()
       resolutions.clear()
       traces.clear()
+      productProfile.clear()
       pipeline?.dispose()
     },
   }

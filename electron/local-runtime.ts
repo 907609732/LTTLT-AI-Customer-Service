@@ -3,6 +3,7 @@ import { selectProductSpecContext } from './product-spec-context'
 import { createKnowledgeCompatibilityPorts } from './knowledge-compatibility'
 import { createKnowledgeRepository } from './knowledge'
 import { createKnowledgeRuntime, type KnowledgeModelPort } from './knowledge-runtime'
+import { createManagedLearningPort } from './managed-learning'
 import { createProductCatalog } from './product-catalog'
 import { applyStoreZoom } from './store-zoom'
 import { createStoreBackendOpener } from './store-backend'
@@ -28,6 +29,7 @@ import {
   resolveReceptionKeywordSafety,
 } from './reception-keyword-settings'
 import path from 'node:path'
+import { readFile, stat } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import {
   app,
@@ -277,6 +279,28 @@ export function createLocalRuntime(options: {
         properties: ['openDirectory'],
       })
       return selection.canceled ? undefined : selection.filePaths[0]
+    },
+    // Native paths and bytes stay in the main process. The renderer only receives
+    // validated previews plus opaque, short-lived staging tokens.
+    chooseProductImages: async () => {
+      const selection = await dialog.showOpenDialog({
+        title: '选择商品图片',
+        properties: ['openFile', 'multiSelections'],
+        filters: [{ name: '商品图片', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp'] }],
+      })
+      if (selection.canceled) return []
+      if (selection.filePaths.length > 8) throw Error('一次最多选择8张商品图片')
+      const files: { name: string; bytes: Uint8Array }[] = []
+      let total = 0
+      for (const file of selection.filePaths) {
+        const info = await stat(file)
+        if (!info.isFile() || info.size > 10 * 1024 * 1024)
+          throw Error('单张商品图片需为10MB以内的普通文件')
+        total += info.size
+        if (total > 50 * 1024 * 1024) throw Error('一次选择的商品图片合计不能超过50MB')
+        files.push({ name: path.basename(file), bytes: await readFile(file) })
+      }
+      return files
     },
     changed: () => {
       if (!closed) for (const listener of listeners) listener({ type: 'knowledge:changed' })
@@ -761,7 +785,30 @@ export function createLocalRuntime(options: {
               }
             : port.vision(),
       }
-      knowledge.setModel(visionAssembly.wrap(basePort))
+      const visionPort = visionAssembly.wrap(basePort)
+      knowledge.setModel(
+        managed.active.mode === 'managed'
+          ? createManagedLearningPort({
+              // Managed learning bypasses the local vision wrapper so its
+              // pre-base isCurrent check cannot create a submitted checkpoint
+              // before the vendor managed queue runs.
+              base: basePort,
+              repository: knowledgeRepository,
+              platformForStore: (storeId) =>
+                read().stores.find((store) => store.id === storeId)?.platform,
+              policy: (input) => managed.learningPolicy(input),
+              assertReady: () => {
+                if (closed || !managed.canAccessWorkspace() || managed.snapshot().restartRequired)
+                  throw Error('当前账号知识库不可用，请切换工作区后重试；学习请求未发送')
+                if ((localBackend.snapshot() as { modelIssue?: unknown }).modelIssue)
+                  throw Error(
+                    '当前托管 AI 存在持久暂停提示，学习请求未发送；请先按现有流程核对原请求，不会自动清除或重试',
+                  )
+                managed.ready()
+              },
+            })
+          : visionPort,
+      )
     },
     // 每次引擎读取配置时叠加开关；自定义本店关键词仍由厂商 handoff 记录优先。
     resolveKeywordSafety: (
