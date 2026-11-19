@@ -328,3 +328,17 @@ it('当前店铺登录后自动显示在线店名，后续快照保留手动分�
   await flushPromises()
   expect(tabs[1]!.attributes('aria-selected')).toBe('true')
 })
+
+it('首页将持久保存的模型失败标为上次请求，不冒充实时服务状态', async () => {
+  const { wrapper, runtime, run } = await fixture()
+  runtime.snapshot.modelIssue = {
+    code: 'model_unavailable',
+    message: '托管模型暂不可用',
+    at: 123,
+    requiresReview: false,
+  }
+  await flushPromises()
+  expect(wrapper.get('.store-sidebar .el-alert').text()).toContain('上次托管请求失败')
+  expect(wrapper.get('.store-sidebar .el-alert').text()).not.toContain('托管模型暂不可用')
+  expect(run).not.toHaveBeenCalled()
+})

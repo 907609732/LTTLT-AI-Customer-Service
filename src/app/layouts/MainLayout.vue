@@ -19,6 +19,7 @@ import { QuickReplyDialog } from '@/modules/workbench'
 import { LoginDialog } from '@/modules/settings'
 import { AddShopDialog, StoreSidebarCard, useShopSetupStore } from '@/modules/shops'
 import { getDesktop } from '@/shared/platform/desktop'
+import { managedIssueMessage } from '@/shared/managed-issue'
 import { notifyUnavailable } from '@/shared/ui/feedback'
 import { useRuntimeStore } from '@/shared/state/runtime'
 import { useTask } from '@/shared/ui/use-task'
@@ -336,7 +337,7 @@ async function navigate(path: string) {
       >
         <el-alert
           v-if="runtime.snapshot.modelIssue"
-          :title="runtime.snapshot.modelIssue.message"
+          :title="managedIssueMessage(runtime.snapshot.modelIssue)"
           type="error"
           :closable="false"
           @click="loginVisible = true"

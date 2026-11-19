@@ -2,6 +2,7 @@
 import { ref, watch } from 'vue'
 import { useRuntimeStore } from '@/shared/state/runtime'
 import { useTask } from '@/shared/ui/use-task'
+import { managedIssueMessage } from '@/shared/managed-issue'
 const runtime = useRuntimeStore(),
   task = useTask(),
   reviewed = ref(false)
@@ -25,7 +26,11 @@ async function acknowledge() {
 </script>
 <template>
   <section v-if="runtime.snapshot.modelIssue" class="managed-issue">
-    <el-alert :title="runtime.snapshot.modelIssue.message" type="error" :closable="false" />
+    <el-alert
+      :title="managedIssueMessage(runtime.snapshot.modelIssue)"
+      type="error"
+      :closable="false"
+    />
     <p v-if="runtime.snapshot.modelIssue.context?.requestId">
       请求编号：{{ runtime.snapshot.modelIssue.context.requestId }}
     </p>
