@@ -130,7 +130,8 @@ function changeDraft(shop: LocalStore, event: Event) {
   saved.value = ''
 }
 async function connect(shop: LocalStore) {
-  const workspace = runtime.snapshot.workspaceId
+  const workspace = runtime.snapshot.workspaceId,
+    firstOpen = !shop.runtime.open
   await task.run(async () => {
     await runtime.run({ action: 'open-store', storeId: shop.id })
     if (workspace !== runtime.snapshot.workspaceId || !stores.value.some((s) => s.id === shop.id))
@@ -138,6 +139,8 @@ async function connect(shop: LocalStore) {
     runtime.selectedStoreId = shop.id
     runtime.platformStoreId = shop.id
     await router.push('/')
+    // 模拟验收店仍走正常新店引导；真实店铺没有该标记。
+    if (firstOpen && shop.developerSimulation) setup.queueAfterLogin(shop.id)
   })
 }
 function closeRemove(visible: boolean) {

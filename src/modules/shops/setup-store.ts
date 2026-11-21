@@ -1,6 +1,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 import { useRuntimeStore } from '@/shared/state/runtime'
+import { SIM_PLATFORM_ID } from '@/shared/contracts/simulation'
 import { useKnowledgeOnboarding } from '@/modules/knowledge'
 import { normalizeWelcomeSetting, welcomeDelayIssue } from '@/shared/contracts/welcome'
 import {
@@ -216,6 +217,8 @@ export const useShopSetupStore = defineStore('shop-setup', () => {
   const loginReady = computed(() => {
     const target = shop.value
     if (!target?.runtime.online || target.runtime.identityError) return false
+    // 本机模拟店铺没有平台登录态；只认本地模拟通道已打开，不伪造 authenticated。
+    if (target.platform === SIM_PLATFORM_ID) return target.runtime.open
     return target.platform === 'doudian-client'
       ? target.runtime.authenticated !== false
       : target.runtime.authenticated === true

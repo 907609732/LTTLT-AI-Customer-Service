@@ -12,6 +12,8 @@ import {
   createDeveloperDebugController,
   type DeveloperDebugController,
 } from './developer-debug/controller'
+import { createDeveloperOnboarding, type DeveloperOnboarding } from './developer-debug/onboarding'
+import type { GmOnboardingPort } from './developer-debug/gm'
 import { AiStateRestore, type AiRestoreStore } from './ai-state-restore'
 import { StoreAiPreferences } from './store-ai-preferences'
 import { StoreSendModes } from './store-send-modes'
@@ -407,6 +409,38 @@ export function createLocalRuntime(options: {
   const sendModes = new StoreSendModes(dataDir)
   const sendAuthorizations = new SendModeAuthorizations((id) => sendModes.read(id))
   let developerDebug: DeveloperDebugController | undefined
+  let developerOnboarding: DeveloperOnboarding | undefined
+  // GM 新建的模拟验收店标记只读投影给渲染层，用于点击后进入正常新店引导。
+  const developerOnboardingProjection = (storeId: string) => {
+    try {
+      return developerOnboarding?.describe(storeId)
+    } catch {
+      // 服务关闭或店铺刚移除时，快照只省略模拟标记，不影响正常快照读取。
+      return undefined
+    }
+  }
+  const developerOnboardingPort: GmOnboardingPort = {
+    list: () => {
+      if (!developerOnboarding) throw new Error('模拟验收尚未就绪')
+      return developerOnboarding.list()
+    },
+    create: (platform, fixture) => {
+      if (!developerOnboarding) throw new Error('模拟验收尚未就绪')
+      return developerOnboarding.create(platform, fixture)
+    },
+    seed: (storeId) => {
+      if (!developerOnboarding) throw new Error('模拟验收尚未就绪')
+      return developerOnboarding.seed(storeId)
+    },
+    verify: (storeId) => {
+      if (!developerOnboarding) throw new Error('模拟验收尚未就绪')
+      return developerOnboarding.verify(storeId)
+    },
+    export: (storeId, format) => {
+      if (!developerOnboarding) throw new Error('模拟验收尚未就绪')
+      return developerOnboarding.export(storeId, format)
+    },
+  }
   const replyMonitor = createReplyMonitorWindow({
     getParent: options.getWindow,
     create: (parent) => {
@@ -746,6 +780,7 @@ export function createLocalRuntime(options: {
           sendMode: store.sendMode ?? 'review',
         })),
       logs: () => review.snapshot().logs,
+      onboarding: developerOnboardingPort,
       getStoreWebContents: (storeId) => vendorManager?.webContentsOf?.(storeId) ?? null,
       openExternal: (url) => shell.openExternal(url),
       // Bundled main lives in dist-electron; the debug CMD starts at the source project root.
@@ -1171,6 +1206,35 @@ export function createLocalRuntime(options: {
     }
     return raw.stores?.find((store) => store.id === id)
   }
+  // 源码 GM 的模拟验收：真实平台仍是 sim-local，元数据只用于标记用户选择的模拟平台/样例。
+  if (!app.isPackaged) {
+    developerOnboarding = createDeveloperOnboarding({
+      directory: dataDir,
+      repository: knowledgeRepository,
+      assertActive,
+      getStore: (storeId) => {
+        const store = providerStore(storeId)
+        return store
+          ? { id: store.id, platform: store.platform, storeName: store.storeName }
+          : undefined
+      },
+      createStore: async (storeName) => {
+        const result = resultSchema.parse(
+          await localBackend.execute({
+            action: 'add-store',
+            values: { platform: SIM_PLATFORM_ID, storeName },
+          }),
+        )
+        const id = (result.data as { id?: unknown }).id
+        if (typeof id !== 'string' || !id) throw new Error('添加模拟店铺未返回有效编号')
+        if (providerStore(id)?.platform !== SIM_PLATFORM_ID) throw new Error('模拟店铺平台校验失败')
+        return id
+      },
+      changed: () => {
+        if (!closed) for (const listener of listeners) listener({ type: 'knowledge:changed' })
+      },
+    })
+  }
   // 平台事实归属于店铺本身；软件账号不再参与来源键，避免登录前后同一店铺被拆成两套数据。
   const accountId = () => 'local'
   const openStoreBackend = createStoreBackendOpener({
@@ -1392,14 +1456,20 @@ export function createLocalRuntime(options: {
       knowledgeDaily.start()
       syncScheduler()
     },
-    snapshot: () =>
-      snapshotSchema.parse({
-        ...read(),
+    snapshot: () => {
+      const current = read()
+      return snapshotSchema.parse({
+        ...current,
+        stores: current.stores.map((store) => {
+          const meta = developerOnboardingProjection(store.id)
+          return meta ? { ...store, developerSimulation: meta } : store
+        }),
         review: managed.canAccessWorkspace() ? review.snapshot() : emptyReview(),
         reporting: managed.canAccessWorkspace()
           ? reporting.snapshot(assist.collectorSnapshot())
           : null,
-      }),
+      })
+    },
     dataDirectory() {
       assertActive()
       return dataDir
@@ -1633,11 +1703,13 @@ export function createLocalRuntime(options: {
             // The store is already absent. Keep the failed journal and report the
             // incomplete cleanup instead of showing a successful destructive action.
             simHub.forget(storeId)
+            developerOnboarding?.forget(storeId)
             assist.closeStore(storeId)
             review.removeStore(storeId)
             throw error
           }
           simHub.forget(storeId)
+          developerOnboarding?.forget(storeId)
           assist.closeStore(storeId)
           review.removeStore(storeId)
           result = {
@@ -1649,6 +1721,7 @@ export function createLocalRuntime(options: {
         } else {
           knowledge.removeStore(command.storeId)
           simHub.forget(command.storeId)
+          developerOnboarding?.forget(command.storeId)
           assist.closeStore(command.storeId)
         }
       }

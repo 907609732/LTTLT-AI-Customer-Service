@@ -12,7 +12,7 @@ import {
   type DeveloperDebugPtySessionRequest,
   type DeveloperDebugPtyWriteRequest,
 } from '../../src/shared/contracts/developer-debug'
-import { createGmRegistry, type GmStore } from './gm'
+import { createGmRegistry, type GmOnboardingPort, type GmStore } from './gm'
 import { createPopupPolicy } from './popup-policy'
 import { createTerminalHost, type TerminalHost } from './pty'
 
@@ -28,6 +28,7 @@ export interface DeveloperDebugControllerOptions {
   isWorkspaceActive(): boolean
   stores(): GmStore[]
   logs(): LogEntry[]
+  onboarding?: GmOnboardingPort
   getStoreWebContents(storeId: string): WebContents | null
   openExternal(url: string): Promise<unknown>
   ptyCwd(): string
@@ -92,6 +93,7 @@ export function createDeveloperDebugController(options: DeveloperDebugController
     logs: options.logs,
     popup: popupPolicy,
     terminal: () => terminal.status(),
+    onboarding: options.onboarding,
   })
   function assertWorkspace(workspaceId: string) {
     if (!options.isWorkspaceActive()) throw new Error('工作区已变化，请重新打开回复监控')
@@ -131,9 +133,12 @@ export function createDeveloperDebugController(options: DeveloperDebugController
       ready(request.workspaceId, ownerId)
       return options.monitor.setExpanded(request.expanded)
     },
-    gm(ownerId: number, request: DeveloperDebugGmRequest): DeveloperDebugGmResult {
+    async gm(ownerId: number, request: DeveloperDebugGmRequest): Promise<DeveloperDebugGmResult> {
       ready(request.workspaceId, ownerId)
-      return gm.run(request)
+      const result = await gm.run(request)
+      // 异步 seed/export 完成后再次核对 owner/workspace，旧窗口不能收到迟到结果。
+      ready(request.workspaceId, ownerId)
+      return result
     },
     async ptyConnect(
       ownerId: number,

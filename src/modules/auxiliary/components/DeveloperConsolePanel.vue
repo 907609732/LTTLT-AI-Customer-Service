@@ -23,9 +23,33 @@ const gmOutput = ref('输入 help 查看可用的只读诊断命令。GM 成功�
 const history = ref<string[]>([])
 const historyIndex = ref(-1)
 const storeId = ref(props.selectedStoreId || props.stores[0]?.id || '')
+// GM 注册表的固定允许值；这里只负责免手输，主进程仍做最终校验。
+const simPlatforms = [
+  { id: 'pdd-web', label: '拼多多（模拟）' },
+  { id: 'xianyu', label: '闲鱼（模拟）' },
+  { id: 'doudian-web', label: '抖店（模拟）' },
+  { id: 'kuaishou', label: '快手（模拟）' },
+]
+const simFixtures = [
+  { id: 'normal', label: '普通商品' },
+  { id: 'multi-sku', label: '多SKU/问答' },
+  { id: 'edge', label: '特殊字符/无图' },
+]
+const simPlatform = ref('pdd-web')
+const simFixture = ref('normal')
+let knownStoreIds = new Set(props.stores.map((store) => store.id))
 watch(
   () => [props.selectedStoreId, props.stores.map((store) => store.id).join('|')],
   () => {
+    // 新建模拟店后自动选中它，用户不必再从长列表中寻找店铺编号。
+    const added = props.stores.find(
+      (store) => !knownStoreIds.has(store.id) && store.platform === 'sim-local',
+    )
+    knownStoreIds = new Set(props.stores.map((store) => store.id))
+    if (added) {
+      storeId.value = added.id
+      return
+    }
     if (props.stores.some((store) => store.id === storeId.value)) return
     storeId.value = props.selectedStoreId || props.stores[0]?.id || ''
   },
@@ -35,8 +59,7 @@ const appendOutput = (value: string) => {
   const next = `${gmOutput.value}\n\n${value}`
   gmOutput.value = next.length > 12000 ? `[较早输出已截断]\n${next.slice(-12000)}` : next
 }
-async function runGm() {
-  const input = gmInput.value.trim()
+async function executeGm(input: string) {
   if (!input || gmBusy.value) return
   if (!bridge) {
     gmError.value = '当前窗口没有源码调试能力'
@@ -50,7 +73,6 @@ async function runGm() {
   gmError.value = ''
   history.value = [...history.value.filter((row) => row !== input).slice(-49), input]
   historyIndex.value = -1
-  gmInput.value = ''
   try {
     const result = await bridge.gm({
       workspaceId: props.workspaceId,
@@ -66,6 +88,15 @@ async function runGm() {
   } finally {
     gmBusy.value = false
   }
+}
+async function runGm() {
+  const input = gmInput.value.trim()
+  if (!input) return
+  gmInput.value = ''
+  await executeGm(input)
+}
+async function runQuick(input: string) {
+  await executeGm(input)
 }
 function recall(direction: -1 | 1) {
   if (!history.value.length) return
@@ -120,6 +151,50 @@ defineExpose({ showTerminal })
           </option>
         </select>
       </label>
+      <div class="sim-tools" data-gm-sim-tools>
+        <select v-model="simPlatform" data-gm-sim-platform :disabled="gmBusy" aria-label="模拟平台">
+          <option v-for="item in simPlatforms" :key="item.id" :value="item.id">
+            {{ item.label }}
+          </option>
+        </select>
+        <select v-model="simFixture" data-gm-sim-fixture :disabled="gmBusy" aria-label="模拟样例">
+          <option v-for="item in simFixtures" :key="item.id" :value="item.id">
+            {{ item.label }}
+          </option>
+        </select>
+        <button
+          type="button"
+          data-gm-sim-create
+          :disabled="gmBusy"
+          @click="runQuick(`onboarding create ${simPlatform} ${simFixture}`)"
+        >
+          新建模拟店
+        </button>
+        <button
+          type="button"
+          data-gm-sim-seed
+          :disabled="gmBusy"
+          @click="runQuick('onboarding seed')"
+        >
+          写入样例
+        </button>
+        <button
+          type="button"
+          data-gm-sim-verify
+          :disabled="gmBusy"
+          @click="runQuick('onboarding verify')"
+        >
+          验收
+        </button>
+        <button
+          type="button"
+          data-gm-sim-export
+          :disabled="gmBusy"
+          @click="runQuick('onboarding export json')"
+        >
+          导出知识库
+        </button>
+      </div>
       <p v-if="gmError" class="gm-error" role="alert">{{ gmError }}</p>
       <pre class="gm-output" data-gm-output aria-live="polite">{{ gmOutput }}</pre>
       <form class="gm-input-row" @submit.prevent="runGm">
@@ -212,6 +287,37 @@ defineExpose({ showTerminal })
   background: #fff;
   color: #334155;
   font: inherit;
+}
+.sim-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+  flex: 0 0 auto;
+}
+.sim-tools select {
+  max-width: 116px;
+  border: 1px solid #dbe3ed;
+  border-radius: 5px;
+  padding: 3px 4px;
+  background: #fff;
+  color: #334155;
+  font: inherit;
+  font-size: 11px;
+}
+.sim-tools button {
+  border: 1px solid #c9d9f2;
+  border-radius: 5px;
+  padding: 3px 7px;
+  background: #f2f7ff;
+  color: #2563b8;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.sim-tools button:disabled {
+  opacity: 0.5;
+  cursor: wait;
 }
 .gm-error {
   margin: 6px 0 0;

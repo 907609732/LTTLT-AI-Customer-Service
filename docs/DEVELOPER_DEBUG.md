@@ -33,6 +33,11 @@ logs [数量]        # 1～100，默认 20；也接受 logs[20]
 pdd-popup status   # 需要在窗口内显式选择拼多多店铺
 pdd-popup allow
 pdd-popup block
+onboarding list
+onboarding create <platform> <fixture>
+onboarding seed
+onboarding verify
+onboarding export [csv|json]
 ```
 
 输出有界（最多 12000 字符），日志逐行截断并再次脱敏。`status` 不读取配置、模型密钥、托管令牌或完整认证信息，只显示版本、工作区标识、店铺数量、终端连接状态；`stores` 只显示店铺 id/名称/平台/在线/登录/AI/发送模式和 PDD 后台域名。GM 成功不代表买家消息已发送，真实发送仍必须经过统一回复确认门与平台回执。
@@ -49,6 +54,16 @@ pdd-popup block
 - `block` 恢复厂商原有语义：`shell.openExternal(url)` 后 deny；不修改验证码、登录、网页自身 `window.close()`、发送批准或平台页面。
 - 新打开的 PDD 店铺页会按本次运行的对应店铺策略重新绑定；状态只在当前 PDD 内嵌页生效。后台采集 `BrowserWindow` 不会因 URL 相似而被误识别。
 
+### onboarding（模拟新店验收）
+
+只用于源码 GM 的新店全流程验收，入口在回复监控右侧 GM；界面同时提供模拟平台/样例下拉和“新建模拟店、写入样例、验收、导出知识库”按钮，避免手输长命令。
+
+- `onboarding list` 列出固定允许平台（`pdd-web`、`xianyu`、`doudian-web`、`kuaishou`）、3 套固定样例（普通商品、多SKU/问答、特殊字符/无图）和已登记的模拟验收店。
+- `onboarding create <platform> <fixture>` 通过现有 `add-store` 创建一个实际平台为 `sim-local` 的模拟店。所选平台/样例只写入本机 `developer-onboarding.json` 元数据和快照只读标记，不代表真实平台登录、真实认证或真实店铺。
+- 创建后必须先在 GM 目标店铺下拉选中该模拟店，才能 `seed/verify/export`；真实店铺在任何参数下都明确拒绝。`seed` 复用现有 knowledge importer/仓库事务，只生成未审核草稿；`verify` 复用兼容导出核对样例问答；`export` 复用 `exportKnowledge` 写入本机 `developer-onboarding-exports/` 的真实临时文件，返回路径、条目数和字节数。
+- 模拟店点击侧栏/店铺列表后仍走正常新店登录→导入→配置→完成流程。模拟店没有平台认证，登录步骤只显示“模拟通道打开后继续”，不把 `sim-local` 伪造成已登录；不会自动开启 AI、调用模型、发布知识或发送买家消息。
+- 元数据读取有界（最多100店）并过滤未知平台/样例；导出/GM 输出仍受 12000 字符和既有脱敏限制。关闭源码服务、切换工作区或 owner 变化后，迟到的异步 seed/export 结果不会投递给新监控窗口。
+
 ## CMD 终端
 
 - 只有用户点击“连接 CMD”才启动 `cmd.exe`；默认 cwd 是源码项目根（`dist-electron` 的上一级），使用当前 Windows 用户权限，不自动提权、不使用单行 `exec` 降级。
@@ -62,7 +77,7 @@ pdd-popup block
 相关单元/交互测试：
 
 ```powershell
-npx vitest run tests/developer-debug-gm.test.ts tests/developer-debug-pty.test.ts tests/developer-debug-bridge.test.ts tests/developer-debug-review.test.ts tests/developer-terminal-lifecycle.test.ts tests/reply-monitor-window.test.ts tests/reply-monitor.test.ts tests/reply-monitor-developer.test.ts tests/main-sidebar.test.ts tests/shop-manage-monitor.test.ts
+npx vitest run tests/developer-debug-gm.test.ts tests/developer-debug-pty.test.ts tests/developer-debug-bridge.test.ts tests/developer-debug-review.test.ts tests/developer-debug-packaging.test.ts tests/developer-onboarding.test.ts tests/developer-terminal-lifecycle.test.ts tests/shop-onboarding-import.test.ts tests/sim-onboarding-store.test.ts tests/reply-monitor-window.test.ts tests/reply-monitor.test.ts tests/reply-monitor-developer.test.ts tests/main-sidebar.test.ts tests/shop-manage-monitor.test.ts
 npm run typecheck
 npm run build
 ```
