@@ -95,8 +95,13 @@ async function finish() {
       </li>
     </ol>
     <div v-if="setup.onboardingPhase === 'login'" class="login-confirm">
-      <span>请在下方完成平台登录</span
-      ><el-button type="primary" :loading="setup.pending" @click="setup.confirmLogin"
+      <span>请在下方完成平台登录，登录后点击</span>
+      <span class="login-arrow" :class="{ paused: setup.pending }" aria-hidden="true">→</span>
+      <el-button
+        class="login-confirm-button"
+        type="primary"
+        :loading="setup.pending"
+        @click="setup.confirmLogin"
         >我已登录</el-button
       ><span v-if="setup.error" role="alert">{{ setup.error }}</span>
     </div>
@@ -296,6 +301,54 @@ async function finish() {
   gap: 14px;
   font-size: 13px;
   height: 44px;
+}
+.login-confirm-button.el-button {
+  min-width: 120px;
+  height: 38px;
+  margin-left: 0;
+  border-radius: 9px;
+  font-size: 14px;
+  font-weight: 600;
+  animation: login-pulse 2s ease-in-out infinite;
+}
+.login-arrow {
+  color: #3366ff;
+  font-size: 23px;
+  font-weight: 700;
+  animation: login-arrow 2s ease-in-out infinite;
+}
+.login-confirm-button.is-loading,
+.login-arrow.paused {
+  animation: none;
+}
+@keyframes login-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 3px #3366ff18;
+  }
+  50% {
+    box-shadow:
+      0 0 0 7px #3366ff32,
+      0 3px 12px #3366ff26;
+  }
+}
+@keyframes login-arrow {
+  0%,
+  100% {
+    transform: translateX(-3px);
+  }
+  50% {
+    transform: translateX(3px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .login-confirm-button.el-button,
+  .login-arrow {
+    animation: none;
+  }
+  .login-confirm-button.el-button {
+    box-shadow: 0 0 0 3px #3366ff26;
+  }
 }
 .login-confirm [role='alert'] {
   color: #c53636;
