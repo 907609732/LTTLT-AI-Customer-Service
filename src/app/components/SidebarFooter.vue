@@ -152,10 +152,10 @@ async function tutorial() {
   overflow-wrap: anywhere;
 }
 .app-sidebar-footer .footer-actions {
-  display: flex;
+  display: grid;
   width: 100%;
-  flex-direction: column;
-  gap: 8px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 6px;
 }
 .app-sidebar-footer .footer-action {
   display: flex;
