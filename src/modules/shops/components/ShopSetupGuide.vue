@@ -471,9 +471,6 @@ const afterSales = [
                     placeholder="填写本店的称呼、语气、回答要求和需要避免的表达"
                   />
                 </label>
-                <p class="style-rule-hint">
-                  沿用本店现有规则，仅修改当前店铺；保存后用于实际AI回复。
-                </p>
               </div>
               <aside class="conversation-preview">
                 <h3>◉ 话术示例预览</h3>
@@ -483,7 +480,6 @@ const afterSales = [
                     <b>AI</b><span>{{ preview }}</span>
                   </div>
                 </div>
-                <p>本地语气示例，不代表本店库存、发货时效或服务承诺。</p>
               </aside>
             </div>
           </template>
@@ -1264,11 +1260,6 @@ const afterSales = [
   font-size: 13px;
   color: #293d59;
 }
-.style-rule-hint {
-  font-size: 12px;
-  line-height: 1.6;
-  color: #75849c;
-}
 .custom-rule-summary {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -1319,12 +1310,6 @@ const afterSales = [
   background: #e8f4ff;
   padding: 8px 10px;
   border-radius: 2px 12px 12px;
-}
-.conversation-preview p {
-  font-size: 11px;
-  line-height: 1.7;
-  color: #8795a8;
-  margin: 12px 0 0;
 }
 .field-section {
   margin: 0 0 26px;

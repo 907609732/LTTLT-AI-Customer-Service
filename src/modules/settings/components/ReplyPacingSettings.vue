@@ -2,11 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useRuntimeStore } from '@/shared/state/runtime'
 import { useTask } from '@/shared/ui/use-task'
-import {
-  describeReplyPacing,
-  REPLY_PACING_LIMITS,
-  REPLY_PACING_OPTIONS,
-} from '@/shared/reply-pacing'
+import { REPLY_PACING_LIMITS, REPLY_PACING_OPTIONS } from '@/shared/reply-pacing'
 import type { ReplyPacing, ReplyPacingMode } from '@/shared/contracts/backend'
 
 const runtime = useRuntimeStore()
@@ -34,7 +30,6 @@ const pacingRangeInvalid = computed(() => {
     value <= REPLY_PACING_LIMITS.maxSeconds
   return !(valid(min) && valid(max) && min <= max)
 })
-const pacingCurrent = computed(() => describeReplyPacing(runtime.snapshot.config.reply.pacing))
 const pacingConflict = computed(() => pacingTask.error.value.includes('已更新'))
 function reloadPacing() {
   const saved = runtime.snapshot.config.reply.pacing
@@ -141,14 +136,7 @@ watch(
         >
       </div>
       <span v-if="pacingDirty" class="pacing-dirty">未保存</span>
-      <p
-        class="pacing-current"
-        title="同一买家两次回复之间等待的秒数；至少 1 秒、最多 3600 秒，下限不能大于上限。全局生效（所有店铺）。"
-      >
-        当前：{{ pacingCurrent }} · 全局生效
-      </p>
     </form>
-    <p class="pacing-hint">同一买家的连续回复按所选间隔调度；模型生成和审核耗时另计。</p>
     <p v-if="pacingTask.error.value || pacingRangeInvalid" class="pacing-error" role="alert">
       {{ pacingTask.error.value || '请输入 1～3600 的整数秒，且下限不能大于上限' }}
       <el-button
@@ -205,19 +193,6 @@ watch(
   font-size: 12px;
   color: #b26a00;
   white-space: nowrap;
-}
-.pacing-current {
-  margin: 0;
-  font-size: 12px;
-  color: #71819a;
-  line-height: 1.5;
-  min-width: 0;
-}
-.pacing-hint {
-  margin: 6px 0 0;
-  font-size: 12px;
-  color: #71819a;
-  line-height: 1.5;
 }
 .reply-pacing-settings > p.pacing-error,
 .reply-pacing-settings > p.pacing-message {
