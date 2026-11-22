@@ -95,7 +95,9 @@ it('自定义随机间隔才显示起止输入，保存后显示实际新值', a
   await pacing.trigger('submit')
   await flushPromises()
   expect(run).toHaveBeenCalledOnce()
-  expect(inputs.map((input) => input.props('modelValue'))).toEqual([2, 6])
+  expect(
+    inputs.map((input: { props(name: string): unknown }) => input.props('modelValue')),
+  ).toEqual([2, 6])
   expect(pacing.find('.pacing-dirty').exists()).toBe(false)
 })
 

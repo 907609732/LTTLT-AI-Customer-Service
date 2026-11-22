@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import KnowledgeToolbar from './KnowledgeToolbar.vue'
+import KnowledgeStoreSelector from './KnowledgeStoreSelector.vue'
 import { useRuntimeStore } from '@/shared/state/runtime'
 import KnowledgeSourceImage from './KnowledgeSourceImage.vue'
 import KnowledgeImportPreview from './KnowledgeImportPreview.vue'
@@ -231,23 +232,11 @@ const missFilters = [
         <h1>知识库</h1>
       </div>
       <div class="knowledge-top-actions" data-window-no-drag>
-        <label
-          >当前店铺
-          <select
-            data-testid="knowledge-store"
-            :value="storeId"
-            @change="changeStore(($event.target as HTMLSelectElement).value)"
-          >
-            <option v-for="shop in stores" :key="shop.id" :value="shop.id">
-              {{ shop.storeName || shop.id }}
-            </option>
-          </select></label
-        ><template v-if="!embedded"
+        <KnowledgeStoreSelector :store-id="storeId" :stores="stores" @change="changeStore" />
+        <template v-if="!embedded"
           ><button aria-label="最小化" @click="desktop.minimize()">—</button
           ><button aria-label="最大化" @click="desktop.toggleMaximize()">□</button></template
-        ><button :aria-label="embedded ? '返回工作台' : '关闭知识库'" @click="closeView">
-          {{ embedded ? '返回工作台' : '×' }}
-        </button>
+        ><button v-if="!embedded" aria-label="关闭知识库" @click="closeView">×</button>
       </div>
     </header>
     <nav class="knowledge-tabs">
