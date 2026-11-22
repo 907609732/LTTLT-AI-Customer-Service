@@ -52,7 +52,7 @@ it('客服风格提供四种回复间隔，默认随机且保存携带已载入�
   select.vm.$emit('update:modelValue', 'random-2-3')
   await flushPromises()
   expect(pacing.find('.pacing-dirty').text()).toBe('未保存')
-  expect(pacing.find('.pacing-current').text()).toContain('1～3 秒随机')
+  expect(runtime.snapshot.config.reply.pacing.mode).toBe('random-1-3')
   await pacing.trigger('submit')
   await flushPromises()
   expect(run).toHaveBeenCalledWith({
@@ -60,7 +60,7 @@ it('客服风格提供四种回复间隔，默认随机且保存携带已载入�
     screenId: 'REPLY_PACING',
     values: { mode: 'random-2-3', customMinSeconds: 1, customMaxSeconds: 3, expected },
   })
-  expect(wrapper.text()).toContain('全局生效')
+  expect(pacing.find('.pacing-current').exists()).toBe(false)
 })
 it('自定义随机间隔才显示起止输入，保存后显示实际新值', async () => {
   const { wrapper, runtime } = await fixture()
@@ -91,11 +91,11 @@ it('自定义随机间隔才显示起止输入，保存后显示实际新值', a
   inputs[0]!.vm.$emit('update:modelValue', 2)
   inputs[1]!.vm.$emit('update:modelValue', 6)
   await flushPromises()
-  expect(pacing.find('.pacing-current').text()).toContain('1～3 秒随机')
+  expect(runtime.snapshot.config.reply.pacing.mode).toBe('random-1-3')
   await pacing.trigger('submit')
   await flushPromises()
   expect(run).toHaveBeenCalledOnce()
-  expect(pacing.find('.pacing-current').text()).toContain('2～6 秒随机')
+  expect(inputs.map((input) => input.props('modelValue'))).toEqual([2, 6])
   expect(pacing.find('.pacing-dirty').exists()).toBe(false)
 })
 
@@ -145,7 +145,7 @@ it('并发更新保留间隔草稿，明确重新载入才替换', async () => {
   expect(
     inputs.map((input: { props(name: string): unknown }) => input.props('modelValue')),
   ).toEqual([2, 5])
-  expect(pacing.find('.pacing-current').text()).toContain('固定 1 秒')
+  expect(runtime.snapshot.config.reply.pacing.mode).toBe('fixed-1')
   await wrapper.get('button[aria-label="重新载入已保存设置"]').trigger('click')
   await flushPromises()
   expect(select.props('modelValue')).toBe('fixed-1')
