@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, watch } from 'vue'
 import { ElMessageBox } from 'element-plus'
 import { useRouter } from 'vue-router'
+import { SIM_PLATFORM_ID } from '@/shared/contracts/simulation'
 import { useRuntimeStore } from '@/shared/state/runtime'
 import { useShopSetupStore } from '../setup-store'
 const setup = useShopSetupStore(),
@@ -19,6 +20,10 @@ const steps = [
 ]
 const showing = computed(() => Boolean(setup.onboardingPhase && !setup.returnAvailable))
 const importing = computed(() => setup.onboarding)
+/** sim-local 一律不得落到本地文件选择；是否真有固定样例由主进程登记元数据决定。 */
+const simulationStore = computed(() => setup.shop?.platform === SIM_PLATFORM_ID)
+/** 只有源码 GM 登记过的 sim-local 验收店才显示固定样例说明。 */
+const simulation = computed(() => simulationStore.value && Boolean(setup.shop?.developerSimulation))
 /** 只有尚未读取目录/选择文件时才显示“开始读取/跳过”，读取后沿用原选择、进度和学习确认。 */
 const importIdle = computed(
   () =>
@@ -31,8 +36,9 @@ const importIdle = computed(
 )
 async function startReading() {
   if (importing.value.busy || importing.value.jobId) return
-  // 拼多多复用目录读取，其他平台复用原文件选择；不在默认页调用模型。
-  if (setup.shop?.platform === 'pdd-web') await importing.value.loadCatalog()
+  // 模拟验收店读取本店固定样例；主进程会拒绝未登记店铺。其余仍按平台复用目录或文件选择。
+  if (simulationStore.value) await importing.value.loadSimulation()
+  else if (setup.shop?.platform === 'pdd-web') await importing.value.loadCatalog()
   else await importing.value.chooseFiles()
 }
 function skipImport() {
@@ -139,7 +145,10 @@ async function finish() {
       <p class="import-explainer">
         知识库用于保存商品信息和常见问答，帮助 AI 根据店铺资料回答顾客问题。
       </p>
-      <p v-if="!importIdle && setup.shop?.platform !== 'pdd-web'">
+      <p v-if="importIdle && simulation" class="import-explainer">
+        模拟验收店将读取本店固定的本机样例，不连接真实平台或模型。
+      </p>
+      <p v-if="!importIdle && setup.shop?.platform !== 'pdd-web' && !simulationStore">
         此平台暂不支持自动导入，可选择资料文件或稍后导入。
       </p>
       <el-alert

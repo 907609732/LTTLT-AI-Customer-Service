@@ -1,3 +1,9 @@
+## 2026-11-22 1.0.106 模拟新店开始读取修复（源码）
+
+修复源码 GM 登记模拟店在导入页点击“开始读取”误弹本机文件选择的问题。`ShopOnboardingGuide` 对 `sim-local` 一律进入模拟分支并调用新的 `loadSimulation`（不再弹文件选择），主进程再校验 `!app.isPackaged`、店铺仍为 `sim-local`、`developer-onboarding.json` 有登记，才返回该店固定 fixture；未登记模拟店明确拒绝。其余真实平台仍走原 pdd-web 目录或其他平台文件选择。读取时按现有仓储幂等绑定固定商品，随后复用原 importer 登记来源、正常 `preview-import`、确认导入、任务进度和结果；重复读取/导入由既有去重跳过，不重复生成草稿。不访问真实平台 provider 或模型，也不影响真实店铺/原数据；GM 命令仍只在源码回复监控 owner gate，未新增或外放。
+
+验证：新增 3 个 Vitest 文件覆盖四模拟平台（pdd-web/xianyu/doudian-web/kuaishou）的开始读取、跳过、预览/导入、JSON/CSV 导出、真实店铺/未登记 sim-local/打包版拒绝、重试去重、跨店迟到结果隔离和来源绑定隔离，连同相关既有 6 个文件共 9 个文件 69 项通过；`npm run typecheck`、改动文件定向 ESLint、Prettier 检查（HANDOFF 保留原有 CRLF，不整文件重排）与 `node scripts/check-boundaries.mjs` 通过，`npm run build` 通过。隔离桌面 `LINGTU_DESKTOP_CHECKS=business:simulation-onboarding node scripts/run-desktop.mjs` 1/1 通过：四平台均出现测试商品预览、文件选择计数为 0，完成导入、JSON/CSV 导出与跳过；证据在 `artifacts/desktop-selected-1795352959444/`（截图、导出和 report.json）。测试全部使用临时目录与临时仓储。按本轮指令未修改版本号、未提交、未打包、未触碰真实 userData/店铺或 vendor；未运行全量 `npm run check`/`npm run test:desktop`。工作树中另有非本任务产生的 `package.json`/`package-lock.json` 版本 1.0.106、`electron/smoke.ts` 与 `electron/simulation-onboarding-checks.ts` 变更；本任务只修正了该隔离检查清理模拟店的 `confirmed:true` 参数，其余保持原样未回退。
+
 ## 2026-11-22 1.0.105 新店导入首屏与源码 GM 模拟验收
 
 新店引导导入页默认收敛为“开始读取/跳过”两个大按钮，并说明知识库用于保存商品信息和常见问答。开始读取按平台复用 PDD 目录或其他平台文件选择，读取后保留原选择、进度、学习估算、错误状态和跳过流程；默认页不调用模型。源码 GM 新增固定 `onboarding` 命令（`list/create/seed/verify/export`）及选择平台/样例的快捷按钮：创建的实际平台始终为 `sim-local`，额外元数据记录所选 pdd/xianyu 等模拟平台和 fixture；首次点击模拟验收店复用正常新店登录→导入→配置→完成流程，模拟登录只认本地模拟通道，不伪造真实认证。三套固定样例（普通商品、多SKU/问答、特殊字符/无图）复用现有 knowledge importer 生成未审核草稿，导出复用 `exportKnowledge` 写出本机真实临时文件；真实店铺在 seed/verify/export 前拒绝，AI/模型/发布/发送门均未改动。

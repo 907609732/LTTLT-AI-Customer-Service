@@ -15,6 +15,7 @@ import { registerBusinessIpc } from './business-ipc'
 import { registerPlatformFeatureIpc } from './platform-feature-ipc'
 import { registerDeveloperDebugIpc } from './developer-debug/ipc'
 import { developerDebugChecks } from './developer-debug-checks'
+import { simulationOnboardingChecks } from './simulation-onboarding-checks'
 import { businessChecks } from './business-checks'
 import { domSendChecks } from './dom-send-checks'
 import { simChecks } from './sim-checks'
@@ -721,6 +722,7 @@ app
       assert.equal(rejected, true)
       assert.equal(await win.webContents.executeJavaScript(`typeof window.require`), 'undefined')
     })
+    await simulationOnboardingChecks({ win, runtime, load, check, outputDir: output })
     await genericPhraseChecks({ win, load, check })
     await simpleLoginChecks({ win, load, check })
     await businessChecks({

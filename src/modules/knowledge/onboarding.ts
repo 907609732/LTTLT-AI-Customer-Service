@@ -126,6 +126,29 @@ export function useKnowledgeOnboarding(options: {
       preview.value = result
     })
   }
+  async function loadSimulation() {
+    await run(async (service, store, current) => {
+      if (jobId.value) throw Error('本次已有导入任务，请查看其结果')
+      // 主进程只对源码 GM 登记的本店返回固定样例；这里不打开文件选择，也不访问真实平台。
+      const chosen = await service.pipeline({ action: 'simulation-sources', storeId: store })
+      current()
+      if (!chosen.sourceIds.length) {
+        notice.value = '模拟样例为空，可稍后重试'
+        return
+      }
+      const result = await service.pipeline({
+        action: 'preview-import',
+        storeId: store,
+        sourceIds: chosen.sourceIds,
+      })
+      current()
+      sourceIds.value = chosen.sourceIds
+      preview.value = result
+      notice.value = `已读取模拟样例「${chosen.label}」：${result.files} 个文件、${result.parts} 段资料${
+        result.duplicates ? `，${result.duplicates} 段重复将跳过` : ''
+      }`
+    })
+  }
   async function startImport(kind: 'collect' | 'import') {
     if (activeJob.value || jobId.value || submissionUnknown.value) return
     await run(async (service, store, current) => {
@@ -323,6 +346,7 @@ export function useKnowledgeOnboarding(options: {
     submissionUnknown,
     loadCatalog,
     chooseFiles,
+    loadSimulation,
     startImport,
     refreshJob,
     estimateLearning,
