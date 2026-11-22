@@ -1235,6 +1235,15 @@ export function createLocalRuntime(options: {
       },
     })
   }
+  /**
+   * 普通知识管线里的模拟样例入口：打包版、未登记店铺和真实平台都在主进程拒绝。
+   * 只有源码 GM 创建并登记为 sim-local 的店铺才会返回固定样例文件。
+   */
+  const developerSimulationSources = (storeId: string) => {
+    if (app.isPackaged) throw new Error('模拟样例读取仅在源码调试模式可用')
+    if (!developerOnboarding) throw new Error('模拟验收尚未就绪')
+    return developerOnboarding.sources(storeId)
+  }
   // 平台事实归属于店铺本身；软件账号不再参与来源键，避免登录前后同一店铺被拆成两套数据。
   const accountId = () => 'local'
   const openStoreBackend = createStoreBackendOpener({
@@ -1278,6 +1287,7 @@ export function createLocalRuntime(options: {
       if (!closed) for (const listener of listeners) listener({ type: 'knowledge:changed' })
     },
     recognizeImage: options.recognizeKnowledgeImage,
+    simulationSources: developerSimulationSources,
   })
   const { learning } = createKnowledgeLearningAssembly({
     directory: dataDir,

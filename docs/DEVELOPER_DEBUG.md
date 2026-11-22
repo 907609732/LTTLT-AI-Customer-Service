@@ -62,6 +62,7 @@ onboarding export [csv|json]
 - `onboarding create <platform> <fixture>` 通过现有 `add-store` 创建一个实际平台为 `sim-local` 的模拟店。所选平台/样例只写入本机 `developer-onboarding.json` 元数据和快照只读标记，不代表真实平台登录、真实认证或真实店铺。
 - 创建后必须先在 GM 目标店铺下拉选中该模拟店，才能 `seed/verify/export`；真实店铺在任何参数下都明确拒绝。`seed` 复用现有 knowledge importer/仓库事务，只生成未审核草稿；`verify` 复用兼容导出核对样例问答；`export` 复用 `exportKnowledge` 写入本机 `developer-onboarding-exports/` 的真实临时文件，返回路径、条目数和字节数。
 - 模拟店点击侧栏/店铺列表后仍走正常新店登录→导入→配置→完成流程。模拟店没有平台认证，登录步骤只显示“模拟通道打开后继续”，不把 `sim-local` 伪造成已登录；不会自动开启 AI、调用模型、发布知识或发送买家消息。
+- 模拟店导入页“开始读取”按实际平台 `sim-local` 进入模拟分支，不再调用 `choose-sources`；正常知识管线增加固定 `simulation-sources` 动作：主进程必须同时通过 `!app.isPackaged`、店铺仍是 `sim-local`、存在 `developer-onboarding.json` 登记三项校验，才返回该店固定 fixture。随后复用现有 importer 登记来源，继续原 `preview-import` → 确认导入 → 任务进度/结果。未登记 `sim-local`、真实店铺和打包版都明确拒绝，不打开本地文件选择、不访问真实平台 provider 或模型。固定商品先按现有仓储幂等绑定，意图 JSON 才能映射到本店商品；重复读取/导入由 importer 去重并跳过，不重复生成问答。
 - 元数据读取有界（最多100店）并过滤未知平台/样例；导出/GM 输出仍受 12000 字符和既有脱敏限制。关闭源码服务、切换工作区或 owner 变化后，迟到的异步 seed/export 结果不会投递给新监控窗口。
 
 ## CMD 终端
@@ -77,7 +78,7 @@ onboarding export [csv|json]
 相关单元/交互测试：
 
 ```powershell
-npx vitest run tests/developer-debug-gm.test.ts tests/developer-debug-pty.test.ts tests/developer-debug-bridge.test.ts tests/developer-debug-review.test.ts tests/developer-debug-packaging.test.ts tests/developer-onboarding.test.ts tests/developer-terminal-lifecycle.test.ts tests/shop-onboarding-import.test.ts tests/sim-onboarding-store.test.ts tests/reply-monitor-window.test.ts tests/reply-monitor.test.ts tests/reply-monitor-developer.test.ts tests/main-sidebar.test.ts tests/shop-manage-monitor.test.ts
+npx vitest run tests/developer-debug-gm.test.ts tests/developer-debug-pty.test.ts tests/developer-debug-bridge.test.ts tests/developer-debug-review.test.ts tests/developer-debug-packaging.test.ts tests/developer-onboarding.test.ts tests/developer-terminal-lifecycle.test.ts tests/shop-onboarding-import.test.ts tests/sim-onboarding-store.test.ts tests/knowledge-onboarding-simulation.test.ts tests/simulation-onboarding-pipeline.test.ts tests/reply-monitor-window.test.ts tests/reply-monitor.test.ts tests/reply-monitor-developer.test.ts tests/main-sidebar.test.ts tests/shop-manage-monitor.test.ts
 npm run typecheck
 npm run build
 ```
@@ -85,11 +86,16 @@ npm run build
 隔离原生验证（临时 userData、不连接真实店铺、不发送买家消息）：
 
 ```powershell
+$env:LINGTU_DESKTOP_CHECKS='business:simulation-onboarding'
+node scripts/run-desktop.mjs
+
 $env:LINGTU_DESKTOP_CHECKS='business:developer-console'
 node scripts/run-desktop.mjs
 ```
 
-该检查覆盖：主工作台 preload 无调试桥；监控窗口 compact/展开尺寸与 parent/非置顶；GM help 输出；真实 ConPTY 中文、方向键、Ctrl+C、resize；收起再展开复用同一 session；关闭监控后新窗口获得新 shell，旧 session 写入被拒绝。证据写入 `artifacts/desktop-selected-*/developer-console.png` 与 `report.json`。
+模拟新店检查经正常店铺列表进入四个模拟平台的新店流程，点击“开始读取”后断言出现测试商品预览且文件选择计数为 0，再走确认导入、JSON/CSV 导出与“跳过”；截图和导出文件写入 `artifacts/desktop-selected-*`。检查清理模拟店时使用与正常移除一致的 `confirmed:true`，不删除日常 userData。
+
+developer-console 检查覆盖：主工作台 preload 无调试桥；监控窗口 compact/展开尺寸与 parent/非置顶；GM help 输出；真实 ConPTY 中文、方向键、Ctrl+C、resize；收起再展开复用同一 session；关闭监控后新窗口获得新 shell，旧 session 写入被拒绝。证据写入 `artifacts/desktop-selected-*/developer-console.png` 与 `report.json`。
 
 Windows 无控制台或窗口 teardown 与 write 并发时，控制台会打印旧 session `pty-write` 被 owner/会话租约拒绝的 IPC 日志；这是旧会话请求的预期拒绝，当前隔离检查仍以报告和退出码为准。若它变成真实会话失败、主进程未捕获错误或新窗口接受旧 session，必须停止并重新验收，不能把该告警当作通过。
 

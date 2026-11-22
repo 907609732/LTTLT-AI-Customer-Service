@@ -348,6 +348,28 @@ export function createDeveloperOnboarding(options: DeveloperOnboardingOptions) {
       })
     }
   }
+  function sample(storeId: string) {
+    const meta = testStore(storeId)
+    const value = fixture(meta.fixture)
+    if (!value) throw new Error('样例定义已变化，请重新创建模拟店')
+    // 固定商品先按现有仓储绑定，意图 JSON 才能在正常预览里映射到本店商品。
+    bindProducts(storeId, value)
+    return {
+      meta,
+      value,
+      files: [{ name: value.fileName, bytes: fixtureFile(value) }],
+    }
+  }
+  /** 只返回本店固定样例文件；调用方仍走现有 importer/预览/导入存储，不另建知识库。 */
+  function sources(storeId: string) {
+    const current = sample(storeId)
+    return {
+      platform: current.meta.platform,
+      fixture: current.meta.fixture,
+      label: current.value.label,
+      files: current.files,
+    }
+  }
   async function waitJob(jobId: string) {
     const deadline = now() + WAIT_TIMEOUT_MS
     for (;;) {
@@ -360,10 +382,8 @@ export function createDeveloperOnboarding(options: DeveloperOnboardingOptions) {
     }
   }
   async function seed(storeId: string): Promise<DeveloperOnboardingSeedResult> {
-    const meta = testStore(storeId)
-    const value = fixture(meta.fixture)
-    if (!value) throw new Error('样例定义已变化，请重新创建模拟店')
-    bindProducts(storeId, value)
+    const current = sample(storeId)
+    const { meta } = current
     const importer = createKnowledgeImporter({
       repository: options.repository,
       assertActive: options.assertActive,
@@ -374,9 +394,7 @@ export function createDeveloperOnboarding(options: DeveloperOnboardingOptions) {
       changed: options.changed,
     })
     try {
-      const sourceIds = importer.registerFiles(storeId, [
-        { name: value.fileName, bytes: fixtureFile(value) },
-      ])
+      const sourceIds = importer.registerFiles(storeId, current.files)
       const preview = await importer.preview(storeId, sourceIds, [])
       const applied = importer.apply(preview.previewId, storeId)
       const job = await waitJob(applied.jobId)
@@ -484,6 +502,6 @@ export function createDeveloperOnboarding(options: DeveloperOnboardingOptions) {
       ? { platform: meta.platform, fixture: meta.fixture }
       : undefined
   }
-  return { list, create, seed, verify, export: exportStore, forget, describe }
+  return { list, create, seed, verify, export: exportStore, sources, forget, describe }
 }
 export type DeveloperOnboarding = ReturnType<typeof createDeveloperOnboarding>

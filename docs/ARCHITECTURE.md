@@ -1,8 +1,8 @@
 # 架构导航
 
-新店八步引导沿 `AddShopDialog → setup-store → ShopOnboardingGuide / ShopSetupGuide` 复用现有基础设置。新店登录检测不再自动推进；“我已登录”执行原 open-store 并核对当前快照身份，才进入知识导入。导入页默认只有“开始读取/跳过”两个大按钮，开始读取按平台复用目录或文件选择，跳过复用原设置流程。已有店铺 open 仍进入原基础设置。切换目标始终重新建立版本租约，暂时隐藏当前引导保留本会话草稿/任务；账号或工作区变更清空内存状态，后台任务沿既有知识任务存储保存。
+新店八步引导沿 `AddShopDialog → setup-store → ShopOnboardingGuide / ShopSetupGuide` 复用现有基础设置。新店登录检测不再自动推进；“我已登录”执行原 open-store 并核对当前快照身份，才进入知识导入。导入页默认只有“开始读取/跳过”两个大按钮，开始读取按平台复用目录或文件选择；源码 GM 登记过的 `developerSimulation` 模拟店改为读取本店固定样例，不弹本地文件选择，跳过复用原设置流程。已有店铺 open 仍进入原基础设置。切换目标始终重新建立版本租约，暂时隐藏当前引导保留本会话草稿/任务；账号或工作区变更清空内存状态，后台任务沿既有知识任务存储保存。
 
-源码 GM 的 `onboarding` 扩展只存在于回复监控；`local-runtime → developer-debug/onboarding` 用现有 `add-store` 创建实际平台 `sim-local` 的模拟店，元数据单独记录用户选择的模拟平台/样例并只读投影为快照 `developerSimulation`。侧栏/店铺列表首次点击模拟验收店会复用 `queueAfterLogin` 进入正常新店引导；模拟店没有平台认证，登录步骤按本地模拟通道判断。fixture 写入复用 knowledge importer 与未审核草稿，导出复用 `exportKnowledge` 写本机临时文件；真实店铺在任何 seed/verify/export 前被拒绝。所有创建与知识测试都在 `!app.isPackaged` 下装配，不进入打包版 IPC/入口。
+源码 GM 的 `onboarding` 扩展只存在于回复监控；`local-runtime → developer-debug/onboarding` 用现有 `add-store` 创建实际平台 `sim-local` 的模拟店，元数据单独记录用户选择的模拟平台/样例并只读投影为快照 `developerSimulation`。侧栏/店铺列表首次点击模拟验收店会复用 `queueAfterLogin` 进入正常新店引导；模拟店没有平台认证，登录步骤按本地模拟通道判断。导入页“开始读取”对已登记模拟店经普通 `knowledge/pipeline` 的 `simulation-sources` 动作读取固定 fixture：主进程同时校验 `!app.isPackaged`、店铺仍为 `sim-local` 且存在登记元数据，再复用现有 importer 登记来源；随后仍走原 `preview-import`、确认导入和进度结果。未登记模拟店、真实店铺和打包版都拒绝，不打开文件选择、不访问真实平台或模型。fixture 写入复用 knowledge importer 与未审核草稿，导出复用 `exportKnowledge` 写本机临时文件；真实店铺在任何 seed/verify/export 前被拒绝。所有创建与知识测试都在 `!app.isPackaged` 下装配，不进入打包版 IPC/入口。
 
 新 preload 通过可选 `onboardingPresentation=true` 静态声明原生留顶能力，经共享适配器进入运行状态。旧 preload 缺少该能力时维持原六步基础设置路径，不因仅更新前端而让原生网页盖住新步骤条；新能力随正常主进程/preload 同批源码编译生效，不用环境变量或渲染开关伪造当前进程版本。
 

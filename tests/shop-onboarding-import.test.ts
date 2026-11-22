@@ -14,7 +14,7 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
-async function fixture(platform = 'pdd-web') {
+async function fixture(platform = 'pdd-web', simulation?: { platform: string; fixture: string }) {
   setActivePinia(createPinia())
   const runtime = useRuntimeStore()
   runtime.available = true
@@ -28,6 +28,7 @@ async function fixture(platform = 'pdd-web') {
       group: '',
       aiEnabled: false,
       sendMode: 'review',
+      ...(simulation ? { developerSimulation: simulation } : {}),
       runtime: { open: true, online: true },
     } satisfies LocalStore,
   ]
@@ -36,6 +37,7 @@ async function fixture(platform = 'pdd-web') {
   setup.onboardingPhase = 'import'
   const loadCatalog = vi.spyOn(setup.onboarding, 'loadCatalog').mockResolvedValue()
   const chooseFiles = vi.spyOn(setup.onboarding, 'chooseFiles').mockResolvedValue()
+  const loadSimulation = vi.spyOn(setup.onboarding, 'loadSimulation').mockResolvedValue()
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [{ path: '/', component: { template: '<div />' } }],
@@ -43,7 +45,7 @@ async function fixture(platform = 'pdd-web') {
   await router.push('/')
   const wrapper = mount(ShopOnboardingGuide, { global: { plugins: [ElementPlus, router] } })
   wrappers.push(wrapper)
-  return { setup, wrapper, loadCatalog, chooseFiles }
+  return { setup, wrapper, loadCatalog, chooseFiles, loadSimulation }
 }
 
 it('默认导入页只有开始读取和跳过两个大按钮，并解释知识库用途', async () => {
@@ -63,12 +65,38 @@ it('拼多多开始读取复用目录，其他平台复用文件选择', async (
   await flushPromises()
   expect(pdd.loadCatalog).toHaveBeenCalledTimes(1)
   expect(pdd.chooseFiles).not.toHaveBeenCalled()
+  expect(pdd.loadSimulation).not.toHaveBeenCalled()
 
   const xianyu = await fixture('xianyu')
   await xianyu.wrapper.get('[data-onboarding-start]').trigger('click')
   await flushPromises()
   expect(xianyu.chooseFiles).toHaveBeenCalledTimes(1)
   expect(xianyu.loadCatalog).not.toHaveBeenCalled()
+  expect(xianyu.loadSimulation).not.toHaveBeenCalled()
+})
+
+it.each(['pdd-web', 'xianyu', 'doudian-web', 'kuaishou'] as const)(
+  '已登记模拟店（%s）开始读取固定样例，不打开文件选择或真实平台目录',
+  async (simulationPlatform) => {
+    const { wrapper, loadCatalog, chooseFiles, loadSimulation } = await fixture('sim-local', {
+      platform: simulationPlatform,
+      fixture: 'normal',
+    })
+    expect(wrapper.text()).toContain('模拟验收店将读取本店固定的本机样例')
+    await wrapper.get('[data-onboarding-start]').trigger('click')
+    await flushPromises()
+    expect(loadSimulation).toHaveBeenCalledTimes(1)
+    expect(chooseFiles).not.toHaveBeenCalled()
+    expect(loadCatalog).not.toHaveBeenCalled()
+  },
+)
+
+it('未登记的 sim-local 也不打开文件选择，由主进程模拟分支明确拒绝', async () => {
+  const { wrapper, chooseFiles, loadSimulation } = await fixture('sim-local')
+  await wrapper.get('[data-onboarding-start]').trigger('click')
+  await flushPromises()
+  expect(loadSimulation).toHaveBeenCalledTimes(1)
+  expect(chooseFiles).not.toHaveBeenCalled()
 })
 
 it('读取后保留原商品选择与确认导入', async () => {
@@ -92,6 +120,29 @@ it('读取后保留原商品选择与确认导入', async () => {
   expect(startImport).toHaveBeenCalledWith('collect')
 })
 
+it('模拟样例读取后仍在原预览页确认导入资料', async () => {
+  const { setup, wrapper } = await fixture('sim-local', {
+    platform: 'pdd-web',
+    fixture: 'normal',
+  })
+  setup.onboarding.preview = {
+    previewId: 'sim-preview',
+    files: 1,
+    parts: 3,
+    duplicates: 0,
+    encodings: ['源码GM-普通商品.json：utf-8'],
+    warnings: [],
+    rows: [],
+  }
+  const startImport = vi.spyOn(setup.onboarding, 'startImport').mockResolvedValue()
+  await flushPromises()
+  expect(wrapper.find('[data-onboarding-start]').exists()).toBe(false)
+  expect(wrapper.text()).toContain('预览：1 个文件')
+  expect(wrapper.text()).not.toContain('此平台暂不支持自动导入')
+  await wrapper.get('.import-selection button').trigger('click')
+  expect(startImport).toHaveBeenCalledWith('import')
+})
+
 it('跳过复用现有设置流程，不发起模型学习或导入任务', async () => {
   const { setup, wrapper, chooseFiles } = await fixture('xianyu')
   const learning = vi.spyOn(setup.onboarding, 'startLearning')
@@ -102,3 +153,25 @@ it('跳过复用现有设置流程，不发起模型学习或导入任务', asyn
   expect(learning).not.toHaveBeenCalled()
   expect(setup.onboarding.jobId).toBe('')
 })
+
+it.each(['pdd-web', 'xianyu', 'doudian-web', 'kuaishou'] as const)(
+  '已登记模拟店（%s）跳过时既不读取样例也不创建导入任务',
+  async (simulationPlatform) => {
+    const { setup, wrapper, chooseFiles, loadCatalog, loadSimulation } = await fixture(
+      'sim-local',
+      {
+        platform: simulationPlatform,
+        fixture: 'normal',
+      },
+    )
+    const learning = vi.spyOn(setup.onboarding, 'startLearning')
+    await wrapper.get('[data-onboarding-skip]').trigger('click')
+    await flushPromises()
+    expect(setup.onboardingPhase).toBe('settings')
+    expect(loadSimulation).not.toHaveBeenCalled()
+    expect(loadCatalog).not.toHaveBeenCalled()
+    expect(chooseFiles).not.toHaveBeenCalled()
+    expect(learning).not.toHaveBeenCalled()
+    expect(setup.onboarding.jobId).toBe('')
+  },
+)
