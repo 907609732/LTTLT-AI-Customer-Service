@@ -106,21 +106,9 @@
   gap: 6px;
   -webkit-app-region: no-drag;
 }
-.knowledge-top-actions label {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.knowledge-top-actions select {
-  max-width: 240px;
-}
-.knowledge-top-actions button {
+.knowledge-top-actions > button {
   width: 34px;
   padding: 2px;
-}
-.knowledge-manager--embedded .knowledge-top-actions button {
-  width: auto;
-  padding: 5px 12px;
 }
 .knowledge-tabs {
   display: flex;
@@ -546,9 +534,6 @@
   .knowledge-tabs .spacer {
     display: none;
   }
-  .knowledge-top-actions select {
-    max-width: 190px;
-  }
   .knowledge-card-body {
     flex-basis: calc(100% - 42px);
   }
@@ -560,13 +545,6 @@
   .knowledge-top-actions {
     flex-wrap: wrap;
     justify-content: flex-end;
-  }
-  .knowledge-top-actions label {
-    width: 100%;
-    justify-content: flex-end;
-  }
-  .knowledge-top-actions select {
-    max-width: 160px;
   }
   .knowledge-tabs button {
     padding: 8px;
