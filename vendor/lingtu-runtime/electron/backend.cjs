@@ -8,7 +8,7 @@ const {StoreRegistry}=require('../desk-v1/src/main/store-registry');
 const {SecretStore}=require('../desk-v1/src/main/secrets');
 const {Logger}=require('../desk-v1/src/main/logger');
 const {createSourceDiagnostics}=require('./source-diagnostics.cjs');
-const {AiClient}=require('../desk-v1/src/main/ai-client');
+const {AiClient,completionMetadata}=require('../desk-v1/src/main/ai-client');
 const {ReplyEngine,filterBannedWords}=require('../desk-v1/src/main/reply-engine');
 const {MessageMonitor}=require('../desk-v1/src/main/message-monitor');
 const {readJson,writeJson}=require('../desk-v1/src/main/json-store');
@@ -21,7 +21,7 @@ const {createAuxiliaryState}=require('./auxiliary-state.cjs');
 const {createConversationQuality}=require('./conversation-quality.cjs');
 const platforms=[{id:'pdd-web',label:'拼多多'},{id:'doudian-client',label:'抖店'}];
 const Command=z.object({action:z.string().min(1).max(60),screenId:z.string().max(30).optional(),storeId:z.string().max(64).optional(),conversationId:z.string().max(200).optional(),values:z.record(z.string(),z.unknown()).optional()});
-function createBackend({dataDir,onEvent=()=>{},adapterFactory,managerFactory,aiClient,safeStorage,fetchImpl,openExternal,modelMode='local',managedChat,managedReady=()=>{},managedCapabilities=()=>({}),allowExternalClient=true,externalClientReady=()=>{},sourceDiagnostics=false,localVisionSupport,beforeSend,onModelTrace,onRuntimeEvent,prepareModelContext,resolveConversationThread,extraPlatforms,knowledgePorts,knowledgeContext,onKnowledgeModel,resolveManagedRequestId,resolveUidIntervalMs}={}){
+function createBackend({dataDir,onEvent=()=>{},adapterFactory,managerFactory,aiClient,safeStorage,fetchImpl,openExternal,modelMode='local',managedChat,managedReady=()=>{},managedCapabilities=()=>({}),allowExternalClient=true,externalClientReady=()=>{},sourceDiagnostics=false,localVisionSupport,beforeSend,onModelTrace,onRuntimeEvent,prepareModelContext,resolveConversationThread,extraPlatforms,knowledgePorts,knowledgeContext,productReply,onKnowledgeModel,resolveManagedRequestId,resolveUidIntervalMs,resolveProductContext}={}){
  if(!dataDir)throw Error('data_directory_required');
  // 云朵本地兼容补丁：可选的 extraPlatforms 只追加本机自有的模拟店铺平台 id，供本项目适配器使用；
  // 未注入时平台枚举、校验与上游完全一致，不会放行任意平台。
@@ -159,8 +159,8 @@ function createBackend({dataDir,onEvent=()=>{},adapterFactory,managerFactory,aiC
   changed();
  }
  manager=managerFactory?.({registry,config,adapterFor,logger,onEvent:ingest})||{stateOf:()=>({open:false,online:false}),closeAll(){}};
- const modelClient=aiClient||new AiClient({getConfig:()=>config.all(),logger,onTrace:onModelTrace,prepareContext:prepareModelContext,secretReader:n=>secrets.get(n),fetchImpl,visionProvider:context=>({...visionSupport(),enabled:!!visionSettings.stores[context?.storeId]?.enabled}),completeKnowledge:!!knowledgeContext,contextProvider:({thread,goodsTitle,reviewContext})=>{
-  if(knowledgeContext)return knowledgeContext({thread,goodsTitle,reviewContext});
+ const modelClient=aiClient||new AiClient({getConfig:()=>config.all(),logger,onTrace:onModelTrace,prepareContext:prepareModelContext,secretReader:n=>secrets.get(n),fetchImpl,visionProvider:context=>({...visionSupport(),enabled:!!visionSettings.stores[context?.storeId]?.enabled}),completeKnowledge:!!knowledgeContext,contextProvider:({thread,goodsTitle,reviewContext,productContext})=>{
+  if(knowledgeContext)return knowledgeContext({thread,goodsTitle,reviewContext,productContext});
   const storeId=reviewContext?.storeId;if(!registry.get(storeId))return [];
   const question=[...(thread||[])].reverse().find(m=>m.from==='buyer')?.content||'';
   const addProduct=(list,seen,item)=>{if(!item?.productId||seen.has(item.productId))return;seen.add(item.productId);list.push({...item,source:'product'});};
@@ -175,6 +175,8 @@ function createBackend({dataDir,onEvent=()=>{},adapterFactory,managerFactory,aiC
  }});
  // 本机上下文策略由 TypeScript 注入，未注入的上游行为保持不变。
  if(resolveConversationThread)modelClient.resolveThread=resolveConversationThread;
+ if(resolveProductContext&&!aiClient)modelClient.resolveProductContext=resolveProductContext;
+ if(productReply&&!aiClient)modelClient.productReply=productReply;
  if(beforeSend){modelClient.beforeSend=beforeSend;modelClient.suppressFallback=true;modelClient.onDeliveryFailure=result=>reportConversationIssue(new ManagedSessionError(result.reason==='send_unconfirmed'?'delivery_unconfirmed':'delivery_failed'),result);}
  if(!modelClient.onGenerationFailure)modelClient.onGenerationFailure=(error,context)=>{if(/^vision_/.test(error?.code||''))reportConversationIssue(new ManagedSessionError(error.code),context);else if(error?.code==='context_compression_failed')reportConversationIssue(new ManagedSessionError('generation_failed'),context);};
  if(modelMode==='managed'){
@@ -182,8 +184,14 @@ function createBackend({dataDir,onEvent=()=>{},adapterFactory,managerFactory,aiC
   modelClient.onGenerationFailure=(error,context)=>{if(disposed)return;reportConversationIssue(new ManagedSessionError(error?.code||'generation_failed'),{...context,storeName:registry.get(context?.storeId)?.storeName||''});};
   modelClient.onDeliveryFailure=result=>{if(disposed)return;reportConversationIssue(new ManagedSessionError(result.reason==='send_unconfirmed'?'delivery_unconfirmed':result.throttled?'delivery_blocked':'delivery_failed'),{...result,storeName:registry.get(result.storeId)?.storeName||''});};
   let managedQueue=Promise.resolve();
-  modelClient.complete=({messages,timeoutMs,reviewContext,isCurrent,traceId,signal,purpose,policyVersion,learningSource})=>{
-   const operation=managedQueue.then(async()=>{
+  const enqueueManaged=work=>{const operation=managedQueue.then(work);managedQueue=operation.catch(()=>{});return operation;};
+  // Both product rounds share the same account queue as ordinary managed replies.
+  if(productReply&&!aiClient)modelClient.productReply=input=>productReply({...input,enqueueManaged:work=>enqueueManaged(()=>{
+   if(disposed)throw Object.assign(Error('服务已关闭'),{code:'queued_canceled'});
+   if(modelIssue)throw new ManagedSessionError(modelIssue.code);
+   return work();
+  })});
+  modelClient.complete=({messages,timeoutMs,reviewContext,isCurrent,traceId,signal,purpose,policyVersion,learningSource,onCompletionMetadata})=>enqueueManaged(async()=>{
    if(disposed)throw Error('服务已关闭');
    if(typeof isCurrent==='function'&&!isCurrent())throw Object.assign(Error('排队任务已取消'),{code:'queued_canceled'});
    if(modelIssue)throw new ManagedSessionError(modelIssue.code);
@@ -205,12 +213,13 @@ function createBackend({dataDir,onEvent=()=>{},adapterFactory,managerFactory,aiC
      if(policyVersion!==undefined)payload.policy_version=policyVersion;
      if(learningSource!==undefined)payload.learning_source=learningSource;
     }
-    managedReady();const result=await managedChat(payload,{signal:c.signal,traceId});if(disposed||c.signal.aborted)throw Error('生成已取消');const content=result?.choices?.[0]?.message?.content;if(typeof content!=='string'||!content.trim())throw Error('托管模型未返回可用回复');return content;}
+    managedReady();const result=await managedChat(payload,{signal:c.signal,traceId});if(disposed||c.signal.aborted)throw Error('生成已取消');
+    // 旧服务会把完成原因归一为 stop，不能将其冒充供应商的完整性证据。
+    onCompletionMetadata?.(completionMetadata(result,false));
+    const content=result?.choices?.[0]?.message?.content;if(typeof content!=='string'||!content.trim())throw Error('托管模型未返回可用回复');return content;}
    catch(e){if(!disposed){reportConversationIssue(e instanceof ManagedSessionError?e:new ManagedSessionError('generation_failed'),{...reviewContext,requestId,storeName:registry.get(reviewContext?.storeId)?.storeName||''});}throw e;}
    finally{clearTimeout(timer);generations.delete(c);signal?.removeEventListener('abort',abort);}
-   });
-   managedQueue=operation.catch(()=>{});return operation;
-  };
+  });
  }
  onKnowledgeModel?.({complete:input=>modelClient.complete(input),vision:visionSupport});
  // 观察新会话资格后认领欢迎；claimEntry 额外返回实际欢迎版本，供 TypeScript 延迟核对配置未被改写。
@@ -297,12 +306,13 @@ function createBackend({dataDir,onEvent=()=>{},adapterFactory,managerFactory,aiC
    case 'add-work-order-note':{const input=z.object({id:z.string().uuid(),text:z.string().trim().min(1).max(2000)}).strict().parse(v);workOrders.note(input.id,input.text);message='跟进记录已保存。';break;}
    case 'start-training':{
     if(modelMode==='managed'&&modelIssue)throw Error('请先核对托管请求状态并确认清除提示，再进行测试。');
-    const input=z.object({question:z.string().trim().min(1).max(2000),productId:z.string().trim().max(100).optional(),images:z.array(z.string().max(2048)).max(4).optional(),history:z.array(z.object({from:z.enum(['buyer','seller']),content:z.string().min(1).max(2000)}).strict()).max(20)}).strict().parse(v);
+    const input=z.object({question:z.string().trim().min(1).max(2000),productId:z.string().trim().max(100).optional(),images:z.array(z.string().min(1).max(12*1024*1024)).max(4).optional(),history:z.array(z.object({from:z.enum(['buyer','seller']),content:z.string().min(1).max(2000)}).strict()).max(20)}).strict().parse(v);
+    if((input.images||[]).reduce((n,image)=>n+image.length,0)>15*1024*1024)throw Error('图片合计超出单次上限，请减少图片或使用更小的截图');
     if(input.images?.length&&!command.storeId)throw Error('请先选择测试店铺');if(command.storeId)storeOf(command.storeId);
     const trainingConfig=modelProfiles.resolve(command.storeId,config.all());
     const trainingProduct=input.productId?products.getByProductId(command.storeId,input.productId):null;if(input.productId&&!trainingProduct)throw Error('请选择当前店铺已启用的有效商品');
     const thread=[...input.history.map(m=>({...m,type:'text'})),...(input.images||[]).map(content=>({from:'buyer',type:'image',content})),{from:'buyer',type:'text',content:input.question}];
-    let result;try{result=await modelClient.reply({systemPrompt:trainingConfig.ai.systemPrompt,thread,goodsTitle:trainingProduct?.title,reviewContext:command.storeId?{storeId:command.storeId,productId:trainingProduct?.productId}:undefined,timeoutMs:config.all().ai.timeoutMs})}catch(error){if(['vision_unavailable','vision_invalid_input'].includes(error?.code))throw new ManagedSessionError(error.code);if(modelMode==='managed'&&!disposed&&!modelIssue)modelClient.onGenerationFailure?.(error);const reason=String(error?.message||'');throw Error(error?.code==='context_compression_failed'?reason:modelMode==='managed'?'托管模型请求未完成，请查看界面上的托管 AI 提示。':reason==='ai_base_url_missing'?'请先配置模型接口地址':reason==='ai_api_key_missing'?'请先配置模型 API Key':/^ai_http_40[13]/.test(reason)?'模型密钥无效或没有访问权限':reason.startsWith('ai_http_402')?'模型账户余额不足':reason.startsWith('ai_http_429')?'模型请求受限，请稍后重试':reason==='llm_timeout'?'模型响应超时，请稍后重试':'模型连接失败，请检查模型设置和网络')}
+    let result;try{result=await modelClient.reply({systemPrompt:trainingConfig.ai.systemPrompt,thread,goodsTitle:trainingProduct?.title,reviewContext:command.storeId?{purpose:'training',storeId:command.storeId,productId:trainingProduct?.productId}:undefined,timeoutMs:config.all().ai.timeoutMs})}catch(error){if(['vision_unavailable','vision_invalid_input'].includes(error?.code))throw new ManagedSessionError(error.code);if(modelMode==='managed'&&!disposed&&!modelIssue)modelClient.onGenerationFailure?.(error);const reason=String(error?.message||'');throw Error(error?.code==='context_compression_failed'?reason:modelMode==='managed'?'托管模型请求未完成，请查看界面上的托管 AI 提示。':reason==='ai_base_url_missing'?'请先配置模型接口地址':reason==='ai_api_key_missing'?'请先配置模型 API Key':/^ai_http_40[13]/.test(reason)?'模型密钥无效或没有访问权限':reason.startsWith('ai_http_402')?'模型账户余额不足':reason.startsWith('ai_http_429')?'模型请求受限，请稍后重试':reason==='llm_timeout'?'模型响应超时，请稍后重试':'模型连接失败，请检查模型设置和网络')}
     const reply=filterBannedWords(String(result.reply||''),bannedWords).trim().slice(0,trainingConfig.reply.maxReplyChars).trim();
     if(!reply)throw Error('回复被禁用词过滤为空，请调整规则后重试');
     data={reply};message='模拟回复已生成。';break;

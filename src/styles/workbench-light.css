@@ -1,4 +1,4 @@
-/* 只覆盖工作台颜色与装饰，保留原布局和平台内容边界。 */
+/* 覆盖工作台与配置中心顶栏的浅色外观，保留原布局和平台内容边界。 */
 .workbench-shell {
   --console-blue: #3366ff;
   --console-blue-deep: #2453e8;
@@ -9,17 +9,130 @@
   --console-titlebar-bg: #fff;
   --console-shadow-soft: none;
   --console-text: #303133;
+  --titlebar-height: 64px;
   background: #fff;
 }
 
 .workbench-shell .workbench-titlebar {
+  height: var(--titlebar-height);
+  flex-basis: var(--titlebar-height);
+  gap: 0;
+  padding: 0 0 0 20px;
   color: #303133;
   background: #fff;
   border-color: #e8e8eb;
   box-shadow: none;
 }
 
+/* 顶栏对齐：工作台与配置中心共用同一套底色、品牌尺寸和导航间距。
+   右侧按钮贴到窗口边缘，与工作台一致；应用自绘窗口控件，没有原生 caption 区需要避让。 */
+.shop-manage .topbar {
+  padding: 0 0 0 20px;
+  background: #fff;
+  border-bottom: 1px solid #e8e8eb;
+  box-shadow: none;
+}
+
+.workbench-shell .top-brand-block,
+.shop-manage .brand-block {
+  width: auto;
+  padding-right: 0;
+}
+
+.workbench-shell .top-brand-block .brand-mark,
+.shop-manage .brand-block .brand-mark {
+  gap: 11px;
+}
+
+.workbench-shell .top-brand-block .brand-mark-icon--primary,
+.shop-manage .brand-block .brand-mark-icon--primary {
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
+  box-shadow: none;
+  object-fit: contain;
+}
+
+/* 顶栏一体化胶囊：工作台与配置中心共用同一外壳，导航与算力胶囊同高。 */
+.workbench-shell .top-nav-capsule,
+.shop-manage .top-nav-capsule {
+  display: inline-flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  height: 38px;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  padding: 0;
+  border: 1px solid #e4e7ed;
+  border-radius: 999px;
+  background: #fff;
+}
+
+/* 品牌与导航间距固定 16px，与配置中心 .topbar-left 的 gap 保持一致。 */
+.workbench-shell .top-nav-capsule {
+  margin-left: 16px;
+}
+
+/* 导航与外壳边缘保留 2px 内圈，选中底色沿圆弧居中内缩。 */
+.workbench-shell .top-nav-capsule .top-navigation,
+.shop-manage .top-nav-capsule .top-navigation {
+  flex: 0 1 auto;
+  min-width: 0;
+  height: 100%;
+  margin-left: 0;
+  gap: 0;
+  padding: 0 0 0 2px;
+  border: 0;
+  border-radius: 999px 0 0 999px;
+  background: transparent;
+  box-shadow: none;
+  overflow: hidden;
+}
+
+.workbench-shell .top-nav-capsule .top-navigation button,
+.shop-manage .top-nav-capsule .top-navigation button {
+  height: calc(100% - 4px);
+  border-radius: 999px;
+}
+
+/* 导航与算力胶囊之间的竖向分隔线。 */
+.top-nav-divider {
+  flex: 0 0 auto;
+  width: 1px;
+  height: 18px;
+  background: #e9e9eb;
+}
+
+/* 右侧操作按钮尺寸对齐：工作台与配置中心使用同一套高度、内边距和字号，采用现代桌面端微圆角（6px）消除AI胶囊感。 */
+.workbench-shell .top-pill,
+.workbench-shell .store-control-trigger,
+.shop-manage .topbar .btn-site {
+  box-sizing: border-box;
+  height: 32px;
+  padding: 0 14px;
+  border: 1px solid #dcdfe6;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  color: #606266;
+  transition: all 0.15s ease;
+}
+
+.shop-manage .topbar .btn-site:hover {
+  color: #3366ff;
+  border-color: #c6e2ff;
+  background: #f5f7fa;
+}
+
+.workbench-shell .top-actions,
+.shop-manage .topbar .top-actions {
+  gap: 8px;
+}
+
 .workbench-shell .top-navigation,
+.shop-manage .top-navigation,
 .workbench-shell .top-pill,
 .workbench-shell .store-control-trigger {
   background: #fff;
@@ -27,23 +140,49 @@
   box-shadow: none;
 }
 
-.workbench-shell .top-navigation button {
+/* 顶栏导航按钮尺寸对齐：6px 圆角现代桌面 Tab 样式 */
+.workbench-shell .top-navigation button,
+.shop-manage .top-navigation button {
+  display: inline-flex;
+  height: 32px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 6px;
   color: #606266;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: all 0.15s ease;
 }
 
-.workbench-shell .top-navigation button:hover {
+.workbench-shell .top-navigation button:hover,
+.shop-manage .top-navigation button:hover {
   color: #3366ff;
   background: #f5f7fa;
 }
 
-.workbench-shell .top-navigation button.active {
+.workbench-shell .top-navigation button.active,
+.shop-manage .top-navigation button.active {
   color: #2453e8;
   background: #edf2ff;
   box-shadow: none;
+  font-weight: 600;
 }
 
-.workbench-shell .workbench-titlebar .window-controls {
+.workbench-shell .workbench-titlebar .window-controls,
+.shop-manage .topbar .window-controls {
   border-color: #e8e8eb;
+}
+
+/* 窗口按钮两页同尺寸，避免工作台只有 18px 高、配置中心 32px 高的悬停区差异。 */
+.workbench-shell .workbench-titlebar .window-controls button,
+.shop-manage .topbar .window-controls button {
+  width: 32px;
+  height: 32px;
+  border-radius: 4px;
 }
 
 .workbench-shell .store-sidebar.my-platform {
@@ -68,27 +207,7 @@
   box-shadow: none;
 }
 
-.workbench-shell .store-tabs button {
-  color: #606266;
-  background: #fff;
-  box-shadow: none;
-}
-
-.workbench-shell .store-tabs button.active {
-  color: #2453e8;
-  background: #edf2ff;
-  box-shadow: none;
-}
-
-.workbench-shell .store-tab-count {
-  color: #909399;
-  background: #f2f3f5;
-}
-
-.workbench-shell .store-tabs button.active .store-tab-count {
-  color: #2453e8;
-  background: #e3eaff;
-}
+/* 店铺状态筛选改为 .store-slant-tabs，样式随 MainLayout 的 scoped 样式一起下发。 */
 
 .workbench-shell .store-sidebar .store-sidebar-card:hover {
   background: #f7f8fa;
@@ -149,4 +268,279 @@
   color: #606266;
   background: #fff;
   border-color: #e5e7eb;
+}
+
+/* ==========================================================================
+   配置中心现代化专业桌面端视觉系统（消除AI模板/原型胶囊感）
+   ========================================================================== */
+
+/* 全局背景与外层容器：去除蓝粉渐变与径向光斑，使用专业中性冷灰背景 */
+.shop-manage,
+.shop-manage .app {
+  background: #f4f6f8 !important;
+  color: #303133 !important;
+}
+
+.shop-manage .shell {
+  grid-template-columns: 168px minmax(0, 1fr) !important;
+  gap: 12px !important;
+  padding: 12px 14px !important;
+}
+
+/* 顶栏：紧凑高度、单行面包屑、去除居中大标题堆叠感 */
+.shop-manage .topbar {
+  height: 54px !important;
+  min-height: 54px !important;
+  border-bottom: 1px solid #e4e7ed !important;
+  background: #fff !important;
+}
+
+.shop-manage .topbar .topbar-center {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+}
+
+.shop-manage .topbar .topbar-title {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+}
+
+.shop-manage .topbar .topbar-title strong {
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  color: #303133 !important;
+}
+
+.shop-manage .topbar .topbar-title em {
+  font-style: normal !important;
+  font-size: 12px !important;
+  font-weight: 500 !important;
+  color: #909399 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+}
+
+.shop-manage .topbar .topbar-title em::before {
+  content: '/' !important;
+  margin-right: 6px !important;
+  color: #dcdfe6 !important;
+}
+
+/* 左侧栏容器与内边距 */
+.shop-manage .sider {
+  background: #fff !important;
+  border: 1px solid #e4e7ed !important;
+  border-radius: 8px !important;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.02) !important;
+}
+
+/* 标题“功能列表”：去除卡通渐变色块与描边，转为轻量分类标头 */
+.shop-manage .sider__heading {
+  margin: 12px 12px 4px !important;
+  padding: 0 2px !important;
+  background: transparent !important;
+  border: none !important;
+  border-radius: 0 !important;
+  color: #909399 !important;
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.5px !important;
+}
+
+.shop-manage .sider__nav {
+  padding: 4px 6px 8px !important;
+  gap: 2px !important;
+}
+
+/* 导航分组标签 */
+.shop-manage .sider__group {
+  margin: 8px 4px 2px !important;
+  padding: 8px 4px 2px !important;
+  border-top: 1px solid #f0f2f5 !important;
+  color: #909399 !important;
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.02em !important;
+}
+
+.shop-manage .sider__group--first {
+  margin-top: 0 !important;
+  padding-top: 2px !important;
+  border-top: none !important;
+}
+
+/* 菜单项行：消除 999px 药丸胶囊与大投影，改用 6px 现代桌面端微圆角与左侧微指示线 */
+.shop-manage .sider__nav button,
+.shop-manage .sider-fold__row {
+  height: 34px !important;
+  max-height: 34px !important;
+  border-radius: 6px !important;
+  font-size: 13px !important;
+  font-weight: 500 !important;
+  color: #606266 !important;
+  box-shadow: none !important;
+  transition: all 0.15s ease !important;
+}
+
+.shop-manage .sider__nav button:hover,
+.shop-manage .sider-fold__row:hover:not(.is-on) {
+  background: #f5f7fa !important;
+  color: #303133 !important;
+}
+
+.shop-manage .sider-fold__row.is-on,
+.shop-manage .sider__nav button.is-on {
+  background: #edf2ff !important;
+  color: #2453e8 !important;
+  font-weight: 600 !important;
+  box-shadow: none !important;
+  position: relative !important;
+}
+
+.shop-manage .sider-fold__row.is-on::before,
+.shop-manage .sider__nav button.is-on::before {
+  content: '' !important;
+  position: absolute !important;
+  left: 0 !important;
+  top: 7px !important;
+  bottom: 7px !important;
+  width: 3px !important;
+  background: #2453e8 !important;
+  border-radius: 0 2px 2px 0 !important;
+}
+
+.shop-manage .sider-fold__row.is-on .sider-fold__main,
+.shop-manage .sider-fold__row.is-on .sider-fold__caret {
+  color: #2453e8 !important;
+  font-weight: 600 !important;
+}
+
+.shop-manage .sider-fold__row.is-in:not(.is-on) {
+  background: #f5f7fa !important;
+  color: #303133 !important;
+}
+
+.shop-manage .sider-fold__main {
+  height: 34px !important;
+  line-height: 34px !important;
+  padding: 0 4px 0 10px !important;
+  border-radius: 6px 0 0 6px !important;
+  font-size: 13px !important;
+}
+
+.shop-manage .sider-fold__caret {
+  height: 34px !important;
+  border-radius: 0 6px 6px 0 !important;
+  color: #909399 !important;
+}
+
+.shop-manage .sider-fold__kids {
+  margin: 2px 0 4px 10px !important;
+  padding: 2px 0 2px 8px !important;
+  border-left: 1px solid #e4e7ed !important;
+  gap: 2px !important;
+}
+
+.shop-manage .sider-fold__child {
+  height: 28px !important;
+  line-height: 28px !important;
+  padding: 0 8px !important;
+  border-radius: 4px !important;
+  font-size: 12px !important;
+  color: #606266 !important;
+  box-shadow: none !important;
+}
+
+.shop-manage .sider-fold__child:hover {
+  background: #f5f7fa !important;
+  color: #303133 !important;
+}
+
+.shop-manage .sider-fold__child.is-on {
+  background: #edf2ff !important;
+  color: #2453e8 !important;
+  font-weight: 600 !important;
+  box-shadow: none !important;
+}
+
+/* 主内容卡片容器 */
+.shop-manage .main {
+  background: #fff !important;
+  border: 1px solid #e4e7ed !important;
+  border-radius: 8px !important;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.02) !important;
+}
+
+/* 子面板通用：表格卡片、工具栏与控件 */
+.shop-manage .panel {
+  background: #fff !important;
+  border: 1px solid #e4e7ed !important;
+  border-radius: 8px !important;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.02) !important;
+}
+
+.shop-manage .panel__bar {
+  background: #fafbfc !important;
+  border-bottom: 1px solid #ebeef5 !important;
+  padding: 10px 16px !important;
+}
+
+.shop-manage .btn {
+  height: 32px !important;
+  padding: 0 14px !important;
+  border-radius: 6px !important;
+  font-size: 13px !important;
+  font-weight: 500 !important;
+}
+
+.shop-manage .btn--ghost {
+  background: #fff !important;
+  border: 1px solid #dcdfe6 !important;
+  color: #606266 !important;
+}
+
+.shop-manage .btn--ghost:hover {
+  border-color: #c6e2ff !important;
+  color: #3366ff !important;
+  background: #ecf5ff !important;
+}
+
+.shop-manage .btn--soft {
+  background: #edf2ff !important;
+  color: #2453e8 !important;
+  border: 1px solid #d0deff !important;
+}
+
+.shop-manage .tag {
+  border-radius: 4px !important;
+  font-weight: 500 !important;
+}
+
+.shop-manage .select-mini {
+  border-radius: 6px !important;
+  border: 1px solid #dcdfe6 !important;
+  height: 32px !important;
+}
+
+.shop-manage .kpi {
+  background: #fff !important;
+  border: 1px solid #e4e7ed !important;
+  border-radius: 8px !important;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.02) !important;
+}
+
+.shop-manage .dash-ops {
+  background: #fafbfc !important;
+  border: 1px solid #e4e7ed !important;
+  border-radius: 8px !important;
+  box-shadow: none !important;
+}
+
+.shop-manage .dash-ops__card {
+  background: #fff !important;
+  border: 1px solid #e4e7ed !important;
+  border-radius: 6px !important;
+  box-shadow: none !important;
 }

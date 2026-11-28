@@ -4,6 +4,8 @@ import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import ElementPlus from 'element-plus'
 import MainLayout from '../src/app/layouts/MainLayout.vue'
+import SidebarFooter from '../src/app/components/SidebarFooter.vue'
+import ContactQrDialog from '../src/shared/ui/ContactQrDialog.vue'
 import StoreSidebarCard from '../src/modules/shops/components/StoreSidebarCard.vue'
 import { useShopSetupStore } from '../src/modules/shops/setup-store'
 import { useRuntimeStore } from '../src/shared/state/runtime'
@@ -50,6 +52,7 @@ async function fixture() {
         QuickReplyDialog: true,
         ScheduledTasksDialog: true,
         LoginDialog: true,
+        ContactQrDialog: true,
       },
     },
   })
@@ -154,6 +157,30 @@ it('店铺导入知识携带点击店铺打开独立知识库，不切换接待'
   expect(runtime.selectedStoreId).toBe(selected)
 })
 
+it('点击已开启的店铺 AI 开关会通过现有命令关闭整店 AI', async () => {
+  const { wrapper, runtime, run } = await fixture()
+  runtime.snapshot.stores[0]!.aiEnabled = true
+  await flushPromises()
+  wrapper.findComponent(StoreSidebarCard).vm.$emit('toggleAi')
+  await flushPromises()
+  expect(run).toHaveBeenLastCalledWith({
+    action: 'set-ai',
+    storeId: 'shop-a',
+    values: { enabled: false },
+  })
+})
+
+it('店铺 AI 关闭后点击侧栏开关会调用原 set-ai 命令重新开启', async () => {
+  const { wrapper, run } = await fixture()
+  wrapper.findComponent(StoreSidebarCard).vm.$emit('toggleAi')
+  await flushPromises()
+  expect(run).toHaveBeenLastCalledWith({
+    action: 'set-ai',
+    storeId: 'shop-a',
+    values: { enabled: true },
+  })
+})
+
 it('待恢复店铺点击实际关闭的 AI 开关会取消恢复而非另发开启', async () => {
   const { wrapper, runtime, run } = await fixture()
   runtime.snapshot.stores[0]!.aiRestore = {
@@ -169,4 +196,36 @@ it('待恢复店铺点击实际关闭的 AI 开关会取消恢复而非另发开
     storeId: 'shop-a',
     values: { enabled: false },
   })
+})
+
+it('侧栏客服弹窗显示时隐藏原生平台页，关闭后恢复，不执行业务写入', async () => {
+  const { wrapper, run, present } = await fixture()
+  wrapper.findComponent(SidebarFooter).vm.$emit('contact')
+  await flushPromises()
+  expect(wrapper.findComponent(ContactQrDialog).props('modelValue')).toBe(true)
+  expect(present).toHaveBeenLastCalledWith('shop-a', false)
+  wrapper.findComponent(ContactQrDialog).vm.$emit('update:modelValue', false)
+  await flushPromises()
+  expect(present).toHaveBeenLastCalledWith('shop-a', true)
+  expect(run).not.toHaveBeenCalled()
+})
+
+it('打开店铺期间弹出客服入口，晚到的打开结果也不能盖住弹窗', async () => {
+  const { wrapper, run, present } = await fixture()
+  let finish!: () => void
+  run.mockImplementationOnce(async () => {
+    await new Promise<void>((resolve) => {
+      finish = resolve
+    })
+    return { status: 'ok', message: '', data: {} }
+  })
+  wrapper.findComponent(StoreSidebarCard).vm.$emit('open')
+  await flushPromises()
+  wrapper.findComponent(SidebarFooter).vm.$emit('contact')
+  await flushPromises()
+  present.mockClear()
+  finish()
+  await flushPromises()
+  expect(present).toHaveBeenLastCalledWith('shop-a', false)
+  expect(present).not.toHaveBeenCalledWith('shop-a', true)
 })

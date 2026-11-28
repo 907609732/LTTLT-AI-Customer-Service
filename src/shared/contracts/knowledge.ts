@@ -221,10 +221,45 @@ export interface KnowledgeProductCard {
     count: number
     kinds: KnowledgeSource['kind'][]
     thumbnailAssetId: string | null
+    /** Lightweight status projection for each platform image; bytes stay in the asset service. */
+    imageTraining?: Array<{
+      sourceId: string
+      sourceRevision: number
+      assetId: string | null
+      imagePath: string | null
+      status: '暂未进行AI训练' | '待审核' | '已审核' | '下载失败' | '分组未知'
+      description: string
+      group: string
+      position: number
+      skuId?: string
+    }>
   }
 }
 export const knowledgeSettingsSchema = z
   .object({
+    // 旧设置可以省略新字段；执行器仍以标准策略、单并发及有界修订作为默认值。
+    learningDefaults: z
+      .object({
+        mode: z.enum(['quick', 'standard', 'high']).default('standard'),
+        maxRepairs: z.literal(1).default(1),
+        maxConcurrency: z.number().int().min(1).max(4).default(1),
+        maxImageRechecks: z.number().int().min(0).max(2).default(2),
+      })
+      .strict()
+      .optional(),
+    // 容量按用户核对/明确指定值绑定完整模型身份；记录来源，不把用户配置冒充供应商核验。
+    verifiedModelWindows: z
+      .array(
+        z
+          .object({
+            modelIdentity: z.string().min(1).max(2000),
+            contextWindowTokens: z.number().int().min(8192).max(2097152),
+            source: z.enum(['user', 'provider']).optional(),
+          })
+          .strict(),
+      )
+      .max(100)
+      .optional(),
     dynamicTtlMinutes: z.number().int().min(1).max(10080).default(60),
     dailyCheckTime: z
       .string()
@@ -256,6 +291,8 @@ export interface KnowledgeJob {
   error: string
   createdAt: number
   updatedAt: number
+  /** 主进程按真实检查点与现有结果只读计算，不随任务持久化，也不是完成证书。 */
+  productLearningProgress?: import('./product-knowledge').ProductLearningProgress
 }
 export interface KnowledgeMiss {
   id: string
@@ -263,7 +300,7 @@ export interface KnowledgeMiss {
   productId: string
   skuId: string
   question: string
-  reason?: 'unknown-product' | 'expired-field' | 'no-eligible-knowledge'
+  reason?: 'unknown-product' | 'expired-field' | 'no-eligible-knowledge' | 'live-stock-unavailable'
   source?: 'reception'
   context?: { from: string; content: string }[]
   count: number
@@ -273,7 +310,7 @@ export interface KnowledgeMiss {
   lastSeenAt: number
 }
 export interface KnowledgeBackupManifest {
-  version: 1
+  version: 1 | 2
   createdAt: number
   revision: number
   scope?: ({ kind: 'family'; canonicalId: string } | { kind: 'store'; storeId: string }) & {

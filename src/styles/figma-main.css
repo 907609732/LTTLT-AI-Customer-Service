@@ -1,11 +1,10 @@
 /* Figma home styling stays scoped so shared dialogs and business views retain their styles. */
 .workbench-shell .workbench-titlebar {
-  padding-top: 6px;
-  padding-left: 20px;
+  padding: 0 0 0 20px;
 }
 
 .workbench-shell .top-brand-block {
-  width: 146px;
+  width: auto;
   padding-right: 0;
 }
 
@@ -15,9 +14,9 @@
 }
 
 .workbench-shell .top-brand-block .brand-mark-icon--primary {
-  width: 38px;
-  height: 38px;
-  border-radius: 0;
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
   box-shadow: none;
   object-fit: contain;
 }
@@ -261,7 +260,6 @@
 
 @media (min-width: 1361px) {
   .workbench-shell {
-    --titlebar-height: 72px;
     --sidebar-width: 300px;
   }
 

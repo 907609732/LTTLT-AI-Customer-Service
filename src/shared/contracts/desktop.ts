@@ -8,6 +8,7 @@ import type { ManagedServiceResponse } from './managed-service-error'
 import type { PlatformLearningTransport } from './platform-learning'
 import type { PlatformOrderRequest, PlatformOrderSnapshot } from './platform-orders'
 import type { ReceptionBridge } from './platform-operations'
+import type { AppUpdateResult } from './app-update'
 import type {
   AssistOpenTarget,
   AssistMainSection,
@@ -27,6 +28,8 @@ export interface ScreenPoint {
 }
 
 export interface DesktopApi extends Partial<ReceptionBridge> {
+  /** 固定官方仓库的只读版本检查；不下载或执行安装包。 */
+  checkForUpdates?(manual: boolean): Promise<AppUpdateResult>
   managedBusinessRequest?(input: ManagedBusinessRequest): Promise<ManagedServiceResponse>
   platformLearning?: PlatformLearningTransport
   platformOrderRequest?(input: PlatformOrderRequest): Promise<PlatformOrderSnapshot>

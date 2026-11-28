@@ -56,19 +56,21 @@ export function createKnowledgeCompatibilityPorts(repository: KnowledgeRepositor
       const binding = repo
         .listBindings()
         .find((row) => row.storeId === storeId && row.productId === productId && !row.skuId)
-      if (!binding) return null
+      if (!binding?.active) return null
+      const authoritative = repo.productPackageAuthority(storeId, productId)
       const resolution = repo.resolveKnowledge(
         { storeId, productId, query: '', limit: 1, maxCharacters: 60000 },
         { productOnly: true },
       )
       if (
-        !resolution.citations.length ||
-        resolution.citations.some((citation) =>
-          citation.sourceRefs.some((ref) => {
-            const source = repo.getSource(ref.sourceId)
-            return !source || source.removed || source.revision !== ref.revision
-          }),
-        )
+        !authoritative &&
+        (!resolution.citations.length ||
+          resolution.citations.some((citation) =>
+            citation.sourceRefs.some((ref) => {
+              const source = repo.getSource(ref.sourceId)
+              return !source || source.removed || source.revision !== ref.revision
+            }),
+          ))
       )
         return null
       // Training needs a reviewed identity; actual facts still come only from knowledge.context.

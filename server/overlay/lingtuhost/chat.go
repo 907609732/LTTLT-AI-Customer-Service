@@ -109,18 +109,19 @@ type managedUsage struct {
 	CostInputCNY  string `gorm:"type:varchar(32)"`
 	CostOutputCNY string `gorm:"type:varchar(32)"`
 
-	UserID        int    `gorm:"primaryKey;autoIncrement:false"`
-	RequestID     string `gorm:"type:varchar(128);primaryKey"`
-	Purpose       string `gorm:"type:varchar(16)"`
-	Model         string `gorm:"type:varchar(128)"`
-	ChannelID     int    `gorm:"not null;default:0;index"`
-	ChannelName   string `gorm:"type:varchar(128)"`
-	UpstreamModel string `json:"upstream_model" gorm:"type:varchar(128)"`
-	InputTokens   int
-	OutputTokens  int
-	UsageKnown    bool   `gorm:"not null;default:false"`
-	Diagnostic    string `gorm:"type:varchar(64)"`
-	CreatedAt     int64  `gorm:"autoCreateTime:false;index"`
+	UserID          int    `gorm:"primaryKey;autoIncrement:false"`
+	RequestID       string `gorm:"type:varchar(128);primaryKey"`
+	Purpose         string `gorm:"type:varchar(16)"`
+	ParentRequestID string `json:"parent_request_id,omitempty" gorm:"type:varchar(128);index"`
+	Model           string `gorm:"type:varchar(128)"`
+	ChannelID       int    `gorm:"not null;default:0;index"`
+	ChannelName     string `gorm:"type:varchar(128)"`
+	UpstreamModel   string `json:"upstream_model" gorm:"type:varchar(128)"`
+	InputTokens     int
+	OutputTokens    int
+	UsageKnown      bool   `gorm:"not null;default:false"`
+	Diagnostic      string `gorm:"type:varchar(64)"`
+	CreatedAt       int64  `gorm:"autoCreateTime:false;index"`
 }
 
 func (managedUsage) TableName() string { return "lingtu_usage" }
@@ -147,10 +148,13 @@ type managedResult struct {
 func (managedResult) TableName() string        { return "lingtu_results" }
 func resultContext(uid int, rid string) string { return fmt.Sprintf("result/%d/%s", uid, rid) }
 func (h *Host) migrateChat() error {
-	if err := model.DB.AutoMigrate(&managedUsage{}, &managedResult{}); err != nil {
+	if err := model.DB.AutoMigrate(&managedUsage{}, &managedResult{}, &managedProductReply{}); err != nil {
 		return err
 	}
 	if err := h.trials.Migrate(); err != nil {
+		return err
+	}
+	if err := recoverProductReplies(model.DB, true); err != nil {
 		return err
 	}
 	if err := h.trials.RecoverPending(); err != nil {
@@ -176,6 +180,7 @@ func (h *Host) startChatCleanup() {
 		for {
 			select {
 			case <-ticker.C:
+				_ = recoverProductReplies(model.DB, false)
 				_ = model.DB.Where("expires_at <= ?", time.Now().Unix()).Delete(&managedResult{}).Error
 			case <-h.cleanupStop:
 				return
@@ -205,7 +210,7 @@ func parseChat(r io.Reader) (chatInput, string, error) {
 	if err != nil || len(raw) > 16*1024*1024 {
 		return in, "", errors.New("invalid request")
 	}
-	if json.Unmarshal(raw, &in) != nil || len(in.RequestID) < 1 || len(in.RequestID) > 128 || strings.HasPrefix(in.RequestID, "summary_") || len(in.Messages) < 1 || len(in.Messages) > 64 {
+	if json.Unmarshal(raw, &in) != nil || len(in.RequestID) < 1 || len(in.RequestID) > 128 || (strings.HasPrefix(in.RequestID, "summary_") || strings.HasPrefix(in.RequestID, productFinishPrefix)) || len(in.Messages) < 1 || len(in.Messages) > 64 {
 		return in, "", errors.New("invalid request")
 	}
 	if in.Model != "" && !modelIdentifier(in.Model) {
@@ -494,7 +499,19 @@ func trialFailure(c *gin.Context, err error) {
 	}
 }
 func (h *Host) prepareChat(c *gin.Context) {
-	in, digest, err := parseChat(c.Request.Body)
+	var in chatInput
+	var digest string
+	var err error
+	var product *productRound
+	if value, ok := c.Get("lingtu_product_round"); ok {
+		product, _ = value.(*productRound)
+	}
+	if product != nil {
+		in = chatInput{RequestID: product.requestID(), Messages: product.request.Messages}
+		digest = product.digest
+	} else {
+		in, digest, err = parseChat(c.Request.Body)
+	}
 	auxiliary := false
 	if prepared, ok := c.Get("lingtu_summary_input"); ok {
 		if summary, valid := prepared.(chatInput); valid {
@@ -506,8 +523,16 @@ func (h *Host) prepareChat(c *gin.Context) {
 		return
 	}
 	jwt := strings.TrimPrefix(c.GetHeader("Authorization"), "Bearer ")
-	if h.serveExisting(c, in, digest, jwt) {
+	if product == nil && h.serveExisting(c, in, digest, jwt) {
 		return
+	}
+	if product != nil && product.request.Stage == "finish" {
+		// Releasing is safe only if admission never advanced the durable continuation.
+		defer func() {
+			if product.row.State == "awaiting" && c.Writer.Status() >= 400 {
+				_ = closeProductReply(model.DB, product.row, "awaiting", "failed")
+			}
+		}()
 	}
 	policy, err := lingtu.LoadTrialPolicy(model.DB)
 	if err != nil {
@@ -570,6 +595,10 @@ func (h *Host) prepareChat(c *gin.Context) {
 		clientFailure(c, 503, "model_not_ready")
 		return
 	}
+	if product != nil && !productChannel(channel) {
+		clientFailure(c, 503, "model_not_ready")
+		return
+	}
 	if images && channel.Models != visionModel {
 		clientFailure(c, 400, "vision_unavailable")
 		return
@@ -618,7 +647,11 @@ func (h *Host) prepareChat(c *gin.Context) {
 	// payloads never enter tokenkit; the existing PNG/image bounds still apply.
 	// Legacy calls keep their previous cap when the new rule is disabled. Once
 	// enabled, the hidden prompt and every caller's text share the 16384 ceiling.
-	if (policyAware || hiddenPrompt != "") && countManagedTextTokens(channel.Models, upstreamMessages) > managedChatTextLimit {
+	inputTokens := countManagedTextTokens(channel.Models, upstreamMessages)
+	if product != nil {
+		inputTokens = product.countTokens(channel.Models, upstreamMessages)
+	}
+	if (product != nil || policyAware || hiddenPrompt != "") && inputTokens > managedChatTextLimit {
 		clientFailure(c, 400, "context_too_large")
 		return
 	}
@@ -628,12 +661,28 @@ func (h *Host) prepareChat(c *gin.Context) {
 		clientFailure(c, 503, "model_not_ready")
 		return
 	}
-	reservation, err := h.trials.ReserveWithLimits(uid, in.RequestID, digest, time.Now(), lingtu.TrialLimits{PerAccountConcurrent: policy.PerAccountConcurrent, RequestsPerMinute: policy.RequestsPerMinute, GlobalConcurrent: policy.GlobalConcurrent, DailyCalls: policy.DailyCalls})
+	limits := lingtu.TrialLimits{PerAccountConcurrent: policy.PerAccountConcurrent, RequestsPerMinute: policy.RequestsPerMinute, GlobalConcurrent: policy.GlobalConcurrent, DailyCalls: policy.DailyCalls}
+	var reservation lingtu.Reservation
+	if product != nil {
+		admission := productHash([]any{selected, channel.Id, channelHash(channel), contextPolicy.Revision, policy})
+		reservation, err = product.reserve(uid, identityOf(c).SID, admission, limits)
+	} else {
+		reservation, err = h.trials.ReserveWithLimits(uid, in.RequestID, digest, time.Now(), limits)
+	}
 	if err != nil {
+		if product != nil && product.request.Stage == "finish" && !errors.Is(err, lingtu.ErrAccountConcurrency) && !errors.Is(err, lingtu.ErrGlobalConcurrency) && !errors.Is(err, lingtu.ErrTrialRateLimit) && !errors.Is(err, lingtu.ErrDailyCallLimit) && !errors.Is(err, lingtu.ErrRequestConflict) {
+			// A concurrent stage may already have acquired its slot. Its result is never replayed as a new call.
+			clientFailure(c, 409, "request_pending")
+			return
+		}
 		trialFailure(c, err)
 		return
 	}
 	if !reservation.Created {
+		if product != nil {
+			clientFailure(c, 409, "request_pending")
+			return
+		}
 		if !h.serveExisting(c, in, digest, jwt) {
 			clientFailure(c, 503, "temporarily_unavailable")
 		}
@@ -659,8 +708,15 @@ func (h *Host) prepareChat(c *gin.Context) {
 	if binding.CostRateModel == channel.Models {
 		usage.CostInputCNY, usage.CostOutputCNY, usage.CostCacheReadCNY = binding.InputCNY, binding.OutputCNY, binding.CacheReadCNY
 	}
+	if product != nil {
+		usage.ParentRequestID = product.request.ID
+	}
 	if err = model.DB.Create(&usage).Error; err != nil {
-		_ = h.trials.Settle(uid, in.RequestID, "failed")
+		if product != nil {
+			_ = closeProductReply(model.DB, product.row, product.row.State, "failed")
+		} else {
+			_ = h.trials.Settle(uid, in.RequestID, "failed")
+		}
 		clientFailure(c, 503, "temporarily_unavailable")
 		return
 	}
@@ -680,7 +736,11 @@ func (h *Host) prepareChat(c *gin.Context) {
 	if auxiliary {
 		maxTokens = min(maxTokens, c.GetInt("lingtu_summary_budget"))
 	}
-	requestBody, _ := json.Marshal(gin.H{"model": channel.Models, "messages": upstreamMessages, "stream": false, "max_tokens": maxTokens})
+	wire := gin.H{"model": channel.Models, "messages": upstreamMessages, "stream": false, "max_tokens": maxTokens}
+	if product != nil {
+		product.upstream(wire, upstreamMessages)
+	}
+	requestBody, _ := json.Marshal(wire)
 	c.Request.Body = io.NopCloser(bytes.NewReader(requestBody))
 	c.Request.ContentLength = int64(len(requestBody))
 	c.Set("lingtu_internal", true)
@@ -714,6 +774,7 @@ func (h *Host) prepareChat(c *gin.Context) {
 		}
 		usage.InputTokens, usage.OutputTokens, usage.UsageKnown = providerUsage.Input, providerUsage.Output, providerUsage.Known
 		var plain []byte
+		var hasTools bool
 		if panicValue == nil && started && upstreamStatus >= 200 && upstreamStatus < 300 && capture.Status() == 200 && !capture.tooLarge {
 			outcome, diagnostic = "failed", "invalid_model_reply"
 			secrets := append(channel.GetKeys(), c.GetString("lingtu_internal_key"))
@@ -722,8 +783,12 @@ func (h *Host) prepareChat(c *gin.Context) {
 				// remains guidance, never a place to store credentials or secrets.
 				secrets = append(secrets, managedPromptEchoChecks(hiddenPrompt)...)
 			}
-			plain, _, _, _ = sanitizeManagedResponse(capture.body.Bytes(), selected, providerUsage, secrets...)
-			if len(plain) > 0 && !auxiliary && purpose == "reply" {
+			if product != nil {
+				plain, hasTools = product.sanitize(capture.body.Bytes(), selected, providerUsage, secrets)
+			} else {
+				plain, _, _, _ = sanitizeManagedResponse(capture.body.Bytes(), selected, providerUsage, secrets...)
+			}
+			if len(plain) > 0 && product == nil && !auxiliary && purpose == "reply" {
 				var response struct {
 					Choices []struct {
 						Message struct {
@@ -745,7 +810,12 @@ func (h *Host) prepareChat(c *gin.Context) {
 		usage.CostKnown = usage.CostStatus == "estimated"
 		usage.Diagnostic = diagnostic
 		err := model.DB.Transaction(func(tx *gorm.DB) error {
-			if outcome == "success" {
+			if outcome == "success" && product != nil {
+				if e := writeProductResult(tx, product, plain); e != nil {
+					return e
+				}
+			}
+			if outcome == "success" && product == nil {
 				vault, e := lingtu.RuntimeVault()
 				if e != nil {
 					return e
@@ -761,13 +831,20 @@ func (h *Host) prepareChat(c *gin.Context) {
 			if e := tx.Clauses(clause.OnConflict{UpdateAll: true}).Create(&usage).Error; e != nil {
 				return e
 			}
+			if product != nil {
+				return product.settle(tx, outcome, hasTools)
+			}
 			if auxiliary {
 				return lingtu.NewTrialStore(tx).SettleAuxiliary(uid, in.RequestID, outcome)
 			}
 			return lingtu.NewTrialStore(tx).Settle(uid, in.RequestID, outcome)
 		})
 		if err != nil {
-			_ = h.trials.Settle(uid, in.RequestID, "uncertain")
+			if product != nil {
+				_ = closeProductReply(model.DB, product.row, product.row.State, "uncertain")
+			} else {
+				_ = h.trials.Settle(uid, in.RequestID, "uncertain")
+			}
 			clientFailure(c, 503, "request_uncertain")
 			return
 		}
@@ -797,6 +874,7 @@ func sanitizeResponse(raw []byte, selected string, secrets ...string) ([]byte, i
 	clean, input, output, _ := sanitizeManagedResponse(raw, selected, nil, secrets...)
 	return clean, input, output
 }
+
 // Directly copied prompt text can appear as only a paragraph or sentence in a
 // model response. Overlapping 24-rune checks catch substantial verbatim excerpts
 // without turning every common short instruction word into a rejection rule.

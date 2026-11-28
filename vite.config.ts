@@ -13,6 +13,7 @@ export default defineConfig({
   define: { __APP_VERSION__: JSON.stringify(version) },
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   server: { host: '127.0.0.1', port: 5173, strictPort: true },
+  optimizeDeps: { entries: ['index.html'] },
   build: { outDir: 'dist', assetsDir: 'assets' },
   test: { environment: 'jsdom', include: ['tests/**/*.test.ts'], restoreMocks: true },
 })

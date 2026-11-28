@@ -54,7 +54,7 @@ export const navGroups: { label: string; items: NavItem[] }[] = [
     items: [item('shops', ['auto', 'image'])],
   },
   {
-    label: '教AI回答',
+    label: '知识与问答',
     items: [
       item('intent', ['intent-doc', 'intent-chat']),
       item('training'),

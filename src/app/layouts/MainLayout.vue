@@ -2,7 +2,10 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import BrandMark from '@/shared/ui/BrandMark.vue'
-import AppVersion from '@/shared/ui/AppVersion.vue'
+import ContactQrDialog from '@/shared/ui/ContactQrDialog.vue'
+import SidebarFooter from '@/app/components/SidebarFooter.vue'
+import TopComputeCapsule from '@/app/components/TopComputeCapsule.vue'
+import { useSidebarBalance } from '@/app/sidebar-footer'
 import IconHomeFilled from '@/shared/icons/IconHomeFilled.vue'
 import IconShop from '@/shared/icons/IconShop.vue'
 import IconMonitor from '@/shared/icons/IconMonitor.vue'
@@ -26,7 +29,11 @@ const router = useRouter(),
   desktop = getDesktop(),
   runtime = useRuntimeStore(),
   setup = useShopSetupStore(),
-  task = useTask()
+  task = useTask(),
+  sidebarBalance = useSidebarBalance()
+const pendingReplyCount = computed(
+  () => runtime.snapshot.review.replies.filter((reply) => reply.status === 'pending').length,
+)
 const zoomPercent = ref(100)
 watch(
   () => runtime.platformStoreId,
@@ -67,7 +74,8 @@ const sidebarCollapsed = ref(false),
   shopStatus = ref('offline'),
   addShopVisible = ref(false),
   quickReplyVisible = ref(false),
-  loginVisible = ref(false)
+  loginVisible = ref(false),
+  contactVisible = ref(false)
 const shops = computed(() =>
   runtime.snapshot.stores.filter(
     (shop) =>
@@ -83,6 +91,7 @@ watch(
     addShopVisible,
     quickReplyVisible,
     loginVisible,
+    contactVisible,
     () => setup.visible,
   ],
   () => {
@@ -93,6 +102,7 @@ watch(
       !addShopVisible.value &&
       !quickReplyVisible.value &&
       !loginVisible.value &&
+      !contactVisible.value &&
       !setup.visible
     void runtime.presentStore(runtime.platformStoreId, visible).catch((error) => {
       task.error.value = error instanceof Error ? error.message : String(error)
@@ -132,7 +142,11 @@ async function openShop(shop: LocalStore) {
     runtime.platformStoreId = shop.id
     await runtime.presentStore(
       shop.id,
-      !setup.visible && !addShopVisible.value && !quickReplyVisible.value && !loginVisible.value,
+      !setup.visible &&
+        !addShopVisible.value &&
+        !quickReplyVisible.value &&
+        !loginVisible.value &&
+        !contactVisible.value,
     )
   })
 }
@@ -165,6 +179,9 @@ async function openLogs() {
   await task.run(async () => {
     await runtime.run({ action: 'open-reply-monitor' })
   })
+}
+async function openRecharge() {
+  await router.push('/shop/recharge')
 }
 async function setSendMode(shop: LocalStore, mode: 'review' | 'auto') {
   await task.run(async () => {
@@ -200,17 +217,21 @@ async function navigate(path: string) {
   <div :class="['workbench-shell', { 'sidebar-collapsed': sidebarCollapsed }]">
     <header class="workbench-titlebar" data-window-drag @dblclick="windowAction('toggleMaximize')">
       <div class="top-brand-block"><BrandMark size="md" /></div>
-      <nav class="top-navigation">
-        <button
-          v-for="item in navigation"
-          :key="item.path"
-          :class="{ active: route.path === item.path }"
-          @click="navigate(item.path)"
-        >
-          <el-icon class="nav-icon"><component :is="item.icon" /></el-icon
-          ><span>{{ item.label }}</span>
-        </button>
-      </nav>
+      <div class="top-nav-capsule">
+        <nav class="top-navigation" aria-label="主导航">
+          <button
+            v-for="item in navigation"
+            :key="item.path"
+            :class="{ active: route.path === item.path }"
+            @click="navigate(item.path)"
+          >
+            <el-icon class="nav-icon"><component :is="item.icon" /></el-icon
+            ><span>{{ item.label }}</span>
+          </button>
+        </nav>
+        <span class="top-nav-divider" aria-hidden="true"></span>
+        <TopComputeCapsule @recharge="openRecharge" @login="loginVisible = true" />
+      </div>
       <div class="titlebar-drag-region" aria-hidden="true"></div>
       <div class="top-actions">
         <button class="top-pill" aria-label="回复监控" @click="openLogs">
@@ -320,20 +341,22 @@ async function navigate(path: string) {
         </div>
         <div
           v-show="!sidebarCollapsed"
-          class="store-tabs platform-tabs"
+          class="store-slant-tabs"
           role="tablist"
           aria-label="店铺状态筛选"
         >
           <button
             v-for="status in ['online', 'offline']"
             :key="status"
+            class="store-slant-tab"
             role="tab"
+            type="button"
             :aria-selected="shopStatus === status"
             :class="{ active: shopStatus === status }"
             @click="shopStatus = status"
           >
-            <span class="store-tab-label">{{ status === 'online' ? '在线' : '未登录' }}</span
-            ><span class="store-tab-count">{{
+            <span class="store-slant-label">{{ status === 'online' ? '在线' : '未登录' }}</span>
+            <span class="store-slant-badge">{{
               runtime.snapshot.stores.filter((s) =>
                 status === 'online' ? s.runtime.online : !s.runtime.online,
               ).length
@@ -370,23 +393,28 @@ async function navigate(path: string) {
         >
           {{ sidebarCollapsed ? '›' : '‹' }}
         </button>
-        <footer class="sidebar-footer">
-          <button @click="quickReplyVisible = true">快捷回复</button>
-          <AppVersion />
-        </footer>
+        <SidebarFooter
+          :account="sidebarBalance"
+          :pending-count="pendingReplyCount"
+          :monitor-busy="task.pending.value"
+          @quick-reply="quickReplyVisible = true"
+          @reply-monitor="openLogs"
+          @contact="contactVisible = true"
+          @login="loginVisible = true"
+          @recharge="openRecharge"
+        />
       </aside>
       <main class="workbench-main" :inert="setup.visible"><router-view /></main>
     </div>
     <LoginDialog v-model="loginVisible" />
     <AddShopDialog v-model="addShopVisible" /><QuickReplyDialog v-model="quickReplyVisible" />
+    <ContactQrDialog v-model="contactVisible" />
   </div>
 </template>
 <style scoped>
-.sidebar-footer {
-  flex-wrap: wrap;
-}
-.sidebar-footer :deep(.app-version) {
-  flex-basis: 100%;
+/* 列表独立滚动；低窗口下 footer 自身滚动，不把店铺列表压到不可操作。 */
+.store-list {
+  min-height: 64px;
 }
 .workbench-main {
   flex: 1;
@@ -405,5 +433,115 @@ async function navigate(path: string) {
 }
 .store-sidebar {
   position: relative;
+}
+.store-slant-tabs {
+  display: flex;
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  margin: 8px 8px 6px;
+  padding: 4px;
+  border-radius: 10px;
+  background: #f0f2f5;
+  user-select: none;
+}
+.store-slant-tab {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #666;
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1;
+  transition: color 0.25s ease;
+}
+/* 选中块用按钮内的白色覆盖层实现，由按钮自己的 clip-path 裁出同一条斜边：
+   切换时旧块朝斜缝滑出、新块从斜缝滑入，形成滑动而不是硬切。 */
+.store-slant-tab::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  background: #fff;
+  opacity: 0;
+  transition:
+    opacity 0.2s ease,
+    transform 0.28s cubic-bezier(0.33, 1, 0.68, 1);
+}
+.store-slant-tab:first-child {
+  border-top-left-radius: 7px;
+  border-bottom-left-radius: 7px;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 16px) 100%, 0 100%);
+  padding-right: 10px;
+}
+.store-slant-tab:first-child::before {
+  transform: translateX(18px);
+}
+.store-slant-tab:last-child {
+  margin-left: -12px;
+  border-top-right-radius: 7px;
+  border-bottom-right-radius: 7px;
+  clip-path: polygon(16px 0, 100% 0, 100% 100%, 0 100%);
+  padding-left: 10px;
+}
+.store-slant-tab:last-child::before {
+  transform: translateX(-18px);
+}
+.store-slant-tab:focus-visible {
+  outline: 2px solid #2b5aed;
+  outline-offset: -2px;
+}
+.store-slant-tab.active {
+  color: #2b5aed;
+  font-weight: 600;
+}
+.store-slant-tab.active::before {
+  opacity: 1;
+  transform: translateX(0);
+}
+.store-slant-label {
+  position: relative;
+  z-index: 1;
+  white-space: nowrap;
+}
+.store-slant-badge {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  box-sizing: border-box;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: #e5e6eb;
+  color: #86909c;
+  font-size: 12px;
+  font-weight: 700;
+  transition:
+    background 0.25s ease,
+    color 0.25s ease;
+}
+.store-slant-tab.active .store-slant-badge {
+  background: #e8f0fe;
+  color: #2b5aed;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .store-slant-tab,
+  .store-slant-tab::before,
+  .store-slant-badge {
+    transition: none;
+  }
 }
 </style>

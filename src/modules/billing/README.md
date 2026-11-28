@@ -2,6 +2,8 @@
 
 职责：充值、订单、算力和账户界面聚合。
 
+2026-11-21：工作台/独立配置中心的共用侧栏只读取已有账号可用次数并导航到现有充值页，未托管登录时复用登录弹窗。此 UI 合入不修改本模块套餐、订单、支付或入账逻辑；未知额度不得显示为 0 或演示值。维护约束见 docs/SIDEBAR_UI_MERGE.md。
+
 主页LoginDialog使用公开AccountBillingDetails（BillingDashboard compact模式）展示按需订单/消耗详情；订单只查orders与刷新额度，消耗只刷新额度，不自动读取套餐/创建订单/发起支付。配置中心的orders/usage面板和账户账单菜单已移除，账户、账本与充值兼容能力保留。
 
 公开入口：index.ts。跨模块必须从该入口引用，禁止访问 components 或 demo 的内部路径。

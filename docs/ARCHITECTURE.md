@@ -1,5 +1,45 @@
 # 架构导航
 
+2026-11-29 正式知识库按需工具读取：`product-reply.packageToolResult` 在调用参数已经过本店候选校验后，通过 `productPacks.project` 读取当前审核投影；两个本机商品资料工具共用该分支，返回 `knowledge` 及 `package_商品编号`。查询不改变首轮的可信身份选择，不读未审核任务原文、不回退旧静态资料。工具正文按完整续轮预算计量，按需包租约同时进入轮次取消检查、最终引用白名单及既有 `captureMaterialGuard` 发送前复核。无新IPC、表、依赖或托管服务协议。
+
+2026-11-29 整件商品训练资料入口由 `source-pipeline` 显式选择主进程私有 `localInputBudget=unlimited`，`knowledge-runtime.complete` 仅在本机 Key 模式跳过输入预算计量/本地窗口检查，完整资料直接提交；该字段在模型适配器调用前剥除。无新IPC、依赖或存储字段，其他用途保留原预算及托管策略，审核发布边界不变。
+
+开发索引采用独立本机 AOCI-CODE CLI/stdio MCP，正式 Root/Meta/Code 卷位于仓库根，治理资产在 `.aoci/`；本机绝对路径配置不提交。它只供编码助手导航和维护认知，不进入 Vue/Electron/Go 的运行依赖，不增加业务 IPC、模型接口或数据库连接。接入、范围与验收见 [AOCI_CODE.md](AOCI_CODE.md)。
+
+2026-11-27 auto-fill v2在product-auto-fill构造实际短别名消息及逐题引用角色白名单，指纹同时含真实别名映射；旧计划protocolVersion缺失按1重建原wire/hash，新任务冻结2。product-learning把完整引用校验放到requestParsed内、与结构纠正共享额度；完整结构的残余问题逐题落autoFillIssues并推进后批，技术故障保持原边界。人审按需DTO返回真实合格部分/未解决项及三类计数，常驻jobs只保issueCount；用户显式新尝试复核并继承合格建议，只提交剩余。人工来源、保护及正式包完全不因自动建议改变；没有新SQL表、IPC、依赖或生产模型替换。
+
+2026-11-27 集中人工补充图片对照：product-human-review仅在按需view的sourceRefs投影imageAssetId，核对当前本店绑定、来源revision、路径、资产SHA与原任务image输入；不回写jobs或人工来源。KnowledgeProductQuestions经Package/ManagerView传入的原asset服务内联预览，表单内有界复用读取，SourceImage保留原点击入口并防迟到图片回填。每题左图文、右回答，合并重复来源但保留原文；answerReferences从真实manual来源派生问题/图片/SKU与回答input映射，随product-learning的user上下文提交并纳入原预算、指纹及独立校验。无新IPC、表或依赖。
+
+2026-11-27 自动补齐建议沿受限knowledge/pipeline新增product-review-auto-fill，原product-learning runner增加auto-fill阶段及独立建议子任务，复用提交槽、无截止响应、received落盘、一次JSON约束纠正与未知提交保护。product-auto-fill从当前root平台静态投影、真实图片绑定及原输入构造实际提示和严格建议契约；当前图SKU按来源逐张标注，原像素结果/缓存保持独立。humanReview新增可选autoFillJobId/requestId/suggestions，公开jobs剥离建议正文及问题分批上下文，按需review-read返回建议和真实子进度。父review版本/来源、模型和实际提示指纹在提交及落盘前复核；不创建表、依赖、IPC、人工来源或正式知识版本。
+
+2026-11-27 JSON纠正将稳定operationKey与实际wire消息分离：product-learning的contractCorrections在原jobs.checkpoint保存字段诊断及一次真实提交标记，requestParsed构造固定system约束与不可信user诊断、完整保留base messages；request按operationKey做退避/计次，按实际消息做预算。成功阶段缓存保留base逻辑键及实际wire/output指纹和可重建contractFeedback，读取时重算真实指纹验证；不能将纠正结果伪记成未加约束请求。旧任务无字段用兼容初值，手动旧schema纠正沿原retry-received入口，不改API、SQL表、模型或图片像素缓存。
+
+2026-11-27 集中人工补充：product-learning新collectQuestions路径在既有jobs.checkpoint记录每批候选/质量问题和humanReview，cp.batches继续只代表真通过批。完成全部资料后进入human/paused，按需通过原pipeline四个受控动作接续旧任务、读问题、免费保存回答及显式创建补全子任务；不新增IPC、依赖或SQL表。product-human-review主进程helper派生问题ID/来源/SKU，以真实manual source保存答案并对来源/版本作CAS校验；补全及未来复学只投影答案正文，不把问题/机器诊断JSON当能力事实。人工仍未知由shared/product-scope确定性保留，所有来源证据指向真实source。公开jobs只给安全摘要，问题/回答及候选大正文按当前商品读取；UI复用原商品详情/任务组件/关闭保存保护，关闭不提交模型。正式包发布门和旧知识防绕过规则不变。
+
+2026-11-27 图片未知的程序保留：product-scope的assembleProductImageUnknowns仅在综合响应组装边界按当前真实图片inputs保留未知原文/范围及canonical unclear；normalize继续严格校验已组装结果。保留混合观察的全文和全部输入引用，未知仅作逐字限定且必须另有普通依据，不截句、不删除事实、不清除来源。product-learning v4上下文显式programRetainedUnknowns，更新文字缓存指纹而保留图片缓存；旧精确错误received响应本机重组成功后沿原resume消费，不额外生成，独立检查仍正常计费。checkpoint仅用一个最后已计检查响应标记保证失败恢复计数幂等；计数不回推旧任务。无新IPC、依赖、数据库表或迁移。
+
+2026-11-26 SKU分批与手动纠错：shared/knowledge/product-scope按真实input投影本批显式SKU并给已存在的图片未知原文附适用范围，inputs及证据不改；product-package的结构守卫同时防范围扩大和缺失。product-learning复用retry-received，将有批次的失败融合/校验转为带历史反馈的融合请求，任务checkpoint保留独立手动修正上下文和真实提交计数；旧候选失败缓存不再作为新纠错结果复用。无新IPC、SQL表或依赖，正式审核发布边界保持。
+
+2026-11-26 学习模型策略接线修正：`runtime/knowledge-model-completion.ts` 从当前后端原始快照投影provider/baseUrl/model，再决定已接通协议的请求级禁思考参数。渲染层snapshotSchema有意剥除provider，不能用公开read()快照判断传输协议；不为该策略扩大渲染层配置可见范围。完整createBackend→onKnowledgeModel→回环HTTP回归同时保留旧脱敏快照行为。完成元数据仅额外保存供应商思考token整数及正文/推理字符数，不存推理正文，避免把有计费用量但无正文的返回当成知识成功。
+
+2026-11-26 本机商品学习等待与重试：`product-learning → KnowledgeModelPort.complete(timeoutMs:0) → AiClient → local-runtime` 注入的 `knowledge/wait-response-fetch.ts`。仅显式无截止请求通过私有 `waitForResponse` fetch 选项进入 Node HTTP/HTTPS 传输；不设响应头、响应体或 socket 截止，完整收包后才交给解析器。该选项不进入供应商 HTTP 正文或请求头，普通客服仍用原 fetch 与超时。保留显式取消、连接错误、完整收包检查、16 MiB 解压后响应上限及禁止自动重定向。新本机拼多多估算固定 `unlimitedCalls/autoRetry`，任务记录真实提交与重试；仅已收到的明确格式错误可有限重试，未知结果保持检查点等待人工处理。详情及当前实跑阻断见 [HANDOFF.md](HANDOFF.md)。
+
+2026-11-25 商品综合知识包：现有source-pipeline注册product-learning，image-understanding共用像素缓存和有界学习提交门；product-pack管理两张主库表、metadata指针、不可变审核快照和按需LRU有效投影。shared/knowledge/product-package是预览与请求的唯一渲染器。local-runtime/AiClient可选准备钩子在首请求前固定同一包快照，knowledge-runtime和product-reply阻止旧静态知识回流，保留动态工具与统一发送复核。模型完成器可选安全metadata回调不改变HTTP正文或字符串接口。备份v2包含新实体，旧v1仍可读；范围裁剪、恢复映射和清除同步维护。首期边界与验收见 [PRODUCT_KNOWLEDGE_PACKAGES.md](PRODUCT_KNOWLEDGE_PACKAGES.md)。
+
+2026-11-25 知识三库：`knowledge/storage.ts` 装配主库及材料/历史库，临时来源视图供既有仓储查询，触发器按 `shared/knowledge/source-group` 分类路由。业务索引与审核仍在主库，来源版本进入历史库；三文件采用回滚日志事务。备份生成兼容单文件逻辑快照，恢复统一归档三库再正常初始化。三个资料分组复用受限 export 协议下载各自 JSON。完整约束见 [KNOWLEDGE_STORAGE.md](KNOWLEDGE_STORAGE.md)。
+
+2026-11-25 商品工具结构：`knowledge/product-detail-result.ts` 从当前有效店铺根商品读取平台快照，按 `productDetailResultSchema` 组装实际工具结果；`product-reply` 计量完整返回值并处理商品引用。原审核问答供 `evidence` 使用，整件审核结果及价格依据复用统一仓储校验。托管服务在原阶段协议内接受新结构并兼容旧证据，详见 [PRODUCT_REPLY_TOOLS.md](PRODUCT_REPLY_TOOLS.md)。
+
+2026-11-25 商品详情日志：`product-reply` 凭有效调用的店铺和商品编号，从现有平台来源读取本店根商品，复用知识库五区文字投影，附在续轮 `productMaterials` 内存日志中。`review-console` 校验日志店铺和长度并脱敏，经既有快照在 `RuntimeLogsView` 展示。正式模型请求仍由商品证据协议组装。详见 [PRODUCT_REPLY_TOOLS.md](PRODUCT_REPLY_TOOLS.md)。
+
+2026-11-24 商品文字补齐：`platform-product-observer` 对主详情及本商品属性/模板/地区补充请求做有界观察，`pdd-product-metadata` 从只读详情语义区读取并交叉核对，provider 按五区覆盖状态判完整；collector-materials 将服务配送独立绑定本店商品，learning复用既有绑定作用域。KnowledgeProductRawMetadata 在原始资料中分组展示，Python复用序列化DOM表达式及同一字段映射。无新IPC/依赖；来源、空态和迁移约束见 PDD_COLLECTION.md。
+
+2026-11-24 采集诊断沿 `pdd-learning-provider → pdd-collection-diagnostics → 主进程 onDiagnostic → knowledge/collector → 原任务checkpoint → KnowledgeJobProgress` 展示；复用既有知识库查询，不增IPC/依赖。标题没有href时在唯一商品行点击原生蓝色标题，捕获并拦截本次详情导航，再由店铺独立详情窗口读取。采集日志与AI上下文保存范围分开，见 [PDD_COLLECTION.md](PDD_COLLECTION.md)。
+
+2026-11-22 商品学习：目录来源的已保存缩略图单独进入OCR/视觉学习，目录JSON仍排除。`source-model.learningPolicy → KnowledgeRuntime → managed.contextPolicy` 读取安全策略，估算固定预算与版本，提交前重核并由主进程标记learning用途及文本/图片来源；普通试问/训练保持reply路径。桌面估算按服务端投影的单商品预算校验；新任务可选policy快照及旧任务处理见 [PDD_COLLECTION.md](PDD_COLLECTION.md)。无新IPC或依赖。
+
+侧栏 UI（2026-11-21）：MainLayout 与仍独立的 ShopManageView 共用 app/components/SidebarFooter；app/sidebar-footer 从既有 runtime 快照派生可用额度并提供固定教程入口，弹窗由各自当前布局持有。第二批仅把共用 footer 改白、更新按钮移到版本右侧，保留两处额度与全部入口；紧凑提示跨整行，约 150px 窄栏版本可换行。更新检查沿 shared/ui/UpdateStatus → DesktopApi.checkForUpdates → preload → 受信 app:check-updates → electron/app-update / app-update-page；只读固定官方发布信息，无新增依赖或自动安装。范围与安全边界见 [SIDEBAR_UI_MERGE.md](SIDEBAR_UI_MERGE.md)。
+
 自定义模型目录沿 `LoginDialog → list-custom-models 业务命令 → local-runtime → electron/list-custom-models.ts → 用户提供的 /models` 查询；Bearer Key 仅由主进程临时使用，不记录日志或持久化，组件不直接联网。模型返回只接受 `data[].id` 或 `models[].id`，去重并限制最多 5000 项；用户仍可手动输入模型名。查询失败不更改已保存的模型配置。该能力面向兼容 OpenAI Models API 的服务，不保证所有自定义 API 都提供相同目录端点。
 
 1.0.13 图片识别：`local-runtime → knowledge/image-ocr → windows-ocr → Windows.Media.Ocr`，复用既有图片分块、来源资产和元数据缓存。source-pipeline 在学习估算前识别，learning 将缓存 OCR 作为不可信辅助材料与实际像素一同提交；预览沿原 knowledge/pipeline 增加 recognize-images 动作，无新增 IPC 或外部 MCP 工具。取消、店铺/来源版本和账号租约保护延续至异步完成。
@@ -24,7 +64,7 @@
 
 `set-store-send-mode`、`open-reply-monitor` 使用原有受信、工作区绑定业务命令，无新 IPC 通道。StoreSendModes 在 managed.dataDir 下原子保存模式，快照装配时附加店铺 sendMode。审核与显式自动模式共用 ReviewConsole，自动候选绑定运行期模式版本；旧审核候选不会因后来开启自动而获批。网页适配器在模型前等待有效消息基线，不修改 vendor。发送与取消检查延续至逐字输入和最终点击，详见 RUNTIME_LOGS.md。
 
-E:\~1awucheng\Plastic SCM\AI电商客服软件\client 是当前工作区的独立项目根，完整目录与文件边界见 PROJECT_LAYOUT.md。所有工具从此根执行；.github/workflows/lingtu-ai-desktop.yml 也从仓库根运行 npm，不再设置外层 yunduo-ui 工作目录。客户端实际运行依赖本工程 vendor，独立服务端保存在本工程 server，不引用兄弟工作区。
+`F:\Setupgod\yunduo-ui` 是当前工作区的独立项目根，完整目录与文件边界见 PROJECT_LAYOUT.md。所有工具从此根执行；.github/workflows/lingtu-ai-desktop.yml 也从仓库根运行 npm，不再设置外层 yunduo-ui 工作目录。客户端实际运行依赖本工程 vendor，独立服务端保存在本工程 server，不引用兄弟工作区。
 
 ## 启动链路
 
@@ -76,6 +116,10 @@ E:\~1awucheng\Plastic SCM\AI电商客服软件\client 是当前工作区的独�
 
 跨模块只经公开入口导入组件。账户聚合依赖账号与设置属于现有界面组合；后续新增业务逻辑应放回各自模块，避免将 billing 扩展为全局业务中心。
 
+## 接待商品检索
+
+主进程商品工具装配接待和训练入口，使用当前店铺的 SQLite 审核知识及已有统一发送门。托管续轮通过受鉴权接口沿用父请求的额度预留和实际模型通道。协议边界见 [PRODUCT_REPLY_TOOLS.md](PRODUCT_REPLY_TOOLS.md)。
+
 ## 数据与接口
 
 六步店铺助手见SHOP_SETUP_WIZARD.md：shops/setup-rules复用已有模型方案命令，克隆保留原规则后仅绑定本店，不新增持久化格式、IPC或第三方依赖；助手字段以有版本的自有区块存入提示规则，完整校验及关闭条件清理后才保存。新增真实店铺通过setup-store.queueAfterLogin等认证结果，不能以open-store成功代替登录成功。MainLayout只对右侧内容设inert并隐藏原生页，保留左侧店铺栏/顶部导航交互；助手与原生页同为x300/y72内容范围。
@@ -90,7 +134,7 @@ message-diagnostics.ts 将采集消息与引擎 decision、正式请求 submitte
 
 共享 review 契约增加可选 startedAt/completedAt/durationMs，兼容旧记录。正式回复时长由 AiClient.reply 入口和正文完成点的单调时钟差提供，trace 接收时不重新计算发送阶段耗时；摘要回合在 ReviewConsole 中独立计量，计时 Map 随最多 40 条 trace 淘汰及退出清理。正常 reply:throttled 在用户日志入口过滤，不修改引擎节流。
 
-上下文在 AiClient 完整组装 messages 后交给注入的 electron/context-compression.ts：16K 估算触发，原系统及近期消息保护，使用当前模型摘要旧资料，正式请求目标 8K。摘要与正式请求各自 trace，review 契约携带计量与摘要元数据；待发送候选只关联正式回复 trace。全程不新增 IPC 或跨会话摘要缓存。细节见 CONTEXT_COMPRESSION.md。
+上下文在 AiClient 完整组装 messages 后交给注入的 electron/context-compression.ts：16K 估算触发，原系统及近期消息保护，使用当前模型摘要旧资料，正式请求目标 8K。正式回复 trace 从生成入口开始，先记录安全对话摘要；上下文构造完成后更新为脱敏 messages，模型接口实际提交后才标记 submitted，准备阶段失败也保留错误 trace。摘要与正式回复各自 trace，review 契约携带计量与摘要元数据；待发送候选只关联正式回复 trace。全程不新增 IPC 或跨会话摘要缓存。细节见 CONTEXT_COMPRESSION.md。
 
 桌面由 electron/local-runtime.ts 装配固定运行时，默认 local，可按公开来源配置显式选择 managed。managed-controller 复用受限设备会话协议；本机与所有托管账号共用同一本机 `local-runtime` 业务目录和 `yunduo-local` 平台分区，登录只决定托管 AI、团队与计费资格，模式/账号切换需停 AI 并重启。旧 `managed-workspaces` 目录保留但不读取、不自动合并。server/ 独立保留 Go 与原生管理网页，不替换 Vue。business-ipc 继续提供白名单 snapshot/execute/event，契约过滤凭据；见 MANAGED_SERVICE.md。
 
@@ -101,6 +145,10 @@ app/services.ts 兼容原有页面查询及浏览器预览，新增真实业务�
 local 模式资料与服务商密钥留在本机独立目录，模型请求交给用户配置的服务商；managed 模式使用显式配置的账号/额度服务，只加密保存受限会话。业务资料本机与托管共用同一 `local-runtime` 目录，不向托管账号复制、迁移或额外上传本机原始资料；调用所需上下文发往选定托管服务，不额外上传调试快照。完整能力和步骤见 LOCAL_INTEGRATION.md、MANAGED_SERVICE.md。
 
 ## 平台采集、订单与操作审批
+
+京麦是 `client-inject` 平台（id `jingmai`）：`local-runtime → jingmai/index → service/manager/adapter`。主进程监听 `127.0.0.1:19995` 接收 `JmMsg.dll` 推送，按 `(pid, sessionId, msgId)` 合并身份/正文并按店号路由；发送走工作台 CDP 页面桥，登录态从 `JMWorkStation` 的 CEF 库经 DPAPI/AES-GCM 解密后注入。窗口入口 `open-jingmai-client`、`get-jingmai-client-status`、`focus-jingmai-workbench` 继续保留，`jingmaiClientLauncher` 只表示 Windows 窗口能力。收消息、发送、登录桥、店铺识别和商品查询的边界见 [JINGMAI.md](JINGMAI.md)。
+
+千牛本机接线为 `local-runtime → qianniu/index → service/manager/adapter → 用户提供的 SDK → qnpy 服务 → 千牛`；精确客服身份绑定及逐条人工批准见 [QIANNIU.md](QIANNIU.md)。[离线验收](QIANNIU_OFFLINE.md)保留独立回归，不替代实店采集和回显验收。
 
 `local-runtime.ts` 为当前账号装配平台学习、订单和接待服务，`platform-feature-ipc.ts` 只提供固定操作并验证应用主 frame、workspace 和输出契约。`workspace-runtime.ts` 在账号切换后拒绝旧请求和迟到结果。资源清理由 `RuntimeResourceDisposer` 逐项执行，磁盘错误不会跳过凭据、平台及后端关闭，失败项可重试。
 
@@ -131,7 +179,7 @@ electron/dom-text-adapter.ts 负责本工程拼多多文字发送策略，在 ad
 模拟店铺不是独立的假聊天：平台 id `sim-local` 经上游 `createBackend` 的可选 `extraPlatforms` 注入点进入平台白名单（未注入时上游行为不变，补丁见 vendor/PROVENANCE.md），随后完全走既有链路 —— 适配器 → 上游 ingest → 采集监控 → 会话快照 → 回复引擎 → 逐条确认门 → `send-reply` → 适配器 `sendText`。
 
 - electron/sim-hub.ts 是模拟数据的唯一持有者：每店一组顾客（默认三位）与消息线程，写入本机工作区的 `simulator-stores.json`，事件按序号单调递增供采集监控增量拉取；容量有界（事件 600、线程 200）。
-- electron/sim-adapter.ts 实现适配器契约，把 hub 的线程转成上游会话与消息；`sendImage`/`sendVideo` 明确失败，`reviewHistory` 明确回答“模拟店铺没有平台网页，无法做网页复核”，不伪造能力。
+- electron/sim-adapter.ts 实现适配器契约，把 hub 的线程转成上游会话与消息；`sendImage`/`sendVideo` 明确失败，发送确认通过 `conversationHistory` 重新读取本机线程。
 - electron/sim-manager.ts 只对 `sim-local` 覆写门店状态：打开即在线，且刻意不声明 `authenticated`（没有登录就不假装登录）；其他平台全部委派上游 manager。
 - electron/sim-server.ts 是主进程内的回环 HTTP 服务：仅监听 127.0.0.1、仅服务模拟店铺、仅在一次运行内有效；一次性口令只存主进程内存并随用户复制的链接下发，`/api/*` 全部校验，页面响应带 CSP 与 `no-store`/`nosniff`，请求体与字段长度有上限。端口占用时列出占用端口并如实失败。
 - electron/sim-page.ts 返回整份自包含页面（无外部资源、动态文本一律 `textContent`），SSE 仅作为“有变化”信号，失败降级为轮询，口令失效即停止重连。
@@ -146,7 +194,7 @@ electron/dom-text-adapter.ts 负责本工程拼多多文字发送策略，在 ad
 
 - `vendor/xianyu-bridge/bridge.js` 是从用户提供的 kb-port 原样复制的桥接脚本（版本 v59，来源与哈希见同目录 PROVENANCE），只向 goofish 页面注入；不修改 `vendor/lingtu-runtime` 的哈希清单。
 - `electron/xianyu/bridge-client.ts` 提供 Electron 传输层：给页面补 `window.ipc.postMessage` 最小 shim，请求与回包按 id 配对，事件（如商品清单捕获）经有界收件箱交给宿主；页面导航后重新注入，非 goofish 页面拒绝注入。
-- `electron/xianyu/adapter.ts` 实现适配器契约 v2：readiness 登录/验证判断、待回复会话发现、会话切换、历史读取、文字/图片发送与重读核对、当前会话事件采样。闲鱼没有平台 msgId 与绝对时间，消息身份用「时间标签 + 组内序号」合成，按 HH:MM 换算当天时间仅用于排序；不碰 WebSocket，也不自行实现 MTop 签名。
+- `electron/xianyu/adapter.ts` 实现适配器契约 v2：readiness 登录/验证判断、待回复会话发现、会话切换、历史读取、文字/图片发送与重读核对、当前会话事件采样。闲鱼没有平台 msgId 与绝对时间，消息身份用「时间标签 + 组内序号」合成，按 HH:MM 换算当天时间仅用于排序；买家图片保留桥接读取的 imageSrc 作为本轮模型线程的非枚举临时字段，正文/事件/持久化归档仍为 `[图片]`；不碰 WebSocket，也不自行实现 MTop 签名。
 - “待回复”以会话里最后一条是我方消息之后的新买家消息为准；`discard` 按 msgId 记住已处理批次，避免同一批消息重复生成。同名「买家 × 商品」多会话由页面 `activateChat` 按未读/当前项挑选，判不定就报 ambiguous，不猜。
 - 登录态只来自页面 readiness：未登录、验证滑块、连接断开分别返回 `hook_not_ready` 并保留内嵌页面；未检查时为 `null`，不显示为已登录。登录完成后需要重新点开店铺触发一次健康检查。
 - 诚实边界：商品采集/学习、视频发送、未打开会话的全局消息监听尚未接入；`drainEvents` 只采样当前打开的会话，AI 轮询 `popPending` 时会顺带激活待回复会话。

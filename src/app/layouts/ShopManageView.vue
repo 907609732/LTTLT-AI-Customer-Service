@@ -9,7 +9,20 @@ import { useShopSetupStore } from '@/modules/shops'
 import { useRuntimeStore } from '@/shared/state/runtime'
 import { useRoute, useRouter } from 'vue-router'
 import BrandMark from '@/shared/ui/BrandMark.vue'
-import AppVersion from '@/shared/ui/AppVersion.vue'
+import ContactQrDialog from '@/shared/ui/ContactQrDialog.vue'
+import SidebarFooter from '@/app/components/SidebarFooter.vue'
+import TopComputeCapsule from '@/app/components/TopComputeCapsule.vue'
+import { useSidebarBalance } from '@/app/sidebar-footer'
+import { LoginDialog } from '@/modules/settings'
+import { QuickReplyDialog } from '@/modules/workbench'
+import { useTask } from '@/shared/ui/use-task'
+import IconHomeFilled from '@/shared/icons/IconHomeFilled.vue'
+import IconShop from '@/shared/icons/IconShop.vue'
+import IconMonitor from '@/shared/icons/IconMonitor.vue'
+import IconMinus from '@/shared/icons/IconMinus.vue'
+import IconFullScreen from '@/shared/icons/IconFullScreen.vue'
+import IconClose from '@/shared/icons/IconClose.vue'
+import { getDesktop } from '@/shared/platform/desktop'
 import { notifyUnavailable } from '@/shared/ui/feedback'
 import {
   navGroups,
@@ -19,9 +32,68 @@ import {
   type NavItem,
 } from '../navigation'
 const router = useRouter(),
-  route = useRoute()
+  route = useRoute(),
+  desktop = getDesktop()
 const setup = useShopSetupStore()
 const runtime = useRuntimeStore()
+const task = useTask()
+const sidebarBalance = useSidebarBalance()
+const pendingReplyCount = computed(
+  () => runtime.snapshot.review.replies.filter((reply) => reply.status === 'pending').length,
+)
+// 本机配置中心仍是独立路由，弹窗由当前布局持有，不能依赖尚未合入的父工作台。
+const loginVisible = ref(false),
+  contactVisible = ref(false),
+  quickReplyVisible = ref(false)
+async function openMonitor() {
+  await task.run(async () => {
+    await runtime.run({ action: 'open-reply-monitor' })
+  })
+}
+async function openRecharge() {
+  await router.push('/shop/recharge')
+}
+
+const navigation = [
+  { label: '店铺首页', path: '/', icon: IconHomeFilled },
+  { label: '配置中心', path: '/shop/manage', icon: IconShop },
+  { label: 'AI辅助中心', path: '/float/assist', icon: IconMonitor },
+]
+
+async function navigate(path: string) {
+  if (setup.visible) {
+    if (path === '/') setup.dismiss()
+    else setup.pauseForConfiguration()
+  }
+  if (path === '/shop/manage') {
+    return
+  }
+  if (path !== '/float/assist' || !desktop.isElectron) {
+    await router.push(path)
+    return
+  }
+  if (!desktop.openAssist) {
+    notifyUnavailable('辅助中心窗口尚未接入，请更新桌面程序')
+    return
+  }
+  try {
+    await desktop.openAssist()
+  } catch {
+    notifyUnavailable('辅助中心窗口打开失败')
+  }
+}
+
+async function windowAction(action: 'minimize' | 'toggleMaximize' | 'close') {
+  if (!desktop.isElectron) {
+    notifyUnavailable('浏览器预览不支持窗口控制')
+    return
+  }
+  try {
+    await desktop[action]()
+  } catch {
+    notifyUnavailable('窗口操作失败')
+  }
+}
 // 兼容旧收藏和看板入口，接待配置只保留店铺设置向导。
 watch(
   [() => route.query.panel, () => runtime.selectedStoreId],
@@ -53,17 +125,38 @@ function select(key: PanelKey) {
     query: { ...rest, panel: key, ...(key === 'intent-chat' ? { source: 'chats' } : {}) },
   })
 }
-function goHome() {
-  void router.push('/')
-}
 </script>
 
 <template>
   <div class="shop-manage" data-v-105c9fec="">
     <div class="app" data-v-105c9fec="">
-      <header class="topbar" data-window-drag data-v-105c9fec="">
-        <div class="brand-block" data-v-105c9fec="">
-          <BrandMark size="md" data-v-105c9fec="" />
+      <header
+        class="topbar"
+        data-window-drag
+        data-v-105c9fec=""
+        @dblclick="windowAction('toggleMaximize')"
+      >
+        <div class="topbar-left" data-v-105c9fec="">
+          <div class="brand-block" data-v-105c9fec="">
+            <BrandMark size="md" data-v-105c9fec="" />
+          </div>
+          <div class="top-nav-capsule">
+            <nav class="top-navigation" data-v-105c9fec="" aria-label="主导航">
+              <button
+                v-for="item in navigation"
+                :key="item.path"
+                :class="{ active: item.path === '/shop/manage' }"
+                type="button"
+                data-v-105c9fec=""
+                @click="navigate(item.path)"
+              >
+                <el-icon class="nav-icon"><component :is="item.icon" /></el-icon
+                ><span>{{ item.label }}</span>
+              </button>
+            </nav>
+            <span class="top-nav-divider" aria-hidden="true"></span>
+            <TopComputeCapsule @recharge="openRecharge" @login="loginVisible = true" />
+          </div>
         </div>
         <div class="topbar-center" data-v-105c9fec="">
           <div class="topbar-title" role="heading" aria-level="1" data-v-105c9fec="">
@@ -72,7 +165,6 @@ function goHome() {
           </div>
         </div>
         <div class="top-actions" data-v-105c9fec="">
-          <button class="btn-site" type="button" data-nav @click="goHome">返回工作台</button>
           <button
             class="btn-site"
             type="button"
@@ -89,6 +181,19 @@ function goHome() {
               data-v-105c9fec=""
             >
               灵兔AI电商客服 官网
+            </button>
+          </div>
+          <div class="window-controls" data-no-drag>
+            <button aria-label="最小化" title="最小化" @click="windowAction('minimize')">
+              <el-icon><IconMinus /></el-icon></button
+            ><button
+              aria-label="最大化或还原"
+              title="最大化或还原"
+              @click="windowAction('toggleMaximize')"
+            >
+              <el-icon><IconFullScreen /></el-icon></button
+            ><button class="close" aria-label="关闭" title="关闭" @click="windowAction('close')">
+              <el-icon><IconClose /></el-icon>
             </button>
           </div>
         </div>
@@ -164,7 +269,17 @@ function goHome() {
               </template>
             </template>
           </nav>
-          <AppVersion />
+          <SidebarFooter
+            :account="sidebarBalance"
+            :pending-count="pendingReplyCount"
+            :monitor-busy="task.pending.value"
+            :monitor-error="task.error.value"
+            @quick-reply="quickReplyVisible = true"
+            @reply-monitor="openMonitor"
+            @contact="contactVisible = true"
+            @login="loginVisible = true"
+            @recharge="openRecharge"
+          />
         </aside>
 
         <main class="main" data-v-105c9fec="">
@@ -204,5 +319,60 @@ function goHome() {
         </main>
       </div>
     </div>
+    <LoginDialog v-model="loginVisible" />
+    <ContactQrDialog v-model="contactVisible" />
+    <QuickReplyDialog v-model="quickReplyVisible" />
   </div>
 </template>
+
+<style scoped>
+/* 保留独立配置页及旧 data-v 样式，菜单与 footer 各自滚动。 */
+.shop-manage .sider {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  min-height: 0;
+  overflow: hidden;
+}
+.sider__nav {
+  min-height: 0;
+  overflow-y: auto;
+}
+.topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+}
+.topbar-left .top-navigation {
+  margin-left: 0;
+  flex-shrink: 0;
+}
+.window-controls {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  margin-left: 8px;
+  padding-left: 6px;
+  border-left: 1px solid #e8e8eb;
+  -webkit-app-region: no-drag;
+}
+.window-controls button {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  border: 0;
+  color: #64748b;
+  background: transparent;
+  cursor: pointer;
+  font-size: 16px;
+  border-radius: 4px;
+}
+.window-controls button:hover {
+  background: #0f172a0f;
+}
+.window-controls button.close:hover {
+  color: #fff;
+  background: #e81123d9;
+}
+</style>

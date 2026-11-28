@@ -17,6 +17,7 @@ const emit = defineEmits<{
   write: []
   exportJson: []
   exportCsv: []
+  exportImageTrainingJsonl: []
   backup: []
   restore: []
 }>()
@@ -43,6 +44,7 @@ function exportCommand(command: string) {
   if (props.busy || !props.storeId) return
   if (command === 'json') emit('exportJson')
   else if (command === 'csv') emit('exportCsv')
+  else if (command === 'image-training-jsonl') emit('exportImageTrainingJsonl')
 }
 function backupCommand(command: string) {
   if (props.busy || !props.storeId) return
@@ -108,6 +110,9 @@ onBeforeUnmount(closeMenus)
           >
           <ElDropdownItem command="json" :disabled="busy || !storeId">导出JSON</ElDropdownItem>
           <ElDropdownItem command="csv" :disabled="busy || !storeId">导出CSV</ElDropdownItem>
+          <ElDropdownItem command="image-training-jsonl" :disabled="busy || !storeId"
+            >导出图片训练JSONL（仅已审核）</ElDropdownItem
+          >
         </ElDropdownMenu></template
       >
     </ElDropdown>

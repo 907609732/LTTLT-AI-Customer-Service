@@ -184,6 +184,19 @@ function fixture() {
 }
 
 describe('托管上下文策略安全投影', () => {
+  it('保留实服40次上限，拒绝未知更大范围', async () => {
+    vi.useFakeTimers()
+    const f = fixture()
+    f.setConfig({ ...policy, learning: { ...policy.learning, max_calls_per_product: 40 } })
+    const controller = await f.signedIn()
+    expect((await controller.contextPolicy())?.learning.max_calls_per_product).toBe(40)
+    expect(
+      managedContextPolicySchema.safeParse({
+        ...policy,
+        learning: { ...policy.learning, max_calls_per_product: 41 },
+      }).success,
+    ).toBe(false)
+  })
   it('只读取固定配置端点，凭据不进入策略 DTO 或快照', async () => {
     vi.useFakeTimers()
     const f = fixture()

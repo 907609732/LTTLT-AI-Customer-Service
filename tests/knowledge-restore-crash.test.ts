@@ -73,7 +73,14 @@ function disk(directory: string): Record<string, string> {
       }),
   )
 }
-it.each(['knowledge.sqlite', 'knowledge.sqlite-wal', 'knowledge.sqlite-shm', 'installed'])(
+it.each([
+  'knowledge.sqlite',
+  'knowledge.sqlite-wal',
+  'knowledge.sqlite-shm',
+  'knowledge-materials.sqlite',
+  'knowledge-history.sqlite',
+  'installed',
+])(
   'fails closed on fresh owner startup after a real process kill at %s replacement',
   async (phase) => {
     const root = mkdtempSync(join(tmpdir(), 'knowledge-restore-crash-'))

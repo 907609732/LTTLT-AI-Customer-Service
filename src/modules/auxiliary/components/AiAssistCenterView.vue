@@ -86,7 +86,9 @@ const orderLabels = { pending: '待处理', working: '处理中', waiting: '等�
 </script>
 <template>
   <section class="assist-center" aria-label="AI 辅助中心" tabindex="-1" @keydown="keydown">
-    <header class="assist-titlebar" data-window-drag>
+    <!-- 桌面浮窗使用系统标题栏（拖动/最小化/关闭由系统提供，关闭仍经 assist:request-close 走确认）；
+         页面预览没有系统标题栏，才显示自绘的最小化与关闭。 -->
+    <header class="assist-titlebar">
       <span class="assist-brand"><IconMonitor /><b>AI 辅助中心</b></span>
       <div class="assist-window-actions" data-no-drag>
         <button
@@ -114,8 +116,10 @@ const orderLabels = { pending: '待处理', working: '处理中', waiting: '等�
         >
           <IconTop />
         </button>
-        <button aria-label="最小化辅助中心" @click="minimize"><IconMinus /></button>
-        <button aria-label="关闭辅助中心" @click="closeOpen = true"><IconClose /></button>
+        <template v-if="!preferences.isAssistWindow">
+          <button aria-label="最小化辅助中心" @click="minimize"><IconMinus /></button>
+          <button aria-label="关闭辅助中心" @click="closeOpen = true"><IconClose /></button>
+        </template>
       </div>
     </header>
     <div v-if="soundOpen" class="assist-sound-panel">

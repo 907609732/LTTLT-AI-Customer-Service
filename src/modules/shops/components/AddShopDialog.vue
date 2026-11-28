@@ -2,20 +2,17 @@
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { SIM_PLATFORM_ID, SIM_PLATFORM_LABEL } from '@/shared/contracts/simulation'
+import {
+  jingmaiAccountResultSchema,
+  jingmaiClientStatusSchema,
+  type JingmaiClientStatus,
+  type JingmaiShop,
+} from '@/shared/contracts/jingmai'
+import { qianniuAccountsSchema, type QianniuAccount } from '@/shared/contracts/qianniu'
 import { useRuntimeStore } from '@/shared/state/runtime'
 import { useShopSetupStore } from '../setup-store'
 import { useTask } from '@/shared/ui/use-task'
-import pddWeb from '@/assets/figma-add-img00.png'
-import pddClient from '@/assets/figma-add-img01.png'
-import douyinWeb from '@/assets/figma-add-img1.png'
-import douyinClient from '@/assets/figma-add-img5.png'
-import dewu from '@/assets/figma-add-img2.png'
-import qianniu from '@/assets/figma-add-img3.png'
-import qianfan from '@/assets/figma-add-img4.png'
-import kuaishou from '@/assets/figma-add-img6.png'
-import jd from '@/assets/figma-add-img7.png'
-import wechat from '@/assets/figma-add-img30.png'
-import xianyu from '@/assets/figma-add-img31.png'
+import { platformBrand } from '@/shared/ui/platform-brand'
 const props = withDefaults(defineProps<{ modelValue?: boolean }>(), { modelValue: false })
 const emit = defineEmits<{ 'update:modelValue': [visible: boolean] }>()
 const runtime = useRuntimeStore(),
@@ -26,25 +23,54 @@ const name = ref(''),
   platform = ref(''),
   simulation = ref(false),
   createdId = ref('')
+const qianniuAccounts = ref<QianniuAccount[]>([])
+const qianniuServiceId = ref('')
+const qianniuMessage = ref('')
+const jingmaiStatus = ref<JingmaiClientStatus>()
+const jingmaiAccount = ref<JingmaiShop>()
+const jingmaiMessage = ref('')
+const jingmaiWindowLabels: Record<JingmaiClientStatus['client'], string> = {
+  'not-running': '未运行',
+  running: '运行中，窗口未打开',
+  'window-open': '窗口已打开',
+  'multiple-windows': '多个窗口已打开',
+  unverified: '无法验证',
+}
+const brandIcon = (id: string) => platformBrand(id).icon ?? ''
 const catalog = [
-  { id: 'pdd-web', label: '多多店铺', mode: '网页', icon: pddWeb },
-  { id: 'pdd-client', label: '多多店铺', mode: '客户端', icon: pddClient },
-  { id: 'doudian-web', label: '抖店店铺', mode: '网页', icon: douyinWeb },
-  { id: 'doudian-client', label: '抖店店铺', mode: '客户端', icon: douyinClient },
-  { id: 'kuaishou', label: '快手店铺', mode: '网页', icon: kuaishou },
-  { id: 'jd', label: '京麦店铺', mode: '客户端', icon: jd },
-  { id: 'dewu', label: '得物店铺', mode: '客户端', icon: dewu },
-  { id: 'qianniu', label: '千牛店铺', mode: '客户端', icon: qianniu },
-  { id: 'qianfan', label: '千帆店铺', mode: '客户端', icon: qianfan },
-  { id: 'wechat', label: '微信店铺', mode: '网页', icon: wechat },
-  { id: 'xianyu', label: '闲鱼店铺', mode: '网页', icon: xianyu },
+  { id: 'pdd-web', label: '多多店铺', mode: '网页', icon: brandIcon('pdd-web') },
+  { id: 'pdd-client', label: '多多店铺', mode: '客户端', icon: brandIcon('pdd-client') },
+  { id: 'doudian-web', label: '抖店店铺', mode: '网页', icon: brandIcon('doudian-web') },
+  { id: 'doudian-client', label: '抖店店铺', mode: '客户端', icon: brandIcon('doudian-client') },
+  { id: 'kuaishou', label: '快手店铺', mode: '网页', icon: brandIcon('kuaishou') },
+  { id: 'jd', label: '京麦店铺', mode: '客户端', icon: brandIcon('jd') },
+  { id: 'dewu', label: '得物店铺', mode: '客户端', icon: brandIcon('dewu') },
+  { id: 'qianniu', label: '千牛店铺', mode: '客户端', icon: brandIcon('qianniu') },
+  { id: 'qianfan', label: '千帆店铺', mode: '客户端', icon: brandIcon('qianfan') },
+  { id: 'wechat', label: '微信店铺', mode: '网页', icon: brandIcon('wechat') },
+  { id: 'xianyu', label: '闲鱼店铺', mode: '网页', icon: brandIcon('xianyu') },
 ]
+const canOpenJingmai = computed(
+  () =>
+    runtime.available &&
+    Boolean(runtime.snapshot.workspaceId) &&
+    runtime.snapshot.capabilities.jingmaiClientLauncher === true,
+)
+const isJingmai = computed(() => platform.value === 'jd')
+const platformId = computed(() => (platform.value === 'jd' ? 'jingmai' : platform.value))
+const jingmaiAvailable = computed(() =>
+  runtime.snapshot.capabilities.platforms.some((row) => row.id === 'jingmai'),
+)
+const jingmaiConnected = computed(() => Boolean(jingmaiAccount.value?.venderId))
 const platforms = computed(() =>
   catalog.map((item) => ({
     ...item,
+    launcher: item.id === 'jd' && canOpenJingmai.value && !jingmaiAvailable.value,
     available:
-      ['pdd-web', 'doudian-client', 'xianyu'].includes(item.id) &&
-      runtime.snapshot.capabilities.platforms.some((p) => p.id === item.id),
+      item.id === 'jd'
+        ? jingmaiAvailable.value
+        : ['pdd-web', 'doudian-client', 'xianyu', 'qianniu'].includes(item.id) &&
+          runtime.snapshot.capabilities.platforms.some((p) => p.id === item.id),
   })),
 )
 const simulatorAvailable = computed(() =>
@@ -59,7 +85,13 @@ const canSubmit = computed(
     runtime.available &&
     Boolean(runtime.snapshot.workspaceId) &&
     (!needsStoreName.value || Boolean(name.value.trim())) &&
-    ((isSim.value && simulatorAvailable.value) || Boolean(selected.value?.available)),
+    (platform.value !== 'qianniu' ||
+      qianniuAccounts.value.some(
+        (row) => row.serviceId === qianniuServiceId.value && row.online && row.nativeReady,
+      )) &&
+    (isJingmai.value
+      ? jingmaiAvailable.value
+      : (isSim.value && simulatorAvailable.value) || Boolean(selected.value?.available)),
 )
 const simNote = `${SIM_PLATFORM_LABEL}只在本机运行：没有真实平台登录、没有真实买家，消息只写在本机记录里，适合先演练回复流程。`
 let draftVersion = 0
@@ -70,6 +102,13 @@ function reset() {
   simulation.value = false
   createdId.value = ''
   task.error.value = ''
+  task.message.value = ''
+  qianniuAccounts.value = []
+  qianniuServiceId.value = ''
+  qianniuMessage.value = ''
+  jingmaiStatus.value = undefined
+  jingmaiAccount.value = undefined
+  jingmaiMessage.value = ''
 }
 watch(
   () => props.modelValue,
@@ -82,21 +121,38 @@ function choose(id: string) {
   if (
     task.pending.value ||
     createdId.value ||
-    !platforms.value.some((item) => item.id === id && item.available)
+    !platforms.value.some((item) => item.id === id && (item.available || item.launcher))
   )
     return
   simulation.value = false
   platform.value = id
   task.error.value = ''
+  task.message.value = ''
+  jingmaiStatus.value = undefined
+  jingmaiAccount.value = undefined
+  jingmaiMessage.value = ''
 }
 function toggleSimulation() {
   if (task.pending.value || createdId.value) return
   simulation.value = !simulation.value
   platform.value = simulation.value ? SIM_PLATFORM_ID : ''
   task.error.value = ''
+  task.message.value = ''
 }
 function close() {
   if (!task.pending.value) emit('update:modelValue', false)
+}
+async function connectQianniu() {
+  const workspaceId = runtime.snapshot.workspaceId
+  const version = draftVersion
+  await task.run(async () => {
+    const result = await runtime.run({ action: 'connect-qianniu' })
+    if (workspaceId !== runtime.snapshot.workspaceId || version !== draftVersion) return
+    qianniuAccounts.value = qianniuAccountsSchema.parse(result.data.accounts)
+    qianniuMessage.value = result.message
+    qianniuServiceId.value =
+      qianniuAccounts.value.find((row) => row.online && row.nativeReady)?.serviceId || ''
+  })
 }
 async function save() {
   if (!canSubmit.value || task.pending.value) return
@@ -114,8 +170,12 @@ async function save() {
       const result = await runtime.run({
         action: 'add-store',
         values: {
-          platform: platform.value,
+          platform: platformId.value,
           ...(requiresName ? { storeName: name.value.trim() } : {}),
+          ...(platformId.value === 'qianniu' ? { serviceId: qianniuServiceId.value } : {}),
+          ...(platformId.value === 'jingmai' && jingmaiAccount.value
+            ? { venderId: jingmaiAccount.value.venderId }
+            : {}),
         },
       })
       if (!current()) throw new Error('工作区已切换，请重新选择平台')
@@ -142,11 +202,50 @@ async function save() {
     }
   })
   if (ok && current()) {
+    // 添加已成功：先收起弹窗，再进入登录后的店铺设置，避免弹窗叠在设置页上。
+    emit('update:modelValue', false)
     if (simulated) {
-      emit('update:modelValue', false)
       setup.open(createdId.value)
     } else setup.queueAfterLogin(createdId.value)
   }
+}
+async function connectJingmai() {
+  if (!jingmaiAvailable.value || !isJingmai.value || task.pending.value) return
+  const version = draftVersion
+  await task.run(async () => {
+    jingmaiAccount.value = undefined
+    jingmaiMessage.value = ''
+    const result = await runtime.run({ action: 'connect-jingmai' })
+    if (version !== draftVersion) return
+    const data = jingmaiAccountResultSchema.parse(result.data)
+    jingmaiAccount.value = data.accounts[0]
+    jingmaiMessage.value = result.message || data.detail
+  })
+}
+async function runJingmai(
+  action: 'open-jingmai-client' | 'get-jingmai-client-status' | 'focus-jingmai-workbench',
+) {
+  if (!canOpenJingmai.value || !isJingmai.value) return
+  const version = draftVersion
+  // 窗口检查和切换使用本次系统状态，与店铺注册及登录引导独立。
+  await task.run(async () => {
+    jingmaiStatus.value = undefined
+    try {
+      const result = await runtime.run({ action })
+      if (version !== draftVersion) return
+      if (action !== 'open-jingmai-client') {
+        jingmaiStatus.value = jingmaiClientStatusSchema.parse(result.data)
+      }
+      task.message.value = result.message
+    } catch (error) {
+      if (version === draftVersion) throw error
+    }
+  })
+}
+function submit() {
+  if (!isJingmai.value) return save()
+  if (!jingmaiAvailable.value) return runJingmai('open-jingmai-client')
+  return jingmaiConnected.value ? save() : connectJingmai()
 }
 </script>
 <template>
@@ -165,7 +264,7 @@ async function save() {
       ><strong>添加店铺</strong
       ><span class="add-platform-subtitle">每次选择一个平台</span></template
     >
-    <form class="add-platform-form" @submit.prevent="save">
+    <form class="add-platform-form" @submit.prevent="submit">
       <div class="add-platform-scroll">
         <div class="add-platform-guide">
           <strong>选择平台后，添加店铺即可进入登录。</strong>
@@ -180,7 +279,9 @@ async function save() {
             :data-platform="item.id"
             :class="['add-platform-card', { selected: !simulation && platform === item.id }]"
             :aria-pressed="!simulation && platform === item.id"
-            :disabled="!item.available || task.pending.value || Boolean(createdId)"
+            :disabled="
+              !(item.available || item.launcher) || task.pending.value || Boolean(createdId)
+            "
             @click="choose(item.id)"
           >
             <img :src="item.icon" alt="" /><span class="add-platform-name">{{ item.label }}</span>
@@ -190,9 +291,17 @@ async function save() {
             <span
               :class="[
                 'add-platform-status',
-                { available: item.available, developing: item.id === 'qianniu' },
+                { available: item.available, developing: item.id === 'qianniu' && !item.available },
               ]"
-              >{{ item.available ? '已开通' : item.id === 'qianniu' ? '开发中' : '未开通' }}</span
+              >{{
+                item.launcher
+                  ? '客户端入口'
+                  : item.available
+                    ? '已开通'
+                    : item.id === 'qianniu'
+                      ? '开发中'
+                      : '未开通'
+              }}</span
             >
           </button>
         </div>
@@ -202,6 +311,38 @@ async function save() {
         <p v-else-if="platform === 'xianyu'" class="add-platform-hint">
           将在主窗口内嵌闲鱼网页版（goofish.com/im）；请在该页面扫码登录，打开不代表已登录。
         </p>
+        <p v-else-if="platform === 'jd'" class="add-platform-hint">
+          使用本机京麦客户端：先登录京麦并打开咚咚接待。连接会读取店铺号、桥接 Web
+          登录态，并把咚咚消息接入本店 AI。若京麦已在运行但未接入，连接会请求 Windows
+          管理员权限并重启京麦（当前京麦窗口会关闭）；云朵客服占用 19995 时需先退出。
+        </p>
+        <div v-else-if="platform === 'qianniu'" class="runtime-form add-platform-nameform">
+          <p>
+            在千牛登录并打开接待中心后，读取客服账号。默认审核发送，添加后可右键店铺切换自动发送。
+          </p>
+          <el-button
+            :loading="task.pending.value"
+            :disabled="Boolean(createdId)"
+            @click="connectQianniu"
+          >
+            {{ qianniuAccounts.length ? '刷新千牛账号' : '连接千牛客户端' }}
+          </el-button>
+          <p v-if="qianniuMessage">{{ qianniuMessage }}</p>
+          <label
+            >客服账号<el-select
+              v-model="qianniuServiceId"
+              aria-label="千牛客服账号"
+              :disabled="task.pending.value || Boolean(createdId)"
+            >
+              <el-option
+                v-for="account in qianniuAccounts"
+                :key="account.serviceId"
+                :label="account.serviceId"
+                :value="account.serviceId"
+                :disabled="!account.online || !account.nativeReady"
+              /> </el-select
+          ></label>
+        </div>
         <div v-if="needsStoreName" class="runtime-form add-platform-nameform">
           <label
             >店铺名称<el-input
@@ -242,6 +383,55 @@ async function save() {
         </div>
       </div>
       <div class="add-platform-bottom">
+        <section v-if="isJingmai" class="add-platform-jingmai" aria-label="京麦客户端状态">
+          <dl class="add-platform-jingmai-windows" aria-live="polite">
+            <div>
+              <dt>京麦客户端</dt>
+              <dd>{{ jingmaiStatus ? jingmaiWindowLabels[jingmaiStatus.client] : '待检查' }}</dd>
+            </div>
+            <div>
+              <dt>咚咚接待</dt>
+              <dd>{{ jingmaiStatus ? jingmaiWindowLabels[jingmaiStatus.workbench] : '待检查' }}</dd>
+            </div>
+          </dl>
+          <div class="add-platform-jingmai-actions">
+            <el-button
+              size="small"
+              :disabled="task.pending.value"
+              @click="runJingmai('get-jingmai-client-status')"
+              >刷新状态</el-button
+            >
+            <el-button
+              size="small"
+              :disabled="task.pending.value"
+              @click="runJingmai('focus-jingmai-workbench')"
+              >切到咚咚接待</el-button
+            >
+            <el-button
+              size="small"
+              :loading="task.pending.value"
+              :disabled="!jingmaiAvailable || Boolean(createdId)"
+              @click="connectJingmai"
+              >{{ jingmaiConnected ? '重新连接京麦' : '连接京麦店铺' }}</el-button
+            >
+          </div>
+          <p v-if="jingmaiAccount" class="add-platform-hint" role="status">
+            已连接：{{ jingmaiAccount.shopName }}（店号 {{ jingmaiAccount.venderId }}）<template
+              v-if="jingmaiAccount.waiterPin"
+              >，客服 {{ jingmaiAccount.waiterPin }}</template
+            >
+          </p>
+          <p v-else-if="jingmaiMessage" class="add-platform-hint" role="status">
+            {{ jingmaiMessage }}
+          </p>
+          <p class="add-platform-hint">
+            需要在京麦完成登录并打开咚咚接待；图片/视频发送暂未接入。
+            <a href="https://jm-console.jd.com/" target="_blank" rel="noopener">京麦开放能力</a>
+          </p>
+          <p v-if="task.message.value" class="add-platform-hint" role="status">
+            {{ task.message.value }}
+          </p>
+        </section>
         <el-alert
           v-if="task.error.value"
           :title="task.error.value"
@@ -256,15 +446,27 @@ async function save() {
                 ? `${selected.label} · ${selected.mode}`
                 : '请选择一个平台'
           }}</span
-          ><span class="add-platform-count">启动数 1</span
+          ><span v-if="!isJingmai" class="add-platform-count">启动数 1</span
           ><el-button aria-label="取消添加店铺" :disabled="task.pending.value" @click="close"
             >取消</el-button
           ><el-button
             type="primary"
             native-type="submit"
             :loading="task.pending.value"
-            :disabled="!canSubmit"
-            >{{ createdId && !isSim ? '重试打开' : '添加店铺' }}</el-button
+            :disabled="!(isJingmai ? jingmaiAvailable || canOpenJingmai : canSubmit)"
+            >{{
+              isJingmai
+                ? !jingmaiAvailable
+                  ? '打开京麦客户端'
+                  : !jingmaiConnected
+                    ? '连接京麦店铺'
+                    : createdId
+                      ? '重试打开'
+                      : '添加店铺'
+                : createdId && !isSim
+                  ? '重试打开'
+                  : '添加店铺'
+            }}</el-button
           >
         </div>
       </div>

@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
+import { clearProductPackages } from './product-pack'
 import type { KnowledgeClearScope } from '../../src/shared/contracts/knowledge-client'
 import type {
   KnowledgeEntry,
@@ -15,6 +16,7 @@ const rows = <T>(db: DatabaseSync, table: string): T[] =>
 
 /** Only called on a main-owned backup copy. Histories remain immutable for store-scoped removal. */
 export function clearKnowledgeCopy(db: DatabaseSync, scope: KnowledgeClearScope, now: number) {
+  clearProductPackages(db, scope.kind === 'store' ? scope.storeId : undefined)
   const metadata = (key: string, value: string) =>
     db.prepare('INSERT OR REPLACE INTO metadata VALUES(?,?)').run(key, value)
   if (scope.kind === 'account') {
@@ -34,7 +36,7 @@ export function clearKnowledgeCopy(db: DatabaseSync, scope: KnowledgeClearScope,
     ])
       db.exec(`DELETE FROM ${table}`)
     db.exec(
-      "DELETE FROM metadata WHERE key NOT IN ('revision','settings','migration-v1','lastBackupDirectory')",
+      "DELETE FROM metadata WHERE key NOT IN ('revision','settings','migration-v1','lastBackupDirectory','source-storage-v1','product-pack-storage-v1')",
     )
   } else {
     const bindings = rows<ProductBinding>(db, 'bindings')

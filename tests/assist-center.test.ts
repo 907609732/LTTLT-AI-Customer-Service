@@ -32,6 +32,13 @@ vi.mock('../src/modules/auxiliary/services/assist-sound', () => ({ playAssistSou
 afterEach(() => {
   document.body.innerHTML = ''
 })
+/** 原生浮窗由系统标题栏的关闭按钮触发 assist:request-close；页面不再自绘关闭按钮。 */
+async function systemClose() {
+  const listener = mockDesktop.onAssistCloseRequest.mock.calls.at(-1)?.[0]
+  if (!listener) throw new Error('未注册系统关闭监听')
+  listener()
+  await flushPromises()
+}
 async function fixture(
   options: {
     native?: boolean
@@ -206,7 +213,9 @@ it('输入法与Shift Enter不发送，切换工作区清空选择和草稿', as
 
 it('关闭需确认，只关闭辅助浮窗而不调用应用关闭或改变AI', async () => {
   const { wrapper, run } = await fixture({ native: true })
-  await wrapper.find('[aria-label="关闭辅助中心"]').trigger('click')
+  expect(wrapper.find('[aria-label="关闭辅助中心"]').exists()).toBe(false)
+  expect(wrapper.find('[data-window-drag]').exists()).toBe(false)
+  await systemClose()
   expect(mockDesktop.closeAssist).not.toHaveBeenCalled()
   const close = wrapper.findAll('button').find((button) => button.text() === '关闭')!
   await close.trigger('click')
@@ -446,7 +455,7 @@ it('确认关闭保存多个已编辑顾客草稿；保存失败留窗，不发�
     .mockClear()
     .mockResolvedValueOnce({ status: 'ok', message: '', data: {} })
     .mockRejectedValueOnce(new Error('本机保存失败'))
-  await wrapper.find('[aria-label="关闭辅助中心"]').trigger('click')
+  await systemClose()
   await wrapper
     .findAll('button')
     .find((button) => button.text() === '关闭')!

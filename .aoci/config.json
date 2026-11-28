@@ -1,0 +1,271 @@
+{
+  "version": 2,
+  "locale": "zh-CN",
+  "index_path": "aoci.txt",
+  "exclude_dirs": [
+    "node_modules",
+    ".next",
+    ".output",
+    "__pycache__",
+    ".venv",
+    "venv",
+    ".pytest_cache",
+    ".mypy_cache",
+    ".ruff_cache",
+    ".tox",
+    ".nox",
+    "htmlcov"
+  ],
+  "exclude_root_dirs": [
+    "backup",
+    "backups",
+    "build",
+    "cache",
+    "coverage",
+    "dist",
+    "target",
+    "tmp",
+    "uploads",
+    "artifacts",
+    "logs",
+    "run"
+  ],
+  "exclude_files": [
+    "*.backup.*",
+    "*.bak",
+    ".coverage"
+  ],
+  "exclude_exts": [],
+  "sensitive_name_rules": "v2",
+  "curation_exclude": [],
+  "hook_strict": false,
+  "ledger_enabled": true,
+  "line_ending_tolerance": true,
+  "cognition_refresh_threshold": 30,
+  "overview_delivery": {
+    "chunk_tokens": 7000
+  },
+  "managed_scope": {
+    "version": "managed-scope-policy/v2",
+    "profile": "full",
+    "observe_change_policy": "review_required",
+    "approval_mode": "inherit",
+    "approval_thresholds": {
+      "entry_removal_count": 25,
+      "entry_removal_percent": 25
+    },
+    "rules": [
+      {
+        "rule_id": "local-helper-graceful-close-mjs",
+        "action": "exclude",
+        "pattern": ".graceful-close.mjs",
+        "pattern_kind": "file",
+        "reason": "本机一次性关闭和资料核对脚本；保留文件，不作为长期业务源码索引",
+        "source": "user",
+        "created_by": "codex",
+        "order": 0,
+        "enabled": true
+      },
+      {
+        "rule_id": "local-helper-preserve-after-cjs",
+        "action": "exclude",
+        "pattern": ".preserve-after.cjs",
+        "pattern_kind": "file",
+        "reason": "本机一次性关闭和资料核对脚本；保留文件，不作为长期业务源码索引",
+        "source": "user",
+        "created_by": "codex",
+        "order": 0,
+        "enabled": true
+      },
+      {
+        "rule_id": "local-helper-preserve-check-cjs",
+        "action": "exclude",
+        "pattern": ".preserve-check.cjs",
+        "pattern_kind": "file",
+        "reason": "本机一次性关闭和资料核对脚本；保留文件，不作为长期业务源码索引",
+        "source": "user",
+        "created_by": "codex",
+        "order": 0,
+        "enabled": true
+      },
+      {
+        "rule_id": "project-private-1",
+        "action": "exclude",
+        "pattern": "dist-electron/**",
+        "pattern_kind": "glob",
+        "reason": "项目既有Git忽略和PROJECT_LAYOUT边界：可再生产物、私有运行资料或本机配置，不进入源码语义索引",
+        "source": "user",
+        "created_by": "codex",
+        "order": 0,
+        "enabled": true
+      },
+      {
+        "rule_id": "project-private-2",
+        "action": "exclude",
+        "pattern": "dist-electron.previous/**",
+        "pattern_kind": "glob",
+        "reason": "项目既有Git忽略和PROJECT_LAYOUT边界：可再生产物、私有运行资料或本机配置，不进入源码语义索引",
+        "source": "user",
+        "created_by": "codex",
+        "order": 0,
+        "enabled": true
+      },
+      {
+        "rule_id": "project-private-3",
+        "action": "exclude",
+        "pattern": "release/**",
+        "pattern_kind": "glob",
+        "reason": "项目既有Git忽略和PROJECT_LAYOUT边界：可再生产物、私有运行资料或本机配置，不进入源码语义索引",
+        "source": "user",
+        "created_by": "codex",
+        "order": 0,
+        "enabled": true
+      },
+      {
+        "rule_id": "project-private-4",
+        "action": "exclude",
+        "pattern": "server/.upstream/**",
+        "pattern_kind": "glob",
+        "reason": "项目既有Git忽略和PROJECT_LAYOUT边界：可再生产物、私有运行资料或本机配置，不进入源码语义索引",
+        "source": "user",
+        "created_by": "codex",
+        "order": 0,
+        "enabled": true
+      },
+      {
+        "rule_id": "project-private-5",
+        "action": "exclude",
+        "pattern": "server/artifacts/**",
+        "pattern_kind": "glob",
+        "reason": "项目既有Git忽略和PROJECT_LAYOUT边界：可再生产物、私有运行资料或本机配置，不进入源码语义索引",
+        "source": "user",
+        "created_by": "codex",
+        "order": 0,
+        "enabled": true
+      },
+      {
+        "rule_id": "project-private-6",
+        "action": "exclude",
+        "pattern": "server/runtime/**",
+        "pattern_kind": "glob",
+        "reason": "项目既有Git忽略和PROJECT_LAYOUT边界：可再生产物、私有运行资料或本机配置，不进入源码语义索引",
+        "source": "user",
+        "created_by": "codex",
+        "order": 0,
+        "enabled": true
+      },
+      {
+        "rule_id": "project-private-7",
+        "action": "exclude",
+        "pattern": "server/bin/**",
+        "pattern_kind": "glob",
+        "reason": "项目既有Git忽略和PROJECT_LAYOUT边界：可再生产物、私有运行资料或本机配置，不进入源码语义索引",
+        "source": "user",
+        "created_by": "codex",
+        "order": 0,
+        "enabled": true
+      },
+      {
+        "rule_id": "project-private-8",
+        "action": "exclude",
+        "pattern": ".superpowers/**",
+        "pattern_kind": "glob",
+        "reason": "项目既有Git忽略和PROJECT_LAYOUT边界：可再生产物、私有运行资料或本机配置，不进入源码语义索引",
+        "source": "user",
+        "created_by": "codex",
+        "order": 0,
+        "enabled": true
+      },
+      {
+        "rule_id": "project-private-9",
+        "action": "exclude",
+        "pattern": ".codex/**",
+        "pattern_kind": "glob",
+        "reason": "项目既有Git忽略和PROJECT_LAYOUT边界：可再生产物、私有运行资料或本机配置，不进入源码语义索引",
+        "source": "user",
+        "created_by": "codex",
+        "order": 0,
+        "enabled": true
+      }
+    ]
+  },
+  "cognition_budget": {
+    "version": "cognition-budget-policy/v1",
+    "mode": "enforce",
+    "whole_index": {
+      "target_tokens": 200000,
+      "warning_tokens": 300000,
+      "max_tokens": 400000
+    },
+    "r": [
+      {
+        "min_c": 1,
+        "max_c": 4,
+        "target_tokens": 25,
+        "max_tokens": 50
+      },
+      {
+        "min_c": 5,
+        "max_c": 7,
+        "target_tokens": 45,
+        "max_tokens": 90
+      },
+      {
+        "min_c": 8,
+        "max_c": 8,
+        "target_tokens": 70,
+        "max_tokens": 140
+      },
+      {
+        "min_c": 9,
+        "max_c": 9,
+        "target_tokens": 90,
+        "max_tokens": 180
+      }
+    ],
+    "s": [
+      {
+        "min_c": 1,
+        "max_c": 4,
+        "target_tokens": 20,
+        "max_tokens": 40
+      },
+      {
+        "min_c": 5,
+        "max_c": 7,
+        "target_tokens": 40,
+        "max_tokens": 80
+      },
+      {
+        "min_c": 8,
+        "max_c": 8,
+        "target_tokens": 70,
+        "max_tokens": 140
+      },
+      {
+        "min_c": 9,
+        "max_c": 9,
+        "target_tokens": 100,
+        "max_tokens": 200
+      }
+    ]
+  },
+  "installed_agents": [
+    "codex"
+  ],
+  "automation": {
+    "mode": "auto"
+  },
+  "ai": {
+    "enabled": false,
+    "provider": "openai-compatible",
+    "base_url": "",
+    "model": "",
+    "api_key_env": "",
+    "timeout_seconds": 0,
+    "max_concurrency": 0,
+    "max_input_tokens": 0,
+    "token_accounting": "auto",
+    "prompt_snapshot": "redacted"
+  }
+}

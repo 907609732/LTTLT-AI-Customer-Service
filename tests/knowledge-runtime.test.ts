@@ -9,6 +9,8 @@ import { createKnowledgeCompatibilityPorts } from '../electron/knowledge-compati
 import { ReviewConsole } from '../electron/review-console'
 import { knowledgeReassociateSchema } from '../src/shared/contracts/knowledge-client'
 import { emptySnapshot } from '../src/shared/contracts/backend'
+import { managedContextPolicySchema } from '../electron/managed-context-policy'
+import * as knowledgeBudget from '../electron/knowledge/budget'
 
 const disposals: (() => void)[] = []
 afterEach(() => {
@@ -19,7 +21,10 @@ afterEach(() => {
     .forEach((dispose) => dispose())
 })
 function fixture(
-  options: Pick<Parameters<typeof createKnowledgeRuntime>[0], 'chooseRestore' | 'stores'> = {
+  options: Pick<
+    Parameters<typeof createKnowledgeRuntime>[0],
+    'chooseRestore' | 'stores' | 'modelMode' | 'managedContextPolicy'
+  > = {
     stores: () => [{ id: 's', storeName: 'Shop', platform: 'sim-local' }],
   },
 ) {
@@ -46,6 +51,163 @@ function fixture(
   }
 }
 describe('knowledge runtime boundary and exact request evidence', () => {
+  it('本机整件商品训练跳过输入预算计量并完整提交，宿主标记不进入模型请求', async () => {
+    const { runtime } = fixture({
+      stores: () => [{ id: 's', storeName: 'Shop', platform: 'sim-local' }],
+      modelMode: () => 'local',
+    })
+    const count = vi
+      .spyOn(knowledgeBudget, 'estimateKnowledgeTokens')
+      .mockRejectedValue(Error('资料预算计算超时，请缩小资料范围；未调用模型'))
+    const complete = vi.fn(async (_input: Parameters<typeof runtime.complete>[0]) => '完整训练稿')
+    runtime.setModel({
+      complete,
+      vision: () => ({ supported: false, reason: '', maxImages: 0 }),
+    })
+    const messages = [{ role: 'user' as const, content: '完整商品资料'.repeat(20000) }]
+    try {
+      expect(
+        await runtime.complete({ messages, localInputBudget: 'unlimited', timeoutMs: 0 }),
+      ).toBe('完整训练稿')
+      expect(count).not.toHaveBeenCalled()
+      expect(complete.mock.calls[0]![0].messages).toEqual(messages)
+      expect(complete.mock.calls[0]![0]).not.toHaveProperty('localInputBudget')
+      expect(complete.mock.calls[0]![0].timeoutMs).toBe(0)
+      // 省略该本机训练选择的请求仍执行原预算检查，不能全局取消计量。
+      await expect(runtime.complete({ messages })).rejects.toThrow('资料预算计算超时')
+      expect(count).toHaveBeenCalledTimes(1)
+      expect(complete).toHaveBeenCalledTimes(1)
+    } finally {
+      count.mockRestore()
+    }
+  })
+  it('托管模式不能启用本机训练的无上限输入预算', async () => {
+    const { runtime } = fixture({
+      stores: () => [{ id: 's', storeName: 'Shop', platform: 'sim-local' }],
+      modelMode: () => 'managed',
+    })
+    const complete = vi.fn(async () => '不应调用')
+    runtime.setModel({
+      complete,
+      vision: () => ({ supported: false, reason: '', maxImages: 0 }),
+    })
+    await expect(
+      runtime.complete({
+        messages: [{ role: 'user', content: '合成训练资料' }],
+        localInputBudget: 'unlimited',
+      }),
+    ).rejects.toThrow('输入预算无上限仅支持本机 Key 模式')
+    expect(complete).not.toHaveBeenCalled()
+  })
+  it('本机明确配置的256K按完整模型身份用于试问和学习，超窗及换模型均在付费前阻断', async () => {
+    const { runtime, repository } = fixture({
+      stores: () => [{ id: 's', storeName: 'Shop', platform: 'sim-local' }],
+      modelMode: () => 'local',
+    })
+    let identity = JSON.stringify(['local', 'http://127.0.0.1:12345/v1', 'fixture-model'])
+    repository.saveSettings({
+      verifiedModelWindows: [
+        { modelIdentity: identity, contextWindowTokens: 262144, source: 'user' },
+      ],
+    })
+    const complete = vi.fn(
+      async (_input: Parameters<typeof runtime.complete>[0]) => '完整资料已收到',
+    )
+    runtime.setModel({
+      identity: () => identity,
+      complete,
+      vision: () => ({ supported: true, maxImages: 4, reason: '' }),
+    })
+    const messages = [{ role: 'user' as const, content: ' value'.repeat(20000) }]
+    expect(await runtime.complete({ messages, maxTokens: 4096 })).toBe('完整资料已收到')
+    expect(complete.mock.calls[0][0].messages).toEqual(messages)
+    await expect(
+      runtime.complete({
+        messages: [{ role: 'user', content: ' value'.repeat(260000) }],
+        maxTokens: 4096,
+      }),
+    ).rejects.toThrow('超过模型输入预算')
+    // 同名模型换端点即失去该记录，不能借用别处的256K能力。
+    identity = JSON.stringify(['local', 'http://127.0.0.1:54321/v1', 'fixture-model'])
+    await expect(runtime.complete({ messages })).rejects.toThrow('超过模型输入预算')
+    expect(complete).toHaveBeenCalledTimes(1)
+  })
+  it('托管低层端口不借本机用户声明的256K扩容，维持其既有保守预算', async () => {
+    const { runtime, repository } = fixture({
+      stores: () => [{ id: 's', storeName: 'Shop', platform: 'sim-local' }],
+      modelMode: () => 'managed',
+    })
+    repository.saveSettings({
+      verifiedModelWindows: [
+        { modelIdentity: 'same-looking-model', contextWindowTokens: 262144, source: 'user' },
+      ],
+    })
+    const complete = vi.fn(async () => '不应调用')
+    runtime.setModel({
+      identity: () => 'same-looking-model',
+      complete,
+      vision: () => ({ supported: true, maxImages: 4, reason: '' }),
+    })
+    await expect(
+      runtime.complete({ messages: [{ role: 'user', content: ' value'.repeat(20000) }] }),
+    ).rejects.toThrow('超过模型输入预算')
+    expect(complete).not.toHaveBeenCalled()
+  })
+  it('checks managed learning admission and revision while ordinary trial calls keep their old contract', async () => {
+    let current = managedContextPolicySchema.parse({
+      default_model: 'text',
+      models: [{ id: 'text', name: '文字' }],
+      max_tokens: 512,
+      policy_version: 2,
+      runtime_context: {
+        enabled: false,
+        retrieval_budget: 3000,
+        retrieval_order: ['binding', 'store', 'canonical', 'template'],
+      },
+      learning: {
+        enabled: true,
+        vision_enabled: true,
+        allowed_sources: ['pdd_detail_text', 'pdd_detail_image'],
+        max_calls_per_product: 40,
+        max_output_tokens: 4096,
+        requires_review: true,
+        video_mode: 'disabled',
+        asr_mode: 'disabled',
+      },
+    })
+    let unavailable = false
+    const { runtime } = fixture({
+      stores: () => [{ id: 's', storeName: 'Shop', platform: 'sim-local' }],
+      modelMode: () => 'managed',
+      managedContextPolicy: async () => (unavailable ? null : current),
+    })
+    const complete = vi.fn(async () => '{"candidates":[]}')
+    runtime.setModel({ complete, vision: () => ({ supported: true, maxImages: 4, reason: '' }) })
+    expect(await runtime.learningPolicy()).toMatchObject({ version: 2, maxCallsPerProduct: 40 })
+    const input = {
+      messages: [{ role: 'user' as const, content: '学习资料' }],
+      purpose: 'learning' as const,
+      policyVersion: 2,
+      learningSource: 'pdd_detail_text' as const,
+    }
+    await runtime.complete(input)
+    expect(complete).toHaveBeenCalledWith(
+      expect.objectContaining({
+        purpose: 'learning',
+        policyVersion: 2,
+        learningSource: 'pdd_detail_text',
+      }),
+    )
+    current = { ...current, policy_version: 3 }
+    await expect(runtime.complete(input)).rejects.toThrow('策略已变化')
+    current = { ...current, learning: { ...current.learning, enabled: false } }
+    await expect(runtime.learningPolicy()).rejects.toThrow('尚未开放')
+    await runtime.complete({ messages: input.messages })
+    expect(complete).toHaveBeenCalledTimes(2)
+    unavailable = true
+    await expect(runtime.learningPolicy()).rejects.toThrow('策略尚未读取')
+    expect(complete).toHaveBeenCalledTimes(2)
+  })
   it('checks miss ownership by ID beyond the first page and rejects removed shops', async () => {
     const { runtime, repository } = fixture()
     const foreign = repository.recordMiss({

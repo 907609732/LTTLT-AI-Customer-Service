@@ -20,7 +20,13 @@ export const managedSessionSchema = z.object({
       userId: z.union([z.number().int().positive(), z.string().min(1).max(512)]),
       displayName: z.string().max(512),
       capabilities: z
-        .object({ vision: z.boolean(), model: z.string().max(128), maxImages: z.number() })
+        .object({
+          vision: z.boolean(),
+          model: z.string().max(128),
+          maxImages: z.number(),
+          productTools: z.boolean().optional(),
+          productStock: z.boolean().optional(),
+        })
         .optional(),
       trial: z.object({
         limit: z.number().int().nonnegative(),

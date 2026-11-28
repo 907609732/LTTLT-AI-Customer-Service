@@ -29,6 +29,156 @@ function fixture(): CompressionInput {
   }
 }
 describe('16K → 8K 上下文压缩', () => {
+  it('大知识包和短历史在已核验容量内时无需额外摘要调用', async () => {
+    const complete = vi.fn(async () => '不应调用')
+    const output = await createContextCompressor(() => undefined)({
+      messages: [
+        { role: 'system', content: '规则' },
+        { role: 'user', content: '怎么用？' },
+      ],
+      thread: [{ from: 'buyer', content: '怎么用？' }],
+      complete,
+      productContext: {
+        packages: [],
+        resolvedProductIds: [],
+        outputTokens: 512,
+        verifiedWindowTokens: 65536,
+      },
+      protectedMessages: [{ role: 'user', content: ' value'.repeat(18000) }],
+    })
+    expect(output.compression.beforeTokens).toBeGreaterThan(16384)
+    expect(output.compression.triggered).toBe(false)
+    expect(complete).not.toHaveBeenCalled()
+  })
+  it('已核验窗口的新包路径保护大包，8K只约束历史，不把包送入摘要', async () => {
+    const thread = [
+      { from: 'buyer', content: ' history'.repeat(20000), ts: 1 },
+      ...Array.from({ length: 4 }, (_, index) => ({
+        from: index % 2 ? 'buyer' : 'seller',
+        content: '最近原文',
+        ts: index + 2,
+      })),
+    ]
+    const packet = '正式包不可摘要标识' + ' value'.repeat(20000)
+    const complete = vi.fn(async () => '旧会话订单尚未处理。')
+    const output = await createContextCompressor(() => undefined)({
+      messages: [
+        { role: 'system', content: '规则' },
+        { role: 'user', content: thread.map((row) => row.content).join('\n') },
+      ],
+      thread,
+      complete,
+      productContext: {
+        packages: [],
+        resolvedProductIds: [],
+        outputTokens: 512,
+        verifiedWindowTokens: 32768,
+      },
+      protectedMessages: [{ role: 'user', content: packet }],
+    })
+    expect(output.compression.triggered).toBe(true)
+    expect(output.messages).toContainEqual({ role: 'user', content: packet })
+    expect(output.compression.afterTokens).toBeGreaterThan(8192)
+    expect(output.compression.beforeTokens).toBeGreaterThan(32768)
+    expect(output.compression.afterTokens).toBeLessThan(32768 - 512)
+    expect(JSON.stringify(complete.mock.calls)).not.toContain('正式包不可摘要标识')
+  })
+  it('用户指定256K时完整大包和超过8K的历史可直接使用实际窗口，续轮预留也计入触发', async () => {
+    const complete = vi.fn(async () => '不应制造空摘要')
+    const packet = '完整条件：不含配件。顺序：先连接，再删除。' + ' value'.repeat(20000)
+    const history = ' history'.repeat(9000)
+    const output = await createContextCompressor(() => undefined)({
+      messages: [
+        { role: 'system', content: '原系统规则' },
+        { role: 'user', content: history },
+      ],
+      thread: [{ from: 'buyer', content: history }],
+      protectedMessages: [{ role: 'user', content: packet }],
+      productContext: {
+        packages: [],
+        resolvedProductIds: [],
+        outputTokens: 4096,
+        verifiedWindowTokens: 262144,
+      },
+      continuationTokens: 12000,
+      additionalTokens: 1000,
+      complete,
+    })
+    expect(output.inputLimit).toBe(262144 - 4096 - 256)
+    expect(output.compression.triggerTokens).toBe(output.inputLimit! - 12000)
+    expect(output.compression.beforeTokens).toBeGreaterThan(CONTEXT_TRIGGER)
+    expect(output.compression.triggered).toBe(false)
+    expect(output.messages).toContainEqual({ role: 'user', content: packet })
+    expect(output.messages).toContainEqual({ role: 'user', content: history })
+    expect(complete).not.toHaveBeenCalled()
+  })
+  it('256K总容量包含输出、工具定义和续轮预留，受保护正文超限时零模型请求', async () => {
+    const complete = vi.fn(async () => '不得调用')
+    await expect(
+      createContextCompressor(() => undefined)({
+        messages: [{ role: 'system', content: '原系统规则' }],
+        thread: [],
+        protectedMessages: [{ role: 'user', content: ' value'.repeat(250000) }],
+        productContext: {
+          packages: [],
+          resolvedProductIds: [],
+          outputTokens: 4096,
+          verifiedWindowTokens: 262144,
+        },
+        continuationTokens: 12000,
+        additionalTokens: 1000,
+        complete,
+      }),
+    ).rejects.toMatchObject({ code: 'context_compression_failed' })
+    expect(complete).not.toHaveBeenCalled()
+  })
+  it('保护包超出已核验实际容量时在任何模型调用前拒绝', async () => {
+    const input = fixture(),
+      complete = vi.fn(input.complete)
+    await expect(
+      createContextCompressor(() => undefined)({
+        ...input,
+        complete,
+        productContext: {
+          packages: [],
+          resolvedProductIds: [],
+          outputTokens: 512,
+          verifiedWindowTokens: 8192,
+        },
+        protectedMessages: [{ role: 'user', content: ' value'.repeat(10000) }],
+      }),
+    ).rejects.toMatchObject({ code: 'context_compression_failed' })
+    expect(complete).not.toHaveBeenCalled()
+  })
+  it('摘要原始历史本身超出已核验窗口时不付费提交超限摘要', async () => {
+    const complete = vi.fn(async () => '不得调用')
+    const thread = [
+      { from: 'buyer', content: ' x'.repeat(25000), ts: 1 },
+      ...Array.from({ length: 5 }, (_, index) => ({
+        from: index % 2 ? 'buyer' : 'seller',
+        content: '近期文字',
+        ts: index + 2,
+      })),
+    ]
+    await expect(
+      createContextCompressor(() => undefined)({
+        messages: [
+          { role: 'system', content: '规则' },
+          { role: 'user', content: thread.map((message) => message.content).join('\n') },
+        ],
+        thread,
+        complete,
+        productContext: {
+          packages: [],
+          resolvedProductIds: [],
+          outputTokens: 512,
+          verifiedWindowTokens: 20000,
+        },
+        protectedMessages: [{ role: 'user', content: '完整正式包' }],
+      }),
+    ).rejects.toThrow('摘要容量')
+    expect(complete).not.toHaveBeenCalled()
+  })
   it('阈值以下保持原文且不调用模型，等于 16384 即触发', async () => {
     const compress = createContextCompressor(() => undefined),
       input = fixture()
@@ -154,7 +304,7 @@ describe('16K → 8K 上下文压缩', () => {
       expect(calls).toHaveLength(2)
       expect(calls[0].max_tokens).toBeGreaterThan(512)
       expect(estimateContextTokens(calls[1].messages)).toBeLessThanOrEqual(CONTEXT_TARGET)
-      const final = traces.find((t) => t.type === 'request' && t.purpose !== 'compression')
+      const final = traces.find((t) => t.type === 'prepared')
       expect(final?.messages).toEqual(calls[1].messages)
       expect(final?.compression).toMatchObject({ triggered: true })
     } finally {

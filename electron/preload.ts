@@ -5,6 +5,7 @@ import { createCustomPhrasesPreload } from './custom-phrases-preload'
 
 const api: DesktopApi = {
   isElectron: true,
+  checkForUpdates: (manual) => ipcRenderer.invoke('app:check-updates', manual),
   knowledge: Object.freeze<import('../src/shared/contracts/knowledge-client').KnowledgeBridge>({
     request: (input) => ipcRenderer.invoke('knowledge:request', input),
     open: (input) => ipcRenderer.invoke('knowledge:open', input),

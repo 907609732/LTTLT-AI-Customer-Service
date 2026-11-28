@@ -43,6 +43,7 @@ type trialLimitedRequest struct {
 	Day       string `gorm:"type:varchar(10);not null"`
 	StartedAt int64  `gorm:"not null;index"`
 	Slot      bool   `gorm:"not null;index"`
+	KeepDaily bool   `gorm:"not null;default:false"`
 }
 
 func (trialLimitedRequest) TableName() string { return "lingtu_trial_limited_requests" }
@@ -65,43 +66,10 @@ func (s *TrialStore) ReserveWithLimits(userID int, requestID, digest string, now
 			reservation = r
 			return err
 		}
-		var count int64
-		if err := tx.Model(&trialLimitedRequest{}).Where("user_id = ? AND slot = ?", userID, true).Count(&count).Error; err != nil {
+		if err := reserveTrialSlot(tx, userID, requestID, now, limits); err != nil {
 			return err
-		}
-		if count >= int64(limits.PerAccountConcurrent) {
-			return ErrAccountConcurrency
-		}
-		if err := tx.Model(&trialLimitedRequest{}).Where("slot = ?", true).Count(&count).Error; err != nil {
-			return err
-		}
-		if count >= int64(limits.GlobalConcurrent) {
-			return ErrGlobalConcurrency
-		}
-		// Sliding sixty-second window includes failed upstream starts, excludes retries.
-		if err := tx.Model(&trialLimitedRequest{}).Where("user_id = ? AND started_at > ?", userID, now.Add(-time.Minute).UnixNano()).Count(&count).Error; err != nil {
-			return err
-		}
-		if count >= int64(limits.RequestsPerMinute) {
-			return ErrTrialRateLimit
-		}
-		day := now.UTC().Format("2006-01-02")
-		budget := trialDailyBudget{Day: day}
-		if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&budget).Error; err != nil {
-			return err
-		}
-		result := tx.Model(&trialDailyBudget{}).Where("day = ? AND calls < ?", day, limits.DailyCalls).UpdateColumn("calls", gorm.Expr("calls + 1"))
-		if result.Error != nil {
-			return result.Error
-		}
-		if result.RowsAffected != 1 {
-			return ErrDailyCallLimit
 		}
 		if err := reserveQuota(tx, userID, requestID, digest, now); err != nil {
-			return err
-		}
-
-		if err := tx.Create(&trialLimitedRequest{UserID: userID, RequestID: requestID, Day: day, StartedAt: now.UnixNano(), Slot: true}).Error; err != nil {
 			return err
 		}
 		reservation = Reservation{Created: true, State: "pending"}
@@ -114,6 +82,71 @@ func (s *TrialStore) ReserveWithLimits(userID int, requestID, digest string, now
 		return Reservation{}, err
 	}
 	return reservation, nil
+}
+
+// 每轮上游调用都走持久化准入门；续轮只新增模型调用准入，不重复预留父回复额度。
+func reserveTrialSlot(tx *gorm.DB, userID int, requestID string, now time.Time, limits TrialLimits) error {
+	var count int64
+	if err := tx.Model(&trialLimitedRequest{}).Where("user_id = ? AND slot = ?", userID, true).Count(&count).Error; err != nil {
+		return err
+	}
+	if count >= int64(limits.PerAccountConcurrent) {
+		return ErrAccountConcurrency
+	}
+	if err := tx.Model(&trialLimitedRequest{}).Where("slot = ?", true).Count(&count).Error; err != nil {
+		return err
+	}
+	if count >= int64(limits.GlobalConcurrent) {
+		return ErrGlobalConcurrency
+	}
+	// Sliding sixty-second window includes failed upstream starts, excludes retries.
+	if err := tx.Model(&trialLimitedRequest{}).Where("user_id = ? AND started_at > ?", userID, now.Add(-time.Minute).UnixNano()).Count(&count).Error; err != nil {
+		return err
+	}
+	if count >= int64(limits.RequestsPerMinute) {
+		return ErrTrialRateLimit
+	}
+	day := now.UTC().Format("2006-01-02")
+	budget := trialDailyBudget{Day: day}
+	if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&budget).Error; err != nil {
+		return err
+	}
+	result := tx.Model(&trialDailyBudget{}).Where("day = ? AND calls < ?", day, limits.DailyCalls).UpdateColumn("calls", gorm.Expr("calls + 1"))
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return ErrDailyCallLimit
+	}
+	return tx.Create(&trialLimitedRequest{UserID: userID, RequestID: requestID, Day: day, StartedAt: now.UnixNano(), Slot: true}).Error
+}
+
+func (s *TrialStore) ReserveProductRound(uid int, id string, now time.Time, limits TrialLimits) error {
+	return s.transaction(func(tx *gorm.DB) error {
+		if err := lockTrialLimits(tx); err != nil {
+			return err
+		}
+		return reserveTrialSlot(tx, uid, id, now, limits)
+	})
+}
+
+// A valid tool response costs provider budget even if the parent reply later fails.
+func (s *TrialStore) KeepProductToolRound(uid int, id string) error {
+	return s.transaction(func(tx *gorm.DB) error {
+		if err := lockTrialLimits(tx); err != nil {
+			return err
+		}
+		return tx.Model(&trialLimitedRequest{}).Where("user_id = ? AND request_id = ?", uid, id).Updates(map[string]any{"slot": false, "keep_daily": true}).Error
+	})
+}
+
+func (s *TrialStore) SettleProductRound(uid int, id, outcome string) error {
+	return s.transaction(func(tx *gorm.DB) error {
+		if err := lockTrialLimits(tx); err != nil {
+			return err
+		}
+		return settleTrialLimits(tx, uid, id, outcome)
+	})
 }
 
 // Called only after a successful state transition, inside the same transaction.
@@ -131,7 +164,7 @@ func settleTrialLimits(tx *gorm.DB, userID int, requestID, outcome string) error
 			return err
 		}
 	}
-	if outcome == "failed" {
+	if outcome == "failed" && !limited.KeepDaily {
 		result := tx.Model(&trialDailyBudget{}).Where("day = ? AND calls > 0", limited.Day).UpdateColumn("calls", gorm.Expr("calls - 1"))
 		if result.Error != nil {
 			return result.Error

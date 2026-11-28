@@ -1,0 +1,108 @@
+{
+  "productId": "994052849469",
+  "title": "小米米家智能门锁NFC卡全球版老人儿童出入便携加密安全手机控制",
+  "html": "<body><header>ID: 994052849469</header><section class=\"goods-detail-item\"><div class=\"item-list\"><div class=\"item-list-label\">商品分类</div><div class=\"item-list-text\">基础建材 &gt; 智能门锁/电子锁 &gt; 智能门锁/电子锁</div></div><div class=\"item-list\"><div class=\"item-list-label\">商品标题</div><div class=\"item-list-text\">小米米家智能门锁NFC卡全球版老人儿童出入便携加密安全手机控制</div></div><div class=\"item-list property\"><label class=\"item-list-label\">商品属性</label><div class=\"item-list-text property-block\"><div class=\"MTX_matrix_5-194-0\"><div class=\"MTX_matrixRow_5-194-0\" style=\"margin-top: 0px;\"><div class=\"MTX_matrixRowItem_5-194-0 \" style=\"margin-left: 0px;\"><div class=\"property-list\"><div class=\"item-label\">开锁方式</div><div class=\"item-value\">感应锁、IC卡锁、感应卡、指纹锁、密码锁</div></div></div><div class=\"MTX_matrixRowItem_5-194-0 \" style=\"margin-left: 24px;\"></div></div></div></div></div><div class=\"item-list\"><div class=\"item-list-label\">商品描述</div><div class=\"item-list-text\">小米米家智能门锁NFC卡全球版老人儿童出入便携加密安全手机控制</div></div><div class=\"item-list\"><div class=\"item-list-label\">商品类型</div><div class=\"item-list-text\">普通商品</div></div><div class=\"item-list\"><div class=\"item-list-label\">是否二手</div><div class=\"item-list-text\">非二手</div></div><div class=\"item-list\"><div class=\"item-list-label\">是否保密发货</div><div class=\"item-list-text\">否</div></div><div class=\"item-list\"><div class=\"item-list-label\">是否定制</div><div class=\"item-list-text\">非定制</div></div><div class=\"item-list\"><div class=\"item-list-label\">是否预售</div><div class=\"item-list-text\">非预售</div></div><div class=\"item-list\"><div class=\"item-list-label\">承诺发货时间</div><div class=\"item-list-text\">24小时发货及揽收</div></div><div class=\"item-list template\"><div class=\"item-list-label\">运费模板</div><div class=\"item-list-text\"><div class=\"template-name\">新疆西藏收费默认模板</div><div class=\"template-wrap\"><div class=\"temp-list\"><div class=\"temp-list-label\"><span class=\"text\">包邮配送区域</span></div><div class=\"temp-list-text\">北京、安徽、福建、甘肃、广东、广西、贵州、海南、河北、河南、黑龙江、湖北、湖南、吉林、江苏、江西、辽宁、内蒙古、宁夏、青海、山东、山西、陕西、上海、四川、天津、云南、浙江、重庆</div></div><div class=\"temp-list\"><div class=\"temp-list-label\"><span class=\"text\">买家付运费区域</span></div><div class=\"temp-list-text\"><div><div style=\"max-height: 258px; overflow: hidden;\"><div><div class=\"region-wrap\"><div class=\"template_costListContent__1dQ7w\"><div data-testid=\"beast-core-ellipsis\"><div class=\"elli_outerWrapper_5-194-0 elli_lineClamp_5-194-0 beast-core-ellipsis-3\"><style data-testid=\"beast-core-ellipsis-style\">.beast-core-ellipsis-3{-webkit-line-clamp:3;-webkit-box-orient: vertical;}</style>1）西藏</div></div></div><div class=\"cost-text\">付费规则：1件内28.00元，每增加1件，加25.00元</div></div><div class=\"region-wrap\"><div class=\"template_costListContent__1dQ7w\"><div data-testid=\"beast-core-ellipsis\"><div class=\"elli_outerWrapper_5-194-0 elli_lineClamp_5-194-0 beast-core-ellipsis-3\"><style data-testid=\"beast-core-ellipsis-style\">.beast-core-ellipsis-3{-webkit-line-clamp:3;-webkit-box-orient: vertical;}</style>2）新疆</div></div></div><div class=\"cost-text\">付费规则：1件内28.00元，每增加1件，加25.00元</div></div></div></div></div></div></div><div class=\"temp-list\"><div class=\"temp-list-label\"><span class=\"text\">不配送区域</span></div><div class=\"temp-list-text\">香港、澳门、台湾</div></div></div></div></div><div class=\"item-list\"><div class=\"item-list-label\">拼单要求</div><div class=\"item-list-text\"><div>2人拼单 &nbsp;&nbsp;</div></div></div><div class=\"item-list promise\"><div class=\"item-list-label\">承诺</div><div class=\"item-list-text\"><div class=\"promise-list\">7天无理由退货</div></div></div></section><table><tr><td>库存9000 不能进入文字资料</td></tr></table></body>",
+  "expected": {
+    "productId": "994052849469",
+    "title": "小米米家智能门锁NFC卡全球版老人儿童出入便携加密安全手机控制",
+    "description": "小米米家智能门锁NFC卡全球版老人儿童出入便携加密安全手机控制",
+    "categoryPath": [
+      "基础建材",
+      "智能门锁/电子锁",
+      "智能门锁/电子锁"
+    ],
+    "attributes": [
+      {
+        "name": "开锁方式",
+        "value": "感应锁、IC卡锁、感应卡、指纹锁、密码锁"
+      }
+    ],
+    "serviceCommitments": [
+      {
+        "name": "商品类型",
+        "value": "普通商品"
+      },
+      {
+        "name": "是否二手",
+        "value": "非二手"
+      },
+      {
+        "name": "是否保密发货",
+        "value": "否"
+      },
+      {
+        "name": "是否定制",
+        "value": "非定制"
+      },
+      {
+        "name": "是否预售",
+        "value": "非预售"
+      },
+      {
+        "name": "承诺发货时间",
+        "value": "24小时发货及揽收"
+      },
+      {
+        "name": "拼单要求",
+        "value": "2人拼单"
+      },
+      {
+        "name": "承诺",
+        "value": "7天无理由退货"
+      }
+    ],
+    "shipping": {
+      "templateName": "新疆西藏收费默认模板",
+      "freeRegions": [
+        "北京",
+        "安徽",
+        "福建",
+        "甘肃",
+        "广东",
+        "广西",
+        "贵州",
+        "海南",
+        "河北",
+        "河南",
+        "黑龙江",
+        "湖北",
+        "湖南",
+        "吉林",
+        "江苏",
+        "江西",
+        "辽宁",
+        "内蒙古",
+        "宁夏",
+        "青海",
+        "山东",
+        "山西",
+        "陕西",
+        "上海",
+        "四川",
+        "天津",
+        "云南",
+        "浙江",
+        "重庆"
+      ],
+      "paidRules": [
+        {
+          "regions": [
+            "西藏"
+          ],
+          "ruleText": "付费规则：1件内28.00元，每增加1件，加25.00元"
+        },
+        {
+          "regions": [
+            "新疆"
+          ],
+          "ruleText": "付费规则：1件内28.00元，每增加1件，加25.00元"
+        }
+      ],
+      "excludedRegions": [
+        "香港",
+        "澳门",
+        "台湾"
+      ]
+    }
+  }
+}

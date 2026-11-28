@@ -13,8 +13,12 @@ import type {
 } from '../src/shared/contracts/knowledge'
 import KnowledgeCatalogDialog from '../src/modules/knowledge/components/KnowledgeCatalogDialog.vue'
 import KnowledgeProductCards from '../src/modules/knowledge/components/KnowledgeProductCards.vue'
+import KnowledgeProductPackage from '../src/modules/knowledge/components/KnowledgeProductPackage.vue'
+import KnowledgeImageEditorDialog from '../src/modules/knowledge/components/KnowledgeImageEditorDialog.vue'
 import KnowledgeToolbar from '../src/modules/knowledge/components/KnowledgeToolbar.vue'
 import KnowledgeManagerView from '../src/modules/knowledge/components/KnowledgeManagerView.vue'
+import KnowledgeStoreSelect from '../src/modules/knowledge/components/KnowledgeStoreSelect.vue'
+import KnowledgeJobProgress from '../src/modules/knowledge/components/KnowledgeJobProgress.vue'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -40,7 +44,50 @@ const fake = vi.hoisted(() => ({
   clearPreview: vi.fn(),
   clear: vi.fn(),
   restore: vi.fn(),
+  productPackage: vi.fn(),
+  productPackageHistory: vi.fn(),
+  productPackageImages: vi.fn(),
 }))
+it('采集任务直接显示持久诊断，旧任务提示继续后记录，文本按纯文本渲染', () => {
+  const job: KnowledgeJob = {
+    id: 'j',
+    storeId: 's',
+    kind: 'collect',
+    status: 'paused',
+    revision: 1,
+    createdAt: 1,
+    updatedAt: 1,
+    payload: {},
+    checkpoint: {},
+    progress: { completed: 0, total: 10 },
+    error: '页面错误',
+  }
+  const wrapper = mount(KnowledgeJobProgress, { props: { job, pending: false } })
+  expect(wrapper.text()).toContain('旧任务未记录详细日志')
+  return wrapper
+    .setProps({
+      job: {
+        ...job,
+        checkpoint: {
+          diagnostics: [
+            {
+              at: 1,
+              step: '读取详情入口',
+              status: 'failed',
+              path: '/goods/goods_list',
+              message: '<script>页面错误</script>',
+            },
+          ],
+        },
+      },
+    })
+    .then(() => {
+      expect(wrapper.text()).toContain('读取详情入口 · 失败')
+      expect(wrapper.text()).toContain('<script>页面错误</script>')
+      expect(wrapper.find('script').exists()).toBe(false)
+      wrapper.unmount()
+    })
+})
 it('shows the saved shop product code on the knowledge card', () => {
   const directory = mkdtempSync(join(tmpdir(), 'knowledge-card-code-'))
   const repository = createKnowledgeRepository({ directory, workspaceId: 'w' })
@@ -59,11 +106,137 @@ it('shows the saved shop product code on the knowledge card', () => {
         products: [card],
         selection: [],
         page: 0,
-        canLearn: false,
         loadAsset: async () => '',
       },
     })
     expect(wrapper.text()).toContain('XM-YSP')
+    wrapper.unmount()
+  } finally {
+    repository.dispose()
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+it.each(['running', 'succeeded'] as const)(
+  'never selects an automatic-fill %s child as the main product learning job',
+  (status) => {
+    const card = productCard('p', '自动建议隔离样品')
+    const parent: KnowledgeJob = {
+      id: 'parent-human',
+      kind: 'learn',
+      storeId: card.binding.storeId,
+      status: 'paused',
+      revision: 1,
+      createdAt: 1,
+      updatedAt: 2,
+      payload: { productLearning: true, bindingIds: [card.binding.id], bindingId: card.binding.id },
+      checkpoint: { stage: 'human', state: 'ready' },
+      progress: { completed: 13, total: 13 },
+      error: '',
+    }
+    const child: KnowledgeJob = {
+      ...parent,
+      id: 'automatic-child',
+      status,
+      createdAt: 3,
+      updatedAt: 4,
+      payload: { ...parent.payload, automaticFill: { parentJobId: parent.id } },
+    }
+    const wrapper = mount(KnowledgeProductCards, {
+      props: {
+        products: [card],
+        selection: [],
+        page: 0,
+        jobs: [child, parent],
+        loadAsset: async () => '',
+      },
+    })
+    expect(wrapper.getComponent(KnowledgeJobProgress).props('job').id).toBe('parent-human')
+    wrapper.unmount()
+  },
+)
+it('offers visible training, review, backup, raw materials and edit actions on product cards', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'knowledge-card-actions-'))
+  const repository = createKnowledgeRepository({ directory, workspaceId: 'w' })
+  try {
+    const canonical = repository.saveCanonical({ title: '商品' })
+    repository.bindProduct({
+      canonicalId: canonical.id,
+      storeId: 's',
+      productId: '123',
+      title: '商品',
+    })
+    const card = repository.listProducts({ storeId: 's' }).items[0]!
+    const wrapper = mount(KnowledgeProductCards, {
+      props: {
+        products: [card],
+        selection: [],
+        page: 0,
+        loadAsset: async () => '',
+      },
+    })
+    expect(
+      wrapper.findAll('.knowledge-card-actions button').map((button) => button.text()),
+    ).toEqual(['商品训练', '无草稿', '同款备份', '原始资料', '编辑'])
+    expect(
+      wrapper.find('[data-testid="knowledge-card-approve"]').attributes('disabled'),
+    ).toBeDefined()
+    await wrapper.get('[data-testid="knowledge-card-training"]').trigger('click')
+    expect(wrapper.emitted('train')).toEqual([[card]])
+    await wrapper.findAll('.knowledge-card-actions button')[3]!.trigger('click')
+    expect(wrapper.emitted('sources')).toHaveLength(1)
+    await wrapper.setProps({ products: [{ ...card, drafts: 3 }] })
+    const approve = wrapper.find('[data-testid="knowledge-card-approve"]')
+    expect(approve.text()).toBe('通过审核')
+    expect(approve.classes()).toContain('primary')
+    await approve.trigger('click')
+    expect(wrapper.emitted('approve')).toEqual([[{ ...card, drafts: 3 }]])
+    await wrapper.setProps({ approving: card.binding.id })
+    expect(wrapper.find('[data-testid="knowledge-card-approve"]').text()).toBe('审核中…')
+    await wrapper.setProps({ approving: '', products: [{ ...card, drafts: 0, approved: 2 }] })
+    expect(wrapper.find('[data-testid="knowledge-card-approve"]').text()).toBe('已审核')
+    wrapper.unmount()
+  } finally {
+    repository.dispose()
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+it('collapses long image training descriptions on the product card', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'knowledge-card-description-'))
+  const repository = createKnowledgeRepository({ directory, workspaceId: 'w' })
+  try {
+    const canonical = repository.saveCanonical({ title: '商品' })
+    repository.bindProduct({
+      canonicalId: canonical.id,
+      storeId: 's',
+      productId: '123',
+      title: '商品',
+    })
+    const card = repository.listProducts({ storeId: 's' }).items[0]!
+    card.sourceSummary.imageTraining = [
+      {
+        sourceId: 'source-a',
+        sourceRevision: 1,
+        assetId: null,
+        imagePath: 'images/carousel_01.jpg',
+        status: '已审核',
+        description: '这是一段很长的图片训练说明，用来验证商品卡片默认折叠。'.repeat(4),
+        group: 'carousel',
+        position: 1,
+      },
+    ]
+    const wrapper = mount(KnowledgeProductCards, {
+      props: {
+        products: [card],
+        selection: [],
+        page: 0,
+        loadAsset: async () => '',
+      },
+    })
+    expect(wrapper.get('.knowledge-image-description').classes()).not.toContain('expanded')
+    await wrapper.get('.knowledge-image-description-toggle').trigger('click')
+    expect(wrapper.get('.knowledge-image-description').classes()).toContain('expanded')
+    await wrapper.get('.knowledge-image-description-toggle').trigger('click')
+    expect(wrapper.get('.knowledge-image-description').classes()).not.toContain('expanded')
     wrapper.unmount()
   } finally {
     repository.dispose()
@@ -156,6 +329,13 @@ async function setup(controller = false, canLearn = false, prepare?: () => void)
   fake.publish.mockReset().mockResolvedValue({ affectedBindings: [] })
   fake.sourceHistory.mockReset().mockResolvedValue([])
   fake.entryHistory.mockReset().mockResolvedValue([])
+  fake.productPackage.mockReset().mockResolvedValue({
+    state: { revision: 0, authoritative: false, withdrawn: false },
+    draft: null,
+    published: null,
+  })
+  fake.productPackageHistory.mockReset().mockResolvedValue([])
+  fake.productPackageImages.mockReset().mockResolvedValue([])
   fake.backup.mockReset().mockResolvedValue({ directory: 'test-backup' })
   fake.context.mockResolvedValue({ workspaceId: 'w', storeId: 'a', revision: 1 })
   fake.onContext.mockReturnValue(() => {})
@@ -216,6 +396,10 @@ it('removes the header subtitle and the capability explanation row', async () =>
   expect(wrapper.find('p.capability').exists()).toBe(false)
   wrapper.unmount()
 })
+async function selectStore(wrapper: ReturnType<typeof mount>, storeId: string) {
+  wrapper.getComponent(KnowledgeStoreSelect).vm.$emit('change', storeId)
+  await flushPromises()
+}
 function productCard(id: string, title: string): KnowledgeProductCard {
   return {
     canonical: { id: `canonical-${id}`, title, code: '', revision: 1, updatedAt: 1 },
@@ -236,7 +420,159 @@ function productCard(id: string, title: string): KnowledgeProductCard {
     sourceSummary: { count: 0, kinds: [], thumbnailAssetId: null },
   }
 }
-it('shows the bulk bar only while a selection exists and keeps every card checkbox', async () => {
+it.each(['local', 'managed'] as const)(
+  'opens the root product training workspace in %s mode without estimating or starting a model request',
+  async (modelMode) => {
+    const card = productCard('p1', '商品训练样品')
+    const { wrapper } = await setup(false, false, () => {
+      useRuntimeStore().snapshot.capabilities.modelMode = modelMode
+      const original = fake.query.getMockImplementation()!
+      fake.query.mockImplementation(async (input) =>
+        input.type === 'products'
+          ? { items: [card], total: 1, revision: 1 }
+          : input.type === 'detail'
+            ? { canonical: card.canonical, bindings: [card.binding], entries: [], sources: [] }
+            : original(input),
+      )
+    })
+    fake.pipeline.mockClear()
+    await wrapper.get('[data-testid="knowledge-card-training"]').trigger('click')
+    await flushPromises()
+    const panel = wrapper.getComponent(KnowledgeProductPackage)
+    expect(panel.props('binding')).toEqual(card.binding)
+    expect(fake.productPackage).toHaveBeenCalledWith({
+      action: 'read',
+      storeId: 'a',
+      bindingId: card.binding.id,
+    })
+    expect(wrapper.get('[data-testid="knowledge-detail-training"]').text()).toContain('商品训练')
+    expect(wrapper.get('.knowledge-workspace > nav').text()).toContain('试问')
+    expect(panel.props('readOnly')).toBe(modelMode !== 'local')
+    expect(panel.props('unlimitedCalls')).toBe(modelMode === 'local')
+    expect(panel.props('autoRetry')).toBe(modelMode === 'local')
+    expect(wrapper.text().includes('商品训练目前仅支持本机 Key 模式的拼多多商品')).toBe(
+      modelMode !== 'local',
+    )
+    expect(fake.pipeline).not.toHaveBeenCalled()
+    expect(fake.publish).not.toHaveBeenCalled()
+    wrapper.unmount()
+  },
+)
+it('passes explicit unlimited and retry choices through the local product estimate bridge', async () => {
+  const card = productCard('p1', '不限次数样品')
+  const { wrapper } = await setup(false, false, () => {
+    useRuntimeStore().snapshot.capabilities.modelMode = 'local'
+    const original = fake.query.getMockImplementation()!
+    fake.query.mockImplementation(async (input) =>
+      input.type === 'products'
+        ? { items: [card], total: 1, revision: 1 }
+        : input.type === 'detail'
+          ? { canonical: card.canonical, bindings: [card.binding], entries: [], sources: [] }
+          : original(input),
+    )
+  })
+  await wrapper.get('[data-testid="knowledge-card-training"]').trigger('click')
+  await flushPromises()
+  fake.pipeline.mockClear()
+  const panel = wrapper.getComponent(KnowledgeProductPackage)
+  await panel.props('estimate')('standard', false, {
+    unlimitedCalls: true,
+    autoRetry: true,
+    collectQuestions: true,
+  })
+  expect(fake.pipeline).toHaveBeenCalledWith({
+    action: 'product-estimate',
+    storeId: 'a',
+    bindingId: card.binding.id,
+    mode: 'standard',
+    force: false,
+    unlimitedCalls: true,
+    autoRetry: true,
+    collectQuestions: true,
+  })
+  fake.pipeline.mockClear()
+  await panel.props('reviewRead')!('job')
+  await panel.props('reviewSave')!('job', {
+    expectedReviewRevision: 1,
+    sourceFingerprint: 'snapshot',
+    answers: [{ questionId: 'q', decision: 'keep-unknown', text: '' }],
+  })
+  await panel.props('reviewComplete')!('job', {
+    expectedReviewRevision: 2,
+    sourceFingerprint: 'snapshot',
+    requestId: 'explicit-completion',
+  })
+  await panel.props('reviewAutoFill')!('job', {
+    expectedReviewRevision: 2,
+    sourceFingerprint: 'snapshot',
+    requestId: 'explicit-ai-suggestion',
+  })
+  expect(fake.pipeline.mock.calls.map(([input]) => input)).toEqual([
+    { action: 'product-review-read', storeId: 'a', jobId: 'job' },
+    {
+      action: 'product-review-save',
+      storeId: 'a',
+      jobId: 'job',
+      expectedReviewRevision: 1,
+      sourceFingerprint: 'snapshot',
+      answers: [{ questionId: 'q', decision: 'keep-unknown', text: '' }],
+    },
+    {
+      action: 'product-review-complete',
+      storeId: 'a',
+      jobId: 'job',
+      expectedReviewRevision: 2,
+      sourceFingerprint: 'snapshot',
+      requestId: 'explicit-completion',
+    },
+    {
+      action: 'product-review-auto-fill',
+      storeId: 'a',
+      jobId: 'job',
+      expectedReviewRevision: 2,
+      sourceFingerprint: 'snapshot',
+      requestId: 'explicit-ai-suggestion',
+    },
+  ])
+  expect(fake.publish).not.toHaveBeenCalled()
+  wrapper.unmount()
+})
+it('routes image-editor training to the same product workspace without a model request', async () => {
+  const card = productCard('p1', '图片训练样品')
+  const { wrapper } = await setup(false, false, () => {
+    const original = fake.query.getMockImplementation()!
+    fake.query.mockImplementation(async (input) =>
+      input.type === 'products'
+        ? { items: [card], total: 1, revision: 1 }
+        : input.type === 'detail'
+          ? { canonical: card.canonical, bindings: [card.binding], entries: [], sources: [] }
+          : original(input),
+    )
+  })
+  wrapper.getComponent(KnowledgeProductCards).vm.$emit('images', card)
+  await flushPromises()
+  expect(wrapper.findComponent(KnowledgeImageEditorDialog).exists()).toBe(true)
+  fake.pipeline.mockClear()
+  await wrapper.get('[data-testid="image-editor-product-training"]').trigger('click')
+  await flushPromises()
+  expect(wrapper.findComponent(KnowledgeImageEditorDialog).exists()).toBe(false)
+  expect(wrapper.getComponent(KnowledgeProductPackage).props('binding')).toEqual(card.binding)
+  expect(fake.pipeline).not.toHaveBeenCalled()
+  wrapper.unmount()
+})
+it('keeps root product training behind the existing unsaved-package close guard', async () => {
+  const { wrapper, manager } = await setup(true)
+  manager!.setPackageSaveGuard(async () => {
+    throw Error('保留未保存的人工包')
+  })
+  fake.query.mockClear()
+  await expect(manager!.openProduct(productCard('p1', '样品'), 'package')).rejects.toThrow(
+    '保留未保存的人工包',
+  )
+  expect(fake.query).not.toHaveBeenCalled()
+  wrapper.unmount()
+})
+it('keeps the bulk bar visible and reflects the current page selection in its header checkbox', async () => {
   const { wrapper } = await setup(false, false, () => {
     const original = fake.query.getMockImplementation()!
     fake.query.mockImplementation(async (input) =>
@@ -251,29 +587,84 @@ it('shows the bulk bar only while a selection exists and keeps every card checkb
   })
   const cardCheckboxes = () => wrapper.findAll('.knowledge-card > input[type="checkbox"]')
   expect(cardCheckboxes()).toHaveLength(2)
-  expect(wrapper.find('.knowledge-selection').exists()).toBe(false)
-  await cardCheckboxes()[0]!.setValue(true)
-  await flushPromises()
   const bar = wrapper.get('.knowledge-selection')
-  expect(bar.text()).toContain('已选 1 项')
+  const headerCheckbox = () => bar.get('input[type="checkbox"]')
+  expect(bar.text()).toContain('已选 0 项')
   expect(bar.text()).toContain('全选本页')
   expect(bar.text()).toContain('全选当前筛选')
   expect(bar.text()).toContain('审核所选草稿')
   expect(bar.text()).not.toContain('店铺：')
   expect(bar.text()).not.toContain('筛选：')
-  expect(cardCheckboxes()).toHaveLength(2)
+  expect((headerCheckbox().element as HTMLInputElement).checked).toBe(false)
+  await cardCheckboxes()[0]!.setValue(true)
+  await flushPromises()
+  expect(bar.text()).toContain('已选 1 项')
+  expect((headerCheckbox().element as HTMLInputElement).checked).toBe(false)
+  expect((headerCheckbox().element as HTMLInputElement).indeterminate).toBe(true)
+  await cardCheckboxes()[1]!.setValue(true)
+  await flushPromises()
+  expect((headerCheckbox().element as HTMLInputElement).checked).toBe(true)
   await cardCheckboxes()[0]!.setValue(false)
   await flushPromises()
-  expect(wrapper.find('.knowledge-selection').exists()).toBe(false)
+  expect(bar.text()).toContain('已选 1 项')
+  expect((headerCheckbox().element as HTMLInputElement).checked).toBe(false)
+  await cardCheckboxes()[1]!.setValue(false)
+  await flushPromises()
+  expect(wrapper.find('.knowledge-selection').exists()).toBe(true)
+  expect(bar.text()).toContain('已选 0 项')
   expect(cardCheckboxes()).toHaveLength(2)
+  wrapper.unmount()
+})
+it('bulk unlinks the selected products only after explicit confirmation', async () => {
+  const { wrapper } = await setup(false, false, () => {
+    const original = fake.query.getMockImplementation()!
+    fake.query.mockImplementation(async (input) =>
+      input.type === 'products'
+        ? {
+            items: [productCard('p1', '商品一'), productCard('p2', '商品二')],
+            total: 2,
+            revision: 1,
+          }
+        : original(input),
+    )
+  })
+  const bar = wrapper.get('.knowledge-selection')
+  expect(wrapper.findAll('.knowledge-selection button').some((b) => b.text() === '解除关联')).toBe(
+    false,
+  )
+  const cardCheckboxes = wrapper.findAll('.knowledge-card > input[type="checkbox"]')
+  await cardCheckboxes[0]!.setValue(true)
+  await cardCheckboxes[1]!.setValue(true)
+  await flushPromises()
+  await bar
+    .findAll('button')
+    .find((b) => b.text() === '解除关联')!
+    .trigger('click')
+  await flushPromises()
+  expect(fake.command).not.toHaveBeenCalled()
+  await wrapper
+    .findAll('.knowledge-modal .danger')
+    .find((b) => b.text() === '确认解除所选关联')!
+    .trigger('click')
+  await flushPromises()
+  expect(fake.command).toHaveBeenCalledWith({
+    type: 'unlink',
+    bindingId: 'p1',
+    expectedRevision: 1,
+  })
+  expect(fake.command).toHaveBeenCalledWith({
+    type: 'unlink',
+    bindingId: 'p2',
+    expectedRevision: 1,
+  })
+  expect(wrapper.get('.knowledge-selection').text()).toContain('已选 0 项')
   wrapper.unmount()
 })
 it('has two main tabs and switching knowledge shops never changes reception selection', async () => {
   const { wrapper, runtime } = await setup()
   expect(wrapper.text()).toContain('通用问答')
   expect(wrapper.text()).toContain('商品')
-  await wrapper.get('[data-testid="knowledge-store"]').setValue('b')
-  await flushPromises()
+  await selectStore(wrapper, 'b')
   expect(runtime.selectedStoreId).toBe('a')
   expect(fake.query).toHaveBeenCalledWith(
     expect.objectContaining({ type: 'products', page: expect.objectContaining({ storeId: 'b' }) }),
@@ -713,8 +1104,7 @@ it('defaults clearing to the current shop, previews account scope separately, an
   await previewButton.trigger('click')
   await flushPromises()
   expect(fake.clearPreview).toHaveBeenLastCalledWith({ kind: 'account' })
-  await wrapper.get('[data-testid="knowledge-store"]').setValue('b')
-  await flushPromises()
+  await selectStore(wrapper, 'b')
   expect(wrapper.find('[aria-label="确认清除知识库"]').exists()).toBe(false)
   expect(fake.clear).not.toHaveBeenCalled()
   wrapper.unmount()
@@ -827,7 +1217,7 @@ it('explicit window shop context clears previous product identity before writing
   await flushPromises()
   await wrapper
     .findAll('button')
-    .find((button) => button.text() === '编辑')!
+    .find((button) => button.text().includes('条已审核'))!
     .trigger('click')
   await flushPromises()
   expect(wrapper.get('.knowledge-workspace').text()).toContain('product-a')
@@ -1123,6 +1513,100 @@ it('uses the same mixed pending query for display, cross-page select all and bul
   wrapper.unmount()
 })
 
+it('product card approve publishes every draft of that product and refreshes counts', async () => {
+  const { wrapper, manager: state } = await setup(true),
+    manager = state!
+  const canonical = { id: 'shared-a', title: 'a店商品', code: '', revision: 1, updatedAt: 1 },
+    binding = {
+      id: 'binding-a',
+      canonicalId: 'shared-a',
+      storeId: 'a',
+      productId: 'product-a',
+      skuId: '',
+      title: 'a店商品',
+      revision: 1,
+      active: true,
+      updatedAt: 1,
+    },
+    card = {
+      canonical,
+      binding,
+      sources: 0,
+      approved: 0,
+      drafts: 3,
+      sourceSummary: { count: 0, kinds: [], thumbnailAssetId: null },
+    }
+  const drafts = [1, 3, 5].map(pendingEntry),
+    approvedEntry = { ...pendingEntry(7), status: 'approved' as const }
+  const original = fake.query.getMockImplementation()!
+  fake.query.mockImplementation(async (input) =>
+    input.type === 'detail'
+      ? { canonical, bindings: [binding], entries: [...drafts, approvedEntry], sources: [] }
+      : original(input),
+  )
+  fake.publish.mockImplementation(async (version: KnowledgeVersion) => {
+    if (version.id === 'entry-5') throw Error('source来源已变化，请重新学习审核')
+    return { affectedBindings: [] }
+  })
+  const summaries = fake.query.mock.calls.filter(([input]) => input.type === 'summary').length
+  await manager.approveProduct(card)
+  expect(fake.publish.mock.calls.map(([version]) => version.id)).toEqual([
+    'entry-1',
+    'entry-3',
+    'entry-5',
+  ])
+  expect(manager.notice.value).toContain('已通过 2 条，失败 1 条')
+  expect(manager.batchResults.value.find((r) => r.entryId === 'entry-5')?.status).toBe('failed')
+  expect(manager.approvingId.value).toBe('')
+  expect(fake.query.mock.calls.filter(([input]) => input.type === 'summary').length).toBe(
+    summaries + 1,
+  )
+  wrapper.unmount()
+})
+it('product card approve asks for confirmation above 20 drafts and reports nothing to approve', async () => {
+  const { wrapper, manager: state } = await setup(true),
+    manager = state!
+  const canonical = { id: 'shared-a', title: 'a店商品', code: '', revision: 1, updatedAt: 1 },
+    binding = {
+      id: 'binding-a',
+      canonicalId: 'shared-a',
+      storeId: 'a',
+      productId: 'product-a',
+      skuId: '',
+      title: 'a店商品',
+      revision: 1,
+      active: true,
+      updatedAt: 1,
+    },
+    card = {
+      canonical,
+      binding,
+      sources: 0,
+      approved: 0,
+      drafts: 21,
+      sourceSummary: { count: 0, kinds: [], thumbnailAssetId: null },
+    }
+  let entries = Array.from({ length: 21 }, (_, index) => pendingEntry(index * 2 + 1))
+  const original = fake.query.getMockImplementation()!
+  fake.query.mockImplementation(async (input) =>
+    input.type === 'detail'
+      ? { canonical, bindings: [binding], entries, sources: [] }
+      : original(input),
+  )
+  await manager.approveProduct(card)
+  expect(fake.publish).not.toHaveBeenCalled()
+  expect(manager.approveConfirm.value?.count).toBe(21)
+  await manager.approveProduct(card, true)
+  expect(fake.publish).toHaveBeenCalledTimes(21)
+  expect(manager.approveConfirm.value).toBeUndefined()
+  expect(manager.notice.value).toBe('已通过 21 条，AI 客服现在可以检索这些知识。')
+  entries = []
+  await manager.approveProduct(card)
+  expect(fake.publish).toHaveBeenCalledTimes(21)
+  expect(manager.notice.value).toContain('没有待审核的草稿')
+  wrapper.unmount()
+})
+
 it('reopens product entry A after saving A then B with its newest persisted text and revision', async () => {
   const { wrapper, manager: state } = await setup(true),
     manager = state!
@@ -1197,6 +1681,37 @@ it('refuses unknown catalog all-selection and preserves its original filter acro
   ).toMatchObject({ search: '棉衣', cursor: 'next' })
   wrapper.unmount()
 })
+
+it.each(['paused', 'needs-confirmation', 'cancelled'] as const)(
+  'updates the collecting banner after durable collection becomes %s',
+  async (status) => {
+    const { wrapper, manager: state } = await setup(true)
+    const manager = state!
+    const original = fake.query.getMockImplementation()!
+    const job: KnowledgeJob = {
+      id: 'collect-job',
+      kind: 'collect',
+      storeId: 'a',
+      revision: 1,
+      status,
+      checkpoint: {},
+      payload: {},
+      progress: { completed: 0, total: null },
+      error: '详情权限不足',
+      createdAt: 1,
+      updatedAt: 1,
+    }
+    fake.query.mockImplementation(async (input) =>
+      input.type === 'jobs' ? { items: [job], total: 1, revision: 1 } : original(input),
+    )
+    manager.notice.value = '正在采集商品资料，完成后可在商品条目开始学习。'
+    await manager.refresh()
+    expect(manager.notice.value).not.toContain('正在采集')
+    expect(manager.notice.value).toContain('资料已保留')
+    if (status !== 'cancelled') expect(manager.notice.value).toContain('任务原因')
+    wrapper.unmount()
+  },
+)
 
 it('renders a disabled unknown-scope shortcut while keeping explicit cross-page selection visible', async () => {
   const wrapper = mount(KnowledgeCatalogDialog, {
@@ -1393,7 +1908,7 @@ it('shows only current product overrides, saves to A and keeps B-origin shared e
   await flushPromises()
   await wrapper
     .findAll('button')
-    .find((button) => button.text() === '编辑')!
+    .find((button) => button.text().includes('条已审核'))!
     .trigger('click')
   await flushPromises()
   expect(wrapper.findAll('.knowledge-entry').map((row) => row.text())).toEqual([
@@ -1433,15 +1948,29 @@ it('shows only current product overrides, saves to A and keeps B-origin shared e
   const origin = wrapper
     .findAll('.knowledge-sources article')
     .find((row) => row.text().includes('b-origin'))
+  expect(wrapper.get('[data-source-group="other"]').attributes('open')).toBeUndefined()
+  expect(origin?.get('details').attributes('open')).toBeUndefined()
+  expect(
+    origin?.findAll('pre').every((row) => row.element.closest('details')?.open === false),
+  ).toBe(true)
   expect(origin?.text()).toContain('来源店铺：b')
   await origin!.find('button').trigger('click')
   await flushPromises()
   expect(fake.sourceHistory).toHaveBeenCalledWith('b-origin')
-  await wrapper.get('[data-testid="knowledge-store"]').setValue('b')
+  fake.export.mockRejectedValueOnce(Error('fixture stops before download'))
+  await wrapper
+    .get('[data-source-group="other"] > summary .knowledge-source-export')
+    .trigger('click')
   await flushPromises()
+  expect(fake.export).toHaveBeenLastCalledWith(
+    'a',
+    'source-materials-json',
+    fixture.detail.canonical!.id,
+  )
+  await selectStore(wrapper, 'b')
   await wrapper
     .findAll('button')
-    .find((button) => button.text() === '编辑')!
+    .find((button) => button.text().includes('条已审核'))!
     .trigger('click')
   await flushPromises()
   expect(wrapper.findAll('.knowledge-entry').map((row) => row.text())).toEqual([
@@ -1595,7 +2124,8 @@ it('persists only the current-shop override through the manager and round trips 
     await manager.closeEditor()
     repo.dispose()
     repo = createKnowledgeRepository({ directory: join(directory, 'live'), workspaceId: 'reopen' })
-    await manager.openProduct(repo.listProducts({ storeId: 'a' }).items[0]!)
+    await manager.openProduct(repo.listProducts({ storeId: 'a' }).items[0]!, 'sources')
+    expect(manager.detailTab.value).toBe('sources')
     expect(manager.sources.value.map((s) => s.id)).toContain(origin.id)
     manager.editEntry(repo.getEntry(id)!)
     manager.draft.value!.answer = 'reopened edit'
@@ -1698,7 +2228,6 @@ it('shows loading and progress only on the owning product and preserves recovery
         products,
         selection: [],
         page: 0,
-        canLearn: true,
         loadAsset: async () => '',
         jobs: [job],
         pending: false,
@@ -1711,12 +2240,7 @@ it('shows loading and progress only on the owning product and preserves recovery
     expect(cards[0]!.find('.progress-spinner').exists()).toBe(true)
     expect(cards[0]!.text()).toContain('资料步数')
     expect(cards[1]!.find('progress').exists()).toBe(false)
-    expect(
-      cards[0]!
-        .findAll('button')
-        .find((b) => b.text() === '开始学习')!
-        .attributes('disabled'),
-    ).toBeDefined()
+    expect(cards[0]!.findAll('button').some((button) => button.text() === '开始学习')).toBe(false)
     await cards[0]!
       .findAll('button')
       .find((b) => b.text() === '暂停')!

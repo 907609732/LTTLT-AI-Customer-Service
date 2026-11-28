@@ -31,6 +31,7 @@ function validateMessages(messages){
  const textOnly=out.map(m=>typeof m.content==='string'?m:{...m,content:m.content.map(p=>p.type==='image_url'?{type:'image_url',image_url:{url:''}}:p)});
  if(Buffer.byteLength(JSON.stringify(textOnly))>128*1024-512||Buffer.byteLength(JSON.stringify(out))>16*1024*1024-512)throw invalid();return out;
 }
-function imageInputs(thread){const list=Array.isArray(thread)?thread:[];let start=0;list.forEach((m,i)=>{if(m?.from==='seller')start=i+1;});const images=list.slice(start).filter(m=>m?.from==='buyer'&&m.type==='image');if(images.length>4)throw invalid();return images.map(m=>publicImageUrl(m.content));}
+// 训练场允许本机粘贴的规范 PNG 截图（有界尺寸/字节），买家接待消息仍只接受公网 HTTPS 地址。
+function imageInputs(thread,{training=false}={}){const list=Array.isArray(thread)?thread:[];let start=0;list.forEach((m,i)=>{if(m?.from==='seller')start=i+1;});const images=list.slice(start).filter(m=>m?.from==='buyer'&&m.type==='image');if(images.length>4)throw invalid();return images.map(m=>training?modelImageInput(m.imageUrl||m.content):publicImageUrl(m.imageUrl||m.content));}
 module.exports={publicImageUrl,validateMessages,imageInputs};
 

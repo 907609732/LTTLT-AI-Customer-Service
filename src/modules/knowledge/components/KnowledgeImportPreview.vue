@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { sourceLocationLabel } from '../manager-labels'
+import { sourceFileLabel } from '@/shared/knowledge/source-locator-label'
 import type { KnowledgeImportPreview } from '@/shared/contracts/knowledge-pipeline'
 const props = defineProps<{ preview: KnowledgeImportPreview; pending: boolean }>()
 const page = ref(0)
@@ -36,7 +36,7 @@ const emit = defineEmits<{ confirm: []; close: [] }>()
       </p>
       <article v-for="(row, index) in rows" :key="index" class="knowledge-card">
         <b>{{ row.target }} · {{ row.duplicate ? '重复/跳过' : '待导入' }}</b
-        ><small>{{ row.label }} · {{ sourceLocationLabel(row.locator) }}</small>
+        ><small>{{ row.label }} · {{ sourceFileLabel(row.locator) }}</small>
         <pre>{{ row.text }}</pre>
       </article>
       <p v-if="preview.rows.length > 25">

@@ -1,3 +1,6 @@
+import { createProductReply } from './product-reply'
+import { createKnowledgeModelCompletion } from './runtime/knowledge-model-completion'
+import { createKnowledgeModelFetch } from './knowledge/wait-response-fetch'
 import { createKnowledgePlatformProducts } from './knowledge-platform-products'
 import { selectProductSpecContext } from './product-spec-context'
 import { createKnowledgeCompatibilityPorts } from './knowledge-compatibility'
@@ -55,7 +58,7 @@ import { ReviewConsole, type SendProposal } from './review-console'
 import { configureDomTextAdapter } from './dom-text-adapter'
 import { createAssistedContext } from './generic-phrases'
 import { createManagedContextBridge } from './managed-context'
-import { createConversationThread } from './conversation-context'
+import { createConversationThread, unobservedConversationMessages } from './conversation-context'
 import type { WorkerObservation } from './message-diagnostics'
 import {
   SIM_PLATFORM_ID,
@@ -67,6 +70,19 @@ import { SimHub } from './sim-hub'
 import { emptyReview } from '../src/shared/contracts/review'
 import { createSimAdapter } from './sim-adapter'
 import { createSimManagerFactory } from './sim-manager'
+import { QianniuIntegration } from './qianniu'
+import { QIANNIU_PLATFORM_ID, qianniuAccountsSchema } from '../src/shared/contracts/qianniu'
+import { JingmaiIntegration } from './jingmai'
+import {
+  JINGMAI_PLATFORM_ID,
+  JINGMAI_PLATFORM_NAME,
+  jingmaiAccountResultSchema,
+} from '../src/shared/contracts/jingmai'
+import {
+  focusJingmaiWorkbench,
+  readJingmaiClientStatus,
+  verifiedJingmaiClientPath,
+} from './jingmai-client'
 import {
   createXianyuPlatformAdapter,
   XIANYU_PLATFORM_ID,
@@ -158,13 +174,23 @@ export function createLocalRuntime(options: {
   managedTransport?: ManagedTransport
   /** Native acceptance can supply a recognizer without requiring OS language packs. */
   recognizeKnowledgeImage?: KnowledgeImageRecognizer
+  /** Keeps SDK fixtures on the native test entry; production uses the normal local simulator. */
+  createSimulationAdapter?: typeof createSimAdapter
 }) {
   const workspaceId = randomUUID()
+  const jingmaiClientLauncher = process.platform === 'win32' && !options.createSimulationAdapter
   const listeners = new Set<(event: BackendEvent) => void>()
   let closed = false
   let scheduleReporting = () => {}
   let runtimeStarted = false
   const aiRestoreRef: { current?: AiStateRestore } = {}
+  // 有界保存发送时复核函数；不保留库存数量，只检查时效和 SKU 绑定。
+  const productStockGuards = new Map<string, () => string>()
+  // 原始资料回复同样只保留来源身份，发送前复核采集版本。
+  const productMaterialGuards = new Map<string, () => string>()
+  const pddStockReaderRef: {
+    current?: ReturnType<typeof createPddLearningProvider>['readProductStock']
+  } = {}
   let syncScheduler = () => {}
   let suspendKnowledge = () => {}
   // 上游工厂可能在装配期间产生回调，引用就绪前不读取其快照。
@@ -224,6 +250,36 @@ export function createLocalRuntime(options: {
   // 新的随机节奏单独保存在 reply-pacing.json，首次缺失时迁移为 1～3 秒随机。
   const replyPacing = new ReplyPacingStore(dataDir, pacingConfig.all().reply.perUidMinIntervalMs)
   const knowledgeRepository = createKnowledgeRepository({ directory: dataDir, workspaceId })
+  const productSku = (storeId: string, productId: string, question: string) => {
+    const detail = platformProducts.get(storeId, productId)
+    if (!detail) return ''
+    const context = selectProductSpecContext({
+      storeId,
+      productId,
+      question,
+      details: [detail],
+      products: [
+        {
+          id: productId,
+          storeId,
+          productId,
+          title: detail.title,
+          description: '',
+          specifications: '',
+          price: '',
+          enabled: true,
+          version: 1,
+          updatedAt: 0,
+        },
+      ],
+    })
+    return context.status === 'selected'
+      ? context.products[0]?.skus[0]?.skuId || '__unresolved__'
+      : '__unresolved__'
+  }
+  const knowledgeChanged = () => {
+    if (!closed) for (const listener of listeners) listener({ type: 'knowledge:changed' })
+  }
   const knowledge = createKnowledgeRuntime({
     repository: knowledgeRepository,
     workspaceId,
@@ -239,40 +295,16 @@ export function createLocalRuntime(options: {
       })
       return selection.canceled ? undefined : selection.filePaths[0]
     },
-    changed: () => {
-      if (!closed) for (const listener of listeners) listener({ type: 'knowledge:changed' })
-    },
+    changed: knowledgeChanged,
     // Only a signed-in managed session returns a projection; local mode, logout
     // and config failures resolve null so the reviewed legacy path stays intact.
+    modelMode: () => managed.active.mode,
     managedContextPolicy: () =>
       managed.active.mode === 'managed' ? managed.contextPolicy() : Promise.resolve(null),
-    resolveSku: (storeId, productId, question) => {
-      const detail = platformProducts.get(storeId, productId)
-      if (!detail) return ''
-      const context = selectProductSpecContext({
-        storeId,
-        productId,
-        question,
-        products: [
-          {
-            id: productId,
-            storeId,
-            productId,
-            title: detail.title,
-            description: '',
-            specifications: '',
-            price: '',
-            enabled: true,
-            version: 1,
-            updatedAt: 0,
-          },
-        ],
-        details: [detail],
-      })
-      return context.status === 'selected'
-        ? context.products[0]?.skus[0]?.skuId || '__unresolved__'
-        : '__unresolved__'
-    },
+    resolveSku: productSku,
+    packageReceptionEnabled: (storeId) =>
+      managed.active.mode === 'local' &&
+      read().stores.some((store) => store.id === storeId && store.platform === 'pdd-web'),
   })
   suspendKnowledge = () => {
     if (!managed.canAccessWorkspace() || managed.snapshot().restartRequired)
@@ -319,6 +351,7 @@ export function createLocalRuntime(options: {
     })
     return {
       ...snapshot,
+      capabilities: { ...snapshot.capabilities, jingmaiClientLauncher },
       stores: snapshot.stores.map((store) => ({
         ...store,
         sendMode: sendModes.read(store.id).mode,
@@ -417,7 +450,7 @@ export function createLocalRuntime(options: {
   })
   const traceWithKnowledge = (event: unknown) => {
     const id = review.trace(event)
-    if (id && event && typeof event === 'object' && Reflect.get(event, 'type') === 'request')
+    if (id && event && typeof event === 'object' && Reflect.get(event, 'type') === 'prepared')
       knowledge.captureTrace(id, Reflect.get(event, 'knowledge'))
     return id
   }
@@ -437,7 +470,7 @@ export function createLocalRuntime(options: {
       logWindow.focus()
       return
     }
-    const win = createWindow()
+    const win = createWindow({ native: true })
     logWindow = win
     win.setAlwaysOnTop(true)
     const parent = options.getWindow()
@@ -463,6 +496,19 @@ export function createLocalRuntime(options: {
   }
   // 本机模拟店铺的数据只落在本地数据目录：主进程独占读写，渲染层只经业务快照看到结果。
   const simHub = new SimHub({ file: path.join(dataDir, 'simulator-stores.json') })
+  const qianniu = new QianniuIntegration(app.getAppPath(), dataDir)
+  const jingmai = new JingmaiIntegration({
+    projectDir: app.getAppPath(),
+    dataDir,
+    logger: {
+      debug: (message) => {
+        if (process.env.LINGTU_JINGMAI_DEBUG === '1') console.log(`[京麦] ${message}`)
+      },
+      info: (message) => console.log(`[京麦] ${message}`),
+      warn: (message) => console.warn(`[京麦] ${message}`),
+      error: (message) => console.error(`[京麦] ${message}`),
+    },
+  })
   const simStores = () => {
     if (closed) return []
     return read()
@@ -488,7 +534,7 @@ export function createLocalRuntime(options: {
   ).createPlatformHost({
     dataDir,
     partitionNamespace: managed.partitionNamespace,
-    allowExternalClient: true,
+    allowExternalClient: !options.createSimulationAdapter,
     getWindow: options.getWindow,
   })
   const platformAdapters = new Map<string, unknown>()
@@ -510,19 +556,36 @@ export function createLocalRuntime(options: {
     'electron/backend.cjs',
     'createBackend',
   ).createBackend({
+    fetchImpl: createKnowledgeModelFetch(),
     dataDir,
     // 项目自有平台 id 由这里注入，拼多多/抖店等真实平台的默认清单不受影响。
     extraPlatforms: [
       { id: SIM_PLATFORM_ID, label: SIM_PLATFORM_LABEL },
       { id: XIANYU_PLATFORM_ID, label: XIANYU_PLATFORM_NAME },
+      ...(!options.createSimulationAdapter && qianniu.service.available()
+        ? [{ id: QIANNIU_PLATFORM_ID, label: '千牛客户端' }]
+        : []),
+      ...(!options.createSimulationAdapter && jingmai.available()
+        ? [{ id: JINGMAI_PLATFORM_ID, label: JINGMAI_PLATFORM_NAME }]
+        : []),
     ],
     adapterFactory: (
-      store: { id: string; storeName?: string; platform: string },
+      store: {
+        id: string
+        storeName?: string
+        platform: string
+        customerServiceId?: string
+        mallId?: string
+      },
       deps: unknown,
     ) => {
       let adapter: unknown
       if (store.platform === SIM_PLATFORM_ID) {
-        adapter = createSimAdapter(store, simHub)
+        adapter = (options.createSimulationAdapter ?? createSimAdapter)(store, simHub)
+      } else if (store.platform === QIANNIU_PLATFORM_ID) {
+        adapter = qianniu.adapter(store)
+      } else if (store.platform === JINGMAI_PLATFORM_ID) {
+        adapter = jingmai.adapter(store)
       } else if (store.platform === XIANYU_PLATFORM_ID) {
         // 闲鱼页面由厂商 ShopWindowManager 按 desk-v1 的 entryUrl 建好；
         // 适配器只拿同一店铺的 WebContents 注入桥，不另开窗口。
@@ -556,19 +619,27 @@ export function createLocalRuntime(options: {
       }
       return adapter
     },
-    managerFactory: createSimManagerFactory(
-      (deps) => {
-        vendorManager = createVendorManager(deps)
-        return vendorManager
-      },
-      simHub,
-      {
-        // 闲鱼适配器的 readiness 结果是登录态的唯一来源；未检查过时保持 null。
-        authenticatedFor: (storeId) => xianyuAdapters.get(storeId)?.authenticated() ?? null,
-        // 打开店铺后从 cookie 读登录名回填店名；页面聊天区昵称可能被打码。
-        identityFor: async (storeId) => (await xianyuAdapters.get(storeId)?.identity()) ?? null,
-      },
-    ),
+    managerFactory: (deps: Record<string, unknown>) =>
+      jingmai.wrap(
+        qianniu.wrap(
+          createSimManagerFactory(
+            (deps) => {
+              vendorManager = createVendorManager(deps)
+              return vendorManager
+            },
+            simHub,
+            {
+              // 闲鱼适配器的 readiness 结果是登录态的唯一来源；未检查过时保持 null。
+              authenticatedFor: (storeId) => xianyuAdapters.get(storeId)?.authenticated() ?? null,
+              // 打开店铺后从 cookie 读登录名回填店名；页面聊天区昵称可能被打码。
+              identityFor: async (storeId) =>
+                (await xianyuAdapters.get(storeId)?.identity()) ?? null,
+            },
+          )(deps),
+          deps,
+        ),
+        deps,
+      ),
     safeStorage,
     // 每次等待按买家当前模式抽取一次间隔；厂商侧缓存同一次等待的值。
     resolveUidIntervalMs: createUidIntervalResolver(() => replyPacing.snapshot()),
@@ -585,9 +656,71 @@ export function createLocalRuntime(options: {
     localVisionSupport: localVisionCapability,
     knowledgePorts: createKnowledgeCompatibilityPorts(knowledgeRepository),
     knowledgeContext: knowledge.context,
+    resolveProductContext: knowledge.resolveProductContext,
+    productReply: createProductReply({
+      repository: knowledgeRepository,
+      assertStore: knowledge.assertStore,
+      resolveSku: productSku,
+      packageReceptionEnabled: (storeId) =>
+        managed.active.mode === 'local' &&
+        read().stores.some((store) => store.id === storeId && store.platform === 'pdd-web'),
+      mode: () => managed.active.mode,
+      managedSupported: () =>
+        managed.snapshot().session.account?.capabilities?.productTools === true,
+      stockSupported: (storeId) => {
+        const store = providerStore(storeId)
+        return (
+          store?.platform === 'pdd-web' &&
+          typeof pddStockReaderRef.current === 'function' &&
+          (managed.active.mode === 'local' ||
+            managed.snapshot().session.account?.capabilities?.productStock === true)
+        )
+      },
+      readLiveStock: (input) => {
+        if (!pddStockReaderRef.current) throw Error('拼多多实时库存读取尚未就绪')
+        return pddStockReaderRef.current(input)
+      },
+      captureStockGuard: (traceId, invalidReason) => {
+        productStockGuards.delete(traceId)
+        productStockGuards.set(traceId, invalidReason)
+        while (productStockGuards.size > 256)
+          productStockGuards.delete(productStockGuards.keys().next().value!)
+      },
+      captureMaterialGuard: (traceId, invalidReason) => {
+        productMaterialGuards.delete(traceId)
+        productMaterialGuards.set(traceId, invalidReason)
+        while (productMaterialGuards.size > 256)
+          productMaterialGuards.delete(productMaterialGuards.keys().next().value!)
+      },
+      storeLabel: (storeId) =>
+        read().stores.find((store) => store.id === storeId)?.storeName ?? storeId,
+      managed: managed.productReply,
+      bindManagedId: (messages, client_request_id) =>
+        managedContext.bind({ messages, client_request_id }).client_request_id,
+      fingerprint: (storeId, uid, captured) => {
+        const archive =
+          read().conversations.find((c) => c.storeId === storeId && c.uid === uid)?.messages ?? []
+        return JSON.stringify(unobservedConversationMessages(archive, captured))
+      },
+      capture: knowledge.captureProductTrace,
+      trace: traceModel,
+      changed: knowledgeChanged,
+    }),
     onKnowledgeModel: (port: KnowledgeModelPort) =>
       knowledge.setModel({
-        complete: port.complete,
+        complete: createKnowledgeModelCompletion({
+          complete: (input) => port.complete(input),
+          mode: () => managed.active.mode,
+          // read()是渲染层脱敏契约，已剥除provider；策略须从同一后端的原始快照读取。
+          snapshot: () => backendRef.current?.snapshot(),
+        }),
+        receptionBusy: () =>
+          review
+            .snapshot()
+            .traces.some(
+              (trace) =>
+                trace.purpose === 'reply' && !trace.completedAt && !trace.error && !trace.reply,
+            ),
         // Keep bulk learning below the managed service's standard five-per-minute ceiling.
         minimumIntervalMs: () => (managed.active.mode === 'managed' ? 13000 : 0),
         identity: () =>
@@ -614,22 +747,34 @@ export function createLocalRuntime(options: {
       }),
     prepareModelContext: (input: Parameters<typeof assistedContext>[0]) => {
       // 托管模式把摘要交给服务端免费内部接口；本机 Key 模式仍走当前模型完成器。
+      const prepared = knowledge.preparePackageContext(input)
       return managed.active.mode === 'managed'
-        ? managedContext.prepare(assistedContext, input)
-        : assistedContext(input)
+        ? managedContext.prepare(assistedContext, prepared)
+        : assistedContext(prepared)
     },
     resolveConversationThread: createConversationThread(() => read().conversations),
     beforeSend: (proposal: SendProposal) => {
       knowledge.guardProposal(proposal)
+      const stockGuard = proposal.traceId ? productStockGuards.get(proposal.traceId) : undefined
+      const materialGuard = proposal.traceId
+        ? productMaterialGuards.get(proposal.traceId)
+        : undefined
+      if (stockGuard || materialGuard) {
+        const existingGuard = proposal.invalidReason
+        proposal.invalidReason = () =>
+          existingGuard?.() || stockGuard?.() || materialGuard?.() || ''
+      }
       // 统一确认门放行后才进入欢迎延迟；普通回复没有 welcome 元数据，立即返回。
       const decide = async () => {
         const approved = await review.propose(proposal)
         return approved ? welcomeDelayGate(proposal, true) : false
       }
-      const decision =
-        read().stores.find((store) => store.id === proposal.storeId)?.platform === 'pdd-web'
-          ? sendAuthorizations.authorize(proposal, decide)
-          : decide()
+      // 千牛同样需要把模式版本保留到异步账号/会话复核后的实际发送边界。
+      const decision = ['pdd-web', QIANNIU_PLATFORM_ID, JINGMAI_PLATFORM_ID].includes(
+        read().stores.find((store) => store.id === proposal.storeId)?.platform ?? '',
+      )
+        ? sendAuthorizations.authorize(proposal, decide)
+        : decide()
       // 新候选只显示不抢焦点的小监控窗，批准及自动模式均由统一发送门复核。
       void replyMonitor.open().catch(() => notifyReview())
       return decision
@@ -649,7 +794,7 @@ export function createLocalRuntime(options: {
         if (type === 'reply:error') void replyMonitor.open().catch(() => notifyReview())
       }
     },
-    allowExternalClient: true,
+    allowExternalClient: !options.createSimulationAdapter,
     onEvent(event: unknown) {
       if (closed || !event || typeof event !== 'object') return
       const type = Reflect.get(event, 'type')
@@ -774,6 +919,7 @@ export function createLocalRuntime(options: {
       ).buildIdentityScript({ timeoutMs: 5000, refresh: true }),
   }
   const learningProvider = createPddLearningProvider(providerOptions)
+  pddStockReaderRef.current = learningProvider.readProductStock
   const { daily: knowledgeDaily } = createKnowledgePipelineAssembly({
     workspaceId,
     repository: knowledgeRepository,
@@ -922,6 +1068,8 @@ export function createLocalRuntime(options: {
     () => simServer.dispose(),
     () => knowledge.dispose(),
     () => localBackend.dispose(),
+    () => qianniu.dispose(),
+    () => jingmai.dispose(),
     () => knowledgeRepository.dispose(),
     () => host.close(),
   ])
@@ -1000,6 +1148,133 @@ export function createLocalRuntime(options: {
         }
       }
       if (command.workspaceId !== workspaceId) throw new Error('本地服务已重启，请刷新后重试')
+      if (
+        command.action === 'open-jingmai-client' ||
+        command.action === 'get-jingmai-client-status' ||
+        command.action === 'focus-jingmai-workbench'
+      ) {
+        if (!jingmaiClientLauncher) throw Error('京麦客户端入口需要 Windows 桌面版。')
+        if (command.action === 'open-jingmai-client') {
+          const executable = await verifiedJingmaiClientPath()
+          assertActive()
+          // Windows 返回的是打开请求结果。账号状态与接待能力由京麦自身确定。
+          if (await shell.openPath(executable))
+            throw Error('Windows 无法打开京麦客户端，请检查本机京麦安装。')
+          return { status: 'ok', message: '已请求打开京麦客户端，请在京麦窗口完成登录。', data: {} }
+        }
+        if (command.action === 'focus-jingmai-workbench') {
+          const { status, focused } = await focusJingmaiWorkbench()
+          assertActive()
+          return {
+            status: 'ok',
+            message: focused
+              ? '已切到咚咚接待工作台。'
+              : 'Windows 限制了前台切换。已请求在任务栏提醒，请选择咚咚工作台。',
+            data: status,
+          }
+        }
+        const status = await readJingmaiClientStatus()
+        assertActive()
+        return { status: 'ok', message: '', data: status }
+      }
+      if (command.action === 'connect-jingmai') {
+        if (!jingmai.available())
+          throw Error('京麦接入需要 Windows 桌面版，并安装京麦客户端与接入组件（C:\\JM）')
+        const result = await jingmai.connect()
+        if (closed) throw Error('本地服务已关闭')
+        const status = await jingmai.status()
+        const data = jingmaiAccountResultSchema.parse({
+          accounts: result.ok
+            ? [
+                {
+                  venderId: result.venderId,
+                  shopName: result.shopName,
+                  waiterPin: result.waiterPin,
+                },
+              ]
+            : [],
+          authenticated: result.authenticated,
+          bridged: result.bridged,
+          detail: result.detail,
+          receiver: {
+            listening: status.receiver.listening,
+            processIds: status.receiver.processIds,
+            lastMessageAt: status.receiver.lastFrameAt,
+          },
+        })
+        return {
+          status: 'ok' as const,
+          message: result.ok
+            ? `已连接京麦店铺：${result.shopName}${result.bridged ? '（已桥接登录态）' : ''}`
+            : result.detail || '京麦尚未就绪，请登录并打开咚咚接待后重试',
+          data,
+        }
+      }
+      if (command.action === 'get-jingmai-service-status') {
+        if (!jingmai.available()) throw Error('京麦接入需要 Windows 桌面版与本机接入组件')
+        const status = await jingmai.status()
+        if (closed) throw Error('本地服务已关闭')
+        return { status: 'ok' as const, message: '', data: { ...status } }
+      }
+      if (command.action === 'connect-qianniu') {
+        const accounts = await qianniu.service.connect()
+        if (closed) throw Error('本地服务已关闭')
+        return {
+          status: 'ok',
+          message: accounts.length
+            ? '已读取千牛客服账号，请选择要接入的账号'
+            : '千牛已打开，请登录并打开接待中心，再刷新账号',
+          data: { accounts },
+        }
+      }
+      if (command.action === 'add-store' && command.values.platform === QIANNIU_PLATFORM_ID) {
+        const accounts = qianniuAccountsSchema.parse(await qianniu.service.accounts())
+        if (closed) throw Error('本地服务已关闭')
+        const account = accounts.find((row) => row.serviceId === command.values.serviceId)
+        if (!account?.nativeReady || !account.online)
+          throw Error('请先登录千牛并等待接待中心连接就绪')
+        if (qianniu.isBound(account.serviceId)) throw Error('该千牛客服账号已经添加')
+        const result = resultSchema.parse(
+          await localBackend.execute({
+            action: 'add-store',
+            values: {
+              platform: QIANNIU_PLATFORM_ID,
+              storeName: account.name.slice(0, 60) || account.serviceId.slice(0, 60),
+            },
+          }),
+        )
+        if (typeof result.data.id !== 'string') throw Error('未返回千牛店铺编号')
+        qianniu.bind(result.data.id, account)
+        return result
+      }
+      if (command.action === 'add-store' && command.values.platform === JINGMAI_PLATFORM_ID) {
+        const venderId = String(command.values.venderId ?? '').trim()
+        if (!/^\d+$/.test(venderId)) throw Error('请先连接京麦并读取店铺号')
+        if (jingmai.isBound(venderId)) throw Error('该京麦店铺已经添加')
+        const connected = await jingmai.connect()
+        if (closed) throw Error('本地服务已关闭')
+        if (!connected.ok) throw Error(connected.detail || '京麦登录态尚未就绪')
+        if (connected.venderId !== venderId)
+          throw Error('京麦当前登录店铺已变化，请重新连接后再添加')
+        const storeName = (connected.shopName || venderId).slice(0, 60)
+        if (!storeName.trim()) throw Error('京麦店铺名称不能为空')
+        const result = resultSchema.parse(
+          await localBackend.execute({
+            action: 'add-store',
+            values: {
+              platform: JINGMAI_PLATFORM_ID,
+              storeName,
+            },
+          }),
+        )
+        if (typeof result.data.id !== 'string') throw Error('未返回京麦店铺编号')
+        jingmai.bind(result.data.id, {
+          venderId: connected.venderId,
+          shopName: connected.shopName,
+          waiterPin: connected.waiterPin,
+        })
+        return result
+      }
       if (command.action === 'save-config' && command.screenId === 'REPLY_PACING') {
         // 只写本机随机节奏文件：不碰店铺、账号、Key、AI 开关、发送审批或旧固定间隔。
         const saved = replyPacing.save({

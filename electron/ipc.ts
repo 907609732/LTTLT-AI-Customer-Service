@@ -1,7 +1,9 @@
 import {
   BrowserWindow,
+  app,
   clipboard,
   ipcMain,
+  net,
   shell,
   type IpcMainEvent,
   type IpcMainInvokeEvent,
@@ -9,10 +11,12 @@ import {
 import { genericPhrases } from '../src/shared/customer-service/library'
 import { isExternalUrl, isScreenPoint } from './policy'
 import { isTrustedRenderer, isAppWebContents } from './windows'
-import { loadRenderer } from './windows'
+import { hasNativeFrame, loadRenderer } from './windows'
 import type { AssistWindowManager } from './assist-window'
 import type { LocalRuntime } from './local-runtime'
 import { z } from 'zod'
+import { createAppUpdateChecker } from './app-update'
+import { requestGithubPage } from './app-update-page'
 import {
   assistOpenTargetSchema,
   assistPreferencesPatchSchema,
@@ -32,6 +36,11 @@ export function registerDesktopIpc(
   } = {},
 ): () => void {
   const moves = new Map<number, { dx: number; dy: number }>()
+  const checkForUpdates = createAppUpdateChecker(
+    app.getVersion(),
+    (input, init) => net.fetch(input instanceof URL ? input.href : input, init),
+    requestGithubPage,
+  )
   const openConversation = createAssistConversationNavigator({
     runtime: () => options.runtime?.(),
     primary: () => options.primary?.(),
@@ -58,6 +67,10 @@ export function registerDesktopIpc(
     return win
   }
   const handlers = {
+    'app:check-updates': (event: IpcMainInvokeEvent, manual: unknown) => {
+      sourceWindow(event)
+      return checkForUpdates(z.boolean().parse(manual))
+    },
     'assist:open-conversation': (event: IpcMainInvokeEvent, input: unknown) => {
       sourceWindow(event)
       return openConversation(input)
@@ -153,7 +166,7 @@ export function registerDesktopIpc(
     'win:is-maximized': (event: IpcMainInvokeEvent) => sourceWindow(event).isMaximized(),
     'win:begin-move': (event: IpcMainInvokeEvent, point: unknown) => {
       const win = sourceWindow(event)
-      if (!isScreenPoint(point) || win.isMaximized() || win.isFullScreen()) {
+      if (!isScreenPoint(point) || hasNativeFrame(win) || win.isMaximized() || win.isFullScreen()) {
         moves.delete(win.id)
         return false
       }

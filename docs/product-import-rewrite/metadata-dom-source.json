@@ -1,0 +1,7 @@
+{
+  "source": "electron/pdd-product-metadata.ts",
+  "function": "readPddProductMetadataDom",
+  "target": "docs/product-import-rewrite/pdd_collect_products.py:METADATA_DOM",
+  "source_sha256": "cf20d66689ad802e1e1fd7ba639c43a147e85b2d6c5f5b575ed252ed1f07ef9d",
+  "expression_sha256": "3fb7a2d5df5f97af743d268592d93abe96a8783c130569141d9a0eeaa317dd0c"
+}

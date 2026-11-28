@@ -1,3 +1,518 @@
+## 2026-11-29 商品工具按需返回已审核知识库（不跑测试）
+
+用户日志中 `get_product_detail(827465172495, [fact,price])` 已真实被调用，但程序在首轮未注入正式包时直接返回 clarify/“尚未确认当前商品”，未读取截图中的已审核整理稿。本轮保留首轮不能凭搜索排名确认身份的规则，在本店候选参数校验之后按需读取正式投影；`get_product_detail` 与 `get_product_material` 共用正式包分支，返回完整 knowledge、审核状态、商品编号及 package_ 引用。撤回/失效/未审核稿均不回退旧静态资料；买家未询价时不因模型多填price索要SKU，实际价格/库存校验保持。
+
+按需正文完整计入实际续轮预算，不沿用旧问答1800 token上限；生成中与发送前均校验真实审核租约，引用白名单包含实际查询取得的包。更新已有候选工具契约断言，但遵照用户要求未运行测试。只读核对真实目标商品当前正式版本207a6b9c-b855-42df-b2e7-65b3ac01a8be：projection.status=valid、正文5145字符、具有审核租约；未调用付费模型、未更改审核或发送消息。
+
+检查：Electron类型检查、两个改动生产文件ESLint及Prettier、主进程编译通过；未运行测试或真实模型生成。已正常重启本项目至实际PID28424、v1.0.66，确认源码根目录及知识库URL、原7店保留，证据见 artifacts/package-query-20261129-proof.json 与 package-query-20261129-published.json。AOCI存在既有恢复事务阻塞，收尾状态另存 package-query-20261129-aoci.json，不声称正式索引已对齐。下一项由用户在同一问题重新生成回复，实际工具结果应包含本商品已审核knowledge，最终按正文回答而非循环索要商品编号；真实SKU歧义、知识未知或动态依据缺失仍需澄清/人工核实。
+
+## 2026-11-29 整件训练空正文提示修复，输出预算改为32768（用户要求不跑测试）
+
+完成范围：`electron/knowledge/source-pipeline.ts` 的 `train-product-knowledge` 显式传 learning 用途，并按用户追加要求采用 `localLearningThinking=provider-default` 与32768总输出 token（思考＋正文）。此前该入口省略用途且仅4096输出，当前 deepseek-v4.1-flash 的默认思考可能耗完额度而无正文。现在通过已有安全完成元数据区分截断、过滤和仅思考/空正文，返回明确中文错误；即使正文非空，length/content_filter也不保存为成功稿，不把推理当知识、不自动重发。输入无上限与等待完整响应、成功保存待审核稿保持。更新已有入口契约断言，但按用户要求未运行测试。
+
+实际检查：`npm run build:desktop` 编译成功；未运行单元、集成、上游、桌面或付费模型测试，也未运行全量检查。原进程47480无在途回复/训练且无未保存图片说明/训练稿，经知识库正常保存隐藏后退出；已启动实际PID30168，确认本目录源码v1.0.66、原7店保留、`http://127.0.0.1:5173/#/knowledge`可见。证据：`artifacts/empty-content-20261129-proof.json`。未递增版本、不审核发布、不发送买家消息。
+
+未解决/下一项：本次未真实付费训练，服务商是否支持32768及最终正文质量待用户点击验收；要求返回完整正文后才保存待审稿，截断或空正文必须明确失败。AOCI开始读取时返回既有recovery_pending，不能声称已验证完整系统认知；本轮按直接源码证据完成修复，收尾维护同样被该既有恢复事务阻塞，未更新正式索引；回执见 artifacts/empty-content-20261129-aoci.json。
+
+## 2026-11-29 整件商品训练输入预算无上限及重新编译启动
+
+按用户要求，本机 `train-product-knowledge` 显式使用主进程私有 `localInputBudget=unlimited`，跳过本地输入 token 计量与窗口拦截，完整发送训练预览中的资料；该选项在模型适配器前剥除，托管模式拒绝。原单次调用、4096输出请求、无响应超时、取消/工作区租约与训练稿人工审核保持，服务商实际容量错误仍如实反馈。普通试问/综合学习/接待继续原 token 容量规则。
+
+回归时发现 `knowledge/budget.ts` 的 messages 计量截止已被改成6000000000毫秒，Node将其溢出为1毫秒，导致未调用模型即报超时。本轮去掉该固定计量截止，保留worker真实计数、异常及AbortSignal取消；托管引用批量计量的独立60秒截止未改。无新IPC、依赖、数据迁移、版本递增或vendor修改。
+
+验证范围：`tests/knowledge-runtime.test.ts` 27项、`tests/knowledge-image-training.test.ts` 9项通过；新增 `tests/knowledge-budget.test.ts` 的2项在Node环境通过，验证超过原60秒仍等待以及主动取消终止worker。运行时回归覆盖本机完整提交、宿主标记剥除、托管拒绝、普通入口继续预算校验；新增worker测试首次mock缺default导出已修正并单独重跑通过，总计38项。Electron类型检查、修改代码ESLint及格式检查通过。`npm run build` 前端及主进程构建退出0，仅既有依赖注释/包体积警告；未运行Release全量检查。
+
+仅重启本项目源码，原PID33228经知识库正常保存/隐藏后退出，新PID47480实际加载本目录v1.0.66、`http://127.0.0.1:5173/#/knowledge`，窗口可见、document ready=complete、桌面桥存在、Vue错误0。保留原userData及本轮既有临时网络缓存目录。运行核验见 `artifacts/dev-restart-budget-20261129-proof.json`；AOCI收尾回执另存 `artifacts/dev-restart-budget-20261129-aoci.json`。
+
+未执行真实付费训练、自动审核/发布或买家发送。下一步由用户在训练资料弹窗点击“开始训练”，验收完整资料直接进入当前模型并返回待审稿；供应商窗口、输出长度与真实知识质量不因本地输入预算无上限而保证通过。
+
+## 2026-11-29 开始整理知识库新增思考范围选择（高/最大/关闭）
+
+“开始整理知识库”右侧新增思考范围选择：`高=high`、`最大=max`、`关闭=off`，默认关闭以保持原行为。选择随 `product-review-organize.thinking` 进入主进程并冻结在整理子任务 `payload.organizeThinking`；重试/继续沿用该子任务档位，“重新整理”沿用上次冻结档位，不隐式改档。
+
+- 传输：本机模式且显式 high/max 时只下发标准 `reasoning_effort`，不再附加禁思考字段；off 继续沿用已核验的本机禁思考协议；托管模式剥除宿主档位，不把策略字段透传给托管协议。来源为该本机网关 `/v1/models` 声明的 `supportedEfforts: [low, high, max]` 与 `canDisableThinking: true`，默认档 `high`。
+- 契约：`knowledgePipelineInputSchema` 的 `product-review-organize` 增加可选 `thinking`（`high|max|off`），旧调用省略时保持原行为；`KnowledgeModelPort.complete` 增加仅整理任务使用的 `reasoningEffort`。无新IPC/表/依赖。
+- 厂商补丁：`vendor/lingtu-runtime/desk-v1/src/main/ai-client.js` 仅增加可选 `reasoningEffort → reasoning_effort` 透传，有档位时不再附加禁思考字段；无档位/显式disabled行为不变。`source-files.json` 更新实际SHA与补丁说明，`PROVENANCE.md` 记录宿主负责策略、vendor不选档。`npm run check:vendor` 通过（vendor 80文件、server 96文件）。
+- 界面：`KnowledgeJobProgress` 在整理按钮右侧显示带 `aria-label="思考范围"` 的 select，选项高/最大/关闭；活动/未就绪时与按钮一同禁用。选择经 `organizeState.thinking` 与 `startOrganize(thinking)` 传递，已建子任务的冻结档位回显；未接入整理能力时不显示入口与选择。
+
+验证：`npx vitest run tests/knowledge-model-completion.test.ts tests/product-organize-integration.test.ts tests/product-package-ui.test.ts` 共71项通过；新增断言覆盖 high/max 实际HTTP正文 `reasoning_effort`、off 仍为 `thinking:{type:'disabled'}`、托管模式剥除、整理子任务冻结档位并传给模型、UI 三选项与点击携带档位。`npm run test:upstream` 246项通过；`npx tsc -p config/tsconfig.electron.json --noEmit` 退出0；`npx vue-tsc --noEmit` 仅余既有 `tests/product-learning.test.ts:2886 partition.id` 类型错误；改动文件 ESLint/Prettier 通过。
+
+实际界面验收：`npm run build` 成功并仅重启本项目源码，实际 PID 36888、v1.0.66；在真实知识库窗口打开商品 994052849469 的“商品训练 / 综合知识包”并返回知识包后，确认“开始整理知识库”右侧存在 `aria-label="思考范围"` 的 select（值 off，选项高/最大/关闭），实测切换到 max 再恢复 off，页面交互正常。未点击真实付费整理。
+
+未执行：真实付费整理点击、真实商品/店铺试问、Release全量检查与安装包发布。用户验收：在“资料处理完成，待人工补充”的整理按钮右侧选择“高/最大/关闭”，点击后任务应成功建立；真实模型请求应带对应 `reasoning_effort`（高/最大）或显式 `thinking:{type:'disabled'}`（关闭），结果仍只显示在输入框、不自动发布。
+
+## 2026-11-29 整理发布后自动补齐建议仍显示，并可强制补齐
+
+用户反馈：通过审核/发布整理稿后返回知识包，已保存的AI补齐建议消失，点击“尝试自动补齐”提示 `知识包或人工修改已变化，旧学习任务不能覆盖，请重新估算`。
+
+- 根因：整理发布/撤回把商品包 `revision` 推高，而父人工补充任务仍冻结在原 `expectedRevision`；`product-human-review.view` 用整份学习计划CAS判断建议可显示性，`autoFillReview` 又直接用旧计划校验，二者都把子任务 `checkpoint` 中已落盘的建议当作过期数据。
+- 显示：`view` 对来自自动补齐子任务已落盘建议改用 `autoFillContexts` 只核验问题、未知状态、真实原料当前性、图片SKU范围与 `contextFingerprint`；不再因父计划模型配置或本任务整理发布版本变化丢掉真实保存的建议。来源/图片/问题真实变化仍会隐藏，不能放宽引用范围。
+- 强制补齐：新增 `humanReviewPlan`，仅当商品包当前版本等于本任务整理发布/撤回后记录的 `product-organize-baseline:<bindingId>` 且本任务确有已审核整理子任务时，把冻结计划重定位到当前版本；读取、免费保存回答、自动补齐和提交补全都走该重定位。其他知识包改动仍按原revision CAS拒绝。自动补齐子任务和补全草稿因此使用当前版本创建，不会在付费完成后才因旧CAS丢弃。
+- 未改：建议子任务仍只存建议，不创建人工回答或发布；已保存回答变化仍清除当前建议；重复点击仍在同请求/同上下文复用，不重复计费。
+
+验证：`npx vitest run tests/product-organize-integration.test.ts tests/product-auto-fill-integration.test.ts tests/product-human-review.test.ts tests/product-human-contract.test.ts` 共49项通过；新增两项回归分别覆盖“发布后已落盘建议按原建议显示并复用且不新增模型调用”和“发布后未落盘可创建并完成自动补齐”。`npx tsc -p config/tsconfig.electron.json --noEmit` 退出0；改动文件 ESLint/Prettier 通过。
+
+未执行：真实付费补齐点击、真实商品/店铺验收、Release全量检查。用户验收：在已通过审核的商品上返回知识包，原AI建议应仍在；没有建议时点“尝试自动补齐”应真实创建并执行，而不是提示知识包已变化。
+
+## 2026-11-28 商品列表工具 `query_products`（本机通道）
+
+按用户给定 Schema 新增本机商品列表工具：固定每页 10 个，返回商品总数、总页数、当前页和 `full_name`；可选 `keyword` 按商品名称/编号搜索。提示词要求先关键词搜索，无匹配再不带关键词按页查看，最多连续 5 页；`full_name` 必须原样展示，不得截断或编造。列表命中可回答“有没有/有哪些商品”，涉及价格、规格、库存仍走 `get_product_detail` / `get_product_stock`。
+
+- 实现：`product-query` Schema 与工具定义在 `electron/product-reply-protocol.ts`；分页投影在 `electron/knowledge/product-retrieval.ts`；`electron/product-reply.ts` 仅在本地模型通道下发，并为列表续轮增加最多 4 轮循环。未改动托管服务端固定工具集。
+- 验证：`npx vitest run tests/product-reply.test.ts tests/product-package-reply.test.ts` 共 67 项通过；`npx tsc -p config/tsconfig.electron.json --noEmit` 退出 0；改动文件 ESLint、Prettier 通过。新增回归覆盖关键词返回完整长名称、存在性问答不强制人工、默认每页 10 个和第 2 页续轮。
+- 已执行 `npm run build` 并仅重启本项目源码：实际 PID 39440、v1.0.66、原 userData 工作台已打开。AOCI `aoci_maintain` 本次返回 blocked（既有 pending recovery 与并行改动 stale），未继续写认知批次。
+- 未执行：真实模型付费试问、实店接待、托管部署与发布。用户验收：在本机训练场询问本店商品名称或“有没有某商品”，日志应出现 `query_products` 工具轮，返回 `full_name` 与总数/页数；关键词无结果时模型可继续按页查询。
+
+## 2026-11-28 商品知识包整理结果新增“通过审核/撤回审核”（已发布为正式包，真实点击由用户验收）
+
+整理结果面板右上角新增 **通过审核**：把AI整理稿保存为人工来源并转换/发布为该商品正式知识包，按钮随即变 **撤回审核**；未通过审核前整理稿不进入接待知识。
+
+- 契约：新增 `product-review-organize-approve` / `product-review-organize-withdraw`（storeId/jobId）；`product-review-organize-read` 增加 `approved` 与 `publishedVersionId`。`approve` 返回 `{jobId,publishedVersionId,previousPublishedVersionId}`，`withdraw` 返回 `{jobId,withdrawn}`。无新表/新IPC/新依赖。
+- 发布内容：`electron/knowledge/product-organize.ts` 新增 `organizedTextToPackage`（二级标题→章节、非空行→事实，跳过代码围栏/分隔线/表格分隔行，确定性ID与覆盖映射，仅结构转换不改正文）与 `PRODUCT_ORGANIZE_SOURCE_LABEL`；`product-learning.organizeApprove` 在事务内建人工来源→`saveDraft`→`publish`，`validation={status:passed,strategy:quick}`、证书 `mode=manual`。结构/来源/SKU/冲突/人工保护由仓储真实复核；本次不声称AI独立语义校验。
+- 撤回与再整理：`organizeWithdraw` 只撤“当前正式指针＝本次整理发布版本”的包；发布/撤回后写入 `product-organize-baseline:<bindingId>`，仅停在该基线的旧学习快照允许继续整理（其他知识包改动仍按原冲突拒绝）；整理来源在学习静态输入中被跳过，避免重复训练。
+- 界面：整理面板 header 增加“通过审核/撤回审核”（`primary`）与已审核/未审核状态行，面板内也显示错误与提示；`KnowledgeProductPackage` 新增 `reviewOrganizeApprove/reviewOrganizeWithdraw` props，`KnowledgeProductQuestions` 的 `organized` 事件携带 approved/publishedVersionId；`KnowledgeManagerView` 接两条 pipeline。
+
+实际验证：`npx vitest run tests/product-organize-integration.test.ts tests/product-package-ui.test.ts tests/product-auto-fill-integration.test.ts` 共64项通过（6+50+8）。新增断言：通过审核后 `publishedVersionId` 指向正式包、投影 `valid` 且 `compactText` 含整理正文、证书 `manual`/策略 `quick`、重复审核不新增版本、审核后再次整理仍可创建任务、撤回后正式指针为空且 `approved=false`、非本次正式包拒绝撤回、撤回后可再次通过审核；UI 断言按钮 `primary`、调用时只传父任务ID、文案与只读禁用。`npx tsc -p config/tsconfig.electron.json --noEmit` 退出0；`npx vue-tsc --noEmit` 仍仅余 `tests/product-learning.test.ts:2886 partition.id`（并行fusion分组改动，与本功能无关）。ESLint/Prettier 对改动文件通过；`npm run build` 复跑用于源码运行。
+
+未执行：真实模型付费整理点击、真实接待/试问回归、生产发布。用户验收：在 994052849469 的整理结果点“通过审核”→按钮变“撤回审核”、提示已发布；此时试问/接待首轮应引用该整理正文；点“撤回审核”→按钮变回“通过审核”、该商品不再返回旧知识；若上一正式包含人工保护事实被删除，发布会被拒绝并提示走整包审核。
+
+## 2026-11-28 AOCI-CODE 首次索引完成与本机可视化面板（产品源码仍1.0.66）
+
+用户指定使用官方 aoci-spec/aoci-code。已下载并按官方基本安装级别校验 Windows amd64 0.2.0-rc5，EXE 身份为 commit 10d5b89fee565576d7c3e29046902f78f4ed7cd6，归档/二进制哈希及许可边界见 [AOCI_CODE.md](AOCI_CODE.md)。工具位于已忽略的 artifacts/tools/aoci/0.2.0-rc5/extracted；项目级 .codex/config.toml 使用该稳定绝对路径并由 .gitignore 排除，当前会话已实际载入九个 AOCI MCP 工具，aoci_rules 已读取。没有安装其他相似项目。
+
+init 建立 Root/Meta/Code 卷及 .aoci 正式/本机状态边界，AGENTS 原约束保留并追加官方托管块。full profile 纳入固定 vendor；首次扫描确认 full 可越过 Git 忽略后，经正式 Scope Change 激活九条产物、私有运行资料和本机配置排除，敏感规则和三条一次性脚本精确排除保持。扫描涉及元数据，未创作私有账号聊天密钥条目，未连接数据库。接入前文件副本在 artifacts/aoci-integration/before。Windows 沙箱初次原子锁重命名失败，按同一命令在已授权本机环境重试 init 成功；没有删除锁或手改基线。
+
+已按机器签发完整批次阅读源码并创作 1159 条文本对象认知；1210 个 Code 来源另有 51 个技术跳过对象。首次终态返回 aligned/check_passed/guide_complete 全为 true、待办为零；关系存在性复核的三处路径错误已通过正式修订批次更正。按邀请补写系统概览，并将本段等最终文档重新维护到相应基线。只读可视化面板已后台启动并由默认浏览器打开，入口和复用/停止命令见 AOCI_CODE.md，临时访问片段不持久到共享资料。最后一轮 Whole-Index 交付为 1052 条、16 块、Challenge 9/10；之后增量完成最终条目，不将该旧收据冒充最终完整认知认证。
+
+验收范围：官方工具身份及基本哈希、正式索引治理、引用路径存在性、维护文档格式和只读面板 HTTP；结果以 artifacts/aoci-integration/ 中本轮保存证据为准。不确定性：语义条目依模型阅读，结构检查不证明全部语义无误，截图性能宣传未作本仓库基准。下一项：正常业务修改稳定后仅维护受影响条目，验收条件为最终 verify/check 无未解决漂移；无需重做首次初始化。业务验收仍沿下方原任务记录继续。
+
+本轮仅开发索引及文档，不修改业务实现、package/lock 版本，不接触账号/知识三库、付费模型、审核发布、买家发送或生产部署。应用正在进行的历史商品验收状态仍以下方各条真实记录为准，工具安装不证明这些业务流程通过。
+
+## 2026-11-27 23:25 +08:00 V14真实语义失败，正在补来源定位（源码1.0.66）
+
+真实任务f0e44332-e96d-4395-b98e-4194bf95b5dc已提交4次，最新状态failed/validation/received、batch0/2；最新候选105条facts、154条原始inputs、44条unknowns，通过类型及程序完整性检查，独立校验1次未通过。不能称完整训练完成、完整draft或18题真实QA通过。未转存此候选、未正式发布、未向买家发送。原始失败/费用/修订记录完整保留。
+
+只读复核确认融合假边与检查误判共存：S5/f3安全芯片事实还引用e9d6e614…“黑色椭圆外观”；S5/f34的Xiaomi文字有独立清晰图依据，检查却拿其他图的印字未知否定。图文宣传限定、对应兼容脚注与配件边界仍有真实缺失，不能仅删除误判就宣布通过。人工待核6f385…的真实持久回答scope为[]，问题原文提及SKU不授权融合修改scope，保留未知也不证明全商品缺资料。证据见artifacts/product-auto-fill-references-20261127/harness-runs/run-1795792331412/child-checkpoint.json及inspect-job-f0e44332-e96d-4395-b98e-4194bf95b5dc-1795792780487.json。
+
+主线正在增加纯定位evidence-links模块、check user上下文中的candidateEvidenceLinks、V5 sourceEvidence及fewshot。程序仅投影真实输入与现有引用/同图未知，不替模型判断、不补边、不改事实或人工回答；实际提示/上下文进入指纹。保留V5 wire、公共JSON、三库两表、独立/全局语义检查、人工整包发布与付费边界。本轮新增修复测试尚未收口，待主线实跑后另记，不猜测通过数。
+
+23:25账本149次真实调用，供应商输入1332060、输出344882、合计1676942 token，pending=0、unknown=0；一亿token硬预算继续保持。256K/262144仍为用户指定窗口，不称供应商容量已核验。下一项为新定位投影及提示的直接回归/类型检查与真实全批复验；必须形成全部来源、独立及全局检查通过的真实完整draft，才执行18题、实际注入文本、性能及安全转存验收。以下为历史快照。
+
+## 2026-11-27 23:05 +08:00 商品知识包新增“开始整理知识库”（源码已接，未做真实付费点击）
+
+“资料处理完成，待人工补充”按钮行在“尝试自动补齐”右侧新增蓝色实心按钮，点击即调用模型并计费；结果只显示在可编辑大输入框，不保存回答、不改变或发布知识。
+
+- 契约：`knowledgePipelineInputSchema` 新增 `product-review-organize`（storeId/jobId/expectedReviewRevision/sourceFingerprint/requestId）与只读 `product-review-organize-read`（storeId/jobId）；结果 `{jobId,status,text,error}`，`text` 上限200000字符。无新IPC、新表、新依赖，仍走既有 `knowledge:request`→pipeline。
+- 发送内容：新增 `electron/knowledge/product-organize.ts`，只投影已处理图片理解（facts/unknowns/rawResponse、同contentHash的全部来源位置）、来源输入（kind/text/skuIds/protected）、逐批综合候选去重合并后的章节事实（带batchIndex）、冲突/未知、独立检查次数、人工问题、已保存回答与自动补齐建议；不发送内部ID、证据、coverage、指纹或导出文件全文。任务创建前按已核验窗口核验 `inputLimit(16384)`，超限/未配置/不足即停止，不截断、不换模型、不自动分批。
+- 任务与保存：子任务 `payload.organize` 绑定父任务/审阅修订/来源指纹/请求Id，`maxCalls:2、unlimitedCalls:false、autoRetry:false`，正常一次调用、`timeoutMs:0`、未知结果不自动重发；length截断、空正文、超字段容量按失败处理。原文存 `checkpoint.organizeText`，`organize-read` 按需返回最近子任务状态与正文；公开任务视图只保留 `payload.organize.parentJobId` 并剥离 `organizeText`。整理子任务不投影为整商品学习进度，商品卡与面板任务选择均排除 `payload.organize`；与自动补齐互斥（活动期间双向拒绝）。
+- 界面：`KnowledgeJobProgress` 在 `canOrganize` 已接入时显示该按钮与计费说明；`KnowledgeProductQuestions` 显示“知识库整理任务”状态块（暂停/取消/未知重试/重新整理复用原jobAction），活动期间禁止采用建议、保存回答与提交补全；`KnowledgeProductPackage` 正文切换为 textarea（标题“商品知识库整理结果”+“返回知识包”），同一任务不重复弹回且保留本次会话编辑，原面板提供“查看整理结果”，重开面板按真实保存内容显示。`KnowledgeManagerView` 接 `review-organize`/`review-organize-read`。
+
+实际验证（本次改动范围）：`npx vitest run tests/product-organize-integration.test.ts tests/product-package-ui.test.ts tests/product-auto-fill-integration.test.ts` 共62项通过（5+49+8，含只创建1个子任务、同请求幂等、活动任务双向拒绝、revision/窗口/缺失图片在建任务前停止、投影无inputFactIds/evidence/coverage/sourceFingerprint、输入框切换与不写回）；`npx tsc -p config/tsconfig.electron.json --noEmit` 无错误；`npm run build` exit 0；改动文件 ESLint 与 Prettier 通过。`npx vue-tsc --noEmit` 仍余1项 `tests/product-learning.test.ts:2884 partition.id` 类型错误，属并行进行中的fusion分组改动，不在本次功能范围；同文件定向用例“集中收集…末批”通过，“实际source dispatcher…start先返回jobId”在fusion阶段失败，同样属并行wire改动，未由本次整理功能引入。为消除本契约新增 union 成员造成的类型歧义，仅将该测试两处 `'jobId' in …` 收窄为字符串判断，未改业务断言。
+
+未执行：真实模型付费点击、真实 `local-runtime` 界面验收、应用重启。原因：执行期间另一进程持续在写 `electron/knowledge/product-learning.ts` 及fusion模块（V13/V14协议），原库可能有活动writer；按本轮计划不中断、不重启、不写真实库。用户验收条件：在本机商品994052849469“资料处理完成，待人工补充”处点击“开始整理知识库”后，应只出现一个新子任务与一次模型请求；结果面板显示含⚠️的Markdown且可编辑；返回知识包后可再查看，编辑不写回、未生成人工回答、未改变或发布知识；窗口不足时在建任务前报错且不扣费。
+
+## 2026-11-27 22:55 +08:00 V14程序固定分区范围已接源码，真实新轮待运行（源码 1.0.66）
+
+源码默认product-learning-v14-program-fixed-scope / product-fusion-scoped-coverage-v5。新增product-fusion-scoped.ts及65项纯测，groups新增固定分区encoder/decoder，core及独立scoped提示接线；旧入口不改。全部普通输入按真实canonical SKU原数组及完整originalScopeSets放入S分区，所有metadata/未知/来源/人工关联保留。一次融合请求完整处理本批全部分区，不按scope另发请求；超窗仍按原安全预算分批。模型facts严禁skuIds/inputFactIds，程序只从真实分区插入范围、从该区唯一coverage精确反演来源并加S#/命名空间；缺/重分区、跨区覆盖、假ID、未知冒用及旧字段严格拒绝。最终公共JSON、原两表/三库、同像素展开和全部来源/锚点/SKU/人工保护/独立/全局检查保持，不改原文或把结构成功当语义通过。
+
+真实V13任务7945fe04-45a6-4145-ac62-7ff5fad4dfb7初返、唯一自动纠正、唯一manual三返仍失败，最后仍3条跨scope事实，0/2批通过、无完整draft，本批once已耗不再重试。旧raw/费用/失败全保，不转换为V5。22:55只读paid-ledger实核145次真实调用，供应商输入1183107、输出317694、合计1500801 token，pending=0、unknown=0；最后结算2026-11-27T14:35:42.481Z仍属V13。未将估算或纯测试用量冒充供应商实际。V14当前只有零付费预检，尚无真实新轮结果、完整draft或18题QA，无转存、正式发布或买家发送。
+
+定向验证231项纯测（旧166+新65）及7项core（旧3+新4）通过；覆盖生产默认、一次fusion内所有真实分区、两SKU同像素与未知完整、重复/仅价格变化0新增请求、factSKU字段拒绝、跨区拒绝、语义false继续阻断。主线记录类型、两份artifact类型、lint及源码构建通过；本轮仅直接影响范围验证，不是Release全量或真实商品语义通过。独立只读复核确认V5未附旧按skuIds返回的suffix，新初始/纠正示例禁止旧字段，V12/V13完整失败原文/hash与旧wire继续兼容，真实消息和分区指纹隔离缓存。下一项是通过零付费预检后的正常V14新估算及真实全批学习；只有全部来源/独立/全局检查形成真实完整draft，才可执行18题、实际注入文本与资源性能验收。人工整包发布、买家发送批准门和一亿token硬预算保持。以下V13及更早条目为历史快照。
+
+## 2026-11-27 22:17 +08:00 V13单一coverage图已接生产默认，真实验收待运行（源码 1.0.66，历史快照）
+
+真实V12任务5a685156-b154-421d-8da7-61c0c1caaac8初返、唯一结构纠正及唯一manual三返仍失败，最终F018/F146漏反引；本批once已耗，不再重试。无完整draft、真实18题QA为0，未转存、发布或向买家发送。22:17只读paid-ledger核对：142次真实调用，供应商报告输入1085066、输出285329，合计1370395 token；121条reserve全部结算，pending=0、unknown=0，最后结算2026-11-27T14:02:10.171Z仍属于V12，尚无V13付费请求。外部已发生调用按确证聚合21次、受控实际调用121次合并统计，未将估算当供应商用量。
+
+源码默认product-learning-v13-single-coverage-graph / product-fusion-coverage-graph-v4。模型只在coverage逐非retainedUnknown输入（包括protected）显式定义唯一disposition/factIds/reason；facts禁止inputFactIds，程序仅精确反演图，保留全部文字/限制/范围，再走原canonical及originalScopes展开。缺/重覆盖、未知/假fact引用、空used边、非法排除与孤立事实均拒绝；来源有效性、锚点、SKU、保护知识、独立及全局审查不省略。冗余双索引一致性成为新wire构造不变量，不冒称逐字保留旧wire同一断言；旧V1/V2/V3与旧坏raw继续原样拒绝，不能删除旧字段洗为通过。新提示、初始/纠正示例和指纹独立冻结，V12完整原文/hash纠正兼容保留；构造器显式V3保旧回归，生产默认V4。
+
+已验证164项相关纯测试（原117+新47）、7项定向core及类型检查；旧夹具显式冻结V3/V12，不转换模拟输出，新增用例直接验证生产默认、重复/仅价格变化0新增调用、未知保留、旧wire坏raw拒绝及语义false仍阻断。其它直接回归由主线最终收口，不以局部结果充当全量或真实商品语义通过。下一项是检查结束后的正常V13新估算与真实完整学习，复用已有效的27图缓存、保留旧任务/费用；全批及独立/全局合格后才可执行18题与真实上下文核验。人工整包发布、真实来源/CAS、发送批准门和一亿token预算保持。以下V12及更早条目为历史快照。
+
+## 2026-11-27 21:46 +08:00 V12完整纠正反馈收口中，暂无付费运行（源码 1.0.66，历史快照）
+
+真实V11任务585ca902…三次完整返回均failed/fusion、2批0通过，无draft、真实QA为0：初返及唯一自动纠正缺F011；唯一manual已修F011，随后缺F032。本批once已耗，不能再重复已用明确修正。原raw和费用完整保留；账本累计139次真实调用、供应商报告输入+输出1272928 token、pending=0，当前无付费运行。以下21:26及更早条目均为历史快照。
+
+正在收口product-learning-v12-complete-contract-feedback：新任务唯一结构纠正携带真实上一返完整raw与UTF-8 SHA-256，作为user不可信数据并附全量真实关系诊断；checkpoint及纠正缓存只保已有rejected metadata key/hash，完整实际messages计窗口与指纹，归档缺失或hash变化在付费前停止。旧任务仍用原纠正提示、旧once及历史不重写，不替模型补正文/依据，不增加自动语义轮数。聚合关系诊断的117项相关纯测（28项V1含3项新增聚合、35项groups、54项literal）已过；核心既有13项direct过，但新增原文hashguard、本轮完整direct及类型/lint仍待主线最终收口，不能提前写全过。下一项是这些检查通过后正常新估算，再真实V12；完整包、独立/全局检查及18题QA仍是后续验收条件，无发布或买家发送。
+
+## 2026-11-27 21:26 +08:00 V11字面例外引用规则已实现，真实整包验收仍未完成（源码 1.0.66）
+
+此为新V11真实运行前的实现/验证快照，后续结果须另加时间记录。最新真实V10任务00f8731a-95a2-44f3-85c1-2849a56b9add两次完整返回仍缺F012反引；27张已完成像素缓存保留、2个融合批次独立通过0批，未形成完整draft。18题真实问答/语义QA尚未执行，未转存、发布或发送买家消息。当前账本136次真实调用、供应商报告输入+输出1182389 token、pending=0；后续真实新提交按paid-ledger继续累加，不把本次纯函数测试算作收费或真实语义通过。
+
+真实F012为输入140cd3b19ebff42ecf60d77e8dc48fd52dc4c015a141d0e134a7eac3503da187，原文`* 本产品不包含卡包、卡套、挂链等。`，coverage明确used→f008；f008.exceptions[0]为完整“本产品不包含卡包、卡套、挂链等”，双方scope=[]。只读原始证据在artifacts/product-auto-fill-references-20261127/isolated-observations/batches-00f8731a-95a2-44f3-85c1-2849a56b9add-1795784993292.json，实际F输入在harness-runs/run-1795784338340/fusion-prepared-0.json，像素原条目在isolated-observations/v3-result-734decf0-8015-42f4-8143-6e05cbadfaea.json；未为通过而修改这些历史。
+
+新增electron/knowledge/product-literal-citations.ts及54项纯测试；product-fusion-wire.ts只新增同一严格wire schema的只读导出，旧恢复函数不变；product-fusion-groups.ts增加独立V11入口restoreProductFusionGroupsWithLiteralCitations。仅有当前complete/stop、提示/预处理/cache自洽且源全文与像素非dynamic条目的text逐字完全相同的普通image、非unknown/非保护、结构条件/例外/步骤为空；模型显式used且唯一fact目标、双方无重复SKU且集合相同、源格式候选等于该fact唯一完整exceptions项，才在副本末尾追加这条精确F反引。只允许一次`* `前缀及一次末尾中文“。”，不trim、不替字、不按子串或语义匹配，不改任何正文/限制/步骤/SKU/已有引用顺序。原strict schema、精确别名与唯一性先行；归一后原严格scope展开、完整性、独立及全局校验仍全部执行，混合scope集合也保持真拒。旧V1/V2入口对同失败raw继续拒绝，旧任务/原返/已付历史及额度不回写。
+
+实际接收路径为非空trace独立保留rawResponse及原UTF-8 SHA-256 responseHash，绑定jobId/batchIndex/submittedCalls/fromCache，stage=canonical-before-scope-expansion，semanticApproval=false。trace含规则版本、源真ID/F、factId、exceptions索引、源/格式文本hash、追加前后wire F顺序；只证明确定性的引用投影，不是AI语义已修、独立passed、人工回答或审核证书。预览/缓存只读解析不写审计，零trace保持原raw。
+
+已完成的直接验证：54项新规则+原25项V1+35项groups共114项纯函数测试全过；最后仅给前置诊断补F定位后，受影响7项定向再次通过，局部strict TypeScript、ESLint及格式检查通过。正例仅增加一条关系且原raw/全部正文不变；负例覆盖未知/保护/不完整stop/伪像素文本/错误或重复SKU、多目标/错事实、重复处置/事实/别名、子串、变词/数值、未保留结构限制、重复例外与原型额外字段。此非Release全量检查、非真实商品学习或18题验收通过。本次文档工作未动源码、测试、artifacts或业务库。
+
+下一项由主线按新V11正常估算并真实运行，复用27张像素缓存，保留V10失败与账本；新整包仍须所有必需批次/全局独立通过，再做18题及实际注入文本核验。未得到真实完整结果前不能宣布训练完成，人工整包发布及统一发送批准门保持。
+
+## 2026-11-27 全商品真实验收进行中（源码 1.0.66，以下为较早快照）
+
+20:37最新：真实v9任务263448f2-6c67-49e7-97e3-7ab4a79cf895首返+唯一字段纠正+唯一明确手动修正共3次，仍failed/0-of-2/no draft，最后used无反引F064/7a9…（SKU3的xiaomi产品名）。本批once标记已耗，不能再原样重试。初返22.82秒、输入15973/输出6948；字段纠正29.491秒输入16615/输出10795；明确修正26.474秒输入32581/输出10740。模型章节skuIds已纠正，普通遗漏还涉及F125/F153。所有原raw/用量保留，18真实问答仍0，未转存/发布。
+
+已核三处漏引用都是同一complete/stop纯像素结果的通用/SKU重复profile，不是无关事实可补ID：F064/F133同result25bff43a…与SHA ba3b801…；程序不能把错误coverage所指的加密fact42补此ID。当前开发v10向前投影：新product-fusion-groups.ts先以同完整像素/同原文所有字段/同未知与区域限制证明分组，让模型引用一次canonical观察；返回后只按原真实scope展开，原正文/限制/步骤不改，仍全结构/独立/全局核验。无可分组输入时精确退化v1。旧v9失败历史保持，必须新估算，不消费旧raw为通过。root已接core，主tsconfig刚exit0，但新group纯测试/集成及真实新轮尚未执行完，不能宣称完成。V1 helper反馈F+真ID25纯测试过；100学习唯一覆盖并集（非一轮100全绿）、新增格式8项/原文3项及复用UI71项已过。
+
+原软件31116于20:17出现另行启动真实auto-fill7150cd40-b25d-4eb1-9b0e-825131550dec，7店AI仍off，不能中断或重启/并行原库writer。20:34已提交并有供应商用量14次/输入127832+输出10415=138247；由account-live-ui.mjs以external-actual如实补记，不伪造事前reserve。累计ledger130次/1101860实际token，unknown/pending账本内0；原任务可能继续，后续须再补记真实增量并单列活动未返回请求。最新以账本/当前job为准。原未知两任务保持基线原文，原当前设置/编辑已变化，必须重新核对。安全重启脚本original-restart-guard-31116.mjs默认只读且目前拒绝，原生close可能只hide，不得把旧0inflight快照当当前安全证明。用户明确不再提问，继续可独立工作，不取消已提交请求。
+
+新UI复用进度已构建到dist知识块B381yFTM/index-BktZzBCW，原运行31116仍旧DSDlKbrI/index-7OiaDYlb；不能说已运行新版。当前源码v10还待最终build和安全重启。真实成功draft后18题接线、转存守门/标准备份与恢复方案已在product-draft-qa artifacts准备并离线验证，但尚无成功草稿，不可执行转存或伪审核。
+
+实际显式manual一次已结束，aac任务第0/2批仍failed/fusion/received：输入60973/输出23678、stop、64.076秒；完整最新17诊断确实进入实际wire，仍有错关联及7a9输入的SKU范围缺失，不能称通过。ledger累计113次/869961实际token、pending/unknown0，30份其他历史保持不变；本批once标记已占，不得再原样重试。当前正在开发v9精确短输入ID及单向引用→反向coverage索引，拟正常新估算保留旧任务。18题执行接线已在product-draft-qa artifacts准备并离线验证，真实完整草稿尚未出现，尚未运行18题或导入原库。
+
+最新received纠错接线已完成：新product-diagnostics.ts只读展开普通覆盖错关联/遗漏与SKU、未知误用信息，productReceivedRegenerationContext以当前raw优先，旧候选/旧7条意见不再替换最新92事实和17条真实诊断。原response/metadata先归档，计数及旧付费历史不清洗；实际manual消息携带完整诊断，最终原严格校验不改。免费dry-1795778350074/report.json证明：0HTTP、当前92事实、16错关联+1遗漏、当前错误优先/历史7条分列，256K输入估计64032+输出32768+余量1024，共97824。QA独立逐ID吻合证据received-diagnostics-proof-1795778314428.json。尚未提交这一次真实手动重生成，软件当前仍是上一次已核对256K构建，待本轮验收构建/重启；不能称完整商品学习通过。
+
+最新用户追加容量指令已落实：当前identity `["local","http://127.0.0.1:8788/v1","deepseek-v4.1-flash"]` 在原/隔离两库配置262144/source=user。设置前停写者作一致三库物理备份及哈希读回，事务内比对原settings缺失与revision后走真实saveSettings；prod4384→4386、isolated4166→4168，除settings及正常revision外所有表/metadata逐行相同，0模型。证据user-window-settings-1795775728343/complete.json。学习新v8去15K硬帽、融合输出32K程序预算（未知服务商输出规格不猜），客服知识包及低层试问同一窗口，8K保留历史压缩目标；普通未启包与未知模型原规则保持。71项客服/上下文/运行时、5项大窗+7项旧窗口学习、47项锚点/未知边界、2项设置契约定向通过，另完整学习回归在收。256K实质容量/当前UI正在构建核验，真实商品最终成功仍未宣称。
+
+256K阶段源码已构建并恢复原账号真实实例PID31116（. --remote-debugging-port=9222，v1.0.66；资源knowledge-DSDlKbrI.js/index-7OiaDYlb.js）。只读最终UI脚本final-ui-1795776978060/report.json通过：真实滚轮、原72问/当前15批5过、旧任务/人工来源/包指针全未变；另artifacts/product-window-256k-20261127/verified-1795777209615.json及截图已目视核对设置实际显示262144/sourceuser、7店AI全关闭，设置未二次保存、无买家发送。原app正在运行，后续需要原库写者时必须先重新检查当前编辑/账号/进程，不得沿用旧停机条件。
+
+真实大窗隔离aac59446-416f-4bab-aa9b-77824ee24a9a已按32K输出正常完成融合及唯一标准repair：实际输入36447/输出19157与输入36665/输出22985，均stop非截断；27图全复用0识图，仍有覆盖双向不一致及input7a9f1edc…未处置两项真实程序错误，尚无draft/未过独立核验，不能称完整训练成功。ledger现112实际请求/785310输入输出token，pending/unknown0（后续以账本为准）。当前failed/repair/received，显式batch0重生成marker尚无；下一项先修retryReceived反馈优先cp.issues旧7条导致遗漏job.error最新2条的真实问题，再在已授权预算内明确本批一次反馈修正。旧1fb小窗strict任务与所有原15历史保留不改。只有真实全批/全局passed及18题演练通过、当前来源/绑定/指纹CAS一致后，才可考虑用现有内部saveDraft转入未发布草稿；不造人工回答/证书，不自动发布。
+
+QA最新精确核查：上述“两项”是去重后的错误类别，不是仅两条数据错误；raw repair有16条普通输入覆盖双向不符，含手机图/木纹背景错误关联服务事实等，另有同文漏引用和配色丢失，7a9f来源为SKU1953880667361的图片文字。必须按完整逐项反馈再生成/校验，不能补一个ID就说通过。待QA最终定位文件接续；无任何额外手动付费重生成已发生。
+
+用户已授权本轮新增输入+输出合计100000000 Token，并要求不再提问打断；所有付费请求经artifacts/product-auto-fill-references-20261127/paid-ledger逐次预留、供应商usage结算，未知用量不冒充实际。禁止买家发送、自动发布及伪人工答案。当前真实流程尚未达到整包质量完成，不能把资料处理数、harness顶层ok或模拟回归当作商品语义通过。
+
+已完成一致三库备份、标准inspect及真实资产隔离restore；已实际重新采集目标994052849469一件，33来源位置/27唯一原像素及静态/SKU归属未变，原真人回答完整。真实v3完成27/27图、28区域（每区域完整0/+90/-90三视角一次请求）；单张诊断读字改善仍有两条品牌字样自报歧义，未按预期品牌伪造更正。投影现按严格raw对应恢复长图区域，隔离那两条肯定转写为完整待核，原缓存/像素/事实索引不改。真实全量图及16项语义对照在artifacts/product-collection-preflight-20261127；投影17项回归及真实27份证明在artifacts/product-image-projection-20261127。
+
+v6真实整轮09cdafc2-273c-457f-909d-1cf2ad9b9026已处理15/15、仅7批独立过，76问题待人工、无可发布draft。26次HTTP，供应商报告输入150502/输出36094，实际往返合272.597s；中位8.13s、p95 33.309s，均为本机验收helper而非正式客服性能。阶段前后累计actual398442，pending/unknown0（后续以ledger最新为准）。原因包括待核ID被当事实、旧锚点首尾空白、覆盖双向关系及checker将合格提示写成false；不放宽结构或事实断言来消除真实错误。
+
+下一轮v7已分开普通inputFacts与完整programRetainedUnknowns，CHECK仍读完整原料；旧图片锚点仅trim首尾，条件/否定/单位不删，checker返回值不被程序改写。新估算冻结文字协议，旧knownfailed/received才允许显式新估算接续，旧历史不改，活动/未知提交不重放。v7相关12项及类型/lint已通过；85学习+8补齐整文件回归正在收口。下一项验收是v7全部图片复用0识图费用、实际完整学习/语义复核、结构合格整包的18题演练、最终只读UI/重启；未完成前不得宣称目标达成。原软件已因单写者验收关闭，完成检查后须按AGENTS自动重开真实本项目原账号。
+
+## 2026-11-26 第四批SKU错误反复出现与手动纠错续学（源码 1.0.66）
+
+真实任务38b2de6c-c6e7-4314-96dd-099af47e88a9在第4/13批，已完成3批、13次提交、自动修订1次。只读核对确认：本批10条输入为5条通用及5条仅SKU1953879926783，模型合并同文后先扩大再全部窄化；本机固定注入全商品3SKU覆盖也误导检查器。unknown同文通用/专属仅保留一个无范围字符串，且旧retry-received在validation失败后仍只检查原candidate，与“重新生成”文案不符。不是本次fusion缓存命中；真实stageCacheHits为0。
+
+现按本批真实输入投影显式SKU，全商品目录只作元数据；通用事实须保留通用范围，专属输入须完整保留每个适用SKU，旧范围扩大/人工保护断言不放宽。新增shared/knowledge/product-scope.ts确定性给已存在的图片未知原文附通用或SKU范围及unclear保留说明，不改变inputs/ID/证据，也不补模型遗漏的原文。旧批次的同文未知在最终重组时同样保留各自范围。
+
+明确手动纠错复用原retry-received入口：有当前批次的fusion/repair/validation失败，带真实错误、旧候选、本批scope重新走生成再校验，保留图片、前三批、usage及原自动修订/重试计数；新候选仍失败便停止，不自动增加语义修订循环。失败候选缓存不再作为修正结果复用；检查器只明确通过才缓存。未知submitted仍不能重放。完整通过后才保存新版指纹，旧任务不需清空或从头。
+
+界面按实际目标区分“修正并重新生成本批”“重新校验”及图片片段；说明可能产生生成、独立校验和格式重试费用，保留此前成果、仍需校验及人工发布。新版手动修正仅在实际生成提交时单独计次，不从旧版点击记录推算，也不把点击当已付费。无新增IPC、SQL表、依赖或账号设置。
+
+本轮不发起真实付费请求，不恢复或取消真实学习任务、不发布或向买家发送。真实失败输入/候选和本轮19表、13任务、28缓存、包指针、6配置的只读基线在artifacts/product-sku-retry-20261127。真实商品仍待新版手动修正后的独立语义验收，不能以模拟通过宣称第4批或整包已完成；原图文字识别仍有前轮记录的误读，须独立核对，未自动改成“人工知识”。
+
+相关定向测试176/176通过：学习51与单图6、范围7与包仓储22、接待包31与运行时23、包界面25与进度11。覆盖旧任务兼容、真正生成后校验、接待等待期间不计提交、保留前三批/图片/唯一自动修订计数、明确失败缓存排除、未知结果不重放；显式8K窗口不足时0次全局请求阻断，显式12K时1次跨批检查仍拒绝冲突包发布。两支均保留失败、pending和不可发布断言，没有放宽校验来通过测试。Vue/Electron类型、相关ESLint/Prettier、依赖边界及源码构建通过；只验证本次直接影响范围，未运行Release全量检查。真实第4批带旧候选和真实错误的完整手动请求离线估算约6890输入token、范围拆分样例的检查约5620，均低于保守16K窗口扣4096输出和1024预留后的11264输入限；这是本地估算，不是供应商用量、实际生成或商品语义验收。
+
+本轮没有数据迁移、恢复、清除、安装或发布。安全检查确认无活动任务及模型trace，经现有保存关闭入口后，仅重启原项目PID2064至PID19176，仍为源码1.0.66。实际加载knowledge-BABM1dW5.js、原账号7店，新按钮和费用说明可见；真实滚轮0→1867.2→0，末图/底部可达，无横向溢出，固定标题页签保持，已回目标训练页顶部。真实任务仍failed/validation/received、13次提交，未发起新版手动修正；通过后才会继续剩余批次，整包完成后仍需人工审核发布。界面综合整理的4批表示已生成候选数，不表示4批已通过；实际通过且保留的是前3批，当前第4批仍失败。
+
+重启前19表完整行摘要、13条任务body、28条图片结果、全部包指针及6份账号/模型配置字节摘要均与本轮基线一致；重启及只读UI后18表和上述所有任务/配置/图片/指针仍一致，三库quick_check均ok。严格19表比较保留失败报告：metadata仅revision从3443变3444；只在内存还原该字段后完整表SHA与原基线完全相同，证明其他261项不变，符合现有仓储启动清理事务的版本递增。未改真实库、基线或放宽严格比较。最终两次重启后表摘要相同。证据为本轮目录ui-report.json、paid-correction-explanation.png、offline-budget.json、after-preservation-1795708173394.json及metadata-difference-analysis.json。下一项是用户在新版点击本批修正并独立核对实际结果，不应清空已完成资料，也不能将这轮模拟测试当真实商品已训练完毕。
+
+## 2026-11-26 商品训练页无法向下滚动（源码 1.0.66）
+
+仅修manager.css中固定商品弹层的直接子项product-package：补flex:1、min-height:0、min-width:0、纵向auto及横向hidden，保留顶部标题和页签。根因是外层固定高度并overflow:hidden，综合页默认min-height:auto/overflow:visible按内容撑开而被裁剪；不改整个弹层滚动，避免影响原问答、资料及试问滚动布局。
+
+修复前在实际PID11780的1264×777窗口，以真实CDP mouseWheel连续两次deltaY900复现：综合页clientHeight/scrollHeight均2226、外层可见高度657，页内、弹层和文档scrollTop都没有移动。scrollIntoView会移动被裁剪内容，不能替代滚轮可达性验收。本次仅CSS、模块README和交接更新，不启动学习、不修改知识/审核/任务；无数据结构或迁移变化。
+
+前端构建、相关Prettier及diff检查通过。最终实际PID2064/v1.0.66，无临时CSS注入：1280×800真实wheel滚动0→1680→0，800×600为0→1999.2→0，均可到第27张图片和底部提示、再回学习策略；窄屏长pre可由内层0→101.6继续外层1540→2020。宽屏现有内容未形成内层overflow，不将其虚报为已测试长文本滚动。标题/页签位置固定、无横向溢出，已恢复正常窗口尺寸并保持训练页打开。
+
+重启前确认无活动知识任务及模型trace，并经保存关闭保护仅重启本工程；原账号7店保留。13条任务完整行摘要在修改前、重启后和滚轮验收后均一致；没有付费模型、任务或发布操作。运行、before/after滚轮报告和截图证据在artifacts/product-package-scroll-20261126。没有本轮遗留滚动问题；后续新增弹层页签继续遵循相同高度/滚动边界，并以真实wheel验收。未运行无关类型/单元或Release全量检查，未发布安装包。
+
+## 2026-11-26 服务端返回但学习无正文、阶段进度不可见的修复（源码 1.0.66）
+
+本条更新下文“代理未启动”的历史结论。用户本轮截图对应同一商品994052849469：27张不同图片已处理，覆盖33个来源位置；失败在第1/11批综合，不是图片仍未完成。主因已确证：local-runtime的read()经公开snapshotSchema剥除provider，后续协议判断因此没有发送thinking.disabled；固定4096输出下反复length/空正文。现改为主进程从原后端快照只投影provider/baseUrl/model，不扩大渲染层配置可见范围。新增createBackend/onKnowledgeModel到真实回环HTTP的回归，复现旧接线并核实新实际正文参数。
+
+仅已知length会在完整输入、核验窗口及1024预留下增加输出空间；无安全余量停止，不原样重复。未知窗口仍保守16K，不根据模型名或代理目录1M默认值扩窗。供应商reasoning_tokens及正文/思考字符数只保存数值，不把推理当知识、不保存推理正文。普通客服超时、托管协议及未知请求不自动重发保持。
+
+商品卡和综合页现在分别显示独立图片数、来源覆盖、复用位置、当前图片/片段、综合批次、独立校验、人工审核、真实提交/重试及累计模型等待。图片结果按轮播/详情/SKU及来源命名，可折叠查看。只以当前实际hash及适用关系匹配complete/stop缓存计入处理完成，旧像素不冒充新图；坏旧checkpoint不会使页面崩溃。单图任务不覆盖整包状态，界面明确“图片完成表示模型处理完成，语义仍须审核”。
+
+真实续跑已执行并如实停止：原任务1a153bf8-0051-42b8-a114-643e8a2c04ca从40次提交起新增7次请求（含1次格式自动重试），墙钟75.92秒、模型等待69.96秒；供应商报告输入27481/output14375 token。空正文阻断已消失，返回已有真实正文及思考token为0的供应商证据；第1批经一次修订通过，第2批语义校验失败，不能冒充完整学习耗时或全商品语义通过。原图独立核对又发现已存在的xiaomi字样被读作mijia。仅强制复看该一张，任务53289b81-7d61-4c3a-bdc6-d3d041daa9e7请求1次/5.49秒，供应商输入756/output157，仍误读为miwear；新旧缓存追加保留，未伪造人工校正或审核证书。旧已知失败综合任务经既有取消入口保留历史，以便单图任务接续；未取消在途付费请求。本轮共8次真实新增请求，金额未知，之后停止进一步付费试跑。
+
+续跑还暴露了分批上下文问题：原始标题被当作能力证据，本批未见资料被误写为全商品缺失，同图兼容型号与星号脚注被任意拆批。融合/校验现显式区分原始标题元数据、本批事实和商品完整资料范围，同图来源关系保持原子组，不能切开否定、脚注和操作顺序；不能容纳时明确阻断而不丢资料。新文字提示版本及缓存指纹更新，旧文字阶段缓存不冒充新规则结果；图片仍可复用。最终确定性Markdown也注明原始标题只作识别，不作为功能或承诺依据。
+
+已验证范围及实际证据：完成器/无截止传输36项、真实工厂HTTP6项、上游相关53项、标题进入实际首轮HTTP及包仓储53项；UI/安全投影/运行时/manager首批110项，单图状态补充UI20项。学习最终product-learning47项与单图6项共53/53通过，包含同图原子组、超组保守阻断、标题元数据正/负例及跨批校验；真实27个图片组的完整输入/输出/校验预算离线精算可满足保守窗口，该估算不是供应商用量或模型语义验收。Vue/Electron类型、相关lint/格式及依赖边界检查通过；来源完整性80/96文件通过。均为本次直接影响的定向验证，不是Release全量验收。
+
+本轮新增electron/runtime/knowledge-model-completion.ts、src/shared/knowledge/product-learning-progress.ts及对应工厂/进度测试；主要修改local-runtime、knowledge-runtime、product-learning、AiClient安全元数据、商品包/任务进度组件、共享契约及确定性Markdown渲染器。没有新增依赖、IPC、SQL表或迁移。现有independentChecks为已持久处理的阶段计数，最后失败校验的内存增量可能未写回，不应当作校验HTTP请求总数；真实请求仍由submittedCalls及供应商usage逐次独立记录，本轮7次续学含全部失败/修订/重试，并未以该阶段计数缩减计费调用数。
+
+真实报告在artifacts/product-learning-diagnostics-20261126：summary、resume-report、image-recheck-report、independent-partial-review、atomic-image-groups-summary；界面证据在artifacts/product-learning-unlimited-20261126的progress-overview.png、named-image-results.png及progress-ui.json。最终只读保留核验final-preservation.json通过：旧10表完整行SHA、6配置SHA和原20缓存逐行SHA均不变，图片表共28行/27个键（新旧识别历史并存），包版本0，无活动知识任务，三库quick_check均ok。没有真实数据迁移、恢复、清除或Git回退/提交。独立图片核对属于AI辅助核对，不是商家人工金标或正式发布审核。当前未生成完整商品草稿、未发布、未向买家发送。完整商品语义质量及全程耗时仍未通过，不能以mock或complete/stop代替；下一项需先核对错误图片文字，再对新版分批策略完成单独的真实验收，默认不再自动调用付费模型。
+
+最终构建通过并仅重启本项目，实际PID11780/v1.0.66、原账号7店；页面资源核验加载本工程dist/assets/knowledge-DA_ChdCF.js。最终只读截图为final-progress-overview.png、final-named-image-results.png，报告final-progress-ui.json；旧20:07运行截图SHA保持。界面显示独立27/27、33位置、综合已生成2/11批但只1批通过完整校验，任务已停止且未到审核；新单图成功没有遮盖整包未完成状态。训练页保持打开，无在途模型或后续自动付费请求。版本未递增、没有打包发布或安装。
+
+## 2026-11-26 商品训练无调用封顶、等待完整响应与收尾（源码 1.0.66）
+
+本条更新下文的32次学习上限、60秒等待及待授权状态。用户已明确授权商品994052849469经当前本机代理学习，随后要求学习调用不限次数。商品卡有「商品训练」入口，详情有「商品训练 / 综合知识包」页签；新任务估算固定无限调用和已知格式错误自动重试选择，进度展示实际提交及重试数。学习请求不设客户端响应截止；明确收到的格式/返回错误每个逻辑请求最多自动重试3次，未知结果不自动重发。标准语义修订及高精度复看上限保持。模型等待累计使用单调时钟，排除退避与人工等待；任务墙钟耗时另计。
+
+相关定向验证通过：product-learning 40项、单图学习6项，主进程无截止传输5项，product-reply/knowledge-runtime 53项；完成器、商品包UI及manager一批105项，随后学习参数/用途门专项3项。Vue/Electron类型、相关ESLint/Prettier、上游相关58项及来源哈希80/96检查通过，最终源码构建成功。原生隔离商品包验证使用回环模拟模型，实际5次HTTP请求（连接1、静态试问1、学习3），重复估算0；不代表真实商品语义通过。本轮没有运行Release全量检查或打包。
+
+已打开本工程最新版，实际PID23172、appPath为F:/Setupgod/yunduo-ui，版本1.0.66，沿用原yunduo-ui-restored资料及7店。本轮普通续学估算用时7.29秒，复用20张完整图片结果，预计还需11次调用（估算，不是供应商用量）。新任务1a153bf8-0051-42b8-a114-643e8a2c04ca首请求遇到 `connect ECONNREFUSED 127.0.0.1:8788`；已核对该端口未监听。任务停在needs-confirmation，提交尝试1次、自动重试0次、未收到供应商usage。该尝试墙钟4.82秒、模型等待2.20秒，均不是完整学习耗时。无新草稿、无正式发布、无买家发送。
+
+实际界面已截图并目视检查：商品卡蓝色「商品训练」入口可见，训练页显示「学习等待确认」「已提交1次 / 自动重试0次 / 不限次数」，无页面或面板横向溢出。导航前后目标任务完整body摘要相同，未点击开始、重试或发布；窗口保持在训练页。证据为同目录training-entry.png、waiting-confirmation.png、running-ui.json。临时主进程诊断端口已关闭。
+
+旧有限失败任务按新估算建立后续任务，历史检查点和像素缓存保留。收尾以只读三库快照对比：12张表完整行SHA、原20条图片缓存逐条SHA、6份配置文件SHA均与本轮基线一致，三库quick_check均ok；只有jobs/metadata存在预期任务变化。未清理、回退、提交或覆盖工作区其他开发内容，分支与HEAD仍为codex/xianyu-vision-image-urls-20261117 / beddc49b8827a214b36bbd4415337616659dc167。现有三库迁移与恢复验证见下文，真实目录未做清除或恢复。本轮授权、估算、实际失败记录、计时及after-preservation.json在artifacts/product-learning-unlimited-20261126。
+
+未完成项是该真实商品的完整学习、语义问答与完整耗时，原因是用户配置的本机模型代理不在线。下一步先启动原127.0.0.1:8788代理，再显式恢复这次未知结果调用，沿用已授权范围及已有缓存；不得自动重放当前检查点。验收需完成图片→JSON→实际注入文本的覆盖核对，得到待审核草稿；发布仍由人工整包操作。首期14项报告及示例见 [PRODUCT_KNOWLEDGE_PACKAGES.md](PRODUCT_KNOWLEDGE_PACKAGES.md)，不能用隔离夹具结果替代真实商品验收。
+
+## 2026-11-25 商品知识包首期 A—D 交付（源码 1.0.66）
+
+A安全基础、B完整图片/融合/独立校验、C人工整包审核及本机拼多多首轮注入已实现；D隔离模型、请求协议、上下文预算和资源基准通过，真实付费商品语义与远程性能验收仍待单独授权。E未实施。14项实际交付记录、文件清单、JSON/首轮正文、边界及差异见 [PRODUCT_KNOWLEDGE_PACKAGES.md](PRODUCT_KNOWLEDGE_PACKAGES.md)。
+
+两张新表保存纯像素理解和不可变包版本，指针/阶段缓存复用metadata，任务复用jobs。默认标准且最多一轮修订/重校验；高精度最多额外两次视觉请求。复学保留正式人工保护事实。发布/撤回/回滚与发送租约一致；已启包商品不经旧问答、图片或详情工具恢复无效静态知识。原始资料页本机拼多多整件入口转到新面板，旧问答任务不混入新包状态。模型结束原因未知、截断、解析/来源/覆盖失败不得当作完整成功。
+
+验证分批通过：A前批7文件73项，最后保护补充后4文件45项（其中包仓储22）；B新27项及重开/单图专项，相关旧38项；C包20、既有接待29、运行时23、上下文10；UI58/5/5一批及最后新包6项。上游相关58项、来源哈希80/96、Vue/Electron类型、定向ESLint/Prettier、依赖边界和源码构建通过。原生回环实际5请求=连接1+静态试问1+标准视觉/融合/校验3；重复估算0。完整工具客服HTTP回归为2轮。非Release全量验证，非真实商品语义通过。
+
+局部合成100包基准：重开39.09ms且缓存0，首次投影7.15ms，相同包P50/P95 0.44/0.84ms；100包遍历后LRU各48，投影约126.6KiB/文本约8.5KiB。原生回环全学习约3.84s/UI试问约0.68s，不能当作供应商性能。数据及CPU/内存采样在artifacts/product-knowledge-20261125和artifacts/knowledge-manager-check/evidence。
+
+真实启动迁移前已生成并校验184文件一致备份，位置为原local-runtime/knowledge-migrations/before-product-pack/knowledge-1795619704620-66554269-5711-477d-b154-300bf8845b67。迁移后10张旧业务表完整行摘要一致、6份设置文件摘要一致、三库quick_check均ok，新表均0行。恢复演练仅在隔离三库执行，真实目录未做恢复/清除。工作区未提交/回退/清理；原始分支与HEAD保持。
+
+已保存关闭编辑并仅重启本项目；最终实际PID39404，appPath为F:/Setupgod/yunduo-ui，原userData和7店保留，显示v1.0.66。已打开商品994052849469的综合包页，状态未学习，无付费学习或自动发布；临时主进程诊断端口核验后关闭。最终源码和进程证据在running-process.json、running-report.json、running-package.png与preservation-after.json。
+
+下一项为用户授权真实付费验收，预算单artifacts/product-knowledge-20261125/付费验收预算.md：先1次视觉探测，不支持即停；学习硬上限32次+14题问答最多20次=合计52次，含失败提交/摘要/续轮，无自动重放。当前代理无可核验价格，金额未知；本地视觉输入估算56588 token，非供应商usage。获得授权后，先建立人工事实/SKU金标，再逐段核对原图→像素→包→实际请求。验收前不向真实买家发送，托管/其他平台/批量审核/自动发布不在首期。
+
+## 2026-11-25 知识库三个物理数据库与分组导出（源码 1.0.66）
+
+按用户要求将原始资料页的三个分组落到三个 SQLite 文件。`knowledge.sqlite` 的 `current_sources` 保存当前完整商品快照，同时保留商品绑定、知识问答、审核、任务和资产索引等业务表。`knowledge-materials.sqlite` 的 `material_sources` 保存其他有效来源。`knowledge-history.sqlite` 的 `archived_sources` 保存已移除来源，`source_versions` 保存所有来源版本。图片字节继续使用 assets。分组判定、迁移、存储路由和界面导出共用一个函数，设计及运维见 [KNOWLEDGE_STORAGE.md](KNOWLEDGE_STORAGE.md)。
+
+旧库升级先生成 `knowledge-migrations/before-split-UUID.sqlite` 副本，再以 ATTACH 跨库事务迁移，保留原始正文、ID、revision 和顺序。三文件共用身份，缺失或错配时拒绝启动。运行使用 DELETE 回滚日志和 FULL 同步。备份生成兼容旧格式的一致单库快照，恢复时三文件一起归档并重新分库。清除账号知识保留分库身份。三个分组各有「导出 JSON」，按当前店铺及商品输出本分组来源记录和原始 text。分组导出对应来源当前记录，完整版本随知识库备份保留。
+
+验证通过 16 个定向测试文件共 240 项，覆盖迁移回滚、跨库状态移动、重复打开、缺文件、全库/本店/同款备份恢复、进程中断恢复、采集、图片训练、模型学习及商品工具。Electron/Vue 类型、改动文件 ESLint、依赖边界、Prettier 和源码构建通过。原生知识库验收实际下载并核对三份 JSON，检查资料和配送截图。隔离桌面 `product:training-and-approved-reply` 1/1 通过，使用本机模型夹具。未运行 Release 全量验证。
+
+先在本机数据库一致副本上试迁移并校验备份，再迁移正式库。正式迁移后 396 条来源、670 条来源版本、11 条知识条目、33 条知识版本、20 条审核、101 条绑定、40 个共享商品和 183 条资产索引逐行哈希一致，来源顺序一致。三个物理区来源数为 10 / 304 / 82，三库 quick_check 均为 ok，6 个现有设置文件摘要一致。目标商品 994052849469 的分组仍为 1 / 41 / 51，33 张图片编辑投影逐字段一致，其中已审核说明 1 条。
+
+已仅重启本项目，实际进程 PID 26164，程序路径为本工程 node_modules/electron，界面 v1.0.66，原 userData、7 家店铺保留，已打开原店商品三个分组。正常关闭请求后知识库隐藏窗口保留实例，检查无未保存编辑后按精确路径及参数核对旧 PID，再结束旧实例并启动。证据在 `artifacts/knowledge-three-storage/`，包括 preflight-report.json、running-report.json、live-ui.json、live-groups.png。迁移前副本位于原 local-runtime/knowledge-migrations。
+
+无已知未解决的本轮问题。下一项为用户在原店商品资料页分别点击三颗导出按钮，核对保存位置和原始正文。验收条件是三个文件来源范围与 1 / 41 / 51 分组一致，编辑图片仍为 33 张。真实付费模型、买家发送、托管部署与安装包发布沿用原授权边界。
+
+## 2026-11-25 商品工具结构与原始资料页整理（源码 1.0.66）
+
+`get_product_detail` 实际模型工具正文采用用户指定的商品结构，提供商品引用、编号、名称、分类、属性对象、服务对象、配送、SKU 规格/商家编码/采集价格、北京时间采集时间及真实审核标记。独立审核问答通过可选 evidence 保持可引用，配送附 freeRegions，异常通过可选 status 表示。整件审核需当前来源和业务值覆盖，价格复用 SKU 动态来源及鲜度核验。托管源码兼容新结构和旧证据，生产服务需配套升级后启用新客户端。
+
+按用户随后指出的超长资料页问题，将有效商品快照优先展示，其他来源和历史/已移除记录分别折叠，每份原料 JSON 也默认折叠。原店商品 994052849469 实际核对为当前资料 1 份、辅助来源 41 份、历史 51 份，只有当前资料组展开。
+
+验证通过商品工具 29 项、知识库界面 58 项定向测试，Electron/Vue 类型、定向 ESLint/Prettier、来源摘要检查、源码构建、原生 HTTP 工具正文/训练与模拟审核回复，以及知识库资料和配送截图检查。服务端执行 lingtuhost 的商品工具定向回归，包含新旧结构、商品引用与 SKU 选择。所有自动模型调用使用本机夹具。知识库原生检查曾因 Chromium 闭合 details 的布局矩形仍存在而失败，改为检查真实 open 状态后通过，并查看截图核对折叠效果。
+
+已重启本项目源码并打开原店商品资料，实际 v1.0.66、PID 35164、appPath 对应本工程 dist，原账号 7 店可见。运行核对在 artifacts/product-detail-structured-running.json，原生资料报告及截图在 artifacts/knowledge-manager-check/evidence/，工具原生报告在 artifacts/desktop-selected-1795612855821。下一项实店验收为用户在训练场指定商品编号发起文字问题，核对新工具结构、真实采集时间和审核状态；托管部署按单独授权执行。
+
+## 2026-11-25 发货咨询的澄清正文（源码 1.0.66）
+
+修复普通咨询返回 `clarify` 时被覆盖为“请发一下具体商品编号或所需规格”的问题。现在商品详情、SKU 歧义和库存规格选项仍使用对应的固定提示，普通咨询采用模型针对当前问题生成的澄清。提示词明确要求将缺少上下文的「什么时候发货」区分为下单后发货时效或已下单进度，只根据已核实的信息回答。
+
+定向商品工具测试 26 项通过，含本机 Key 和托管的无需工具发货澄清。Electron 类型、修改文件 ESLint、主进程构建与隔离桌面训练和模拟发送验收通过。已重启本项目并打开训练场，实际版本 v1.0.66，PID 44440，原资料的 7 家店可见。验收使用模型夹具。实店下一项在店口五金店训练场输入「什么时候发货」，核对追问指向发货时效或订单进度。
+
+## 2026-11-25 商品详情工具显示本店原始资料（源码 1.0.66）
+
+按用户要求在「高级日志 → AI 上下文调试 → 商品工具第 2 轮」显示 `get_product_detail` 实际调用商品的本店快照。内容包括商品标题、来源版本、采集和更新时间、来源店铺、原始文件状态及基本信息、属性、描述、服务承诺和配送。按有效店铺根绑定核对商品编号，原始资料和实际模型请求独立显示，原料审核提示保留。快照通过既有内存日志传递，使用脱敏与长度上限。
+
+验证通过 5 个定向单测文件共 57 项、Electron/Vue 类型检查、相关文件 ESLint、依赖边界、源码构建及 2 项隔离桌面验收（日志窗口、回环模型训练和模拟买家审核回复）。已重启本项目并打开 AI 上下文调试，实际窗口显示 v1.0.66，PID 12784，原资料中 7 个店铺可见。首轮正常退出后知识库子窗保留了旧实例，确认界面无未保存草稿后结束该进程再启动。
+
+下一项实店验收为在原店的训练场以 `994052849469` 重新发起文字测试，核对新续轮日志的 v1 来源以及新疆、西藏与港澳台配送字段。自动验收使用隔离资料与本机模型夹具，原店的模型调用由用户在训练场发起。
+
+## 2026-11-25 知识库「当前店铺」显示店铺名 / 平台名与平台图标
+
+按用户要求把知识库右上角原生 `select` 换成 `KnowledgeStoreSelect.vue`（Element Plus `el-select` + 自定义 `el-option` 内容）：折叠态显示当前店铺的平台图标与「店铺名 / 平台名」，下拉逐项显示平台图标、店名和「/ 平台名」。只在值真正变化时 `emit('change')`，仍由 `changeStore` 走既有租约守卫；`busy` 时禁用，与 `run()` 的并发守卫一致。
+
+为避免出现第四份平台标签/图标映射，新增 `src/shared/ui/platform-brand.ts`（`platformBrand(id)`，含 `jingmai`、`sim-local`，模拟店铺用 `SIM_PLATFORM_LABEL`），店铺列表、侧栏卡片、添加店铺选择器改为复用同一映射；添加店铺仍保留「多多店铺/抖店店铺」等引导文案，仅复用图标。
+
+验证：`tests/knowledge-manager.test.ts`、`tests/knowledge-miss-feedback.test.ts`、`tests/add-shop.test.ts`、`tests/main-sidebar.test.ts` 共 86 项通过；新增 `tests/knowledge-store-select.test.ts` 1 项校验图标、`店名 / 平台名` 文案与仅在真实变化时上报，通过。`vue-tsc --noEmit`、改动文件 ESLint 与 Prettier 通过。上述测试使用组件 `change` 事件切换店铺，替换了原先对原生 `select` 的 `setValue` 断言。
+
+**未完成**：测试后修正了视图里一处多余文本 `>`（模板标记修复，Prettier 通过），未再重跑该文件测试；用户要求本轮停止编译，因此没有重新构建、重启实例或截图真实知识库窗口。平台图标与斜杠排版待下次启动目视确认。
+
+## 2026-11-24—25 拼多多文字、服务承诺与配送补采（本机源码 1.0.66）
+
+交付桌面采集器和 Python 采集脚本的五区契约：基本信息/有序分类、属性多值、完整描述、服务承诺、运费模板及地区收费原文。原生主响应属性 null 不再当作无属性；观察本轮页面的属性、模板和地区补充请求，校验商品/模板身份并等待语义区块稳定。冲突、延迟超时和未知空态按区记录 unavailable，不能宣布完整。固定 DOM 表达式由 `scripts/sync-pdd-metadata-dom.ts` 同步至 Python，并维护 `metadata-dom-source.json` 双哈希；共用脱敏夹具记录已核对页面结构。
+
+仓储新增“平台服务与配送资料”，只归本店商品根绑定；配置相同重采不改变该来源版本，配置变化才修订，旧图片资产及同哈希审核说明保持。原始资料中增加五区展示、覆盖原因和原料 JSON，旧记录缺字段显示“未采集”。图片编辑和单图训练入口保留。导入未调用模型、审核或发送。实时库存读取不等待新增文字资料，保持原证据时效。身份接口仅对明确暂不可读重试一次，完整身份核验和跨店守卫未放宽。
+
+验证：8 个相关 Vitest 文件共 188 项（采集器、响应观察器、仓储、学习、图片审核与原料界面），最后身份修复额外重跑 provider/metadata/product-reply 三文件 58 项；Python 15 项（包括真实 Chrome 运行路由夹具和延迟补充响应），py_compile、Electron/Vue 类型检查、定向 ESLint/Prettier、依赖边界、DOM 固定来源检查、源码构建通过。原生 `--product-metadata-only` 与 `--reuse-renderer` 定向界面检查通过，截图核对五区、旧数据空态和完整配送展示。没有运行 Release 全量或服务端检查，本轮未修改服务端。Python 本轮真实账号重采未运行，Chrome 路由夹具与桌面实店结果分开记录，不声称整店 Python 已验收。
+
+实店样本 994052849469：在原店铺 786642609 分区读到五个开锁属性值、8 项服务承诺、29 个包邮地区、西藏/新疆各自“付费规则：1件内28.00元，每增加1件，加25.00元”、港澳台不配送，以及 10/20/3 张图片引用，均与用户提供配置一致。真实入库后的原始资料界面再次核对并截图。补采任务 `a4a52901-c77c-4ea8-adb2-d5f26da540a5` 的最终结果、逐区覆盖、图片数量及设置/审核保留核对在 `artifacts/pdd-text-metadata-20261124/`，以该报告为准。
+
+最终实测：原10件的50个文字资料区全部 captured；原任务图片138/139，一张下载失败，故保留 needs-confirmation 历史。另建只含商品790832746442的只读重采任务 `45118136-c590-40c8-aa07-e970b25ae5bb`，succeeded，图片7/7。按每件末次有效结果汇总139/139张，10件文字资料完整。7个设置文件摘要一致，7条已审核图片说明的批准状态、版本、正文哈希均未改变，10份服务配送来源均为本店商品绑定。没有删除或改写旧失败任务。最终汇总与可读日志为 `acceptance-report.json`、`验收记录.md`，单件重采另见 `image-retry-report.json`。
+
+运行已只重启本项目，实际 PID 41680，appPath 为 `F:\Setupgod\yunduo-ui`，版本 1.0.66，原 userData 与 7 店保留，当前拼多多店 AI 关闭。中途遇平台身份接口短暂请求失败/超时，任务如实暂停后恢复，不跳过核验。交接证据：`sample-validation.json`、`sample-saved.json`、`collection-report.json`、`preservation-report.json`、`actual-raw-metadata.png`。未批准知识、调用真实模型、发送真实买家、部署生产或发布安装包。
+
+下一项：用户在本商品“原始资料 / 来源版本”核对已取得资料；如需学习，按既有确认/预算流程生成草稿，再由用户审核。后续平台页面变化须同步两端读取器、共用夹具和来源清单，不能用用户示例硬编码补齐。
+
+## 2026-11-24 图片训练说明写入知识库与单图模型训练（本机源码 1.0.66）
+
+接用户选择的 A 方案：商品卡「编辑」弹窗的「AI训练状态/图片卖点说明」直接写入知识库，「开始训练」逐张调用当前配置的视觉模型。新增 pipeline 命令 `save-image-descriptions` 与 `train-image-description`；仓储新增 `imageTrainingMaterial` / `listImageTrainingDescriptions` / `saveImageTrainingDescription`，先校验来源仍属于当前商品、`download_status='saved'`、路径与资产一致，再以 `manual-correction` 审核记录写成已审核的 `pdd-image-description` 描述。
+
+训练用固定指令（与图片训练 JSONL 导出共用 `IMAGE_TRAINING_INSTRUCTION`），最多附本商品 5 条已审核描述作为 input/output 示例，图片以 data URL 发送；一次只发一张图，弹窗内先确认。模型返回 error、非法 JSON、字段不符或 `image_path` 不一致都拒绝写入并逐行报错；模型服务连不上（如本机代理未启动）时给出中文连接提示，界面同时去掉 Electron 的 `invoking remote method` 前缀。托管账号带学习策略元数据，本机 Key 模式不附。图片上传、文件名修改、快捷状态标签仍未持久化。
+
+验证：新增 `tests/knowledge-image-training.test.ts` 5 项（人工写入→已审核并导出同格式 JSONL；训练消息带指令/示例/图片且只调一次；error 与路径不一致不写库；两个命令经 source pipeline 路由；模型服务不可达时给出可读提示），`tests/knowledge-image-editor.test.ts` 4 项（保存参数、训练确认、成功/失败反馈含去 IPC 前缀），`tests/knowledge-manager.test.ts` 55 项、`tests/knowledge-pipeline-factory.test.ts` 与 `tests/knowledge-runtime.test.ts` 共 32 项通过；`npm run typecheck`、改动文件 ESLint/Prettier 通过。均为隔离夹具，未调用真实模型或真实店铺。未打包发布，未改动 AI 开关与买家发送。
+
+## 2026-11-24 知识库商品卡「编辑」改为图片与AI训练说明弹窗（本机源码 1.0.66，界面先行）
+
+用户提供新版编辑弹窗样式，要求先完成界面、稍后再接功能。新增 `KnowledgeImageEditorDialog.vue`：头部、工具条（添加图片/上传本地图片/批量应用/全部恢复/已编辑计数）、图片行（缩略图与更换、文件名、上移下移删除、快捷训练状态、说明文本框）、底部（取消/保存修改）。Tailwind 示例已改写为组件内 scoped CSS（品牌蓝 `#2563EB`、12px 圆角、浅灰分区、自定义滚动条）。数据来自卡片已有 `sourceSummary.imageTraining`，缩略图仍经 `client().asset`，未新增 IPC 或依赖。
+
+商品卡「编辑」现 `emit('images')` 打开该弹窗；审核/草稿编辑工作区改由卡片中部「N 条已审核 · M 条草稿 ›」进入。换店或新建卡上下文时弹窗关闭。图片上传/更换、新增图片、排序与说明保存尚无主进程命令，点击后在底部提示「尚未接入，本次改动不会写入知识库」，不伪造成功；弹窗内批量应用、快捷状态、排序、删除只改本地草稿，关闭即丢弃。
+
+商品卡图片行里的已审核训练描述默认折叠为 3 行（超过 36 字显示「展开/收起」）；弹窗内训练说明改为点击后在整个弹窗范围内展开大编辑器，右上角「保存」回填到该行，再点弹窗底部「保存修改」才写入知识库，Esc 先关展开编辑器。
+
+**需如实说明的事故**：本轮中途一次 PowerShell 原地改写把 `tests/knowledge-manager.test.ts` 以 ANSI(cp936) 读入、UTF-8 写回，导致中文双重编码、105 处字符丢失。已用墨认字节流逆推恢复目录其余部分，再按 HEAD 与仓库语料逐处补齐（包含三处自己刚改的行改为完整重写），并对全部非 ASCII 字符做了“仓库内是否存在”校验。修复后的差异为 168 插入/18 删除，与预期工作区改动一致。以后不再用 PowerShell 原地改写文本文件，改用编辑器工具。
+
+验证：`npx vitest run tests/knowledge-manager.test.ts` 55 项通过；新增 `tests/knowledge-image-editor.test.ts` 2 项通过；改动文件 ESLint、Prettier 与编辑器诊断无错误。dev 实例（`npm run electron:dev`，Vite `127.0.0.1:5173`）保持运行，HMR 已更新卡片与视图。未运行 Release 全量、未打包、未改动 AI 开关/审核记录/真实发送。下一项：用户确认弹窗视觉后，再接入图片与训练说明的读取/保存命令。
+
+## 2026-11-24 知识库商品卡片操作入口精简（本机源码 1.0.66）
+
+用户要求去掉商品卡片右侧的“识别图片文字”“开始学习”“解除关联”三颗按钮。`KnowledgeProductCards` 只保留“同款备份”和“编辑”，并删除对应的 `ocr`/`learn`/`remove` emit、仅供禁用态使用的 `canLearn` prop 与 `learningActive()`；视图同步移除三个监听、`:can-learn`、OCR 预览渲染及相关解构。主进程 `recognize-images`、`start-learn`、`unlink` 命令、OCR 预览组件和两个解除关联弹层均保留：全库移除家族流程依赖“解除当前店铺关联”弹层，删弹层会连带移除该能力，本轮只移除入口。学习仍可从商品编辑区“原始资料”或通用问答整店学习发起，解除关联仍可用列表上方批量操作条。范围、保留项及恢复步骤见 [KNOWLEDGE_CARD_ACTIONS.md](KNOWLEDGE_CARD_ACTIONS.md)。
+
+验证：`npx vitest run tests/knowledge-manager.test.ts` 55 项通过（含新增“卡片只有同款备份/编辑”用例，并改掉原开始学习禁用态断言）；变更文件的 vue-tsc/编辑器诊断无错误。界面以 `npm run electron:dev`（Vite `127.0.0.1:5173`）运行供用户目视确认，渲染层热更新可见。未运行 Release 全量、未打包发布，未改动店铺 AI 开关、审核记录或真实买家发送。下一项：用户确认卡片按钮组后，再决定是否需要其他入口调整。
+
+## 2026-11-24 商品详情空值与解除关联后重新导入（本机源码 1.0.66）
+
+用户继续原10件采集任务后，标题入口已成功，但详情被笼统的“原生响应字段未识别”拒绝。只观察原应用详情窗口刷新产生的页面原生响应，以旧schema投影错误路径，确认30个图片删除标记及商品属性列表被拒绝；当前平台以null表达未标记删除/未提供属性。`platform-product-observer`现仅对这两个已证实空值形态兼容；保留图片原始位置、明确删除才跳过、SKU/身份/价格精度及容量等守卫。结构失败投影前6个字段路径、实际类型及错误类别，不输出字段值或响应原文；详情成功日志给出图片分组和SKU数量。
+
+现场刷新样本994052849469确认10张轮播、20张详情、3张SKU图、3个SKU及店铺786642609。继续原任务后又遇到本机停用绑定占用物理唯一键：此前解除关联并未删除商品/SKU，重采的有效绑定查询却误建新行。`bindProduct`追加仅主进程采集端使用的recollect参数，根商品和SKU可复用同一停用身份；跨家族前撤回旧绑定知识并封存旧来源，不能恢复旧审核。普通绑定及有效身份冲突保护保持。新增隔离回归验证解除关联后整件重新导入、SKU身份复用、旧审核/来源不恢复。
+
+定向验证：5个Vitest文件108项通过（含原生响应、provider、日志、采集器和仓储）；Electron类型、定向ESLint/Prettier及最终`build:desktop`通过。随后原10件任务实店验收成功：任务succeeded、10/10，139/139个图片URL取得字节，无缺失项。本库实际根商品10件，180个图片位置全部saved且描述为“暂未进行AI训练”，重复图复用资产。首件994052849469取得33/33张图片；鹿客圆形钥匙螺丝亦完成。此为原选中10件，不代表整店全量；没有付费学习、审核发布或买家发送。
+
+最终源码进程PID20236，正常relaunch后仍为本项目appPath、1.0.66及原userData，7家店保留且本店AI关闭；config、密钥、模型来源/方案、AI记忆、发送模式、欢迎语7文件哈希一致。已打开本店知识库并刷新供用户查看。现场及结果日志在 `artifacts/pdd-collection-diagnostics-20261124/response-field-diagnosis.txt`，JSON证据为同目录 `response-schema-issues.json`、`response-fixed-live.json`、`fields-final-verification.json`、`fields-running-source.json` 和 `fields-final-knowledge.png`。未运行Release全量、未更改服务端、未打包/部署/发布。下一项为用户核对本次原料及图片，再单独选择学习/审核；尚未重做整店全部商品或实店库存工具接待验收。
+
+## 2026-11-24 知识库商品采集故障与诊断日志（本机源码 1.0.66）
+
+用户截图中的采集任务 `179539bf-e28a-43bd-82e2-0fa6b95e3de2` 停在第一件商品，原错误仅为 Electron 的 Script failed。只读核对原应用采集窗口：商品列表容器存在、10个商品编号、样本 `994052849469` 所属行唯一，但该行没有只读详情 href。标题实际为带 `ele_blue_title` 标记的 span。先监听再点击其原生蓝色标题，实测捕获 `/goods/goods_detail?goods_id=994052849469&page_num=12`，拒绝自动弹窗，没有编辑、下架或发送。
+
+本轮兼容无href标题：保留既有唯一href路径，无链接时监听本次标题点击的原生弹窗/导航并核对商品、同源只读路径，再交独立详情窗口读取。页面脚本增加同步/异步异常信封及主进程语法检查，实际异常不会再只显示笼统英文。知识库采集任务下新增“查看采集诊断日志”，最近80条脱敏步骤保存在原任务checkpoint，重启保留，旧任务无历史记录时明确说明继续后才开始记录。任务开始立即显示选中总量；取消/关闭后的迟到诊断不写库。没有新IPC、生产依赖或AI调用。约束见PDD_COLLECTION.md。
+
+定向回归同时发现已有图片刷新失败时汇总来源丢旧资产的问题：单张来源虽保留，汇总来源仍发生版本变化。现在只在同一商品、分组位置、SKU、规范来源URL及资产哈希均匹配时保留旧汇总，失败仍单独报告，不把失败下载当作新图成功。
+
+验证：5个Vitest文件124项通过，另对最终脱敏字符处理重跑3项通过；Electron/Vue类型检查、定向ESLint/Prettier、依赖边界、`npm run build`及最终`build:desktop`通过。`node scripts/verify-knowledge-manager.mjs --collection-diagnostics-only`和使用已构建界面的定向复验通过，真实IPC展示日志、错误纯文本、原生Electron异常传递及无横向溢出均核对；隔离回环模型1次连接验证，付费模型0次。报告/截图在 `artifacts/knowledge-manager-check/evidence/collection-diagnostics-*`。未执行Release全量或服务端原生检查，本轮未改服务端。
+
+正常relaunch后源码进程PID15588，实际appPath为本项目、版本1.0.66、原 `%APPDATA%/yunduo-ui-restored`，7店保留；config、密钥、模型来源/方案、AI记忆、发送模式和欢迎语7文件SHA-256一致。本机Key模式，店口五金店AI保持关闭。已打开该店知识库并展开诊断入口。脱敏现场报告为 `artifacts/pdd-collection-diagnostics-20261124/diagnosis.txt` 和 `diagnosis.json`；运行版本/资料核对同目录保留。
+
+未完成/下一项：本轮验证了实页蓝色标题确实产生正确详情地址，未自动继续原10件采集任务；原任务仍保留原错误且没有历史详细日志。用户点击“继续”后才产生新的逐步诊断，需以该轮实际详情/图片读取结果验收整批采集。没有实际买家发送、付费学习、审核发布、生产部署或安装包发布。
+
+## 2026-11-23 圆形钥匙螺丝款式查询（本机源码 1.0.66）
+
+用户在本机 Key 的训练日志确认 DeepSeek Flash 两轮已提交，命中拼多多店口五金店商品 981833845075。模型把款式问法扩成价格与库存查询，工具因无确定 SKU 直接返回 clarify，挡住款式检索。主进程现按买家问题限定动态字段。真实商品或 SKU 歧义提示澄清，已命中商品却缺审核依据时走人工核实。见 PRODUCT_REPLY_TOOLS.md 和 DECISIONS.md。
+
+新增回归修复前复现两处失败，修复后商品工具、上下文压缩、回复审核三个定向文件共 31 项通过。Electron 类型检查、定向 ESLint 与 Prettier、Electron 构建及差异检查通过。隔离桌面流程 1/1 通过，复现模型多查价格库存，训练场仍用审核资料回复，模拟客服批准前零发送、批准后一次发送。报告为 artifacts/desktop-selected-1795442216891/report.json。
+
+本项目已正常重启，核对实际源码运行 1.0.66（PID 9764）、本机 Key 模式、原 7 店及 4 个设置文件摘要。真实商品仍是 0 条审核知识和 2 条待审草稿。本轮通过隔离模型验收。下一项由用户审核真实款式草稿后以相同问题复测，确认第二轮工具 evidence 含审核依据，正文能说明圆形款式。
+
+## 2026-11-23 本机 Key 商品工具兼容 Flash 代理（本机源码 1.0.66）
+
+用户在本机 Key 模式用回环代理和 `deepseek-v4.1-flash` 试问时已收到模型正文。旧工具准入只匹配官方来源与 `deepseek-flash`，故请求走普通接待。现按已知 Flash 名称识别使用已配置的 HTTPS 或回环 HTTP 兼容端点。两轮继续使用原地址与原模型名，并在工具回合明确关闭思考以使用标准工具续轮。款式问法纳入商品证据判断。约束见 [PRODUCT_REPLY_TOOLS.md](PRODUCT_REPLY_TOOLS.md)，决策见 DECISIONS.md。
+
+商品工具、上下文压缩、回复确认三个定向测试文件共 28 项通过。Electron 类型检查、定向 ESLint、来源哈希、构建、`git diff --check` 通过。真实桌面隔离流程 1/1 通过，使用 `deepseek-v4.1-flash` 和回环夹具通过正式准入路径，核验两轮工具协议及批准后的单次模拟发送。报告在 artifacts/desktop-selected-1795441502205/report.json。
+
+已只重启本项目，真实进程 PID 22380、运行版本 1.0.66、本机 Key 模式与 7 店均经运行时核对，四个设置/密钥文件摘要一致。未调用真实 Key 或发布草稿。拼多多鹿客圆形钥匙螺丝仍有两条待审草稿和零条已审核知识。下一项为用户发布相应证据后复试，验收看新日志是否含商品工具第二轮、已审核依据及正确正文。本机模式的实际用量按用户所选服务计费。
+
+## 2026-11-22 托管商品学习采用下发预算（本机源码 1.0.66）
+
+按用户要求移除桌面额外的20次封顶。托管策略投影仍校验整数1～40，估算按下发值核对每商品分块数。已重启源码，实际版本v1.0.66、原userData和7店可读均核对。真实商品994052849469已进入确认框，持久估算核对为33次调用、下发上限40；只执行OCR和估算，学习任务集合未变。现有估算提示将目录缩略图范围提示附在混合来源任务上，实际估算同时含详情图、静态资料和SKU快照。
+
+用户随后反馈商品981833845075在5/6点「继续」后显示请求频繁。本机全局提示保存的是此前托管429，任务最新检查点为ready，失败原因是原任务保存20次与现行40次不同。修复同版本预算单独上调时的旧计划兼容，并将明确的托管429和本机保留的限流阻断转为暂停，保留已完成步骤与草稿，等待用户手动继续。服务端策略、账户额度、节流与提示确认规则沿用既有流程。
+
+最终验证：托管策略、知识运行时和模型学习三个定向测试文件共62项通过；回归覆盖预算缩小拦截、20升40后同一检查点续跑、429与本机旧提示暂停、未知提交保护。Electron类型、改动代码ESLint/Prettier及 `npm run build:desktop` 通过。只重启本项目，主进程PID56384，版本v1.0.66、原userData和7店均核对，知识库已打开并定位到5/6任务卡。未代为清除托管提示、点继续或调用付费模型，也未打包发布。下一项待用户核对托管提示后，手动从第6步继续；验收为已完成5步不重复提交、最后一步完成后进入待审核。
+
+## 2026-11-22 知识库批量操作条常显与批量解除关联（本机源码 1.0.66）
+
+用户要求商品/待审核列表的批量操作条一直显示，而不是选中商品后才出现；同时修复“只勾选一个商品，左侧‘全选本页’就显示已勾选（实际并未全选本页）”的问题；并在右侧“审核所选草稿”的左边新增“解除关联”。
+
+实现：操作条在当前视图内常显，表头勾选框改为按本页实际选中项判断（部分选中显示为 indeterminate），点击时只增删本页 ID，保留跨页“全选当前筛选”的其他页选择。新增控制器 `unlinkSelected`：按当前筛选逐页重读商品绑定及其 revision，数量或筛选变化即拒绝；逐项执行既有 `unlink` 命令后清空选择并刷新。按钮仅在商品列表且已有选中时显示，确认弹窗明确说明同时解除每个商品的全部 SKU 关联、其他店铺共享内容保留。
+
+验证：`tests/knowledge-manager.test.ts` 53 项通过（含更新后的表头勾选状态用例和新增的批量解除关联确认用例），`vue-tsc --noEmit`、改动文件 ESLint/Prettier 通过，`npm run build` 成功。已重建并正常启动源码实例，主进程 PID 64620，版本仍为 1.0.66；未运行 Release 全量、未打包发布或提交推送。下一项：用户在日常界面确认批量操作条、全选本页与批量解除关联交互；验收条件为操作条常显、表头勾选与本页一致、解除前有确认且解除后商品从本店列表消失、共享内容保留。
+
+## 2026-11-22 商品图片学习真实链路修复（本机源码 1.0.66）
+
+用户先反馈点击商品“开始学习”报无可学习资料，随后明确授权使用当前测试账号做真实模型对比并要求完整验收。修复两个相连缺口：已采集的目录缩略图原来被OCR/学习器整份排除，现在仅使用已保存图片字节，目录JSON/价格/库存仍不进模型；托管学习原来没有标记用途，候选JSON被当作reply拒绝并误报model_unavailable，现在通过主进程的learningPolicy端口传递learning用途、策略版本和实际文本/图片来源，普通训练/试问不改契约。
+
+实服配置revision 2返回每商品40次，旧客户端仅接受20使整份投影失效。现兼容至40的已知线格式，但实际本机仍收紧为20；更高/异常/隐藏字段仍拒绝。估算、明确开始及每次模型提交前核对权限、来源、视觉、预算和版本；策略变化要求重估，配置失败不回退未标记调用。新任务可选policy安全快照，旧本机任务兼容，旧托管任务不得按新用途自动重放。约束见 [PDD_COLLECTION.md](PDD_COLLECTION.md)，决策见DECISIONS。无新依赖或IPC，未改服务器、模型配置、账号额度或发送/审核权限。
+
+真实对比（用户授权测试账号）：普通文字和实际商品图片链接均成功；未标用途的候选JSON返回503/model_unavailable；同一候选JSON带learning用途/version 2后成功。一次诊断用原JPEG字节误标PNG，被本机校验器拒绝，未发模型；正式学习始终使用imageParts产生的真实PNG，未放松格式校验。诊断请求均为独立测试，不重放旧不确定请求。
+
+最终实测从真实Vue商品卡进入估算并明确确认一次模型学习，1份来源/1张图/1个分块，任务succeeded且1/1完成，生成1条本店本商品的待审核草稿；答案有本次图像asset及image=1/tile=1依据和来源revision，approved=null，未发布或向买家发送。26件商品及缩略图保留。旧首件失败测试曾阻止重复开始，在授权测试范围内明确skip该单步旧任务，原记录/已提交信息保留且未重放；另一个商品的旧待确认记录保留，需用户处理后重估，不能自动反复请求。
+
+验证：7个定向文件累计84项通过，Electron类型、改动文件ESLint/Prettier、主进程构建和差异检查通过。一次并行imports回归中的旧PDF栅格用例超过原5秒预算，独立按原预算复跑1/1在1.73秒通过；未更改超时、覆盖基准图或把隔离复跑表述成全量。真实估算确认框与完成卡截图已检查；最终主进程PID62192，实际app路径为本项目，运行时与主窗口footer均为1.0.66，原userData/托管登录/7店保留，模型配置、加密密钥、来源、AI开关记忆和发送模式6文件SHA-256与本轮前一致。临时调试引用随旧进程退出移除，最终inspector端口关闭。
+
+私有证据：`artifacts/pdd-thumbnail-learning-20261122/` 内真实对比、用途探针、旧任务skip、real-learning-report、final-verification、real-confirmation.png和real-learning-complete.png，不入库。未运行Release全量、打包、发布、提交推送或生产部署。下一项：用户审核实测草稿并按需继续其他商品；完整详情/SKU仍需平台主账号授权后补采，学习质量须逐条核对，不能把缩略图结果当完整商品知识。面向客户的安装包仍须单独进行Release构建与全量验收。
+
+## 2026-11-22 拼多多商品采集权限诊断与实店入库（本机源码 1.0.66）
+
+用户授权排查、修复、采集并重启。实页证据为账号已登录、列表可读，但原生编辑入口前置权限拒绝 `40010`，明确缺少“编辑商品”权限；没有观察到429或其他限流证据，因此未以随机等待循环重试权限失败。旧采集器只等编辑请求/窗口，且在Runtime初始化重放权限异常之后才绑定商品，导致漏接拒绝并报超时。
+
+修复：编辑入口观察器只投影当前文档异常的错误码/说明，明确40010编辑权限拒绝转为独立的permission-denied；先begin再等待ready，保留当前文档初始化时重放的拒绝证据。只保存有权读取的列表资料和缩略图，详情/SKU仍标缺失，未知错误、其他权限、验证码及身份不符不降级；逐项身份/取消/版本守卫不变。商品行点击抽为可序列化DOM函数，修正含空白ID匹配；原生查询等待预算从导航完成后计，导航自身仍有界。知识库提示在暂停/取消/部分完成后不再保留“正在采集”。约束、排障和授权后补采条件见 [PDD_COLLECTION.md](PDD_COLLECTION.md)。无新依赖、IPC、环境变量或持久格式，未改模型/发送/审核权限。
+
+实际采集：核对在售目录3页，10+10+6=26件；原任务从检查点继续，26/26件列表资料及26张缩略图资产入库。任务为needs-confirmation而非完整成功，因为商品详情和SKU权限不足；未自动学习、识图、发布知识或向买家发送。重启后通过受限查询重新读取全部商品，26个商品ID与核对目录完全一致，知识库实际显示“商品26”、26/26和“规格未采集”，无遗留正在采集横幅。
+
+验证：7个定向测试文件共154项通过；Vue/Electron类型、改动文件lint/格式、源码构建及最终主进程重建、git diff --check通过。首次类型检查发现NodeList迭代与Electron的DOM库配置不兼容，改Array.from后通过；补充状态数量标签测试发现本轮多减的字符串正则转义，已恢复该行原字节并重跑25项provider回归通过。首次实店任务因ready/begin顺序仍超时，修正后新增初始化重放回归并实店验证，最终26/26。未运行Release全量或未修改模块的专项验证。
+
+启动与保留：采集落库后按用户要求再次正常relaunch，最终源码主进程PID55272，app路径为本项目，主窗口file路由、运行时和实际footer均核对为1.0.66。原userData、managed/signed_in及7家店铺保留；config、加密密钥文件、模型方案/来源、AI开关记忆及发送模式6文件SHA-256与操作前一致，stores.json仅因打开店铺更新运行资料。最终打开本店知识库供查看，临时inspector端口已关闭。证据和私有运维脚本在忽略目录 `artifacts/pdd-collection-20261122/`，包含collection-report、final-verification、ui-verification和knowledge-after.png；不提交实店资料。未打包、发布、推送或部署。
+
+未解决/下一项：完整详情与SKU仍需店铺主账号授予“编辑商品”权限；授权后从现有任务明确继续，验收商品身份、规格总数和完整范围，再独立估算学习/审核。原知识库窗口会拦截退出，本轮首次退出在确认无编辑表单后仅关闭该项目知识库窗口完成；最后一次relaunch在未打开知识库时正常完成，通用退出链路本轮未修改，可另列修复任务。
+
+## 2026-11-21 侧栏白色配色与紧凑更新入口（本机源码 1.0.66）
+
+用户对最新推送回复“合并”，按紧邻建议仅取 `9487d3e` 的蓝白配色和 `ef9e841` 的版本同行小更新按钮。工作台及独立配置中心继续共用完整 footer，保留真实额度卡、充值/登录、客服、教程、快捷回复及监控入口；未带入远端删除额度或配置中心回退。紧凑按钮保留检查中、失败重试、新版详情和完整无障碍名称，详情跨整行；150px 窄栏版本允许换行且不与按钮重叠。
+
+仅两处公共组件及其直接测试改变实现；主布局新增的顶部算力展示、独立配置页及其他现有改动按原字节保留。额度派生、IPC/更新通信、计费、AI 发送、千牛/京麦和知识数据均保持原行为，package/lock 不变，版本仍为 1.0.66。范围与后期维护约束见 [SIDEBAR_UI_MERGE.md](SIDEBAR_UI_MERGE.md) 的第二批记录。
+
+本批验证：5 文件 31 项测试，Vue 类型、局部 lint/格式、边界、源码构建及差异检查通过；隔离原生工作台/配置中心 2/2，四组实际 Vue 宽屏/150px 窄栏/低高度截图及入口检查通过。未运行 Release 全量检查、未验证或触发实店发送/付款。证据与备份 `artifacts/sidebar-light-ui-merge-20261121/`，原生报告 `artifacts/desktop-selected-1795270392956/`。
+
+正常退出旧源码 PID 53672 并打开新源码 PID 43884，无强杀或调试监听；真实 MCP 与两处页面 UI Automation 版本均为 1.0.66，最后返回工作台。原托管登录、7 家店铺 ID 和原资料目录保留，12 个保留文件 SHA-256 一致；没有修改 AI 开关或业务配置。未提交/推送、打包/发布或部署。未解决仍为联系方式未配置；下一项由用户查看两处侧栏，其他远端入口删除继续单独选择。
+
+## 2026-11-21 侧栏 UI 选择性合入（本机源码 1.0.66）
+
+按用户选定的四项内容，从远端 `672a0ee` 移植主工作台/配置中心左下统一 footer、真实额度状态、充值/登录/客服/教程入口和更新提示交互；未 merge 整个远端 main。配置中心继续为本机独立路由，由当前布局持有弹窗，主工作台联系方式弹窗纳入原生平台页遮挡及异步打开复核。既有千牛、京麦、AI 调试及其他暂存/未提交修改保留；package.json/package-lock.json 与合入前逐字节一致，仍为 1.0.66。
+
+本机原无检查更新服务，因此补齐固定 `app:check-updates` IPC、DesktopApi/preload 和上游只读检查器；只访问固定官方正式 Release，保留匿名请求、限流备用链、预算、资源白名单和可信主 frame 校验，不自动下载或安装。其余 AI、计费、知识库和平台功能未随远端带入。具体来源、约束及后续维护入口见 [SIDEBAR_UI_MERGE.md](SIDEBAR_UI_MERGE.md)。
+
+验证：9 个定向测试文件 66/66，Vue/Electron 类型检查、改动范围 ESLint/Prettier、依赖边界、源码构建及差异检查通过；隔离 Electron 工作台/配置中心 2/2 通过，另有四组实际 Vue 宽屏/窄栏/低高度截图、客服/教程及更新失败重试检查。真实 Electron 的公开版本查询返回 available / 1.0.92，没有下载。首次截图断言误将滚动条占位计为缺口，按可用内宽修正验收后通过，未为断言修改界面；首次原生检查因网络子进程异常超时，独立重跑 2/2 通过，失败现场保留。未执行 Release 全量检查或实店收发验收。
+
+启动：临时 Node inspector 方式未完成窗口/网关启动核对，确认路径后结束该次自有源码进程；改用无调试参数正常启动成功。最终 PID 40712，执行路径为本工程 Electron；本机认证接口及 Windows UI Automation 分别核对进程版本、工作台和独立配置中心 footer，均为 1.0.66。原 `%APPDATA%/yunduo-ui-restored`、managed/signed_in 状态和 7 家店铺 ID 保留；窗口返回工作台，未新增 AI 开关、业务配置、学习、付款或发送操作。最终没有临时调试监听。实际 HWND 截图、状态与验证日志在 `artifacts/sidebar-ui-merge-20261121/`。
+
+未解决/下一项：联系方式仍显示未配置；如需可用客服信息须用户提供正式资料。此次为当前本机工作树的选择性整合，未提交、推送、打包、公开发布或部署；后续由用户在实际工作台/配置中心核对侧栏、额度与帮助入口。其他远端功能继续按先前清单单独选择。
+
+## 2026-11-21 京麦真实平台接入（1.0.64，本机源码）
+
+按用户要求接入 `F:\Setupgod\jingmai-delivery` 交付包，京麦成为可登记的真实平台 `jingmai`（client-inject）。新增 `electron/jingmai/`：19995 接收服务（握手绑定 PID、CRLFCRLF/花括号分帧、跨分块 UTF-8、身份/正文多槽合并、按店号路由、msgId 去重、认领租约与水位丢弃）；工作台发现与 CDP 连接；接待页发送桥；CEF Cookie 桥（DPAPI + AES-256-GCM，值不落日志）；portal/wares 两族 sff 查询。适配器实现契约 v2 并接入统一采集、AI 审核/自动发送门和 AI 恢复身份核对；添加店铺弹窗支持「连接京麦店铺 → 读取店号/店名 → 添加店铺」，打开店铺时复核登录店铺与绑定店号一致。
+
+发送规则：先记 outgoing，再提交 `RequestSendRawMsg`；以 `onSendMessage` 同文本回显确认，`ok ≠ 送达`，没有回显或调试端口失联返回 `send_unconfirmed`，不自动重发；客服 pin 不一致停止发送。图片/视频发送明确未接入。默认审核发送，自动发送仍受模式版本租约约束。
+
+验证：`npm run verify:jingmai-offline` 4 文件 28 项通过；Vue/Electron 全量类型检查、改动范围 ESLint/Prettier、`npm run build:desktop` 通过。实机：组件 SHA-256 与交付包一致（Inject.exe、JmMsg.dll），19995 监听成功；Cookie 桥已用真实 CEF 库验证：定位 2 个账号目录、DPAPI 解出主密钥、AES-GCM 解出 `pin/thor/flash/light_key`，无错误且未输出值。商家网关：portal `findAccountInfo` code 200，店号 279216267，`getShopInfo` 补店名「店口五金工作室」、POP；wares `queryValidProductList` code 200，总数 5。
+
+注入方式已按实机报错修正：主外壳与账号中心为 `requireAdministrator`，普通 `spawn` 会 EACCES，曾导致主进程未捕获异常弹窗；直接启动 `jdm_dd_workbench.exe` 会被京麦以「不能单独启动」拒绝。现由提权 PowerShell（UAC）运行本机 Inject，按交付包方式把 DLL 注入账号中心 `JMAccountCenter.exe`；DLL 再自行注入主外壳与咚咚工作台并 hook `cef_initialize`。软件保持普通权限，不再直接 spawn 京麦或工作台。
+
+实机重测：提权重启后工作台 PID 32748 开放 CDP，`/json` 可见 receptionHtml 与 chathtml；DLL 连接并绑定工作台；connect 返回 authenticated=true、店号 279216267、店名「店口五金工作室」、waiterPin diankowujing，pin/thor/flash 均在；商品接口 code 200、总数 5。桥重启后 DLL 在数秒内重连，适配器为此保留 8 秒重连窗口。
+
+UI 端到端已跑通：弹窗选择京麦 → 显示「已连接：店口五金工作室（店号 279216267），客服 diankowujing」→ 添加店铺；stores.json 新增 platform=jingmai、mallId=279216267、customerServiceId=diankowujing；backendSnapshot 返回 runtime open/online/authenticated=true，19995 与工作台 32748 保持 ESTABLISHED，AI 关闭、审核发送。顺手修正添加成功后弹窗未收起的问题：成功回调里再次收起弹窗。
+
+未完成／下一步：用真实买家会话核对入站消息和一条批准回复的咚咚回显；图片/视频发送、多 pin 多店共用一个工作台仍未验证。买家侧已读/送达无法验证。诊断用的 Cookie/密钥临时文件已删除。已重新构建并启动源码实例 PID 42320，运行版本 1.0.64；京麦店铺已登记（store c6044f1d-fc99-4cd7-acb0-4c4866865d1e，店号 279216267），侧栏平台标签修正为「京麦」。应用重启后执行 open-store 验证：runtime open/online/authenticated=true；服务端在 DLL 尚未重连时也能凭已开放的 CDP 端口完成登录态和店铺读取，接收端口保持监听等待 DLL 重连。京麦工作台仍保持注入状态。
+
+## 2026-11-21 京麦与咚咚原生窗口接入（1.0.63，本机源码）
+
+在「添加店铺 → 京麦店铺」补齐京麦和咚咚窗口状态刷新，支持显式切到单一已验证的咚咚接待窗口。主进程核对当前 Windows 会话、官方安装路径、京东 Authenticode 和窗口归属。Windows 限制切换时请求任务栏提醒。状态查询与切换复用既有业务通道，账号、店铺身份和接待能力单独核验。运维与约束见 [JINGMAI.md](JINGMAI.md)。
+
+通过定向 Vitest 2 文件 12 项、Vue/Electron 类型检查、修改范围 ESLint/Prettier、源码构建和隔离原生 `jingmai-client-entry` 1/1。签名验证通过，查到京麦 13.4.6.0 主程序及咚咚工作台窗口。首次自动化切换被 Windows 拒绝，补充任务栏提醒后重新验证，从实际源码预览触发「切到咚咚接待」，主进程确认目标工作台进入前台。截图和原生隔离报告见 `artifacts/desktop-selected-1795199388728/`，实机结果见 `artifacts/jingmai-native-1795199431860/report.json`。
+
+复用原隔离资料重启源码预览，当前主进程 PID 47728，工作台、配置中心及运行时均核对为 1.0.63，临时调试端口已关闭。日常账号资料保留。验收范围为签名、状态与窗口切换，真实店铺绑定、消息入站、发送回执和商品订单同步仍待京东授权。下一项使用京东批准的接待接口和测试店权限核对身份、只读入站及历史，再以测试会话逐条批准并校验真实回执。商品和订单按各自已授权的只读接口验收。
+
+## 2026-11-21 京麦 Windows 原生入口（1.0.62，本机源码）
+
+从「添加店铺 → 京麦店铺 → 打开京麦客户端」调用系统打开已安装的京麦。主进程在 Windows 系统盘 `JMWorkStation` 标准目录定位程序，校验京东 Authenticode 签名，通过现有业务通道返回打开结果。京麦卡片标记为客户端入口，店铺和接待仍由京麦处理。接线及维护约束见 [JINGMAI.md](JINGMAI.md)。
+
+定向 Vitest 2 文件 11 项、Vue/Electron 类型检查、修改范围 ESLint/Prettier、源码构建和隔离原生 `jingmai-client-entry` 1/1 通过。首次实机签名检查遇到 PowerShell 7 传入的模块搜索路径导致 Windows PowerShell 无法加载系统签名模块，显式加载系统模块后通过。实机从窗口点击打开，Windows 返回受理，原本正在运行的 13.4.6.0 客户端进程和窗口仍在。隔离原生验收核对 Electron 运行时、工作台和配置中心均为 1.0.62。实际入口截图和结果见 `artifacts/jingmai-native-1795195878619/`。
+
+本机原账号资料记有千牛 AI 恢复状态，本次用独立数据目录打开 1.0.62 源码预览，PID 36192，已核对可见窗口和实际运行版本。原账号实例和资料保留。实机核验范围为程序签名、入口和 Windows 打开请求，使用隔离业务资料。店铺绑定、真实买家收发及回执待接入。下一项需取得京东授权的商家接待接口和测试店权限，先核对身份与只读入站，再逐条确认并验证指定文字回复的回显。
+
+## 2026-11-19 千牛真实本机接入（1.0.60，本机源码）
+
+纠正前次排查遗漏：用户提供的 SDK 可以连接本机真实服务，且三件套已分别在同级 `qianniu-re/runtime` 和 `C:/QN`，不是只能模拟或必须先有开放平台 AppKey。本轮用交付包 `SidecarClient` 连接 qnpy；TypeScript service/manager/adapter 经过原统一采集、上下文和逐条确认门接线。添加弹窗启用千牛卡片，提供连接、刷新客服账号和精确账号绑定；AI 默认关闭。新增原业务命令 `connect-qianniu`，不新增 IPC 或依赖。第三方文件只读，未改动其安装目录或源码。
+
+发送保护：SDK固定回环端口，不跟随重定向、不重试发送；启动必带 `QNPY_SKIP_TEST_SEND=1`，全局最多六个并发接口。千牛仅允许人工审核模式，账号和可用店铺 ID 必须一致；发送前重核正文基线、买家、账号及当前批准，只有带实际平台消息 ID 的新增匹配卖家回显才成功。未知消息角色／媒体不当买家文字，无回显返回未确认，不自动补发。原离线专项仍可独立运行，不再用其限制真实接入。
+
+实际验证：相关4文件52项测试、Vue/Electron类型检查、改动范围ESLint/Prettier、源码构建和两层diff检查通过。真实组件初次启动暴露冷启动需十余秒，调整为有界60秒等待。原生专项从实际主窗口点击千牛卡片和「连接千牛客户端」，确实启动 qnpy PID1884（运行时目录）及 AliWorkbench PID44700（`C:/QN/AliWorkbench.exe`）；健康接口 `ok:true/service:qnpy-sidecar`，当前账号数0。证据位于 `artifacts/qianniu-native-1795100725783/`，截图已核对千牛卡片可选。无真实发送、付费模型调用或安装包发布。
+
+已保留原用户资料并启动本工作树1.0.60，主进程PID34676；原生校验已确认主工作台和配置中心实际版本、源码路径和原userData路径，临时检查端口已关闭。窗口保留千牛添加流程，客户端已打开供用户登录。
+
+未完成／下一步：需用户在千牛完成登录并打开接待中心，然后回灵兔刷新并选中 Native 就绪账号，再核对实店买家文字入站、AI待审候选和逐条批准后的最终回执。当前没有登录账号，不能把已打开客户端和已通过健康检查表述为实店消息收发已验收。完整本机约束及字段见 [QIANNIU.md](QIANNIU.md)。
+
+## 2026-11-19 千牛离线接待专项（1.0.59，本机源码）
+
+使用用户提供的 `F:\Setupgod\qianniu-delivery` 中 SDK 0.2.0 的 HTTP 客户端与离线 mock，核对三份加载文件哈希。新验收入口把合成买家消息接入 `sim-local` 的采集、归档、实际模型请求和原 Vue 审核按钮；仅匹配 mock 回显才归档模拟卖家回复。模拟发送结果明确区分本机收到与真实平台送达。正式构建不包含 SDK、验收入口或真实千牛能力，千牛实店入口继续禁用。未新增依赖、IPC 或生产数据格式；未修改交付包、读取真实买家消息、向店铺发送或调用付费模型。
+
+验证：`npm.cmd run verify:qianniu-offline -- F:\Setupgod\qianniu-delivery` 最终 7/7 通过，包括 AI 关闭仍收件、重复消息去重、实际 HTTP 模拟模型生成、确认前零发送、会话历史无法核对时保留候选、单次批准产生匹配回显、拒绝重复确认、取消不发、无回显不冒充成功或重发、窗口和服务释放。共 3 次本机模型请求、2 次明确批准的 mock 发送，其中 1 次匹配回显、1 次故意缺少回显。首次运行取消之后触发现有整店 AI 暂停，影响后续用例；调整用例顺序，未改变暂停规则。报告及截图：`artifacts/qianniu-offline-1795098884072/`。审核、回复监控、本机模拟和平台入口相关 Vitest 6 文件 61 项、Electron/工具 TypeScript、改动文件 ESLint/Prettier、两层 Git diff 检查通过；`npm.cmd run build` 后对最终主进程改动重跑 `build:desktop`。未跑 Release 全量验证或发布部署。
+
+启动：确认无旧灵兔源码实例和记忆开启的 AI 店铺，保留原 `%APPDATA%/yunduo-ui-restored` 资料，启动此工作树的源码进程 PID 12680。Electron 实际版本、主工作台及配置中心 DOM 均核对为 1.0.59，已回到主工作台；临时本机版本检查端口关闭，核对记录为同目录 `source-version.json`。
+
+未接入／下一项：先取得官方或已获平台授权的接收、历史、确认后文字发送和最终回执契约（包括人工审核时限），以及测试店铺与客服身份。先真实只读验收，再另行确认一条指定发送并核对平台回执，验证串店、取消、过期、断线与未知结果保护。离线使用的合成回显 ID 不是已查明的真实字段。见 [QIANNIU_OFFLINE.md](QIANNIU_OFFLINE.md)。
+
+## 2026-11-18 AI 上下文准备失败诊断（1.0.58，本机源码）
+
+修复“买家图片消息未出现在 AI 上下文调试”这一可观测性缺口：AiClient.reply 在任何图片 URL/权限、知识准备或压缩逻辑前发出 `started`，ReviewConsole 立即为回复建立有界内存 trace 和买家消息状态；messages 构造完成后，`prepared` 以同一 trace ID 更新实际模型上下文，压缩使用的知识关联也由该 ID 捕获。提交前异常写入安全错误代码和耗时，调试 UI 明确区分“请求未提交”和“已提交”。本机模式在真实模型 fetch 前、托管模式在真实 chat fetch 前仍只由原 transport 边界记录 submitted；不记录请求头、Key、原始 provider 错误或闲鱼短期图片 URL。视觉 URL 仍仅正式模型多模态输入使用，保留 HTTPS/公网校验、每轮最多 4 张、每店视觉开关及确认门。
+
+验证：合并后定向 Vitest 8 文件 111 项、固定运行时上游测试 244 项、`npm run check:vendor`（runtime 80 文件、server 94 文件）、变更文件 ESLint、Prettier 与 `git diff --check` 通过。首次 `npm run typecheck` 发现恢复的托管登录 fixture 在 `electron/managed-checks.ts:180` 未收窄可选 runtime；增加显式未初始化保护后，完整 `npm run typecheck` 通过。`npm run build` 成功，仅有依赖中的 Zod PURE 注释及大 chunk 警告。新源码实例主进程 PID 27276 于 2026-11-18 01:03:33 创建，CDP 返回 `file:///F:/Setupgod/yunduo-ui/dist/index.html#/`，用户资料目录 `%APPDATA%/yunduo-ui-restored` 保留。调试连接已确认新进程载入应用页，但本轮未从应用 DOM 读出界面版本，因此不以源码版本替代声称界面已显示 1.0.58。未触发真实买家消息或付费模型请求，未执行安装包发布或生产部署。
+
+整合说明：本分支已快进合入 `origin/main` 的 `beddc49`（主干版本 1.0.57）；本地原有工作区改动通过 stash 暂存并恢复，未提交。`stash@{0}` 保留完整恢复备份，Git 冲突索引已清空；`package.json` 与锁文件统一为 1.0.58。真实闲鱼会话/模型图片 URL 可达性仍未验收；没有安装包发布、生产部署或真实买家发送。
+
 ## 2026-11-18 维护性清理与职责拆分（1.0.56，本机源码）
 
 按用户预先审查的顺序完成三批整理：旧 demo/兼容入口清理、知识库控制器拆分、主进程知识/辅助装配拆分。清理与知识拆分由本机 DeepSeek 在本工作树实现；主进程装配拆分由另一本机 DeepSeek 在独立工作树实现；两者均由 Codex 独立验证并整合提交（清理 206df4e、知识 ecbed7f、运行时装配 3070e00，最终工作树含合入的最新 origin/main 1bea5ad）。worker 未 commit/push/重启；1.0.55 的自定义模型 API 功能由主线合入并保留，不属于本批实现。
@@ -647,3 +1162,109 @@ Codex独立验证9个相关测试文件共122项通过（后端68、manager47、
 ## 2026-11-17 GitHub 首页生态互链（1.0.54）
 
 基于 1.0.53 主线，仅在 README 加入灵兔拆包智录、采购订单导出与本项目的套件介绍和互链。按仓库规则同步递增 package.json 和 package-lock.json；未修改业务代码。用户已明确授权直接更新 GitHub 默认首页。公开下载版本仍以 Releases 为准，本次不发布安装包；日常运行实例不代表已切换到此源码版本。
+
+## 2026-11-24 拼多多商品导入、图片学习与实时库存工具（1.0.66，本机源码）
+
+按实施规格完成拼多多采集、知识库图片学习/审核/JSONL 导出和实时 SKU 库存工具链。独立采集器 `docs/product-import-rewrite/pdd_collect_products.py` 使用 Playwright 驱动 Git 忽略的专用 Chrome 配置；只观察平台后台原生列表和商品详情响应，不拼接或重放平台 API，不保存库存到商品 JSON。整店分页通过页面控件切换全部商品/每页100条，并校验原生响应页码、DOM商品ID及顺序、总数和下一页状态。补充 `100 + 7` 页夹具，验证完整页后按顺序收取余数页。图片下载仍按来源、MIME、位图签名和大小限制校验，输出以原子替换写入并报告失败位置。
+
+本轮实际登录专用 Chrome 并采集用户给定商品 `994052849469`，核对后台店铺 ID `786642609`。`run-report.json` 显示单品完成；轮播图10张、详情图20张、SKU图3张，共33张全部落盘且无失败。抽查第一张图片确为小米 NFC 门锁卡商品图。JSON 的每张图均保留原始位置、本地相对路径和“暂未进行AI训练”；规格价格带采集时间，商品 JSON 未包含库存字段。该实采仅覆盖这一件商品，没有执行整店 `--all`。
+
+桌面知识库链路把拼多多详情入口接入现有采集器及资产/商品绑定；新图显示未训练占位，图片描述按图片来源版本与字节哈希绑定，真实图片视觉输入只生成待审核描述，审核通过后才可检索和导出为指定 JSONL。实时库存仅由本轮 `get_product_stock` 工具查询并保留在短时内存证据中，不进入知识库素材、图片学习或导出。托管协议覆盖 `start → continue → finish` SKU 选择和一次额度结算。
+
+托管续轮回归中修复严格 JSON 解码遗漏 `product_name` 的问题：合法规格列表含此字段时此前会错误返回 `model_unavailable`；现在按工具结果契约解码，并新增“允许已列 SKU、拒绝未列 SKU”回归。服务端固定来源清单哈希已更新。
+
+本机验证：采集器 Python 回归12项通过，含实采字段投影、库存字段排除、错误店铺、冲突页码/总数、图片校验、等待范围、100+余数分页及 `54001/verifyAuthToken` 安全失败；`py_compile` 和 `--test --mall-id 786642609` 通过。商品接待/知识库相关7个 Vitest 文件175项、Electron/Vue TypeScript、定向 ESLint/Prettier 通过；vendor 上游244项通过。`npm run check:vendor` 通过（vendor 80文件、server 96文件）。`npm run server:verify` 退出码0：原生 Go 回归和完整 service 回归、服务端前端类型、65项前端测试、前端构建与 Linux amd64 服务构建均通过。
+
+验证后从本项目运行 `npm start`；当前源码版本1.0.66，运行进程路径为 `F:\Setupgod\yunduo-ui\node_modules\electron\dist\electron.exe`，窗口为“配置中心 · 灵兔AI电商客服”，用户资料继续使用 `%APPDATA%\yunduo-ui-restored`。构建仅有既有依赖注释和大块体积警告，没有构建错误。没有更改店铺AI开关、批准记录或真实买家发送，也没有部署托管生产服务、发布安装包或执行安装。
+
+未完成的真实平台验收：整店 `--all` 已启动尝试，但列表接口返回 `54001/verifyAuthToken`，平台要求在官方页面重新验证登录/安全状态；未采集整店商品。已将脚本改为暂停等待用户完成官方验证、再由页面自身刷新请求，并将错误诊断限制为字段名/错误码，不记录列表原文；需在当前专用 Chrome 完成验证后重试。没有在接待链路对真实 SKU 再查库存，也没有对图片描述实际提交模型训练/审核。后续应核对整店平台总数；再通过训练场确认“图片待审核→审核后导出”和 SKU 库存即时查询。浏览器单品样本不替代上述链路验收。
+
+## 2026-11-27 第五批图片未知分类失败与保留原响应续学（源码 1.0.66）
+
+用户续跑后第4批已通过，当前任务38b2de6c-c6e7-4314-96dd-099af47e88a9停第5/13批、18次提交、新版手动修正2次，已通过4批，27图覆盖33位置。当前failed/fusion/received，stop响应的供应商报告输入4020/output1840/reasoning0，非超时或截断。图片未知input d4585c…原文已保留，但被与普通62327e…配图观察合成fact8并标used；因此不能整条删除fact8，也不能清来源或吞掉未知。
+
+程序改为拥有原始图片未知的完整保留与unclear元数据。融合v4只需处理事实及其关联，未知可作有普通依据的混合观察限制，完整原文必须紧贴对应正文/条件/例外/步骤，不能独立证明能力。组装保留所有事实全文、输入ID、来源和SKU，普通覆盖与关键断言保持；严格normalize仍拒绝未保留原文或非规范记录。旧当前精确错误可先在本机核验已返回响应，继续原检查点，不重新付费生成；后续独立校验和剩余批次仍会计费，不自动发布。UI区分已生成候选/已通过校验，历史检查计数只称已记录；新检查幂等落盘，修复13批检查次数超过旧10次schema上限的问题。
+
+本轮只进行隔离数据、模拟模型和真实任务只读核对，不替用户续学、不发起付费请求、不发布或向买家发送。独立基线与真实诊断在artifacts/product-unknown-retention-20261127，未覆盖前轮证据或改动真实业务库。当前商品尚未完成整包学习或人工发布，原始图片语义错误仍须独立核验。
+
+定向验证通过：范围17+仓储22、实际接待包31+运行时23、界面31+安全进度17、学习59+单图6，共206项；旧当前检查点复用验证0次新融合/1次独立检查，保留4批、图片、repairs1/manual2且不安全响应本地拒绝。13批及全局共14次检查成功保存隔离草稿。最后追加严格stop前置守卫后3项定向通过：缺失/unknown/length/filter/tool结束状态均零新调用，能力升级负例仍阻断；未重复无关全量测试。Vue/Electron类型、相关ESLint/Prettier、依赖方向、源码构建通过；最终守卫后单独重建主进程，产物晚于最后源码修改。不是Release验收，没有安装包或版本递增。
+
+真实数据离线回放在artifacts/product-unknown-retention-offline-20261127：当前第5批结构通过，fact8全字段、12条input及全部来源/SKU和普通623覆盖逐字段不变；前4批分别严格normalize通过，组合前5批64条input/coverage和48条事实全部结构通过，10条unknown原文与范围在实际渲染文本完整存在。此为本地保留性验证，没有远程独立语义校验，不能称第5批已学完或实际模型已接收本轮文本。
+
+重启前19表、13条任务body、28条图片结果、包指针和6配置文件摘要与本轮基线一致，活动任务0，三库quick_check均ok。经无在途trace及保存关闭保护，仅将本工程PID19176重启为PID31360，使用原账号目录、源码1.0.66及knowledge-BZlgHbv1.js。实际只读UI显示复用入口及费用说明，候选4/13、已通过独立校验4/13、已记录4次检查（不冒充通过数或HTTP总数）、27图/33位置；真实wheel0→1780→0，无横溢出且标题页签固定。前后13任务安全字段一致，未点续学或发布，保持目标训练页顶部。证据为本轮ui-report.json、received-continuation-explanation.png、progress-overview.png及named-images-bottom.png。不得将用户之前的18次提交记作本轮新增调用。
+
+重启后严格19表比较保留exit1结果：只有main.metadata的revision3465→3466；只在内存还原该字段后完整表SHA与before完全相同，证明其余265项未变，符合现有仓储正常启动事务。其余18表、13条任务body、全部28图片结果、包指针和6份配置摘要一致，三库quick_check均ok，无活动任务。UI验收后的最终证据为after-preservation-1795709474293.json及post-restart-revision-proof-1795709475421.json；未修改真实库、基线或放宽断言。下一项为用户点击“使用已返回结果继续”，独立校验通过后续余批；当前仍未完成整包学习或发布。
+
+## 2026-11-27 全部资料处理后集中人工补充（源码 1.0.66）
+
+本轮用户明确变更流程：知识质量问题不在每批中断，全部资料处理后集中人工回答，再显式AI补全及最终人工整包发布。当前真实商品994052849469/任务38b2de6c-c6e7-4314-96dd-099af47e88a9只读基线为第5/13批、19次提交、4批独立通过、27图/33位置、manual2，旧状态failed/validation/received；本轮不替用户运行真实付费任务，不清除候选、回答或历史。
+
+新契约见shared/contracts/product-human-review.ts及原knowledge-pipeline四个白名单动作：product-collect-questions、product-review-read、product-review-save、product-review-complete。免费回答保存与显式付费补全分开，不让关闭弹层触发模型。质量不合格候选留在checkpoint且不冒充cp.batches通过；JSON、网络未知、权限、来源变更和安全窗口仍是真实故障。人工来源按原三库生命周期保存，无新增表、依赖或IPC，不更改正式发布门及旧知识防绕过。
+
+已实现全部资料处理后集中提问、人答免费CAS保存及真实manual source证据、显式幂等子回合、图片与未受影响真通过批复用。仍无法确认的像素/模型未知保持原文与范围，相同原文/同scope/相同原非人工输入来源已被明确处理时不重复提问，新疑问仍继续集中；不增加意图/筛选模型调用。补全输入包含人工原回答并保护正文，问题和机器意见只作约束metadata，不被当作商品能力。子回合人工输入局部引用ID规范到真实来源ID，补全成功后仅价格库存变化可0新增调用复用；历史parent只在真实同店同根child反向匹配时退出未结束任务锁，父历史不伪标成功。本轮/此前/累计提交与等待分开，供应商用量不从估算推算。
+
+新增核心文件为electron/knowledge/product-human-review.ts、shared/contracts/product-human-review.ts、KnowledgeProductQuestions.vue及对应存储/契约/界面测试；主要改product-learning、source-pipeline、product-learning-view、共享进度/unknown保留器、Package/JobProgress/ManagerView组件和模块README。问题/答案与候选大正文在新流程按需读取，jobs只返回安全定位/计数，剥离新payload.inputs/completionContexts及checkpoint候选等旁路，持久原job不改。旧任务启用集中流程仅记checkpoint.collectQuestions，不追写旧payload；处理数与独立通过数分列。
+
+验证321项通过：学习67+单图6，人工存储21，问题UI8+包UI35+进度19+manager63，unknown范围18+包仓储22，请求契约8，接待包31+运行时23。覆盖真实source dispatcher升级旧received检查0重复请求/计数、多批子回合顺序/幂等/价格0调用、人答保存不产生模型或发布、错店/伪造scope/CAS/来源变化、保留未知不循环与新问题保留、scope备份剥jobs后有效答案来源可独立复学、共享canonical已审核知识的历史来源例外与非法外店来源仍拒绝。完整学习73项用时184.68秒为本地模拟测试耗时，非供应商性能。Vue/Electron类型、相关ESLint/Prettier、依赖边界及源码构建通过；非Release全量验收，没有打包发布。
+
+同步修复等待人答期间新增图片/新SKU像素范围或新增静态原料未被原validate发现的问题：付费补全创建/提交及保存前比较完整当前集合与冻结原料，未知新资料要求重新估算，不能靠人答豁免。相同hash同scope仅新增位置不扩大视觉调用。人工回答本任务已知新增source是显式补充，不能当作未知原料误拒；原source修改/旧范围变化仍严格失效。人工source内嵌原问题来源是历史定位快照，scope恢复后不把旧ID冒充当前证据，真正input evidence指向恢复后的真实manual source/完整answer tuple。若回答与原完整批次超过安全窗口，在创建补全请求前阻断并保留已保存回答，不截原文。
+
+本轮没有真实付费、人答保存、任务接续、正式发布或买家发送。重启前19表、13条job完整body、28缓存行/27键、6配置及空包指针和独立before一致；活动任务0、三库quick_check均ok。本轮基线、诊断及保留证据在artifacts/product-human-questions-20261127。首次新版实际PID33216加载knowledge-8OlwlfWX.js、原账号7店，19次提交及原error/5条意见/received响应SHA均不变；严格after只metadata revision3473→3474，内存还原该字段后整表SHA等基线。现场发现旧质量摘要插入后破坏template v-else邻接、多显示无值进度，原截图/report已保留；已最小改为显式v-if并通过受影响包UI35项，单独重建前端后仅重启本工程到最终PID35824。
+
+最终实际加载knowledge-F26p9MA5.js/v1.0.66，原7店，目标页显示“继续处理剩余资料，最后统一补充”和一行质量摘要，原机器意见默认折叠。仅1条value27静态图片进度，无多余无值动画；19提交/manual2、5/13候选/4批独立通过、27图33位置准确保留。真实滚轮0→1830.4→0，固定标题页签，无横向溢出，当前保持目标训练页顶部；未伪造真实集中表单或学习完成状态。最终报告与截图为final-ui-report.json、final-continue-all-materials.png、final-progress-overview.png、final-named-images-bottom.png；原3图及旧report共4份现场证据SHA均未变。
+
+最终UI后严格报告after-preservation-1795712037697.json仍保留exit1，独立post-restart-proof-1795712039732.json exit0严格证明只有metadata revision3473→3475（本轮两次正常启动）。内存还原该字段后完整表SHA等before，其余18表、13任务完整body、原error/5条意见/received响应、全部缓存、6配置及空包指针均一致，三库quick_check均ok、无活动任务。未修改数据库或基线来制造通过。当前真实商品仍待用户点击接续、新模型实际处理及集中人工补充；模拟闭环不代表真实商品语义通过，原图品牌文字误读等前轮问题仍需人工核对。下一项验收是用户按新入口处理剩余批次，集中回答后显式补全，再对实际JSON及最终接待文本整包审核；不自动发布或向买家发送。
+
+## 2026-11-27 JSON结构错误附约束纠正一次（源码 1.0.66）
+
+用户本轮截图第7/13批任务38b2de6c-c6e7-4314-96dd-099af47e88a9累计24提交/自动3/manual2；前6批已处理、4批独立通过，27图33位置。真实第21—24请求同messages/3250输入token且stop结束，不是网络或length；最新返回1277输出token。严格离线复验仍4处错误：无依据标题fact的inputFactIds为空，3个unknowns为对象而非string。不能转换/删除原文或伪造依据来宣称通过。本轮基线和诊断在artifacts/product-schema-retry-20261127，不覆盖旧证据。
+
+已拆JSON/schema一次纠正与其他明确返回异常的原MAX3策略：固定程序结构约束+单独不可信字段诊断附在完整原消息后，预算计算包含新增消息；旧逻辑键控制额度/退避/提交统计，实际wire指纹及输出预算用于缓存验证。纠正状态先持久，实际提交才消耗一次；再错类型变更也不重置。旧schema失败手动恢复直接按旧诊断纠正，本次不再偷偷自动第二次，旧次数不清洗。独立checker schema失败只重做checker，不能回融合额外收费；真正语义未过仍走集中人工，不伪造passed。
+
+用户随后明确“在提示词上加演示例子”，已落到contractCorrectionMessages实际user JSON.schemaExample：融合从本批真实非标题/非未知原料选短条目，逐字段示范真实inputFactIds/原文/SKU/条件/步骤，unknowns为真实保留未知字符串；图片阶段无文字依据只示范合法容器且明确空示例不是本图为空；独立检查示例passed:false也不是实际结论，仍按真实审查输出。system只固定规则，诊断和样例保留为不可信user数据。示例不是完整答案，不能照抄一条或空数组来省略其余有效资料；所有实际附加消息进入预算及请求指纹。
+
+格式纠正改动的148项定向验证通过：学习74+单图6、仓储23、商品包UI39、模型工厂到模拟HTTP6；另在最后示例增补后对直接受影响6项做定向回归，验证真实SKU red的ID/原文/范围/未知string、checker真实false不伪通过、image无编造参数、原messages不裁、actual wire缓存指纹及跨策略阶段复用。没有因提示文本小改重复无关全量测试。Vue/Electron类型、相关lint/格式、依赖边界及源码构建通过。额外修复stage-cache的strict备份校验，支持有界optional logicalFingerprint/outputTokens/contractFeedback及安全reasoning/字符计数；模拟纠正→完整备份/检查/恢复→实际命中均通过，错误但格式合法的wire指纹不命中，坏字段仍严格拒绝，不采用passthrough。
+
+第一次运行PID10552/v1.0.66/knowledge-g33RZvY8.js验证“纠正本批返回格式”及当前这次仅1个计费纠正请求说明，24提交/auto3/manual2、6已处理/4独立通过、27图33位置及原错误/四错received原文均未改变；真实wheel0→1885.6→0、无横溢出/多余动画。报告ui-report.json及schema-correction-one-request.png等在本轮根目录。严格after-preservation-1795713674250.json保留exit1，post-restart-proof-1795713675362.json exit0证明仅正常startup revision3498→3499；其他18表、13完整job、28缓存27键、6配置及包指针均与before一致，无活动任务、三库quick_check ok。没有真实付费、重试、答案保存、正式发布或买家发送。
+
+为新增提示示例建立prompt-examples独立before3499及进程10552记录，未覆盖上述root基线/任何旧证据。最后示例验证后只重建主进程并安全重启到PID7580，前端仍knowledge-g33RZvY8.js/v1.0.66、原7店。实际只读UI及滚轮验收通过，13任务安全字段和上一轮afterJobs深比较完全相同；报告与截图仅写该子目录，页面没有伪造示例数据。真实模型仍未试跑，当前第7批失败是旧记录，不能冒称已纠正或整包学完。
+
+子轮最终UI后after-preservation-1795714138734.json保留strict exit1，post-restart-proof-1795714139967.json exit0严格证明仅正常startup3499→3500，内存还原后整表SHA等该子轮before。13完整job、原error/四错received、28缓存27键、6配置/空包指针及其余18表均未变，active0、三库ok；所有父/子before和旧audit均保留。下一项由用户点击“纠正本批返回格式”显式提交一次真实纠正，成功后继续原学习流程，额外正常校验/后续学习仍按真实调用统计。
+
+## 2026-11-27 集中人工问题直接配图与右侧补充（源码 1.0.66）
+
+按用户截图要求，将 KnowledgeProductQuestions 改为每个问题左侧图片/原文、右侧处理方式及回答输入框；填写正文自动选中补充回答，未知仍可明确保留。相同来源的重复描述合并展示、原文完整保留，不改持久问题或问题 ID；多个来源的差异可在本题回答中分别写明。图片经 ManagerView→Package→Questions 传入原 client.asset，表单内最多缓存64个读取，SourceImage新增可放大的内联模式并保留旧点击入口，异步换图丢弃迟到结果，失败不丢回答。
+
+product-human-review 的按需 view 根据原任务实际 image 输入、当前本店绑定、来源版本/路径及资产 SHA 投影 imageAssetId；旧问题直接可看图，不创建迁移、不回写 jobs/人工来源、不读取外店私有配图，来源换图或失效明确不可用。新增 answerReferences 从真实 manual 来源推导回答 input→原问题→图片来源/路径→SKU 的逐项对应关系，实际进入融合及独立校验 user 消息，随原预算和消息指纹计量。问题只作不可信定位，事实仍仅取真实回答正文；keep-unknown 不转为肯定能力。保存免费、付费补全独立点击及人工整包发布规则保持，无新增表、IPC、依赖或版本递增。
+
+验证仅覆盖本次及直接影响：首轮人工来源/问题UI/商品包UI/契约4文件83项通过；补全实际消息、多批次及保留未知4项定向通过（学习文件其他70项未运行）；并行编辑整合后最终问题UI16项、商品包UI41项共57项通过。已核对模拟模型实际user载荷中的逐项关联，图片来源映射、失效/外店拒绝、迟到像素及旧查看入口均有回归。Vue与Electron类型、相关ESLint/Prettier、依赖方向、diff检查及源码构建通过。Windows沙箱首次测试/构建分别因EPERM失败，改在沙箱外执行同样范围通过；没有降低检查或运行Release全量测试，没有真实付费、任务接续、答案提交、正式发布或买家发送。
+
+保留同工作区并行AI建议功能改动；首轮构建重启后检测共享源码有更新，最终再次构建重启。最终实际 PID32236、v1.0.66、knowledge-CaVmOtWW.js、原7店，已打开994052849469的集中补充页面。真实38项问题/38个右侧输入框、51个来源图片展示位置全部加载、无缺失/坏图，原1条已保存回答逐字核对保留；桌面右侧布局、点击放大、真实滚轮682.4→1032.8及720px窄屏均通过，无横向溢出。首次最终UI脚本早于窗口就绪失败，原失败报告保留；加入窗口等待后同一实例通过。截图及报告在 artifacts/product-question-images-20261127/ui-1795716607219，首轮成功及中间失败证据不覆盖。
+
+资料保护证据在 artifacts/product-question-images-20261127：before revision3547，最终严格报告 after-preservation-1795716630604.json 保留exit1；post-restart-proof-1795716638841.json exit0证明仅两次正常启动使metadata revision3547→3549，在内存还原该字段后整表SHA等before。其余18表、13个job完整body、36次原提交、28行图片结果、6份账号/模型/AI配置及空正式包指针均未变，三库quick_check均ok、无活动任务。
+
+本轮范围已完成，无剩余实现阻塞；真实图像语义与商家回答准确性仍须人工核对。下一项由用户逐项填写/保留未知并免费保存，全部明确后点击“提交已保存回答并AI补全（会计费）”；验收应核对实际补全候选与对应图片/问题/SKU，再人工正式发布。本轮不替用户填写或触发真实补全。
+
+## 2026-11-27 待人工补充尝试自动补齐（源码 1.0.66）
+
+用户指定在待人工补充的取消右侧增加“尝试自动补齐”。复用knowledge/pipeline新增product-review-auto-fill，原product-learning runner新增auto-fill建议子任务，仍用既有本机模型、全局提交槽、无响应截止、received先保存、JSON具体约束和真实阶段示例最多纠正一次；未知提交不自动重发。父人工问题与正式补全childJobId不混用，单独autoFillJobId/requestId幂等。回答修订、父状态、当前来源/模型/逐图SKU与完整提示指纹在提交和消费前核对，旧子任务接续后不能恢复收费或覆盖新建议。失败后的明确新尝试复用已完成建议批次，只做剩余部分；当前和此前自动补齐请求累计披露，原训练费用历史不改。
+
+新增electron/knowledge/product-auto-fill.ts按真实店铺根绑定读取静态采集JSON，追加商品、属性/分类、SKU规格、服务配送和采集覆盖资料，并按当前图真实来源标注“你当前图片分析的SKU是：…”；通用/多关联不能猜单SKU。独立图片资源总数行从实际补齐提示删除，邻行业务说明保留；价格、库存、时间和图片URL不污染静态提示及指纹。原图片像素理解/缓存不变，补齐直接复用现成分析。模型建议必须恰好覆盖本批真实问题、引用真实合scope输入，未知/标题/分类不能独自证明能力，数字/限制/步骤/人工保护仍核对。无依据保留未知，完整details作为不可信user资料进入提示，超窗按完整问题分批，单问题超限在收费前拒绝。
+
+建议单独保存在jobs，不创建manual来源、包草稿、保护事实、审核证书或正式发布。KnowledgeProductQuestions只在明确“采用此建议”后加入回答草稿，未采用关闭不落人工；已有已填/保存回答不覆盖，实际回答变化清除当前旧建议，子任务历史保留。父商品训练和专门建议进度分开，暂停、继续、取消及结果未知恢复沿原jobAction；公开jobs剥离建议/完整提示/received正文，问题按需读取。主要修改product-learning、product-human-review、product-learning-view、source-pipeline、两份共享契约、共享进度投影，以及JobProgress/Package/Questions/ManagerView/商品卡与对应UI测试、模块README。新增helper单测和product-auto-fill-integration.test.ts。未新增SQL表、依赖、IPC、生产迁移或发布。
+
+定向验证：新helper8、自动补齐集成8、人工仓储25、共享请求8、进度19、界面122均通过；原学习74与单图6的一轮77通过3个执行超时，单独复核没有断言失败，仍有旧多批手动纠错场景超过原30秒。定位重复预算分词后仅增最多128条消息哈希到整数的实例LRU，常规两消息按原可加公式复用固定system，纠正其他结构完整原计量；缓存不存原文，关闭清空。原断言/超时不改，相关5项最终全部通过，原超时场景24.766秒、13批14检查9.234秒、SKU静态边界2.179秒；补齐集成再跑8项全过，并直接对比提交估算与原estimateContextTokens相等。没有以放宽关键断言或供应商账单口径换取通过。其余相关类型、lint、格式、边界及源码构建结果随最终交付复核记录；仅定向开发验收，未做Release全量。
+
+期间用户另一个聊天并行修改源码并两次重启，实际PID7580→35448→32236不归因于本代理。已完整保留另一处新增的原图/来源/answerSaved等布局；用户确认已暂停另一处后才冻结最终运行前基线auto-fill/root-restart-32236，实际metadata revision3549。旧3547/命名3548基线和严格失败/独立归一证明均保留。最终基线19表、13完整任务、28缓存、6配置、7店及包指针一致，active0/trace0；目标仍36提交/auto3/manual3、13处理8过、27图33位置、38问题1真人回答，尚未完成整包审核发布。本轮不点击真实付费/采用/保存/补全/发布/买家发送，只开发和模拟验证；实际语义及商家确认仍需用户显式操作。
+
+最终交付复核：Vue及Electron类型、相关ESLint/Prettier、依赖边界通过。全源码构建后，预算缓存改动另执行build:desktop通过。仅安全重启原项目32236→31652，关闭保护dirty=false、没有保存真实回答；实际加载knowledge-B6vlzykm.js和index-DO0XgAor.js、v1.0.66，原账号7店。按钮截图已目视核对，“取消”右侧“尝试自动补齐”同排可用，旁有计费/建议说明；真实滚轮0→23337.6→0，无横溢，固定标题页签保持，51张内联图无坏图，原38问题和1回答逐项相同。UI只读验收未点击模型/采用/保存/发布或向买家发送，前后安全jobs及review摘要完全一致。
+
+证据集中在artifacts/product-human-questions-20261127/auto-fill/root-restart-32236/：ui-1795717415963-report.json及4张实际截图、runtime-1795717454041.json；严格after-preservation-1795717443417.json原样保留仅metadata差异，post-restart-proof-1795717450713.json exit0证明仅正常启动revision3549→3550，在内存只还原该字段即整表SHA与before一致。其余18表、13任务完整body/error/humanReview、28缓存/27像素键、6配置及包指针保持，active0，三库quick_check均ok。下一步由用户显式点击新按钮提交真实补齐；建议确认保存、AI补全及最终整包人工发布仍按原门槛执行，模拟通过不代表真实38项问题已解决或整包正式可用。无剩余本轮开发阻塞，真实建议质量待该显式操作验收。
+
+## 2026-11-28 本机商品原始资料工具（get_product_material）
+
+已完成：本机 Key 回复新增第三个固定工具 `get_product_material`，按本轮候选商品编号只读本店当前活动绑定的平台采集快照，输出知识库“原始资料”同结构（采集信息/基本信息/商品属性/商品描述/服务与承诺/配送规则），未采集区为 null，固定 `isAudited=false`、`reference_id=mat_商品编号`。每次回复最多两个商品、单轮最多两个，预算/长度超限失败而不裁剪。静态属性、是否二手、是否定制和采集到的配送规则可用 `mat_` 引用答复；价格、实时库存、订单发货进度仍走原审核/实时门。发送前按 traceId 复核来源编号和版本，变化时阻止发送。知识库原始资料的文件位置标签移到 `src/shared/knowledge/source-locator-label.ts`，四处组件导入同步更新。
+
+验证：`npx vitest run tests/product-reply.test.ts` 31 项通过（新增原始资料 JSON、引用、来源变更阻止发送）；`npx vitest run tests/product-package-reply.test.ts` 34 项通过；`npx tsc -p config/tsconfig.electron.json --noEmit`、相关 ESLint、依赖方向和 Prettier 检查通过。
+
+未完成/边界：托管服务端工具集未加入该工具，托管账号仍只有详情和库存；未做真实店铺/模型实跑。下一步验收：本机模式在训练场问“是二手吗”，确认模型先调 `get_product_material`、日志可展开原始资料、回复引用 `mat_` 编号，并核对采集时间与原始资料一致；托管模式需先由服务端另行授权加入工具与能力标记。

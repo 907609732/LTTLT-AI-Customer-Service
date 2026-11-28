@@ -1,6 +1,16 @@
 import { isRecoverableKnowledgeJob } from '../../src/shared/knowledge-progress'
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs'
+import {
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+  existsSync,
+  openSync,
+  closeSync,
+  fsyncSync,
+  linkSync,
+  unlinkSync,
+} from 'node:fs'
 import { join, dirname, toNamespacedPath } from 'node:path'
 import { z } from 'zod'
 import {
@@ -36,6 +46,7 @@ import {
   type KnowledgeMigrationState,
   type KnowledgeCommand,
   type KnowledgeQuery,
+  type KnowledgeProductCard,
 } from '../../src/shared/contracts/knowledge'
 import { eligibleKnowledge, resolveKnowledgeRows } from './resolver'
 import { migrateLegacyKnowledge } from './migration'
@@ -51,7 +62,21 @@ import { pruneToStore } from './backup-store-scope'
 import { questionConflictKey, repairAutomaticConflictKeys } from './conflict-keys'
 import { assertNoInterruptedKnowledgeRestore } from './restore-intent'
 import { clearKnowledgeCopy } from './clear'
+import { inspectKnowledgeBackup } from './backup'
+import { collectorMaterialLabels } from './collector-materials'
+import {
+  initializeKnowledgeStorage,
+  attachKnowledgeStorage,
+  knowledgeStorageIdentity,
+  legacySourceSchema,
+  createKnowledgeSnapshot,
+} from './storage'
 import type { KnowledgeClearScope } from '../../src/shared/contracts/knowledge-client'
+import {
+  createProductPackRepository,
+  productPackageTablesSql,
+  productPackageBackupVersion,
+} from './product-pack'
 const { DatabaseSync } = knowledgeRequire('node:sqlite') as typeof import('node:sqlite')
 type Table =
   | 'canonical'
@@ -64,6 +89,37 @@ type Table =
   | 'legacy_products'
   | 'legacy_intents'
 const hash = (value: string | Uint8Array) => createHash('sha256').update(value).digest('hex')
+
+/** 缺失文件仅能用同SHA真实字节补回；临时文件完整落盘后独占链接，不覆盖任何已有资产。 */
+function ensureKnowledgeAssetFile(path: string, bytes: Uint8Array, sha256: string) {
+  const assertExisting = () => {
+    if (hash(readFileSync(path)) !== sha256) throw Error('附件校验失败，未覆盖现有文件')
+  }
+  if (existsSync(path)) {
+    assertExisting()
+    return
+  }
+  mkdirSync(dirname(path), { recursive: true })
+  const temporary = `${path}.${randomUUID()}.tmp`
+  try {
+    writeFileSync(temporary, bytes, { flag: 'wx', mode: 0o600 })
+    const descriptor = openSync(temporary, 'r+')
+    try {
+      fsyncSync(descriptor)
+    } finally {
+      closeSync(descriptor)
+    }
+    try {
+      // link独占安装同目录文件，另一写者抢先放入文件时必须重新核验，不能rename覆盖。
+      linkSync(temporary, path)
+    } catch (error) {
+      if (!(error instanceof Error) || !('code' in error) || error.code !== 'EEXIST') throw error
+      assertExisting()
+    }
+  } finally {
+    if (existsSync(temporary)) unlinkSync(temporary)
+  }
+}
 export interface KnowledgeRepositoryOptions {
   directory: string
   workspaceId: string
@@ -86,22 +142,23 @@ export class KnowledgeRepository {
   }
   readonly products: ReturnType<typeof createLegacyPorts>['products']
   readonly intents: ReturnType<typeof createLegacyPorts>['intents']
+  readonly productPacks: ReturnType<typeof createProductPackRepository>
   constructor(private readonly options: KnowledgeRepositoryOptions) {
+    const existingDatabase = existsSync(join(options.directory, 'knowledge.sqlite'))
     mkdirSync(options.directory, { recursive: true })
     assertKnowledgeWriterStopped(options.directory)
     assertNoInterruptedKnowledgeRestore(options.directory)
     this.now = options.now ?? Date.now
     // Preserve account directories; SQLite needs an explicit Windows namespace for deep paths.
     this.db = new DatabaseSync(toNamespacedPath(join(options.directory, 'knowledge.sqlite')))
-    this.db.exec(`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;
+    try {
+      this.db
+        .exec(`PRAGMA journal_mode=DELETE; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;
       CREATE TABLE IF NOT EXISTS metadata(key TEXT PRIMARY KEY,value TEXT NOT NULL) STRICT;
       INSERT OR IGNORE INTO metadata VALUES('revision','0');
       CREATE TABLE IF NOT EXISTS canonical(id TEXT PRIMARY KEY,body TEXT NOT NULL) STRICT;
       CREATE TABLE IF NOT EXISTS bindings(id TEXT PRIMARY KEY,canonical_id TEXT NOT NULL REFERENCES canonical(id),store_id TEXT NOT NULL,product_id TEXT NOT NULL,sku_id TEXT NOT NULL,active INTEGER NOT NULL,body TEXT NOT NULL,UNIQUE(store_id,product_id,sku_id)) STRICT;
       CREATE INDEX IF NOT EXISTS binding_store ON bindings(store_id,active,product_id);
-      CREATE TABLE IF NOT EXISTS sources(id TEXT PRIMARY KEY,store_id TEXT NOT NULL,binding_id TEXT REFERENCES bindings(id),body TEXT NOT NULL) STRICT;
-      CREATE INDEX IF NOT EXISTS source_binding ON sources(binding_id);
-      CREATE TABLE IF NOT EXISTS source_versions(id TEXT NOT NULL,revision INTEGER NOT NULL,body TEXT NOT NULL,PRIMARY KEY(id,revision)) STRICT;
       CREATE TABLE IF NOT EXISTS entries(id TEXT PRIMARY KEY,body TEXT NOT NULL) STRICT;
       CREATE INDEX IF NOT EXISTS entry_approved_canonical ON entries(json_extract(body,'$.approved.scope.canonicalId'));
       CREATE INDEX IF NOT EXISTS entry_approved_binding ON entries(json_extract(body,'$.approved.scope.bindingId'));
@@ -112,31 +169,70 @@ export class KnowledgeRepository {
       CREATE TABLE IF NOT EXISTS assets(id TEXT PRIMARY KEY,body TEXT NOT NULL) STRICT;
       CREATE TABLE IF NOT EXISTS legacy_products(id TEXT PRIMARY KEY,body TEXT NOT NULL) STRICT;
       CREATE TABLE IF NOT EXISTS legacy_intents(id TEXT PRIMARY KEY,body TEXT NOT NULL) STRICT;`)
-    const ports = createLegacyPorts(this)
-    this.products = ports.products
-    this.intents = ports.intents
-    this.migration = migrateLegacyKnowledge(this, options.directory)
-    if (this.migration.status !== 'failed')
-      this.transaction(() => {
-        repairAutomaticConflictKeys(this.db)
-        for (const job of this.rows<KnowledgeJob>('jobs'))
-          if (
-            job.status === 'running' ||
-            (['learn', 'collect', 'import', 'daily-check'].includes(job.kind) &&
-              job.status === 'queued')
+      if (knowledgeStorageIdentity(this.db))
+        attachKnowledgeStorage(this.db, options.directory, true)
+      else this.db.exec(legacySourceSchema)
+      const ports = createLegacyPorts(this)
+      this.products = ports.products
+      this.intents = ports.intents
+      this.migration = migrateLegacyKnowledge(this, options.directory)
+      if (!knowledgeStorageIdentity(this.db)) initializeKnowledgeStorage(this.db, options.directory)
+      // 包与像素理解结果仍由同一写者管理，不增加独立数据库连接或检索服务。
+      if (
+        this.migration.status !== 'failed' &&
+        this.getMetadata('product-pack-storage-v1') !== '1'
+      ) {
+        const existing = this.db
+          .prepare(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('image_learning_results','product_knowledge_versions')",
           )
-            this.put('jobs', {
-              ...job,
-              status:
-                job.kind === 'learn' && job.checkpoint.state === 'submitted'
-                  ? 'needs-confirmation'
-                  : 'paused',
-              revision: job.revision + 1,
-              error: '应用已退出；请确认后继续，未自动重试模型调用',
-              updatedAt: this.now(),
-            })
-      })
-    registerKnowledgeWriter(options.directory)
+          .all()
+        if (existing.length === 1) throw Error('商品知识包存储结构不完整，请从迁移前备份恢复')
+        if (!existing.length && existingDatabase) {
+          // 自动打开旧业务库前先生成含三库原料及全部附件的完整备份，并用恢复校验器验证。
+          const backup = this.createBackup(
+            join(options.directory, 'knowledge-migrations', 'before-product-pack'),
+          )
+          inspectKnowledgeBackup(backup.directory)
+        }
+        this.transaction(() => {
+          this.db.exec(productPackageTablesSql)
+          this.setMetadata('product-pack-storage-v1', '1')
+        })
+      } else if (this.migration.status !== 'failed') {
+        const tables = this.db
+          .prepare(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('image_learning_results','product_knowledge_versions')",
+          )
+          .all()
+        if (tables.length !== 2) throw Error('商品知识包表缺失，请从完整备份恢复')
+      }
+      this.productPacks = createProductPackRepository(this, this.db, this.now)
+      if (this.migration.status !== 'failed')
+        this.transaction(() => {
+          repairAutomaticConflictKeys(this.db)
+          for (const job of this.rows<KnowledgeJob>('jobs'))
+            if (
+              job.status === 'running' ||
+              (['learn', 'collect', 'import', 'daily-check'].includes(job.kind) &&
+                job.status === 'queued')
+            )
+              this.put('jobs', {
+                ...job,
+                status:
+                  job.kind === 'learn' && job.checkpoint.state === 'submitted'
+                    ? 'needs-confirmation'
+                    : 'paused',
+                revision: job.revision + 1,
+                error: '应用已退出；请确认后继续，未自动重试模型调用',
+                updatedAt: this.now(),
+              })
+        })
+      registerKnowledgeWriter(options.directory)
+    } catch (error) {
+      this.db.close()
+      throw error
+    }
   }
   get revision() {
     return Number(this.getMetadata('revision') ?? '0')
@@ -239,7 +335,11 @@ export class KnowledgeRepository {
   getCanonical(id: string) {
     return this.row<CanonicalProduct>('canonical', id)
   }
-  bindProduct(input: z.input<typeof productBindingInputSchema>): ProductBinding {
+  /** recollect 仅由平台原料重采传入，允许复用停用身份；跨家族前撤回旧绑定事实，不向IPC开放该选项。 */
+  bindProduct(
+    input: z.input<typeof productBindingInputSchema>,
+    options: { recollect?: boolean } = {},
+  ): ProductBinding {
     const value = productBindingInputSchema.parse(input)
     return this.transaction(() => {
       if (!this.getCanonical(value.canonicalId)) throw Error('共享商品不存在')
@@ -253,7 +353,8 @@ export class KnowledgeRepository {
               b.productId === value.productId &&
               b.skuId === value.skuId &&
               (this.getMetadata(`cleared-binding:${b.id}`) === '1' ||
-                this.getMetadata(`removed-canonical:${b.canonicalId}`) === '1'),
+                this.getMetadata(`removed-canonical:${b.canonicalId}`) === '1' ||
+                options.recollect === true),
           )
         : undefined
       const old = value.id ? this.getBinding(value.id) : (cleared ?? null)
@@ -263,7 +364,8 @@ export class KnowledgeRepository {
       if (
         cleared &&
         this.getMetadata(`cleared-binding:${cleared.id}`) !== '1' &&
-        this.getMetadata(`removed-canonical:${cleared.canonicalId}`) === '1'
+        (this.getMetadata(`removed-canonical:${cleared.canonicalId}`) === '1' ||
+          (options.recollect === true && cleared.canonicalId !== value.canonicalId))
       ) {
         for (const entry of this.rows<KnowledgeEntry>('entries')) {
           if (
@@ -351,6 +453,21 @@ export class KnowledgeRepository {
           ]
       let result = old!
       for (const target of targets) {
+        this.db.prepare('DELETE FROM metadata WHERE key=?').run(`product-stage-cache:${target.id}`)
+        if (target.skuId) {
+          const root = this.db
+            .prepare("SELECT id FROM bindings WHERE store_id=? AND product_id=? AND sku_id=''")
+            .get(target.storeId, target.productId) as { id: string } | undefined
+          if (root)
+            this.db
+              .prepare('DELETE FROM metadata WHERE key=?')
+              .run(`product-stage-cache:${root.id}`)
+        }
+        if (!target.skuId && this.productPacks) {
+          const state = this.productPacks.getState(target.id)
+          if (state.authoritative || state.draftVersionId || state.publishedVersionId)
+            this.productPacks.withdraw(target.id, state.revision)
+        }
         const next = {
           ...target,
           active: false,
@@ -448,9 +565,7 @@ export class KnowledgeRepository {
         updatedAt: this.now(),
       }
       this.db
-        .prepare(
-          'INSERT INTO sources(id,store_id,binding_id,body) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET store_id=excluded.store_id,binding_id=excluded.binding_id,body=excluded.body',
-        )
+        .prepare('INSERT OR REPLACE INTO sources(id,store_id,binding_id,body) VALUES(?,?,?,?)')
         .run(next.id, next.storeId, next.bindingId ?? null, JSON.stringify(next))
       this.db
         .prepare('INSERT INTO source_versions VALUES(?,?,?)')
@@ -495,11 +610,17 @@ export class KnowledgeRepository {
     return this.transaction(() => {
       const digest = hash(bytes)
       const existing = this.row<KnowledgeAsset>('assets', digest)
-      if (existing) return existing
+      if (existing) {
+        if (existing.sha256 !== digest || existing.size !== bytes.byteLength)
+          throw Error('附件索引与内容指纹不一致，未覆盖现有文件')
+        ensureKnowledgeAssetFile(join(this.options.directory, 'assets', digest), bytes, digest)
+        return existing
+      }
       const asset: KnowledgeAsset = { id: digest, sha256: digest, size: bytes.byteLength, ...input }
       const path = join(this.options.directory, 'assets', digest)
       mkdirSync(dirname(path), { recursive: true })
       if (!existsSync(path)) writeFileSync(path, bytes, { flag: 'wx', mode: 0o600 })
+      else if (hash(readFileSync(path)) !== digest) throw Error('附件校验失败，未覆盖现有文件')
       return this.put('assets', asset)
     })
   }
@@ -632,6 +753,115 @@ export class KnowledgeRepository {
       }
     })
   }
+  /**
+   * 商品图片训练说明只有“人工填写”和“模型按图生成”两个可信来源。
+   * 这里把结果直接写成已审核的图片描述：来源必须仍属于当前商品、图片已保存，
+   * 路径/资产/审核依据与来源一致，才能被商品卡和“图片训练 JSONL”导出使用。
+   */
+  imageTrainingMaterial(bindingId: string, sourceId: string) {
+    this.assertOpen()
+    const binding = this.getBinding(bindingId)
+    if (!binding?.active) throw Error('商品绑定不存在或已解除')
+    const source = this.getSource(sourceId)
+    if (!source || source.removed) throw Error('图片来源已移除')
+    if (!source.label.startsWith(collectorMaterialLabels.imageDescriptionPrefix))
+      throw Error('该来源不是平台商品图片')
+    let image:
+      | { image_path?: string | null; assetId?: string; download_status?: string }
+      | undefined
+    try {
+      image = (
+        JSON.parse(source.text) as {
+          image?: { image_path?: string | null; assetId?: string; download_status?: string }
+        }
+      ).image
+    } catch {
+      throw Error('图片来源内容无法解析')
+    }
+    if (
+      !image ||
+      image.download_status !== 'saved' ||
+      !image.image_path ||
+      !image.assetId ||
+      !/^images\/[a-zA-Z0-9_.-]{1,180}$/.test(image.image_path)
+    )
+      throw Error('图片来源缺少可用的已保存图片')
+    const asset = this.row<KnowledgeAsset>('assets', image.assetId)
+    if (!asset || !asset.mimeType.startsWith('image/')) throw Error('图片附件不存在')
+    return {
+      sourceId,
+      revision: source.revision,
+      imagePath: image.image_path,
+      assetId: image.assetId,
+      mimeType: asset.mimeType,
+    }
+  }
+  /** 当前商品已审核的图片训练描述，供模型示例与导出使用。 */
+  listImageTrainingDescriptions(bindingId: string) {
+    return this.rows<KnowledgeEntry>('entries').flatMap((entry) => {
+      const version = entry.approved
+      const evidence = version?.modelEvidence
+      if (!version || evidence?.kind !== 'pdd-image-description') return []
+      if (version.scope.kind !== 'binding' || version.scope.bindingId !== bindingId) return []
+      if (evidence.description !== version.answer) return []
+      return [{ imagePath: evidence.imagePath, description: version.answer }]
+    })
+  }
+  saveImageTrainingDescription(input: {
+    bindingId: string
+    sourceId: string
+    description: string
+    origin: 'manual' | 'model'
+    expectedSourceRevision?: number
+    expectedAssetId?: string
+  }) {
+    this.assertWritable()
+    return this.transaction(() => {
+      const material = this.imageTrainingMaterial(input.bindingId, input.sourceId)
+      // 模型请求期间可能重采同一路径；必须绑定提交前的来源版本及真实字节。
+      if (
+        (input.expectedSourceRevision !== undefined &&
+          material.revision !== input.expectedSourceRevision) ||
+        (input.expectedAssetId !== undefined && material.assetId !== input.expectedAssetId)
+      )
+        throw Error('图片来源版本或内容已变化，旧识图结果未写入')
+      const existing = this.rows<KnowledgeEntry>('entries').find((entry) =>
+        [entry.approved, entry.draft].some(
+          (version) =>
+            version?.modelEvidence?.kind === 'pdd-image-description' &&
+            version.scope.kind === 'binding' &&
+            version.scope.bindingId === input.bindingId &&
+            version.modelEvidence.imagePath === material.imagePath,
+        ),
+      )
+      const draft = this.saveDraft({
+        ...(existing ? { id: existing.id, expectedRevision: existing.revision } : {}),
+        scope: { kind: 'binding', bindingId: input.bindingId },
+        question: `图片内容：${material.imagePath}`,
+        answer: input.description,
+        field: 'fact',
+        origin: input.origin,
+        sourceRefs: [{ sourceId: input.sourceId, revision: material.revision }],
+        modelEvidence: {
+          kind: 'pdd-image-description',
+          imageAssetId: material.assetId,
+          locator: {},
+          imagePath: material.imagePath,
+          description: input.description,
+        },
+      })
+      if (input.origin === 'manual')
+        this.publishReviewed(
+          {
+            entryId: draft.id,
+            expectedDraftRevision: draft.revision,
+            expectedSourceRevisions: { [input.sourceId]: material.revision },
+          },
+          'manual-correction',
+        )
+      return { entryId: draft.id, imagePath: material.imagePath, revision: draft.revision }
+    })
+  }
   withdraw(id: string, expectedRevision: number) {
     return this.transaction(() => {
       const old = this.getEntry(id)
@@ -660,13 +890,34 @@ export class KnowledgeRepository {
       }
     const rows = this.resolutionRows(input)
     // Training identity checks use the reviewed scope, even while a differently scoped draft is edited.
+    const applicable = this.effectiveKnowledgeEntries(rows.entries, input)
     const entries = options.productOnly
-      ? rows.entries.filter(
+      ? applicable.filter(
           (entry) =>
             entry.approved?.scope.kind === 'canonical' || entry.approved?.scope.kind === 'binding',
         )
-      : rows.entries
+      : applicable
     return resolveKnowledgeRows(rows.bindings, entries, input, this.now())
+  }
+  /** 正式包一经启用，撤回或失效也不能回读旧商品事实；店铺通用知识仍保留。 */
+  productPackageAuthority(storeId: string, productId: string) {
+    const row = this.db
+      .prepare("SELECT id FROM bindings WHERE store_id=? AND product_id=? AND sku_id=''")
+      .get(storeId, productId) as { id: string } | undefined
+    return !!row && this.productPacks.authoritative(row.id)
+  }
+  private effectiveKnowledgeEntries(
+    entries: KnowledgeEntry[],
+    input: Pick<KnowledgeResolveInput, 'storeId' | 'productId'>,
+  ) {
+    if (!input.productId || !this.productPackageAuthority(input.storeId, input.productId))
+      return entries
+    return entries.filter(
+      (entry) =>
+        entry.approved?.field !== 'fact' ||
+        entry.approved?.scope.kind === 'store' ||
+        entry.approved?.scope.kind === 'template',
+    )
   }
   private resolutionRows(input: KnowledgeResolveInput) {
     const context = knowledgeResolveSchema.parse(input)
@@ -691,6 +942,12 @@ export class KnowledgeRepository {
   }
   validateCitations(citations: KnowledgeCitation[]) {
     const invalid = citations.filter((citation) => {
+      if (
+        citation.field === 'fact' &&
+        (citation.scope.kind === 'canonical' || citation.scope.kind === 'binding') &&
+        this.productPackageAuthority(citation.context.storeId, citation.context.productId)
+      )
+        return true
       if (this.getMetadata(`removed-store:${citation.context.storeId}`) === '1') return true
       const entry = this.getEntry(citation.entryId)
       if (
@@ -700,14 +957,22 @@ export class KnowledgeRepository {
         entry.approved.revision !== citation.entryRevision
       )
         return true
-      if (entry.approved.expiresAt !== null && entry.approved.expiresAt <= this.now()) return true
+      if (
+        (entry.approved.expiresAt !== null && entry.approved.expiresAt <= this.now()) ||
+        (citation.expiresAt !== null && citation.expiresAt <= this.now())
+      )
+        return true
       if (
         citation.sourceRefs.some((ref) => this.getSource(ref.sourceId)?.revision !== ref.revision)
       )
         return true
       const input = { ...citation.context, query: '' },
         rows = this.resolutionRows(input)
-      const scope = eligibleKnowledge(rows.bindings, rows.entries, input)
+      const scope = eligibleKnowledge(
+        rows.bindings,
+        this.effectiveKnowledgeEntries(rows.entries, input),
+        input,
+      )
       return scope.scopeVersion !== citation.scopeVersion
     })
     return { valid: invalid.length === 0, invalidEntryIds: invalid.map((c) => c.entryId) }
@@ -720,6 +985,104 @@ export class KnowledgeRepository {
       revision: this.revision,
     }
   }
+  /** Lightweight store-scoped product identity projection for reply search. */
+  replyProducts(storeId: string): {
+    id: string
+    productId: string
+    title: string
+    code: string
+    merchantCode: string
+    revision: number
+  }[] {
+    return this.db
+      .prepare(
+        `SELECT b.id, b.product_id AS productId,
+          COALESCE(NULLIF(json_extract(b.body,'$.title'),''),json_extract(c.body,'$.title')) AS title,
+          json_extract(b.body,'$.revision') AS revision, COALESCE(json_extract(c.body,'$.code'),'') AS code,
+          COALESCE((SELECT CASE WHEN json_valid(json_extract(s.body,'$.text')) THEN json_extract(json_extract(s.body,'$.text'),'$.merchantCode') ELSE '' END
+            FROM sources s WHERE s.binding_id=b.id AND COALESCE(json_extract(s.body,'$.removed'),0)=0
+              AND NOT EXISTS(SELECT 1 FROM metadata m WHERE m.key='cleared-source:'||s.id AND m.value='1')
+              AND json_extract(s.body,'$.label') IN ('平台目录快照','平台静态资料')
+              AND json_valid(json_extract(s.body,'$.text'))
+              AND COALESCE(CASE WHEN json_valid(json_extract(s.body,'$.text')) THEN json_extract(json_extract(s.body,'$.text'),'$.merchantCode') ELSE '' END,'')<>''
+            ORDER BY json_extract(s.body,'$.updatedAt') DESC LIMIT 1),'') AS merchantCode
+          FROM bindings b JOIN canonical c ON c.id=b.canonical_id
+          WHERE b.store_id=? AND b.active=1 AND b.sku_id=''`,
+      )
+      .all(storeId) as {
+      id: string
+      productId: string
+      title: string
+      code: string
+      merchantCode: string
+      revision: number
+    }[]
+  }
+  replyHasSku(storeId: string, productId: string) {
+    return !!this.db
+      .prepare(
+        "SELECT 1 FROM bindings WHERE store_id=? AND product_id=? AND active=1 AND sku_id<>'' LIMIT 1",
+      )
+      .get(storeId, productId)
+  }
+  /** Candidate SKU list comes only from this store's captured, identity-checked product source. */
+  replySkus(storeId: string, productId: string) {
+    const root = this.db
+      .prepare(
+        `SELECT s.body FROM sources s JOIN bindings b ON b.id=s.binding_id
+         WHERE b.store_id=? AND b.product_id=? AND b.active=1 AND b.sku_id=''
+           AND json_extract(s.body,'$.label')='平台静态资料'
+           AND COALESCE(json_extract(s.body,'$.removed'),0)=0
+           AND json_valid(json_extract(s.body,'$.text'))
+         ORDER BY json_extract(s.body,'$.updatedAt') DESC LIMIT 1`,
+      )
+      .get(storeId, productId) as { body: string } | undefined
+    if (!root) return []
+    let data: unknown
+    try {
+      data = JSON.parse(JSON.parse(root.body).text)
+    } catch {
+      return []
+    }
+    const parsed = z
+      .object({
+        productId: z.string(),
+        skus: z.array(
+          z
+            .object({
+              skuId: z.string().min(1),
+              specs: z.array(z.object({ name: z.string().min(1), value: z.string().min(1) })),
+            })
+            .passthrough(),
+        ),
+      })
+      .safeParse(data)
+    if (!parsed.success || parsed.data.productId !== productId) return []
+    const active = new Set(
+      this.listBindings()
+        .filter(
+          (binding) =>
+            binding.storeId === storeId && binding.productId === productId && binding.active,
+        )
+        .map((binding) => binding.skuId)
+        .filter(Boolean),
+    )
+    return parsed.data.skus
+      .filter((sku) => active.has(sku.skuId))
+      .map((sku) => ({
+        skuId: sku.skuId,
+        specification: sku.specs.map(({ name, value }) => `${name}：${value}`).join(' / '),
+        values: sku.specs.map((spec) => spec.value),
+      }))
+  }
+  replyBinding(storeId: string, productId: string, skuId: string) {
+    const row = this.db
+      .prepare(
+        'SELECT body FROM bindings WHERE store_id=? AND product_id=? AND sku_id=? AND active=1',
+      )
+      .get(storeId, productId, skuId) as { body: string } | undefined
+    return row ? (JSON.parse(row.body) as ProductBinding) : null
+  }
   productSummary(binding: ProductBinding) {
     const skuCount = (
       this.db
@@ -730,16 +1093,29 @@ export class KnowledgeRepository {
     ).count
     const source = this.db
       .prepare(
-        "SELECT json_extract(json_extract(body,'$.text'),'$.skus[0].specs') AS specs,json_extract(json_extract(body,'$.text'),'$.merchantCode') AS code FROM sources WHERE binding_id=? AND COALESCE(json_extract(body,'$.removed'),0)=0 AND json_extract(body,'$.label')='平台静态资料' AND json_valid(json_extract(body,'$.text')) LIMIT 1",
+        "SELECT json_extract(json_extract(body,'$.text'),'$.skus') AS skus,json_extract(json_extract(body,'$.text'),'$.merchantCode') AS code FROM sources WHERE binding_id=? AND COALESCE(json_extract(body,'$.removed'),0)=0 AND json_extract(body,'$.label')='平台静态资料' AND json_valid(json_extract(body,'$.text')) LIMIT 1",
       )
-      .get(binding.id) as { specs: string | null; code: string | null } | undefined
-    const specifications = source?.specs
-      ? z
-          .array(z.object({ name: z.string(), value: z.string() }))
-          .parse(JSON.parse(source.specs))
-          .map((s) => `${s.name}：${s.value}`)
-          .slice(0, 4)
-      : []
+      .get(binding.id) as { skus: string | null; code: string | null } | undefined
+    const specGroups = new Map<string, Set<string>>()
+    if (source?.skus) {
+      const variants = z
+        .array(z.object({ specs: z.array(z.object({ name: z.string(), value: z.string() })) }))
+        .safeParse(JSON.parse(source.skus))
+      // The product card summarizes values across variants. The source retains exact combinations.
+      if (variants.success)
+        for (const { specs } of variants.data)
+          for (const { name, value } of specs) {
+            const values = specGroups.get(name) ?? new Set<string>()
+            values.add(value)
+            specGroups.set(name, values)
+          }
+    }
+    const specifications = [...specGroups]
+      .slice(0, 4)
+      .map(
+        ([name, values]) =>
+          `${name}：${[...values].slice(0, 6).join('、')}${values.size > 6 ? '…' : ''}`,
+      )
     const catalog = this.db
       .prepare(
         "SELECT json_extract(json_extract(body,'$.text'),'$.merchantCode') AS code FROM sources WHERE binding_id=? AND COALESCE(json_extract(body,'$.removed'),0)=0 AND json_extract(body,'$.label')='平台目录快照' AND json_valid(json_extract(body,'$.text')) LIMIT 1",
@@ -778,14 +1154,89 @@ export class KnowledgeRepository {
         `SELECT b.body FROM bindings b JOIN canonical c ON c.id=b.canonical_id WHERE ${where} ORDER BY b.rowid LIMIT ? OFFSET ?`,
       )
       .all(input.storeId, search, search, page.limit, page.offset) as { body: string }[]
+    const entries = this.rows<KnowledgeEntry>('entries')
     const items = bindings.map((row) => {
       const binding = JSON.parse(row.body) as ProductBinding
-      // SQL extracts metadata for this page; source text and image bytes are loaded on demand.
+      // The card gets status/path metadata only; image bytes remain behind the asset API.
       const sources = this.db
         .prepare(
-          "SELECT json_extract(body,'$.kind') AS kind,json_extract(body,'$.assetIds[0]') AS assetId FROM sources WHERE binding_id=? AND COALESCE(json_extract(body,'$.removed'),0)=0",
+          `SELECT s.id,s.body,json_extract(s.body,'$.kind') AS kind,json_extract(s.body,'$.assetIds[0]') AS assetId
+           FROM sources s JOIN bindings b ON b.id=s.binding_id
+           WHERE b.store_id=? AND b.product_id=? AND b.active=1 AND COALESCE(json_extract(s.body,'$.removed'),0)=0
+             AND NOT EXISTS(SELECT 1 FROM metadata m WHERE m.key='cleared-source:'||s.id AND m.value='1')`,
         )
-        .all(binding.id) as { kind: KnowledgeSource['kind']; assetId: string | null }[]
+        .all(binding.storeId, binding.productId) as {
+        id: string
+        body: string
+        kind: KnowledgeSource['kind']
+        assetId: string | null
+      }[]
+      const imageTraining = sources.flatMap((source) => {
+        let data: {
+          image?: {
+            group?: string
+            position?: number
+            skuId?: string
+            image_path?: string | null
+            assetId?: string
+            download_status?: string
+          }
+        }
+        try {
+          const parsed = JSON.parse(source.body) as {
+            label?: string
+            revision?: number
+            text?: string
+          }
+          if (!parsed.label?.startsWith('平台商品图片学习资料：') || !parsed.text) return []
+          data = JSON.parse(parsed.text) as typeof data
+          const image = data.image
+          if (
+            !image ||
+            typeof image.position !== 'number' ||
+            !Number.isSafeInteger(image.position) ||
+            !image.group
+          )
+            return []
+          const refMatches = (version: KnowledgeVersion | null | undefined, approved: boolean) =>
+            !!version &&
+            version.modelEvidence?.kind === 'pdd-image-description' &&
+            version.modelEvidence.imagePath === image.image_path &&
+            version.modelEvidence.imageAssetId === image.assetId &&
+            version.sourceRefs.some(
+              (ref) => ref.sourceId === source.id && ref.revision === parsed.revision,
+            ) &&
+            (!approved || version.modelEvidence.description === version.answer)
+          const approved = entries.find((entry) => refMatches(entry.approved, true))?.approved
+          const pending = !approved && entries.some((entry) => refMatches(entry.draft, false))
+          const status: NonNullable<
+            KnowledgeProductCard['sourceSummary']['imageTraining']
+          >[number]['status'] = approved
+            ? '已审核'
+            : pending
+              ? '待审核'
+              : image.download_status === 'failed'
+                ? '下载失败'
+                : image.group === 'unknown'
+                  ? '分组未知'
+                  : '暂未进行AI训练'
+          return [
+            {
+              sourceId: source.id,
+              sourceRevision: parsed.revision ?? 1,
+              assetId: image.assetId ?? null,
+              imagePath: image.image_path ?? null,
+              status,
+              description: approved?.answer ?? '暂未进行AI训练',
+              group: image.group,
+              position: image.position,
+              ...(image.skuId ? { skuId: image.skuId } : {}),
+            },
+          ]
+        } catch {
+          return []
+        }
+      })
       const thumbnailAssetId =
         sources
           .map((source) => source.assetId)
@@ -811,6 +1262,7 @@ export class KnowledgeRepository {
           count: sources.length,
           kinds: [...new Set(sources.map((source) => source.kind))],
           thumbnailAssetId,
+          imageTraining,
         },
       }
     })
@@ -908,7 +1360,7 @@ export class KnowledgeRepository {
   getSettings(): KnowledgeSettings {
     return knowledgeSettingsSchema.parse(JSON.parse(this.getMetadata('settings') ?? '{}'))
   }
-  saveSettings(input: Partial<KnowledgeSettings>) {
+  saveSettings(input: Partial<z.input<typeof knowledgeSettingsSchema>>) {
     return this.transaction(() => {
       const settings = knowledgeSettingsSchema.parse({ ...this.getSettings(), ...input })
       this.setMetadata('settings', JSON.stringify(settings))
@@ -1026,7 +1478,14 @@ export class KnowledgeRepository {
           skuId: z.string().max(200).default(''),
           question: z.string().trim().min(1).max(10000),
           conversationId: z.string().max(200).optional(),
-          reason: z.enum(['unknown-product', 'expired-field', 'no-eligible-knowledge']).optional(),
+          reason: z
+            .enum([
+              'unknown-product',
+              'expired-field',
+              'no-eligible-knowledge',
+              'live-stock-unavailable',
+            ])
+            .optional(),
           context: z
             .array(z.object({ from: z.string().max(20), content: z.string().max(600) }).strict())
             .max(6)
@@ -1106,12 +1565,14 @@ export class KnowledgeRepository {
     const directory = join(destination, `knowledge-${this.now()}-${randomUUID()}`)
     mkdirSync(directory, { recursive: true })
     const database = join(directory, 'knowledge.sqlite')
-    this.db.prepare('VACUUM INTO ?').run(toNamespacedPath(database))
+    createKnowledgeSnapshot(this.db, database)
     const snapshot = new DatabaseSync(toNamespacedPath(database))
     let scoped: KnowledgeBackupManifest['scope'], snapshotAssets: KnowledgeAsset[]
+    let backupVersion: KnowledgeBackupManifest['version'] = 1
     try {
       if (scope?.storeId) scoped = pruneToStore(snapshot, scope.storeId)
       else if (scope?.canonicalId) scoped = pruneToFamily(snapshot, scope.canonicalId)
+      backupVersion = productPackageBackupVersion(snapshot)
       snapshotAssets = (
         snapshot.prepare('SELECT body FROM assets').all() as { body: string }[]
       ).map((row) => JSON.parse(String(row.body)) as KnowledgeAsset)
@@ -1133,7 +1594,7 @@ export class KnowledgeRepository {
       add(`assets/${asset.sha256}`)
     }
     const manifest: KnowledgeBackupManifest = {
-      version: 1,
+      version: backupVersion,
       createdAt: this.now(),
       revision: this.revision,
       ...(scoped ? { scope: scoped } : {}),

@@ -11,6 +11,7 @@ const sku = {
   barcode: '',
   price: '19.9',
   stock: 0,
+  isOnSale: 1,
 }
 const dom: PlatformProductDetail = {
   productId: 'g',
@@ -35,7 +36,14 @@ it('finishes verified raw collection without requiring optional barcodes or OCR,
     title: dom.title,
     merchantCode: 'G',
     description: '',
-    skus: dom.skus.map((row, i) => ({ ...row, skuId: String(i + 1) })),
+    attributes: [],
+    imageGroups: { carousel: [], detail: [], sku: [] },
+    skus: dom.skus.map((row, i) => ({
+      ...row,
+      skuId: String(i + 1),
+      // 原生 SKU 契约要求当前在售状态；夹具明确模拟在售商品。
+      isOnSale: row.isOnSale ?? 1,
+    })),
   }
   expect(mergePlatformProductDetail(dom, native, 'm').detailStatus).toBe('complete')
   const missing = {
@@ -54,9 +62,11 @@ it('按真实规格组合合并原生ID和条码，不能按行序错配', () =>
     title: '测试商品',
     merchantCode: 'G',
     description: '原始说明',
+    attributes: [],
+    imageGroups: { carousel: [], detail: [], sku: [] },
     skus: [
-      { ...dom.skus[1]!, skuId: 'b', barcode: '0002' },
-      { ...sku, skuId: 'a', barcode: '0001', price: '19.90' },
+      { ...dom.skus[1]!, skuId: 'b', barcode: '0002', isOnSale: dom.skus[1]!.isOnSale ?? 1 },
+      { ...sku, skuId: 'a', barcode: '0001', price: '19.90', isOnSale: sku.isOnSale ?? 1 },
     ],
   }
   const detail = mergePlatformProductDetail(dom, native, 'm')

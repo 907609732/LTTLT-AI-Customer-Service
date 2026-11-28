@@ -1,0 +1,7 @@
+#AOCI-ROOT-MANIFEST: 1
+#Format-Version: cognition-volumes/v1
+#Locale: zh-CN
+#Project: 灵兔AI电商客服：Vue分层桌面界面与Electron本机业务宿主，集成多平台接待、统一回复复核、三库知识与商品学习；独立Go托管服务提供设备认证、团队、额度与充值，固定第三方运行时经宿主适配。
+#Global-Invariants: 独立根目录维护，app→modules→shared单向且跨模块走index；组件通过服务和平台适配器，不直接网络/持久化/Electron。所有模式账号共用local-runtime与yunduo-local，身份来源切换使旧租约失效；凭据主进程系统加密不入DTO或日志。每店AI恢复需明确意愿及新鲜平台身份，旧候选批准不恢复；显式自动模式仍过统一复核，未知发送及模型提交不自动重发，禁止恢复自动兜底。知识三库同事务与恢复生命周期，候选待审且整包人工发布，结构校验不代替语义。日常只验直接影响范围；模拟不冒实店，发布/生产/真实发送按当前授权；保留固定来源哈希、许可与历史失败费用。
+#Volume: id=meta kind=meta path=aoci.meta.txt format=meta-v1 depends=- state=enabled
+#Volume: id=code kind=code path=aoci.code.txt format=object-fras-v2 depends=meta state=enabled

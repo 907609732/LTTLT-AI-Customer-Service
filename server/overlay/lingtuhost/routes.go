@@ -76,6 +76,7 @@ func Register(router *gin.Engine) error {
 		return err
 	}
 	authenticated.POST("/chat/completions", h.prepareChat, h.injectInternalToken, middleware.TokenAuth(), h.restrictManagedModelLimit, middleware.Distribute(), h.nativeChat)
+	authenticated.POST("/chat/product-replies", h.prepareProductReply, h.injectInternalToken, middleware.TokenAuth(), h.restrictManagedModelLimit, middleware.Distribute(), h.nativeChat)
 	authenticated.POST("/chat/summaries", h.prepareSummary, h.injectInternalToken, middleware.TokenAuth(), h.restrictManagedModelLimit, middleware.Distribute(), h.nativeChat)
 	authenticated.GET("/me", h.me)
 	authenticated.GET("/config", h.config)
@@ -219,6 +220,10 @@ func (h *Host) accountResponse(c *gin.Context, uid int) {
 	// (DeepSeek) does not remove image support; the reported model stays the
 	// text default because managed traces label text replies with it.
 	capability := visionCapability(selected)
+	if channel, err := selectedChannel(selected); err == nil && productChannel(channel) {
+		capability["product_tools_v1"] = true
+		capability["product_stock_v1"] = true
+	}
 	if _, ok := imageModel(selection); ok {
 		capability["vision"] = true
 	}

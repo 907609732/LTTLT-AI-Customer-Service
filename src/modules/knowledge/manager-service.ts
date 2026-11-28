@@ -3,10 +3,17 @@ import { knowledgeRequestSchema } from '@/shared/contracts/knowledge-client'
 import { getKnowledgeBridge } from '@/shared/platform/knowledge'
 import { getBackendBridge } from '@/shared/platform/backend'
 import type {
+  ProductPackageRequest,
+  ProductPackageView,
+  ProductKnowledgeVersion,
+  ProductImageLearningView,
+} from '@/shared/contracts/product-knowledge'
+import type {
   KnowledgeCommand,
   KnowledgeQuery,
   KnowledgeQueryResults,
   KnowledgeTrial,
+  KnowledgeExportFormat,
 } from '@/shared/contracts/knowledge-client'
 import type {
   KnowledgeDraftInput,
@@ -33,6 +40,28 @@ export function createKnowledgeClient(workspaceId: string) {
     return bridge.request(knowledgeRequestSchema.parse(input))
   }
   return {
+    /** 包操作仍走受信知识桥，审核身份和证书只由主进程产生。 */
+    productPackage(input: Exclude<ProductPackageRequest, { action: 'history' | 'images' }>) {
+      return request({
+        workspaceId,
+        operation: 'product-package',
+        input,
+      }) as Promise<ProductPackageView>
+    },
+    productPackageImages(storeId: string, bindingId: string) {
+      return request({
+        workspaceId,
+        operation: 'product-package',
+        input: { action: 'images', storeId, bindingId },
+      }) as Promise<ProductImageLearningView[]>
+    },
+    productPackageHistory(storeId: string, bindingId: string) {
+      return request({
+        workspaceId,
+        operation: 'product-package',
+        input: { action: 'history', storeId, bindingId },
+      }) as Promise<ProductKnowledgeVersion[]>
+    },
     recommendations(bindingId: string) {
       return request({ workspaceId, operation: 'recommendations', bindingId }) as Promise<
         {
@@ -54,7 +83,7 @@ export function createKnowledgeClient(workspaceId: string) {
     }) {
       return request({ workspaceId, operation: 'delete-family', ...input })
     },
-    export(storeId: string, format: 'csv' | 'json', canonicalId?: string) {
+    export(storeId: string, format: KnowledgeExportFormat, canonicalId?: string) {
       return request({
         workspaceId,
         operation: 'export',
@@ -116,6 +145,7 @@ export function createKnowledgeClient(workspaceId: string) {
       >
     },
     pipeline<T extends KnowledgePipelineInput>(
+      // product-estimate的调用/重试选择由共享契约携带，不在service补默认授权。
       input: T,
     ): Promise<KnowledgePipelineResults[T['action']]> {
       return request({

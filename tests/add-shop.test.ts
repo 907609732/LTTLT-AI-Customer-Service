@@ -54,10 +54,117 @@ it('真实平台按实际能力展示状态，默认未选且未接入不可添�
   expect(wrapper.find('[data-platform="qianniu"]').text()).toContain('开发中')
   expect(wrapper.find('[data-platform="doudian-web"]').text()).toContain('未开通')
   expect(wrapper.find('[data-platform="doudian-web"]').attributes('disabled')).toBeDefined()
+  expect(wrapper.find('[data-platform="jd"]').attributes('disabled')).toBeDefined()
   expect(wrapper.find('button[type="submit"]').attributes('disabled')).toBeDefined()
   expect(wrapper.find('input[aria-label="店铺名称"]').exists()).toBe(false)
   await wrapper.find('form').trigger('submit')
   expect(run).not.toHaveBeenCalled()
+  wrapper.unmount()
+})
+it('京麦入口打开原生客户端，失败可重试且不会登记店铺', async () => {
+  const { wrapper, run, runtime } = await fixture()
+  runtime.snapshot.capabilities.jingmaiClientLauncher = true
+  await flushPromises()
+  const card = wrapper.find('[data-platform="jd"]')
+  expect(card.text()).toContain('客户端入口')
+  await card.trigger('click')
+  expect(wrapper.find('button[type="submit"]').text()).toBe('打开京麦客户端')
+  expect(wrapper.text()).toContain('需要在京麦完成登录并打开咚咚接待')
+  expect(run).not.toHaveBeenCalled()
+
+  run.mockRejectedValueOnce(new Error('未找到京麦客户端')).mockResolvedValueOnce({
+    status: 'ok',
+    message: '已请求打开京麦客户端',
+    data: {},
+  })
+  await wrapper.find('form').trigger('submit')
+  await flushPromises()
+  expect(wrapper.text()).toContain('未找到京麦客户端')
+  await wrapper.find('form').trigger('submit')
+  await flushPromises()
+  expect(run.mock.calls).toEqual([
+    [{ action: 'open-jingmai-client' }],
+    [{ action: 'open-jingmai-client' }],
+  ])
+  expect(wrapper.find('[role="status"]').text()).toBe('已请求打开京麦客户端')
+  expect(runtime.snapshot.stores).toEqual([])
+  expect(wrapper.emitted('update:modelValue')).toBeUndefined()
+  wrapper.unmount()
+})
+it('京麦接入可用时连接店铺、登记店号并打开', async () => {
+  const { wrapper, run, runtime } = await fixture()
+  runtime.snapshot.capabilities.jingmaiClientLauncher = true
+  runtime.snapshot.capabilities.platforms.push({ id: 'jingmai', label: '京麦客户端' })
+  await flushPromises()
+  const card = wrapper.find('[data-platform="jd"]')
+  expect(card.text()).toContain('已开通')
+  await card.trigger('click')
+  expect(wrapper.find('button[type="submit"]').text()).toBe('连接京麦店铺')
+  run.mockResolvedValueOnce({
+    status: 'ok',
+    message: '已连接京麦店铺：测试店（已桥接登录态）',
+    data: {
+      accounts: [{ venderId: '123456', shopName: '测试店', waiterPin: 'sellerPin' }],
+      authenticated: true,
+      bridged: true,
+      detail: '',
+      receiver: { listening: true, processIds: [4321], lastMessageAt: 0 },
+    },
+  })
+  await wrapper.find('form').trigger('submit')
+  await flushPromises()
+  expect(wrapper.text()).toContain('已连接：测试店（店号 123456）')
+  expect(wrapper.find('button[type="submit"]').text()).toBe('添加店铺')
+
+  await wrapper.find('form').trigger('submit')
+  await flushPromises()
+  expect(run).toHaveBeenCalledWith({
+    action: 'add-store',
+    values: { platform: 'jingmai', venderId: '123456' },
+  })
+  expect(run).toHaveBeenCalledWith({ action: 'open-store', storeId: 'new-shop' })
+  wrapper.unmount()
+})
+it('京麦和咚咚分别显示实际窗口状态，切到接待不登记店铺', async () => {
+  const { wrapper, run, runtime } = await fixture()
+  runtime.snapshot.capabilities.jingmaiClientLauncher = true
+  await flushPromises()
+  await wrapper.find('[data-platform="jd"]').trigger('click')
+  const status = wrapper.find('[aria-label="京麦客户端状态"]')
+  const refresh = status.findAll('button').find((button) => button.text() === '刷新状态')!
+  const focus = status.findAll('button').find((button) => button.text() === '切到咚咚接待')!
+  const readStates = () => status.findAll('dd').map((state) => state.text())
+  expect(readStates()).toEqual(['待检查', '待检查'])
+  run.mockResolvedValueOnce({
+    status: 'ok',
+    message: '',
+    data: { client: 'window-open', workbench: 'running' },
+  })
+  await refresh.trigger('click')
+  await flushPromises()
+  expect(readStates()).toEqual(['窗口已打开', '运行中，窗口未打开'])
+
+  run.mockRejectedValueOnce(new Error('请先在京麦登录并打开咚咚接待工作台。'))
+  await focus.trigger('click')
+  await flushPromises()
+  expect(status.find('[role="status"]').exists()).toBe(false)
+  expect(wrapper.text()).toContain('请先在京麦登录并打开咚咚接待工作台。')
+
+  run.mockResolvedValueOnce({
+    status: 'ok',
+    message: '已切到咚咚接待工作台。',
+    data: { client: 'window-open', workbench: 'window-open' },
+  })
+  await focus.trigger('click')
+  await flushPromises()
+  expect(run.mock.calls).toEqual([
+    [{ action: 'get-jingmai-client-status' }],
+    [{ action: 'focus-jingmai-workbench' }],
+    [{ action: 'focus-jingmai-workbench' }],
+  ])
+  expect(readStates()).toEqual(['窗口已打开', '窗口已打开'])
+  expect(status.find('[role="status"]').text()).toBe('已切到咚咚接待工作台。')
+  expect(runtime.snapshot.stores).toEqual([])
   wrapper.unmount()
 })
 it('闲鱼店铺必须填写名称并随添加提交', async () => {
@@ -75,6 +182,40 @@ it('闲鱼店铺必须填写名称并随添加提交', async () => {
   expect(run).toHaveBeenCalledWith({
     action: 'add-store',
     values: { platform: 'xianyu', storeName: '我的闲鱼店' },
+  })
+  wrapper.unmount()
+})
+it('千牛从本机服务读取账号，未连接不能添加，绑定精确客服身份', async () => {
+  const { wrapper, run, runtime } = await fixture()
+  runtime.snapshot.capabilities.platforms.push({ id: 'qianniu', label: '千牛客户端' })
+  await flushPromises()
+  await wrapper.find('[data-platform="qianniu"]').trigger('click')
+  expect(wrapper.find('button[type="submit"]').attributes('disabled')).toBeDefined()
+  run.mockResolvedValueOnce({
+    status: 'ok',
+    message: '已连接',
+    data: {
+      accounts: [
+        {
+          serviceId: '测试店:客服甲',
+          name: '测试店',
+          mallId: '12345',
+          nativeReady: true,
+          online: true,
+        },
+      ],
+    },
+  })
+  const connect = wrapper.findAll('button').find((button) => button.text() === '连接千牛客户端')
+  expect(connect).toBeDefined()
+  await connect!.trigger('click')
+  await flushPromises()
+  await wrapper.find('form').trigger('submit')
+  await flushPromises()
+  expect(run).toHaveBeenCalledWith({ action: 'connect-qianniu' })
+  expect(run).toHaveBeenCalledWith({
+    action: 'add-store',
+    values: { platform: 'qianniu', serviceId: '测试店:客服甲' },
   })
   wrapper.unmount()
 })

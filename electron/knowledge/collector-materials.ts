@@ -1,4 +1,5 @@
 import type { KnowledgeRepository } from './index'
+import { z } from 'zod'
 import {
   platformProductDetailSchema,
   type PlatformProductDetail,
@@ -18,7 +19,9 @@ const stableImageUrl = (value: string) => {
 }
 export const collectorMaterialLabels = {
   static: '平台静态资料',
+  services: '平台服务与配送资料',
   images: '平台图片资料',
+  imageDescriptionPrefix: '平台商品图片学习资料：',
   dynamic: '平台动态快照',
   capture: '平台采集范围',
   catalog: '平台目录快照',
@@ -26,8 +29,26 @@ export const collectorMaterialLabels = {
 export interface CollectedImage {
   url: string
   assetId?: string
+  mimeType?: string
   error?: string
 }
+const placeholderDescription = '暂未进行AI训练'
+const imageSuffix = (mimeType: string | undefined) =>
+  mimeType === 'image/jpeg'
+    ? '.jpg'
+    : mimeType === 'image/png'
+      ? '.png'
+      : mimeType === 'image/webp'
+        ? '.webp'
+        : mimeType === 'image/gif'
+          ? '.gif'
+          : ''
+export const platformImageSourceLabel = (image: {
+  group: string
+  position: number
+  skuId?: string
+}) =>
+  `${collectorMaterialLabels.imageDescriptionPrefix}${image.group}:${image.position}:${image.skuId ?? ''}`
 /** Raw lineage, stable learning material and time-bound SKU snapshots are separate source identities. */
 export function createCollectorMaterials(repository: KnowledgeRepository) {
   const raw = createKnowledgePlatformProducts({ repository, assertActive() {}, assertStore() {} })
@@ -66,12 +87,15 @@ export function createCollectorMaterials(repository: KnowledgeRepository) {
           (binding) =>
             binding.storeId === storeId && binding.productId === productId && !binding.skuId,
         ) ??
-      repository.bindProduct({
-        storeId,
-        productId,
-        title,
-        canonicalId: repository.saveCanonical({ title }).id,
-      })
+      repository.bindProduct(
+        {
+          storeId,
+          productId,
+          title,
+          canonicalId: repository.saveCanonical({ title }).id,
+        },
+        { recollect: true },
+      )
     )
   }
   return {
@@ -97,8 +121,22 @@ export function createCollectorMaterials(repository: KnowledgeRepository) {
             productId: detail.productId,
             title: detail.title,
             merchantCode: detail.merchantCode,
-            description: detail.description,
-            attributes: detail.attributes,
+            description:
+              detail.collectionCoverage?.description.status === 'unavailable'
+                ? ''
+                : detail.description,
+            attributes:
+              detail.collectionCoverage?.attributes.status === 'unavailable'
+                ? []
+                : detail.attributes,
+            ...(detail.categoryPath
+              ? {
+                  categoryPath:
+                    detail.collectionCoverage?.basic.status === 'unavailable'
+                      ? []
+                      : detail.categoryPath,
+                }
+              : {}),
             images: detail.images.map(stableImageUrl),
             skus: detail.skus
               .map(({ skuId, specs, merchantCode, barcode }) => ({
@@ -111,6 +149,49 @@ export function createCollectorMaterials(repository: KnowledgeRepository) {
           }),
           locator,
         )
+        if (detail.collectionCoverage) {
+          // 发货和配送归本店商品，不进入同款共享静态来源；未核对的页面值只留原始快照供人工查看。
+          const serviceData = {
+            productId: detail.productId,
+            serviceCommitments:
+              detail.collectionCoverage.services.status === 'unavailable'
+                ? []
+                : (detail.serviceCommitments ?? []),
+            shipping:
+              detail.collectionCoverage.shipping.status === 'unavailable'
+                ? null
+                : (detail.shipping ?? null),
+            collectionCoverage: {
+              services: detail.collectionCoverage.services,
+              shipping: detail.collectionCoverage.shipping,
+            },
+          }
+          const prior = repository
+            .listSources({ storeId, bindingId: binding.id })
+            .find(
+              (source) =>
+                source.label === collectorMaterialLabels.services &&
+                !source.removed &&
+                repository.getMetadata(`cleared-source:${source.id}`) !== '1',
+            )
+          let unchanged = false
+          if (prior)
+            try {
+              const content = JSON.parse(prior.text) as Record<string, unknown>
+              delete content.capturedAt
+              unchanged = JSON.stringify(content) === JSON.stringify(serviceData)
+            } catch {
+              /* 旧格式重新建立可核对版本。 */
+            }
+          // 同值重采只更新原始快照和采集报告，不因时间戳改变使审核依据失效。
+          if (!unchanged)
+            save(
+              binding,
+              collectorMaterialLabels.services,
+              JSON.stringify({ ...serviceData, capturedAt: detail.capturedAt }),
+              locator,
+            )
+        }
         for (const sku of detail.skus) {
           if (!sku.skuId) continue
           const skuBinding = repository
@@ -156,30 +237,132 @@ export function createCollectorMaterials(repository: KnowledgeRepository) {
               locator,
             )
         }
-        const existing = repository
-          .listSources({ bindingId: binding.id })
-          .find(
-            (source) =>
-              source.label === collectorMaterialLabels.images &&
-              repository.getMetadata(`cleared-source:${source.id}`) !== '1',
-          )
         // A failed refresh is recorded separately and cannot erase previously captured bytes.
-        const previous = existing
-          ? (JSON.parse(existing.text) as { images: CollectedImage[] })
-          : { images: [] }
-        const resolved = detail.images.map((url) => {
-          const image = images.find((image) => image.url === url)
-          const prior = previous.images.find(
-            (image) => stableImageUrl(image.url) === stableImageUrl(url),
+        const imageGroups = detail.imageGroups ?? {
+          carousel: [],
+          detail: [],
+          sku: [],
+        }
+        const groupRows: Array<{
+          url: string
+          position: number
+          group: 'carousel' | 'detail' | 'sku' | 'unknown'
+          skuId?: string
+        }> = [
+          ...imageGroups.carousel.map((image) => ({ ...image, group: 'carousel' as const })),
+          ...imageGroups.detail.map((image) => ({ ...image, group: 'detail' as const })),
+          ...imageGroups.sku.map((image) => ({ ...image, group: 'sku' as const })),
+        ]
+        // Legacy detail responses retain their images, but do not guess which platform region
+        // they came from. New PDD observations preserve the native group and position.
+        if (!detail.imageGroups)
+          groupRows.push(
+            ...detail.images.map((url, index) => ({
+              url,
+              position: index + 1,
+              group: 'unknown' as const,
+            })),
           )
-          return {
-            url: stableImageUrl(url),
-            ...(image?.assetId
-              ? { assetId: image.assetId }
-              : prior?.assetId
-                ? { assetId: prior.assetId }
-                : {}),
+        const resolved = groupRows.map((row) => {
+          const current = images.find(
+            (image) => stableImageUrl(image.url) === stableImageUrl(row.url),
+          )
+          const targetBinding =
+            row.group === 'sku' && row.skuId
+              ? (repository
+                  .listBindings()
+                  .find(
+                    (candidate) =>
+                      candidate.storeId === storeId &&
+                      candidate.productId === detail.productId &&
+                      candidate.skuId === row.skuId,
+                  ) ?? binding)
+              : binding
+          const label = platformImageSourceLabel(row)
+          const priorSource = repository
+            .listSources({ storeId, bindingId: targetBinding.id })
+            .find((candidate) => candidate.label === label && !candidate.removed)
+          const asset = current?.assetId
+            ? repository.row<{ id: string; sha256: string; mimeType: string }>(
+                'assets',
+                current.assetId,
+              )
+            : null
+          const suffix = imageSuffix(asset?.mimeType)
+          const imagePath =
+            asset && suffix
+              ? `images/${row.group === 'sku' ? `sku_${row.skuId}` : `${row.group}_${String(row.position).padStart(2, '0')}`}${suffix}`
+              : null
+          const failed = !asset || !imagePath || Boolean(current?.error)
+          const record = {
+            group: row.group,
+            position: row.position,
+            ...(row.skuId ? { skuId: row.skuId } : {}),
+            url: stableImageUrl(row.url),
+            image_path: failed ? null : imagePath,
+            description: placeholderDescription,
+            description_status: 'untrained',
+            download_status: failed ? 'failed' : 'saved',
+            ...(asset ? { assetId: asset.id, sha256: asset.sha256 } : {}),
+            ...(failed ? { error: current?.error ?? '尚未取得可验证的图片字节' } : {}),
           }
+          // A failed refresh remains visible in the capture report, while the last verified
+          // per-image source stays intact so a transient CDN failure does not revoke evidence.
+          if (!failed && asset && imagePath) {
+            save(
+              targetBinding,
+              label,
+              JSON.stringify({ productId: detail.productId, image: record }),
+              { url: locator.url, imageAssetId: asset.id, image: row.position },
+              [asset.id],
+            )
+          } else if (!priorSource) {
+            save(
+              targetBinding,
+              label,
+              JSON.stringify({ productId: detail.productId, image: record }),
+              { url: locator.url, image: row.position },
+            )
+          }
+          if (
+            failed &&
+            priorSource &&
+            repository.getMetadata(`cleared-source:${priorSource.id}`) !== '1'
+          ) {
+            // 同一图片刷新失败只写采集报告；汇总来源也保留已验证字节，避免无故撤销旧图片依据。
+            try {
+              const previous = z
+                .object({
+                  productId: z.literal(detail.productId),
+                  image: z.object({
+                    group: z.literal(row.group),
+                    position: z.literal(row.position),
+                    skuId: z.string().optional(),
+                    url: z.literal(stableImageUrl(row.url)),
+                    image_path: z.string().min(1),
+                    description: z.string(),
+                    description_status: z.string(),
+                    download_status: z.literal('saved'),
+                    assetId: z.string(),
+                    sha256: z.string(),
+                  }),
+                })
+                .parse(JSON.parse(priorSource.text))
+              const savedAsset = repository.row<{ sha256: string }>(
+                'assets',
+                previous.image.assetId,
+              )
+              if (
+                previous.image.skuId === row.skuId &&
+                priorSource.assetIds.includes(previous.image.assetId) &&
+                savedAsset?.sha256 === previous.image.sha256
+              )
+                return previous.image
+            } catch {
+              /* 无法核验或来源地址变化时保持本次失败，不追认旧图片。 */
+            }
+          }
+          return record
         })
         const imageSource = save(
           binding,

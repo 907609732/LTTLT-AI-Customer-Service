@@ -1,11 +1,11 @@
 # 主项目目录与文件边界
 
-当前实际主项目根目录为 E:\~1awucheng\Plastic SCM\AI电商客服软件\client。所有相对路径和npm命令均从这里计算，package.json与.github位于仓库根。当前基线与任务结果见HANDOFF.md。
+当前实际主项目根目录为 `F:\Setupgod\yunduo-ui`。所有相对路径和 npm 命令均从这里计算，package.json 与 .github 位于仓库根。不要将上级目录 `F:\Setupgod` 当作仓库根，也不要把兄弟项目移动或复制进本仓库。当前基线与任务结果见 HANDOFF.md。
 
 ## 源码与维护文件
 
 ```text
-client/
+yunduo-ui/
 ├─ .github/                 云端工作流与构建说明
 ├─ config/                  TypeScript、ESLint、Prettier 与 electron-builder 配置
 ├─ src/                     Vue 页面、模块、共享契约、样式
@@ -19,6 +19,8 @@ client/
 ├─ docs/                    项目约束、架构、运维、交接和历史记录
 │  └─ legal/                Apache 范围矩阵、混合许可、企业服务与第三方权利说明
 ├─ AGENTS.md                AI 维护入口
+├─ aoci.txt / aoci.meta.txt / aoci.code.txt  AOCI 正式开发认知卷
+├─ .aoci/                   正式治理配置/基线及被忽略的本机运行状态
 ├─ README.md                项目入口、启动命令与许可边界
 ├─ CONTRIBUTING.md          贡献来源与入库许可规则
 ├─ LICENSE                  Apache-2.0 标准条款（仅限范围矩阵列明的原创材料）

@@ -348,11 +348,14 @@ export function createLegacyPorts(repo: KnowledgeRepository) {
         return rows.length === 1 ? rows[0].productId : ''
       },
       getByProductId(storeId: string, productId: string) {
-        return (
+        const product =
           products().find(
             (row) => row.storeId === storeId && row.productId === productId && row.enabled,
           ) ?? null
-        )
+        // 训练入口仍需商品身份，但正式包启用后不能借旧JSON恢复已经失效的静态正文。
+        return product && repo.productPackageAuthority(storeId, productId)
+          ? { ...product, description: '', specifications: '', price: '' }
+          : product
       },
       list(storeId: string, { offset = 0, limit = 100 }: { offset?: number; limit?: number } = {}) {
         z.number().int().min(0).parse(offset)

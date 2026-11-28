@@ -4,11 +4,75 @@ const code = z.string().trim().max(200)
 const attribute = z
   .object({ name: z.string().trim().min(1).max(200), value: z.string().trim().min(1).max(1000) })
   .strict()
+export const productCollectionSectionSchema = z.enum([
+  'basic',
+  'attributes',
+  'description',
+  'services',
+  'shipping',
+])
+export const productCollectionCoverageSchema = z.record(
+  productCollectionSectionSchema,
+  z
+    .object({
+      status: z.enum(['captured', 'empty', 'unavailable']),
+      source: z.string().max(200),
+      reason: z.string().max(1000),
+    })
+    .strict(),
+)
+export const productShippingSchema = z
+  .object({
+    templateName: z.string().max(500).nullable(),
+    freeRegions: z.array(z.string().min(1).max(100)).max(1000).nullable(),
+    paidRules: z
+      .array(
+        z
+          .object({
+            regions: z.array(z.string().min(1).max(100)).max(1000),
+            ruleText: z.string().min(1).max(4000),
+          })
+          .strict(),
+      )
+      .max(200)
+      .nullable(),
+    excludedRegions: z.array(z.string().min(1).max(100)).max(1000).nullable(),
+  })
+  .strict()
+/** 页面文字补充资料与已核对原生响应合并；旧来源没有这些字段时保持未知。 */
+export const platformProductMetadataSchema = z
+  .object({
+    productId: z.string().min(1).max(100),
+    title: z.string().max(500),
+    description: z.string().max(20000),
+    categoryPath: z.array(z.string().min(1).max(200)).max(20),
+    attributes: z.array(attribute).max(200),
+    serviceCommitments: z.array(attribute).max(100),
+    shipping: productShippingSchema,
+    collectionCoverage: productCollectionCoverageSchema,
+  })
+  .strict()
+export type PlatformProductMetadata = z.infer<typeof platformProductMetadataSchema>
 const secureUrl = z
   .string()
   .url()
   .max(2000)
   .refine((value) => new URL(value).protocol === 'https:', '来源必须为HTTPS')
+const productImage = z
+  .object({
+    url: secureUrl,
+    /** Original 1-based order from the platform response; deleted positions are not renumbered. */
+    position: z.number().int().positive(),
+    skuId: z.string().trim().max(100).optional(),
+  })
+  .strict()
+const productImageGroups = z
+  .object({
+    carousel: z.array(productImage).max(200),
+    detail: z.array(productImage).max(500),
+    sku: z.array(productImage).max(1000),
+  })
+  .strict()
 export const platformProductSkuSchema = z
   .object({
     skuId: z.string().trim().max(100),
@@ -17,6 +81,8 @@ export const platformProductSkuSchema = z
     barcode: code,
     price: z.string().trim().max(100),
     stock: z.number().int().nonnegative().nullable(),
+    /** Current listing state from a verified native response; never used as a lasting promise. */
+    isOnSale: z.number().int().min(0).max(1).nullable().optional(),
   })
   .strict()
   .refine(
@@ -31,7 +97,13 @@ export const platformProductDetailSchema = z
     merchantCode: code,
     description: z.string().max(20000),
     attributes: z.array(attribute).max(200),
+    categoryPath: z.array(z.string().min(1).max(200)).max(20).optional(),
+    serviceCommitments: z.array(attribute).max(100).optional(),
+    shipping: productShippingSchema.optional(),
+    collectionCoverage: productCollectionCoverageSchema.optional(),
     images: z.array(secureUrl).max(200),
+    /** Added without removing the legacy flat list so old sources and adapters remain readable. */
+    imageGroups: productImageGroups.optional(),
     skus: z.array(platformProductSkuSchema).max(1000),
     capturedAt: z.number().finite().nonnegative(),
     sourceUrl: secureUrl,

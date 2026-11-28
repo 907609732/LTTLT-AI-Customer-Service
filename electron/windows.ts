@@ -30,6 +30,13 @@ export const appIconPath = resolveAppIconPath({
 })
 const appWebContents = new Set<number>()
 export const isAppWebContents = (id: number): boolean => appWebContents.has(id)
+/**
+ * 使用系统标题栏的子窗口（知识库、AI辅助中心、实时日志）。这些窗口由系统负责拖动和缩放，
+ * 渲染端自绘拖动（win:begin-move → 连续 setPosition）对它们一律拒绝：Windows 缩放比例非 100% 时，
+ * 对窗口反复 setPosition 会让窗口逐渐变宽，表现为「在空白处拖一下窗口往旁边扩展」。
+ */
+const nativeFrameWindows = new WeakSet<BrowserWindow>()
+export const hasNativeFrame = (win: BrowserWindow): boolean => nativeFrameWindows.has(win)
 
 export function getDevUrl(): string | undefined {
   const raw = process.env.VITE_DEV_SERVER_URL
@@ -58,11 +65,14 @@ export function createWindow(
     startMaximized?: boolean
     compact?: boolean
     knowledge?: boolean
+    /** 子窗口：系统标题栏（frame: true），标题取页面路由标题。主窗口保持无边框。 */
+    native?: boolean
     parent?: BrowserWindow
   } = {},
 ): BrowserWindow {
   const auxiliary = options.auxiliary === true
   const compact = options.compact === true
+  const native = options.native === true
   const win = new BrowserWindow({
     width: compact ? 340 : auxiliary ? 300 : 1440,
     height: compact ? 300 : auxiliary ? 900 : 920,
@@ -73,7 +83,8 @@ export function createWindow(
     resizable: !compact,
     parent: options.parent,
     skipTaskbar: compact,
-    frame: false,
+    frame: native,
+    autoHideMenuBar: native,
     show: false,
     backgroundColor: options.knowledge ? '#ffffff' : '#f4f6fb',
     title: PRODUCT_NAME,
@@ -90,6 +101,10 @@ export function createWindow(
   })
   const id = win.webContents.id
   appWebContents.add(id)
+  if (native) {
+    nativeFrameWindows.add(win)
+    win.removeMenu()
+  }
   win.webContents.once('destroyed', () => appWebContents.delete(id))
   if (!options.smoke && !auxiliary && !compact)
     win.once('ready-to-show', () => {

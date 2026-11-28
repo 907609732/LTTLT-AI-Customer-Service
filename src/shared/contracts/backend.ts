@@ -17,6 +17,12 @@ export const actions = [
   'open-managed-admin',
   'acknowledge-model-issue',
   'add-store',
+  'connect-qianniu',
+  'connect-jingmai',
+  'get-jingmai-service-status',
+  'open-jingmai-client',
+  'get-jingmai-client-status',
+  'focus-jingmai-workbench',
   'open-runtime-logs',
   'clear-runtime-logs',
   'open-reply-monitor',
@@ -302,6 +308,8 @@ export const snapshotSchema = z.object({
     apiKeyConfigured: z.boolean(),
     modelMode: z.enum(['local', 'managed']),
     platforms: z.array(z.object({ id: z.string(), label: z.string() })),
+    // 原生打开入口独立于能够建立接待店铺的平台注册表。
+    jingmaiClientLauncher: z.boolean().optional(),
     vision: z.object({
       supported: z.boolean(),
       model: z.string(),

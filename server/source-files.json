@@ -108,9 +108,9 @@
     {
       "path": "overlay/lingtu/limits.go",
       "upstreamPath": "managed-server/overlay/lingtu/limits.go",
-      "sha256": "9a13d4564e40afe11279b27f5c0b0522bf46c3eaffdda698180ea0a533803bc7",
+      "sha256": "e17bad35b77e959316d03d06713a623b25fc7431f3b44f20cb43d312f6a8cbb5",
       "upstreamSha256": "da0a5f14b896e73479a582824661885442cf6fa70f73b436047a628887e32bb9",
-      "localPatch": "2026-11-17: merge production native payment, paid quota and free summary with persisted CNY micro-costs; 2026-11-17: enforce managed context policy with typed purpose/version/source, stale-version rejection before quota, hidden reply prompt, bounded learning output, source and vision gates, persisted usage purpose, and 16K text ceiling for policy-aware calls and legacy calls with active hidden prompts"
+      "localPatch": "2026-11-17: managed quota and context limits; 2026-11-24: persist product reply parent reservation while reserving provider admission slots for each continuation and charging daily capacity only for actual model rounds"
     },
     {
       "path": "overlay/lingtu/limits_test.go",
@@ -264,9 +264,9 @@
     {
       "path": "overlay/lingtuhost/chat.go",
       "upstreamPath": "managed-server/overlay/lingtuhost/chat.go",
-      "sha256": "be2655f64fc74128fd0f74dadd32284f5604e13ed099fc61da230e2e7cc6080c",
+      "sha256": "3adb4bffd396e3060fa32e85da46a33d50d721914acedb8123999519f1886739",
       "upstreamSha256": "dfabbd7d7f4caa486443c3cda593221c3e9f15a1bf4dae9806f6d54b0bc2a650",
-      "localPatch": "Bounded PNG knowledge tile input (1400px, 8MiB decoded per image, 16MiB total request); keep HTTPS-only buyer image URLs, model authorization and existing text payload limits. Resolve managed-model policy and explicit selection without changing legacy request digest, bounded PNG input, account authentication or call settlement. Add configured CNY token cost estimates and immutable admission rate snapshots; preserve quota and credentials.; 2026-11-16: integrate persisted micro-CNY costs, cache pricing and isolated database regression fixes on current main.; 2026-11-17: merge production native payment, paid quota and free summary with persisted CNY micro-costs; 2026-11-17: enforce managed context policy with typed purpose/version/source, stale-version rejection before quota, hidden reply prompt, bounded learning output, source and vision gates, persisted usage purpose, and 16K text ceiling for policy-aware calls and legacy calls with active hidden prompts"
+      "localPatch": "2026-11-22: product reply stage integration on relay and settlement lifecycle; 2026-11-24: preserve stage-specific idempotency, usage, cost, SKU allowlist and single parent reply settlement"
     },
     {
       "path": "overlay/lingtuhost/chat_test.go",
@@ -300,9 +300,9 @@
     {
       "path": "overlay/lingtuhost/routes.go",
       "upstreamPath": "managed-server/overlay/lingtuhost/routes.go",
-      "sha256": "9b198f6a4c21f6bfbe366105304e0eed26cba26d94b69f4416fd8c5d0cfe0e45",
+      "sha256": "9a7441c597a8d373173fdeaab408090836ab6070185f750f4758ea8c485359d4",
       "upstreamSha256": "06864f9097cc5e2c7010927b6f5ba3d3bba95e0099ff771abbaaebc73932d5c4",
-      "localPatch": "Explicit numeric-loopback HTTP support; register isolated team and billing domain routes on the existing client-auth group, failing startup on migration errors. Reuse bounded client body middleware; only exact POST /api/client/chat/completions permits 16MiB image envelopes, all other client routes retain 1MiB. Resolve managed-model policy and explicit selection without changing legacy request digest, bounded PNG input, account authentication or call settlement.; 2026-11-17: merge production native payment, paid quota and free summary with persisted CNY micro-costs Add the managed context policy safe projection to the existing authenticated GET /api/client/config: keep default_model/models/max_tokens semantics, add top-level policy_version plus runtime_context/learning from ClientProjection only, use DefaultContextPolicy when no row exists, and fail closed with 503 on an unreadable setting."
+      "localPatch": "2026-11-17: managed context projection and client routes; 2026-11-24: authenticated product reply route and product_tools_v1/product_stock_v1 projection only for eligible authorized text channels"
     },
     {
       "path": "overlay/lingtuhost/vision.go",
@@ -535,6 +535,16 @@
     {
       "path": "LICENSE-LTTLT",
       "sha256": "79735a75d0274d2a5dcc240d11a0f81e34cfc3533939b7fce8e84e35a150a238"
+    },
+    {
+      "path": "overlay/lingtuhost/product_reply.go",
+      "sha256": "9aa6d31bc3e07e9939089af72689acefcc69d4f0fffa1c38bbcbf32c59669d90",
+      "localPatch": "2026-11-24: authenticated product reply start/continue/finish state machine, server-reconstructed tool history, per-stage cost records, one parent quota settlement and live SKU evidence validation; 2026-11-25: structured product detail snapshots, audit qualification, product references and legacy result compatibility"
+    },
+    {
+      "path": "overlay/lingtuhost/product_reply_test.go",
+      "sha256": "8b0c40d195fce7347e0bb0c798bb7535432d8d86fd62d7d2baf713d4792d26bb",
+      "localPatch": "2026-11-24: native regression for direct reply, detail lookup, live stock, three-stage SKU selection, idempotent stages, concurrency and one-quota settlement; 2026-11-25: structured product detail snapshots, audit qualification, product references and legacy result compatibility"
     }
   ]
 }

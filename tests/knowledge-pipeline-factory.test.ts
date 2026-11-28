@@ -43,6 +43,7 @@ describe('知识管线装配', () => {
       vision: () => ({ supported: false, reason: '', maxImages: 0 }),
       modelIdentity: () => 'local',
       modelMinimumIntervalMs: () => 0,
+      learningPolicy: async () => null,
     }
     const provider: KnowledgeCollectionProvider = {
       identity: async () => {
@@ -100,6 +101,7 @@ describe('知识管线装配', () => {
       vision: () => ({ supported: false, reason: '', maxImages: 0 }),
       modelIdentity: () => 'local',
       modelMinimumIntervalMs: () => interval,
+      learningPolicy: async () => null,
     })
     expect(model.minimumIntervalMs?.()).toBe(0)
     interval = 13000

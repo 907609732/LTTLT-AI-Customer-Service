@@ -21,18 +21,18 @@ import { createAssistQueryMonitor } from './assist-platform-query'
 import {
   platformProductDetailSchema,
   type PlatformProductDetail,
+  platformProductMetadataSchema,
+  type PlatformProductMetadata,
 } from '../src/shared/contracts/platform-product'
-import { readPddProductDetail, advancePddProductSkuViewport } from './platform-product-dom'
+import { readPddProductMetadataDom, mergePddProductMetadata } from './pdd-product-metadata'
+import { readPddProductDetailsHref, clickPddProductDetailsTitle } from './platform-product-dom'
+import { executePddPageScript, sanitizePddDiagnostic } from './pdd-collection-diagnostics'
+import type { KnowledgeCollectionDiagnostic } from '../src/shared/contracts/knowledge-pipeline'
 import {
   createPlatformProductObserver,
-  createPlatformProductEntryObserver,
   type PlatformProductObserver,
-  type PlatformProductEntryObserver,
+  type NativePlatformProduct,
 } from './platform-product-observer'
-import {
-  mergePlatformProductDetail,
-  combinePlatformProductViewports,
-} from './platform-product-merge'
 import {
   createPddHistoryObserver,
   pddHistoryPaths,
@@ -51,6 +51,8 @@ const urls = {
 } as const
 /** Only a verified native platform restriction may be skipped; identity or read errors stop the page. */
 export class PlatformProductDetailBlockedError extends Error {}
+/** A verified missing edit permission does not revoke access to the visible product list. */
+export class PlatformProductDetailPermissionError extends Error {}
 interface LearningPage {
   id?: number
   session?: Session
@@ -60,6 +62,10 @@ interface LearningPage {
   executeJavaScript(script: string, userGesture?: boolean): Promise<unknown>
   setWindowOpenHandler(handler: (details: { url: string }) => { action: 'deny' }): void
   on(event: string, listener: (event: { preventDefault(): void }, url: string) => void): unknown
+  removeListener?(
+    event: string,
+    listener: (event: { preventDefault(): void }, url: string) => void,
+  ): unknown
 }
 export interface PddLearningWindow {
   webContents: LearningPage
@@ -101,6 +107,8 @@ export type PddProductCollectInput = PlatformLearningCollectInput & {
   productIds?: readonly string[]
   /** Background collection must never steal focus on failure. */
   quiet?: boolean
+  /** 主进程任务专用诊断回调，不通过 IPC 接收函数或页面原文。 */
+  onDiagnostic?(entry: KnowledgeCollectionDiagnostic): void
 }
 interface Adapter {
   readIdentity(options: { refresh: true }): Promise<unknown>
@@ -326,12 +334,66 @@ export function readPddLearningProductDom(
 const productScript = (status: PlatformLearningCollectInput['range']['productStatus']) =>
   `(${readPddLearningProductDom.toString()})(${JSON.stringify(status)},(${readPddPagination.toString()}))`
 
+/** Project only the validated read-only detail response; raw snapshot fields stay out of training. */
+function nativeDetail(
+  native: NativePlatformProduct,
+  mallId: string,
+  sourceUrl: string,
+  capturedAt: number,
+  metadata?: PlatformProductMetadata,
+): PlatformProductDetail {
+  if (native.mallId !== mallId) throw Error('商品详情原生响应不属于当前拼多多店铺')
+  const images = [
+    ...new Set([
+      ...native.imageGroups.carousel.map(({ url }) => url),
+      ...native.imageGroups.detail.map(({ url }) => url),
+      ...native.imageGroups.sku.map(({ url }) => url),
+    ]),
+  ]
+  const incomplete = native.skus.filter(
+    (sku) => !sku.skuId || !sku.price || sku.stock === null || sku.isOnSale === null,
+  ).length
+  const missingSections = metadata
+    ? Object.entries(metadata.collectionCoverage)
+        .filter(([, value]) => value.status === 'unavailable')
+        .map(([name, value]) => `${name}：${value.reason}`)
+    : []
+  const complete = native.skus.length > 0 && incomplete === 0 && missingSections.length === 0
+  return platformProductDetailSchema.parse({
+    productId: native.productId,
+    title: native.title,
+    merchantCode: native.merchantCode,
+    description: native.description,
+    attributes: metadata?.attributes ?? native.attributes,
+    ...(metadata
+      ? {
+          categoryPath: metadata.categoryPath,
+          serviceCommitments: metadata.serviceCommitments,
+          shipping: metadata.shipping,
+          collectionCoverage: metadata.collectionCoverage,
+        }
+      : {}),
+    images,
+    imageGroups: native.imageGroups,
+    skus: native.skus,
+    capturedAt,
+    sourceUrl,
+    detailStatus: complete ? 'complete' : 'partial',
+    detailNote: complete
+      ? '已核对本商品基本信息、属性、描述、服务承诺、配送、图片分组及SKU；导入只保存原料，不代表知识已审核。'
+      : [`${incomplete}个SKU动态字段未完整核对；缺失值不补零`, ...missingSections]
+          .join('；')
+          .slice(0, 2000),
+  })
+}
+
 /** Owns only independent collection windows; chat reads reuse the fixed vendor platform-history call. */
 export function createPddLearningProvider(options: PddLearningProviderOptions) {
   const windows = new Map<string, PddLearningWindow>()
   const historyObservers = new Map<LearningPage, NativeHistoryObserver>()
   const imageSources = new Map<string, Set<string>>()
   const shutdown = new AbortController()
+  const diagnosticLogs = new WeakMap<AbortSignal, (entry: KnowledgeCollectionDiagnostic) => void>()
   const queries = createAssistQueryMonitor()
   const now = options.now ?? Date.now
   const timeoutMs = Math.max(50, Math.min(options.timeoutMs ?? 15000, 60000))
@@ -379,23 +441,46 @@ export function createPddLearningProvider(options: PddLearningProviderOptions) {
       for (const source of signals) source.removeEventListener('abort', abort)
     }
   }
+  function executePage(
+    page: Pick<LearningPage, 'getURL' | 'executeJavaScript'>,
+    step: string,
+    script: string,
+    signal?: AbortSignal,
+  ) {
+    return bounded(
+      executePddPageScript(page, step, script, signal ? diagnosticLogs.get(signal) : undefined),
+      signal,
+    )
+  }
   function assertPage(page: Pick<LearningPage, 'getURL' | 'isDestroyed'>) {
     if (page.isDestroyed() || !isAllowedAssistUrl('pdd-web', page.getURL()))
       throw Error('拼多多页面来源无效')
     if (/\/(?:login|signin|passport)(?:\/|$)/i.test(new URL(page.getURL()).pathname))
       throw Error('拼多多登录已失效，请先登录')
   }
-  async function captcha(page: Pick<LearningPage, 'executeJavaScript'>, signal?: AbortSignal) {
+  async function captcha(
+    page: Pick<LearningPage, 'getURL' | 'executeJavaScript'>,
+    signal?: AbortSignal,
+  ) {
     if (
-      (await bounded(page.executeJavaScript(`(${hasVisiblePddCaptcha.toString()})()`), signal)) ===
-      true
+      (await executePage(
+        page,
+        '检查页面安全验证',
+        `(${hasVisiblePddCaptcha.toString()})()`,
+        signal,
+      )) === true
     )
       throw Error('平台需要人工验证，请在平台窗口完成后手动重试')
     check(signal)
   }
   function normalizeIdentity(id: string, raw: unknown) {
     const live = liveSchema.safeParse(raw)
-    if (!live.success) throw Error('平台登录或账号身份尚未核实，请登录并刷新店铺后重试')
+    if (!live.success) {
+      const detail = raw && typeof raw === 'object' ? Reflect.get(raw, 'identityError') : undefined
+      throw Error(
+        `平台登录或账号身份尚未核实，请登录并刷新店铺后重试${typeof detail === 'string' ? `；${sanitizePddDiagnostic(detail)}` : ''}`,
+      )
+    }
     const store = storeFor(id)
     if (store.mallId && store.mallId !== live.data.mallId)
       throw Error('平台店铺身份不一致，未读取资料')
@@ -408,16 +493,49 @@ export function createPddLearningProvider(options: PddLearningProviderOptions) {
       platformStoreId: live.data.mallId,
     })
   }
+  async function readIdentityWithRetry(
+    id: string,
+    reader: () => Promise<unknown>,
+    signal?: AbortSignal,
+  ) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      check(signal)
+      const raw = await bounded(reader(), signal)
+      const transient =
+        raw &&
+        typeof raw === 'object' &&
+        Reflect.get(raw, 'authenticated') === null &&
+        typeof Reflect.get(raw, 'identityError') === 'string' &&
+        /失败|超时|暂未/.test(String(Reflect.get(raw, 'identityError')))
+      if (!transient || attempt > 0) return normalizeIdentity(id, raw)
+      if (signal)
+        diagnosticLogs.get(signal)?.({
+          at: now(),
+          step: '店铺身份读取重试',
+          status: 'info',
+          path: '',
+          message: '平台身份暂不可读，稍后只读重试一次；未确认完整身份前不保存资料',
+        })
+      // 仅重试已明确报告暂不可读的身份；登出、错店、错账号及取消仍立即停止。
+      await bounded(
+        new Promise<void>((resolve) =>
+          setTimeout(resolve, Math.min(1000, Math.floor(timeoutMs / 2))),
+        ),
+        signal,
+      )
+    }
+    throw Error('平台身份读取未完成')
+  }
   async function identity(id: string): Promise<PlatformLearningIdentity> {
     check()
     const adapter = adapterFor(id),
       page = adapter._wc()
     assertPage(page)
     await captcha(page)
-    const raw = await bounded(adapter.readIdentity({ refresh: true }))
+    const actual = await readIdentityWithRetry(id, () => adapter.readIdentity({ refresh: true }))
     assertPage(page)
     check()
-    return normalizeIdentity(id, raw)
+    return actual
   }
   async function verify(
     expected: PlatformLearningIdentity,
@@ -431,9 +549,10 @@ export function createPddLearningProvider(options: PddLearningProviderOptions) {
     if (page) {
       assertPage(page)
       await captcha(page, signal)
-      const actual = normalizeIdentity(
+      const actual = await readIdentityWithRetry(
         expected.storeId,
-        await bounded(page.executeJavaScript(options.identityScript()), signal),
+        () => executePage(page, '核对采集窗口店铺身份', options.identityScript(), signal),
+        signal,
       )
       if (fingerprint(actual) !== fingerprint(expected)) throw Error('采集窗口账号或店铺身份不一致')
       assertPage(page)
@@ -522,7 +641,7 @@ export function createPddLearningProvider(options: PddLearningProviderOptions) {
       assertPage(page)
       await captcha(page, signal)
       const result = productDomSchema.parse(
-        await bounded(page.executeJavaScript(productScript(status)), signal),
+        await executePage(page, '读取商品列表', productScript(status), signal),
       )
       if (result.recognized) return result
       lastError = result.error
@@ -559,25 +678,31 @@ export function createPddLearningProvider(options: PddLearningProviderOptions) {
         const target=Array.from(root?.querySelectorAll('[class*="TAB_tabItem_"],[role="tab"]')??[]).find(node=>names.some(name=>new RegExp('^'+name+'(?:\\\\s*[（(]?\\\\d+[）)]?)?$').test(node.textContent.trim())));
         return target?(target.hasAttribute('aria-selected')?target.getAttribute('aria-selected'):String(target.className.includes('TAB_active_'))):'unknown';
       })()`
-    if ((await bounded(page.executeJavaScript(script), signal)) !== 'false') return
+    const selected = await executePage(page, '核对商品状态筛选', script, signal)
+    if (selected === 'true') return
+    if (selected !== 'false') throw Error('商品筛选状态尚未核实')
     await runQuery(
       page,
       async () => {
         assertPage(page)
         await captcha(page, signal)
         await bounded(
-          page.executeJavaScript(
+          executePage(
+            page,
+            '切换商品状态筛选',
             script.replace(
               "return target?(target.hasAttribute('aria-selected')?target.getAttribute('aria-selected'):String(target.className.includes('TAB_active_'))):'unknown';",
               "if(!target||target.hasAttribute('disabled')||target.getAttribute('aria-selected')==='true'||target.className.includes('TAB_active_'))throw Error('商品筛选入口已变化');target.click();",
             ),
+            signal,
           ),
           signal,
         )
       },
       async () =>
-        productDomSchema.parse(await bounded(page.executeJavaScript(productScript(status)), signal))
-          .recognized,
+        productDomSchema.parse(
+          await executePage(page, '确认商品筛选结果', productScript(status), signal),
+        ).recognized,
       signal,
     )
   }
@@ -586,7 +711,12 @@ export function createPddLearningProvider(options: PddLearningProviderOptions) {
     queue = pending.catch(() => undefined)
     return pending
   }
-  async function detailFor(list: LearningPage, productId: string, input: PddProductCollectInput) {
+  async function detailFor(
+    list: LearningPage,
+    productId: string,
+    input: PddProductCollectInput,
+    collectMetadata = true,
+  ) {
     if (options.readProductDetail)
       return options.readProductDetail({
         productId,
@@ -594,53 +724,86 @@ export function createPddLearningProvider(options: PddLearningProviderOptions) {
         signal: input.signal,
       })
     await verify(input.identity, input.signal, list)
-    let settle: (url: string) => void = () => {}
-    const opened = new Promise<string>((resolve) => {
-      settle = resolve
-    })
-    list.setWindowOpenHandler(({ url }) => {
-      try {
-        const target = new URL(url, urls.products)
-        if (
-          isAllowedAssistUrl('pdd-web', target.href) &&
-          target.pathname === '/goods/goods_add/index' &&
-          target.searchParams.get('goods_id') === productId &&
-          target.searchParams.get('type') === 'edit'
-        )
-          settle(target.href)
-      } catch {
-        /* Unrelated popup remains blocked. */
+    let href = await executePage(
+      list,
+      '读取商品详情入口',
+      `(${readPddProductDetailsHref.toString()})(${JSON.stringify(productId)})`,
+      input.signal,
+    )
+    if (href === '') {
+      input.onDiagnostic?.({
+        at: now(),
+        step: '打开商品详情',
+        status: 'info',
+        path: '/goods/goods_list',
+        message: `商品 ${productId} 的标题没有 href；监听原生蓝色标题点击产生的详情链接`,
+      })
+      let accept!: (url: string) => void
+      let reject!: (error: Error) => void
+      const navigation = new Promise<string>((resolve, fail) => {
+        accept = resolve
+        reject = fail
+      })
+      const capture = (value: string) => {
+        try {
+          const url = new URL(value)
+          if (
+            url.origin !== 'https://mms.pinduoduo.com' ||
+            url.pathname !== '/goods/goods_detail' ||
+            url.searchParams.get('goods_id') !== productId ||
+            url.username ||
+            url.password ||
+            url.hash
+          )
+            throw Error('标题点击产生的详情地址与当前商品不一致')
+          accept(url.href)
+        } catch {
+          reject(Error('标题点击产生的详情地址与当前商品不一致'))
+        }
       }
-      return { action: 'deny' }
-    })
-    let target: string
-    let entry: PlatformProductEntryObserver | undefined
-    try {
-      entry = createPlatformProductEntryObserver(list)
-      await bounded(entry.ready(), input.signal)
-      entry.begin(productId)
-      await bounded(
-        list.executeJavaScript(
-          `(() => { const root=document.querySelector('#pdd-app-skeleton-main-content');const row=[...(root?.querySelectorAll('tbody tr')||[])].find(r=>[...r.querySelectorAll('.goods-id')].some(n=>n.textContent?.replace(/\\s/g,'')==='ID:'+${JSON.stringify(productId)}));const edit=row?.querySelector('[data-tracking-click-viewid="edit"]');if(!edit)throw Error('商品详情原生入口未识别');edit.click(); })()`,
-          true,
-        ),
-        input.signal,
-      )
-      target = await bounded(
-        Promise.race([
-          opened,
-          entry.wait(input.signal, timeoutMs).then((result) => {
-            if (result.status === 'blocked')
-              throw new PlatformProductDetailBlockedError(result.reason)
-            return opened
-          }),
-        ]),
-        input.signal,
-      )
-    } finally {
-      entry?.dispose()
-      if (!list.isDestroyed()) list.setWindowOpenHandler(() => ({ action: 'deny' }))
+      const onNavigate = (event: { preventDefault(): void }, url: string) => {
+        event.preventDefault()
+        capture(url)
+      }
+      // 监听必须先于点击；弹窗仅提取已验证链接并拒绝打开，详情仍归本店独立窗口所有。
+      list.setWindowOpenHandler(({ url }) => {
+        capture(url)
+        return { action: 'deny' }
+      })
+      list.on('will-navigate', onNavigate)
+      // 立即挂接拒绝处理，避免点击脚本先失败时留下未处理的 Promise。
+      const pending = bounded(navigation, input.signal)
+      void pending.catch(() => undefined)
+      try {
+        await executePage(
+          list,
+          '点击商品蓝色标题',
+          `(${clickPddProductDetailsTitle.toString()})(${JSON.stringify(productId)})`,
+          input.signal,
+        )
+        href = await pending
+      } finally {
+        accept('')
+        list.setWindowOpenHandler(() => ({ action: 'deny' }))
+        list.removeListener?.('will-navigate', onNavigate)
+      }
     }
+    let target: URL
+    try {
+      target = new URL(String(href))
+    } catch {
+      throw Error('拼多多商品详情链接无效')
+    }
+    if (
+      !isAllowedAssistUrl('pdd-web', target.href) ||
+      target.origin !== new URL(urls.products).origin ||
+      target.pathname !== '/goods/goods_detail' ||
+      target.searchParams.get('goods_id') !== productId ||
+      target.username ||
+      target.password ||
+      target.hash
+    )
+      throw Error('拼多多商品只读详情链接与商品编号不一致')
     const win = await windowFor(
       input.identity.storeId,
       'products',
@@ -656,60 +819,193 @@ export function createPddLearningProvider(options: PddLearningProviderOptions) {
     input.signal.addEventListener('abort', aborted, { once: true })
     try {
       check(input.signal)
-      // Newly created WebContents has no document yet; initialize it before enabling CDP domains.
-      if (!page.getURL() || page.getURL() === 'about:blank')
+      // Attach to the real details page before navigation so only its fresh native response is used.
+      if (new URL(page.getURL() || 'about:blank').href !== urls.products)
         await bounded(win.loadURL(urls.products), input.signal)
       observer = createPlatformProductObserver(page)
       await bounded(observer.ready(), input.signal)
       observer.begin({ productId, mallId: input.identity.platformStoreId })
-      await bounded(win.loadURL(target!), input.signal)
+      await bounded(win.loadURL(target.href), input.signal)
       await verify(input.identity, input.signal, page)
+      input.onDiagnostic?.({
+        at: now(),
+        step: '解析商品详情响应',
+        status: 'started',
+        path: target.pathname,
+        message: `核对商品 ${productId} 的原生详情字段、图片分组和SKU`,
+      })
       const native = await bounded(observer.wait(input.signal, timeoutMs), input.signal)
-      const until = Date.now() + Math.max(timeoutMs, Math.min(60000, native.skus.length * 100))
-      let detail: PlatformProductDetail | undefined
-      let stalled = 0
-      while (Date.now() < until) {
-        check(input.signal)
-        try {
-          const raw = await bounded(
-            page.executeJavaScript(
-              `(() => {try{return (${readPddProductDetail.toString()})(${JSON.stringify(productId)})}catch(cause){return {readError:cause instanceof Error?cause.message:'商品详情字段未识别'}}})()`,
-            ),
-            input.signal,
-          )
-          if (raw && typeof raw === 'object' && typeof Reflect.get(raw, 'readError') === 'string')
-            throw Error(String(Reflect.get(raw, 'readError')))
-          const viewport = platformProductDetailSchema.parse(raw)
-          const previous = detail?.skus.length ?? 0
-          detail = detail ? combinePlatformProductViewports(detail, viewport) : viewport
-          if (detail.skus.length === native.skus.length) break
-          if (detail.skus.length > native.skus.length) throw Error('SKU表格数量超过平台声明')
-          stalled = detail.skus.length === previous ? stalled + 1 : 0
-          const moved = z
-            .object({ advanced: z.boolean(), position: z.number().nonnegative() })
-            .parse(
-              await bounded(
-                page.executeJavaScript(`(${advancePddProductSkuViewport.toString()})()`),
-                input.signal,
+      let metadata: PlatformProductMetadata | undefined
+      // 实时库存只读取新SKU响应；不让无关文字补充请求增加库存查询延迟或改变其证据采集时间。
+      if (collectMetadata) {
+        input.onDiagnostic?.({
+          at: now(),
+          step: '读取商品文字资料',
+          status: 'started',
+          path: target.pathname,
+          message: '等待属性、服务承诺及运费补充请求与页面区域一致',
+        })
+        let previous = '',
+          lastError = '',
+          stable = false
+        const until = Date.now() + timeoutMs
+        do {
+          check(input.signal)
+          assertPage(page)
+          try {
+            // 轮询仅投影固定区域；不把整页文字或SKU库存交给模型，也不刷满逐次检查日志。
+            const raw = await bounded(
+              executePddPageScript(
+                page,
+                '读取商品文字资料',
+                `(${readPddProductMetadataDom.toString()})(${JSON.stringify(productId)})`,
               ),
+              input.signal,
             )
-          if (!moved.advanced && stalled >= 5) throw Error('SKU滚动范围未覆盖原生声明的全部规格')
-          await bounded(new Promise<void>((r) => setTimeout(r, 100)), input.signal)
-        } catch (cause) {
-          if (Date.now() + 100 >= until) throw cause
-          await bounded(new Promise<void>((r) => setTimeout(r, 100)), input.signal)
+            metadata = mergePddProductMetadata(
+              native,
+              platformProductMetadataSchema.parse(raw),
+              observer.metadata(),
+            )
+            const signature = fingerprint(metadata)
+            stable = previous === signature
+            previous = signature
+            if (
+              stable &&
+              Object.values(metadata.collectionCoverage).every(
+                (value) => value.status !== 'unavailable',
+              )
+            )
+              break
+          } catch (cause) {
+            stable = false
+            lastError = cause instanceof Error ? cause.message : '页面文字资料暂不可读'
+          }
+          await bounded(new Promise<void>((resolve) => setTimeout(resolve, 200)), input.signal)
+        } while (Date.now() < until)
+        if (!metadata) {
+          const missing = {
+            status: 'unavailable' as const,
+            source: 'page',
+            reason: (lastError || '页面区域未取得').slice(0, 1000),
+          }
+          metadata = {
+            productId,
+            title: native.title,
+            description: native.description,
+            categoryPath: [],
+            attributes: [],
+            serviceCommitments: [],
+            shipping: {
+              templateName: null,
+              freeRegions: null,
+              paidRules: null,
+              excludedRegions: null,
+            },
+            collectionCoverage: {
+              basic: missing,
+              attributes: missing,
+              description: missing,
+              services: missing,
+              shipping: missing,
+            },
+          }
+        } else if (!stable) {
+          for (const section of Object.values(metadata.collectionCoverage)) {
+            section.status = 'unavailable'
+            section.reason = '页面资料在本次等待内未稳定，不能采用过渡内容'
+          }
         }
+        for (const [name, value] of Object.entries(metadata.collectionCoverage))
+          input.onDiagnostic?.({
+            at: now(),
+            step: `资料区：${({ basic: '基本信息', attributes: '商品属性', description: '商品描述', services: '服务与承诺', shipping: '配送规则' } as Record<string, string>)[name]}`,
+            status: value.status === 'unavailable' ? 'failed' : 'succeeded',
+            path: target.pathname,
+            message: `${value.status === 'captured' ? '已取得' : value.status === 'empty' ? '明确为空' : '未取得'}；${value.source}${value.reason ? `；${value.reason}` : ''}`,
+          })
       }
-      if (!detail) throw Error('商品详情未读取完整')
       await verify(input.identity, input.signal, page)
-      return mergePlatformProductDetail(detail, native, input.identity.platformStoreId)
+      input.onDiagnostic?.({
+        at: now(),
+        step: '解析商品详情响应',
+        status: 'succeeded',
+        path: target.pathname,
+        message: `商品 ${productId}：轮播图 ${native.imageGroups.carousel.length} 张、详情图 ${native.imageGroups.detail.length} 张、SKU图 ${native.imageGroups.sku.length} 张、SKU ${native.skus.length} 个`,
+      })
+      return nativeDetail(native, input.identity.platformStoreId, target.href, now(), metadata)
     } catch (cause) {
+      input.onDiagnostic?.({
+        at: now(),
+        step: '读取商品详情',
+        status: 'failed',
+        path: target.pathname,
+        message: cause instanceof Error ? cause.message : '商品详情读取失败',
+      })
       if (!input.quiet && !input.signal.aborted && !win.isDestroyed()) win.show()
       throw cause
     } finally {
       input.signal.removeEventListener('abort', aborted)
       observer?.dispose()
     }
+  }
+  /** Re-read one SKU through the owned, identity-checked product page; the editor form is never changed or saved. */
+  async function readProductStock(input: { storeId: string; productId: string; skuId?: string }) {
+    return exclusive(async () => {
+      const controller = new AbortController()
+      const timer = setTimeout(() => controller.abort(), Math.max(timeoutMs, 70_000))
+      try {
+        const expected = await identity(input.storeId)
+        const pageWindow = await windowFor(
+          input.storeId,
+          'products',
+          controller.signal,
+          true,
+          'product-stock-list',
+        )
+        const page = pageWindow.webContents
+        await verify(expected, controller.signal, page)
+        await selectProductStatus(page, 'all', controller.signal)
+        const listing = await readProducts(page, 'all', controller.signal)
+        if (!listing.items.some((item) => item.id === input.productId))
+          throw Error('商品不在当前已核对店铺的全部商品列表中')
+        const detail = await detailFor(
+          page,
+          input.productId,
+          {
+            identity: expected,
+            range: { maxPages: 1, maxRecords: 1, productStatus: 'all' },
+            cursor: null,
+            signal: controller.signal,
+            quiet: true,
+          },
+          false,
+        )
+        await verify(expected, controller.signal, page)
+        if (!detail || detail.productId !== input.productId) throw Error('商品详情身份未核实')
+        if (!input.skuId) {
+          if (!detail.skus.length) throw Error('当前商品详情没有可核对的SKU规格')
+          return {
+            productName: detail.title,
+            options: detail.skus.map((sku) => ({
+              skuId: sku.skuId,
+              specification: sku.specs.map(({ name, value }) => `${name}：${value}`).join(' / '),
+            })),
+            checkedAt: now(),
+          }
+        }
+        const matches = detail.skus.filter((sku) => sku.skuId === input.skuId)
+        if (matches.length !== 1) throw Error('SKU已从当前商品详情中消失或编号重复')
+        const sku = matches[0]!
+        return {
+          quantity: sku.stock,
+          isOnSale: sku.isOnSale ?? null,
+          checkedAt: now(),
+        }
+      } finally {
+        clearTimeout(timer)
+      }
+    })
   }
   async function collectProducts(
     input: PddProductCollectInput,
@@ -723,6 +1019,7 @@ export function createPddLearningProvider(options: PddLearningProviderOptions) {
         if (!win.isDestroyed()) win.destroy()
       }
       input.signal.addEventListener('abort', abort, { once: true })
+      if (input.onDiagnostic) diagnosticLogs.set(input.signal, input.onDiagnostic)
       try {
         if (!saved || page.getURL() !== urls.products) {
           await runQuery(
@@ -733,8 +1030,11 @@ export function createPddLearningProvider(options: PddLearningProviderOptions) {
               await captcha(page, input.signal)
               return (
                 (await bounded(
-                  page.executeJavaScript(
+                  executePage(
+                    page,
+                    '等待商品列表加载',
                     `Boolean(document.querySelector('#pdd-app-skeleton-main-content table,#pdd-app-skeleton-main-content [role="table"]'))`,
+                    input.signal,
                   ),
                   input.signal,
                 )) === true
@@ -754,7 +1054,12 @@ export function createPddLearningProvider(options: PddLearningProviderOptions) {
             async () => {
               const first = productDomSchema.parse(
                 await bounded(
-                  page.executeJavaScript(productScript(input.range.productStatus)),
+                  executePage(
+                    page,
+                    '确认商品首页',
+                    productScript(input.range.productStatus),
+                    input.signal,
+                  ),
                   input.signal,
                 ),
               )
@@ -773,8 +1078,11 @@ export function createPddLearningProvider(options: PddLearningProviderOptions) {
             async () => {
               await captcha(page, input.signal)
               await bounded(
-                page.executeJavaScript(
+                executePage(
+                  page,
+                  '翻到下一页商品',
                   `(() => { if(document.querySelector('#pdd-app-skeleton-main-content [class*="PGT_outerWrapper_"]'))return (${clickPddPage.toString()})('next',${previous},(${hasVisiblePddCaptcha.toString()})); const root=document.querySelector('#pdd-app-skeleton-main-content');const active=root?.querySelector('[aria-current="page"]');const next=root?.querySelector('a[rel="next"],button[aria-label="下一页"],[role="button"][aria-label="下一页"],li[title="下一页"]');if(Number(active?.textContent?.trim())!==${previous}||!next||next.getAttribute('aria-disabled')==='true'||next.hasAttribute('disabled'))throw Error('商品页码或翻页入口已改变');next.click(); })()`,
+                  input.signal,
                 ),
                 input.signal,
               )
@@ -782,7 +1090,12 @@ export function createPddLearningProvider(options: PddLearningProviderOptions) {
             async () => {
               const next = productDomSchema.parse(
                 await bounded(
-                  page.executeJavaScript(productScript(input.range.productStatus)),
+                  executePage(
+                    page,
+                    '确认下一页商品',
+                    productScript(input.range.productStatus),
+                    input.signal,
+                  ),
                   input.signal,
                 ),
               )
@@ -815,9 +1128,13 @@ export function createPddLearningProvider(options: PddLearningProviderOptions) {
             if (!input.catalogOnly) detail = await detailFor(page, item.id, input)
           } catch (cause) {
             check(input.signal)
-            if (!(cause instanceof PlatformProductDetailBlockedError)) throw cause
+            if (
+              !(cause instanceof PlatformProductDetailBlockedError) &&
+              !(cause instanceof PlatformProductDetailPermissionError)
+            )
+              throw cause
             await verify(input.identity, input.signal, page)
-            blocked.push(`${item.id}：${cause.message.slice(0, 100)}`)
+            blocked.push(`${item.id}：${cause.message.slice(0, 200)}`)
           }
           if (detail && detail.productId !== item.id) throw Error('平台详情商品编号不一致')
           items.push({ ...item, ...(detail ? { platformDetail: detail } : {}) })
@@ -871,6 +1188,7 @@ export function createPddLearningProvider(options: PddLearningProviderOptions) {
           cause,
         })
       } finally {
+        diagnosticLogs.delete(input.signal)
         input.signal.removeEventListener('abort', abort)
       }
     })
@@ -1231,5 +1549,13 @@ export function createPddLearningProvider(options: PddLearningProviderOptions) {
     windows.clear()
     imageSources.clear()
   }
-  return { identity, collectProducts, collectChats, readProductImage, reveal, dispose }
+  return {
+    identity,
+    collectProducts,
+    collectChats,
+    readProductImage,
+    readProductStock,
+    reveal,
+    dispose,
+  }
 }

@@ -92,7 +92,7 @@ app
     })
     app.once('will-quit', disposePlatformFeatures)
     const knowledgeWindow = createKnowledgeWindow({
-      create: () => createWindow({ knowledge: true }),
+      create: () => createWindow({ knowledge: true, native: true }),
       load: async (win) => {
         if (!(win instanceof BrowserWindow)) throw Error('知识库窗口不受信')
         await loadRenderer(win, '/knowledge')
@@ -180,7 +180,7 @@ app
                 ]),
         }
       },
-      create: () => createWindow({ auxiliary: true }),
+      create: () => createWindow({ auxiliary: true, native: true }),
       load: (win) => loadRenderer(win, '/float/assist'),
       workArea: (parent) => screen.getDisplayMatching(parent.getBounds()).workArea,
       opened: () => runtime?.setAssistPlatformActive(true),

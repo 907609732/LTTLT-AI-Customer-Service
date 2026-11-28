@@ -108,6 +108,8 @@ npm.cmd start
 
 更多说明见 [当前状态](docs/HANDOFF.md)、[目录说明](docs/PROJECT_LAYOUT.md)、[版本说明](docs/VERSIONING.md)、[架构](docs/ARCHITECTURE.md)、[AI 状态恢复](docs/AI_STATE_RESTORE.md)、[本地接入](docs/LOCAL_INTEGRATION.md)、[托管服务](docs/MANAGED_SERVICE.md)和[云端构建](.github/BUILDING.md)。
 
+开发时可使用本项目的 [AOCI-CODE 源码索引](docs/AOCI_CODE.md)，其本机工具、MCP 配置和实际索引验收状态独立于桌面产品版本。
+
 ## 许可与第三方来源
 
 根 [LICENSE](LICENSE) 是未经改写的 Apache License 2.0，但只适用于 [LICENSE_SCOPE.md](docs/legal/LICENSE_SCOPE.md) 明确列出的、由项目权利人拥有且有权重新许可的原创代码和文档。Apache-2.0 已授予的商业使用、修改、分发和闭源集成权利无需另行购买；企业部署、OEM/品牌和服务等级等额外合作见 [COMMERCIAL_LICENSE.md](docs/legal/COMMERCIAL_LICENSE.md)，该文件不是软件许可，也不限制 Apache 权利。

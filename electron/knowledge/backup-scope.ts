@@ -1,4 +1,10 @@
 import type { DatabaseSync } from 'node:sqlite'
+import {
+  productPackageClosure,
+  pruneProductPackages,
+  mergeProductPackages,
+  productPackageStatePrefix,
+} from './product-pack'
 import type {
   KnowledgeBackupManifest,
   KnowledgeEntry,
@@ -34,15 +40,18 @@ export function familyClosure(db: DatabaseSync, canonicalId: string) {
   const entries = new Set(versions.filter(owns).map((v) => v.id))
   for (const e of bodyRows<KnowledgeEntry>(db, 'entries'))
     if (owns(e.draft) || (e.approved && owns(e.approved))) entries.add(e.id)
+  const productPackages = productPackageClosure(db, bindings)
+  productPackages.entryIds.forEach((id) => entries.add(id))
   const sources = new Set(
     bodyRows<KnowledgeSource>(db, 'sources')
       .filter((s) => s.bindingId && bindings.has(s.bindingId))
       .map((s) => s.id),
   )
   const retainedVersions = versions.filter((v) => entries.has(v.id))
+  productPackages.sourceIds.forEach((id) => sources.add(id))
   for (const v of retainedVersions) for (const ref of v.sourceRefs) sources.add(ref.sourceId)
   const allSources = bodyRows<KnowledgeSource>(db, 'source_versions')
-  const assets = new Set<string>()
+  const assets = new Set<string>(productPackages.assetIds)
   const collectAssets = (value: unknown) => {
     for (const id of [...idsIn(value, 'assetId'), ...idsIn(value, 'imageAssetId')]) assets.add(id)
   }
@@ -82,6 +91,7 @@ export function familyClosure(db: DatabaseSync, canonicalId: string) {
           m.key === 'revision' ||
           m.key === 'migration-v1' ||
           m.key.startsWith('import-document:') ||
+          productPackages.metadataKeys.has(m.key) ||
           (m.key.startsWith('original-file:') && sources.has(m.key.slice(14))) ||
           (m.key.startsWith('import-item:') && sources.has(m.value)) ||
           (m.key.startsWith('legacy-') && (entries.has(m.value) || canonicals.has(m.value))),
@@ -97,6 +107,7 @@ export function familyClosure(db: DatabaseSync, canonicalId: string) {
     sources,
     assets,
     metadataKeys,
+    productPackages,
   }
 }
 export function pruneToFamily(
@@ -106,6 +117,7 @@ export function pruneToFamily(
   const c = familyClosure(db, canonicalId)
   db.exec('PRAGMA foreign_keys=OFF; BEGIN IMMEDIATE')
   try {
+    pruneProductPackages(db, c.productPackages)
     for (const [table, ids] of [
       ['canonical', c.canonicals],
       ['bindings', c.bindings],
@@ -261,6 +273,7 @@ export function mergeFamily(target: DatabaseSync, source: DatabaseSync, canonica
     ] as const) {
       for (const row of source.prepare(`SELECT * FROM ${table}`).all() as Row[]) {
         if (table === 'metadata' && (row.key === 'revision' || row.key === 'migration-v1')) continue
+        if (table === 'metadata' && String(row.key).startsWith(productPackageStatePrefix)) continue
         if (
           table === 'metadata' &&
           String(row.key).startsWith('import-document:') &&
@@ -275,6 +288,7 @@ export function mergeFamily(target: DatabaseSync, source: DatabaseSync, canonica
           .run(...columns.map((k) => row[k]!))
       }
     }
+    mergeProductPackages(target, source)
     target.prepare("UPDATE metadata SET value=CAST(value AS INTEGER)+1 WHERE key='revision'").run()
     target.prepare('DELETE FROM metadata WHERE key=?').run(`removed-canonical:${canonicalId}`)
     if (target.prepare('PRAGMA foreign_key_check').all().length) throw Error('恢复关系不完整')

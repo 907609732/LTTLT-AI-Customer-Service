@@ -194,6 +194,38 @@
 .add-platform-bottom .el-alert {
   margin-bottom: 10px;
 }
+.add-platform-jingmai {
+  margin-bottom: 12px;
+}
+.add-platform-jingmai-windows {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  margin: 0 0 8px;
+  font-size: 13px;
+}
+.add-platform-jingmai-windows div {
+  display: flex;
+  gap: 6px;
+}
+.add-platform-jingmai-windows dd {
+  margin: 0;
+  color: #536780;
+}
+.add-platform-jingmai-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.add-platform-jingmai-actions .el-button {
+  margin: 0;
+}
+.add-platform-jingmai .add-platform-hint {
+  margin: 6px 0;
+}
+.add-platform-jingmai a {
+  color: #2d62ae;
+}
 .add-platform-actions {
   display: flex;
   align-items: center;

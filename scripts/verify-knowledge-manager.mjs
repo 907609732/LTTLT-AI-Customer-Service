@@ -67,6 +67,11 @@ try {
     path.join(output, 'dist-electron/knowledge-manager-check.cjs'),
     ...(process.argv.includes('--inline-progress-only') ? ['--inline-progress-only'] : []),
     ...(process.argv.includes('--misses-only') ? ['--misses-only'] : []),
+    ...(process.argv.includes('--product-metadata-only') ? ['--product-metadata-only'] : []),
+    ...(process.argv.includes('--product-package-only') ? ['--product-package-only'] : []),
+    ...(process.argv.includes('--collection-diagnostics-only')
+      ? ['--collection-diagnostics-only']
+      : []),
   ])
 } catch (error) {
   failure = error

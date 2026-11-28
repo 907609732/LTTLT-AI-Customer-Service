@@ -1,11 +1,15 @@
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import type { BackendSnapshot } from '../src/shared/contracts/backend'
+import { SIM_PLATFORM_ID } from '../src/shared/contracts/simulation'
 import { pageReviewFingerprint, pageReviewSchema } from './conversation-review'
+import { unobservedConversationMessages } from './conversation-context'
 import { MessageDiagnostics, aiState, type WorkerObservation } from './message-diagnostics'
 import {
   reviewDecisionSchema,
   compressionInfoSchema,
+  productMaterialsTraceSchema,
+  PRODUCT_MATERIAL_TRACE_LIMIT,
   type LogEntry,
   type ModelTrace,
   type ReplyReview,
@@ -34,6 +38,7 @@ export interface SendProposal {
   pageReview?: unknown
   getPageReview?: (focus?: boolean) => Promise<unknown>
   retryNewMessage?: boolean
+  productReply?: boolean
   /**
    * 厂商在装饰最终正文时确认“欢迎文字确实出现在本次发送开头”才附加；
    * 版本用于延迟期间核对欢迎配置未被改写。普通回复没有该字段。
@@ -118,12 +123,22 @@ export class ReviewConsole {
         '训练/测试',
     }
   }
-  private fingerprint(storeId: string, uid: string) {
+  private isSimulationStore(storeId: string) {
+    return this.read().stores.some(
+      (store) => store.id === storeId && store.platform === SIM_PLATFORM_ID,
+    )
+  }
+  private fingerprint(proposal: SendProposal) {
+    const { storeId, uid } = proposal
+    const archive =
+      this.read().conversations.find((c) => c.storeId === storeId && c.uid === uid)?.messages ?? []
+    // Product generation has already consumed these messages through platform history.
+    // Their later archival must not expire the resulting paid candidate.
+    const captured = proposal.productReply ? threadSchema.safeParse(proposal.thread) : undefined
+    if (captured?.success)
+      return JSON.stringify(unobservedConversationMessages(archive, captured.data))
     return JSON.stringify(
-      (
-        this.read().conversations.find((c) => c.storeId === storeId && c.uid === uid)?.messages ||
-        []
-      ).map((m) => ({
+      archive.map((m) => ({
         from: m.from,
         type: m.type,
         content: m.content.replace(/\r\n?/g, '\n').normalize('NFC'),
@@ -201,9 +216,15 @@ export class ReviewConsole {
       if (row) {
         const success = type === 'reply:sent' || event.ok === true || event.sent === true
         row.status = success ? 'sent' : 'failed'
-        row.reason = success
-          ? '平台已确认发送'
-          : '发送失败、会话已改变或结果不确定，请在平台核对，不自动重发。'
+        // A local simulation can prove only that its own buyer received the reply.
+        if (this.isSimulationStore(storeId))
+          row.reason = success
+            ? '本机模拟已收到回复，未向真实买家发送。'
+            : '模拟发送失败或结果不确定，请核对本机模拟记录，不自动重发。'
+        else
+          row.reason = success
+            ? '平台已确认发送'
+            : '发送失败、会话已改变或结果不确定，请在平台核对，不自动重发。'
         if (row.traceId)
           this.messageDiagnostics.byTrace(
             row.traceId,
@@ -250,6 +271,58 @@ export class ReviewConsole {
       uid = text(context.uid)
     if (event.type === 'compression-failed') {
       this.log('上下文压缩失败', text(event.reason), storeId, uid)
+      return
+    }
+    if (event.type === 'started') {
+      const id = randomUUID()
+      this.traces.push({
+        id,
+        at: Date.now(),
+        startedAt:
+          typeof event.startedAt === 'number' && Number.isFinite(event.startedAt)
+            ? event.startedAt
+            : Date.now(),
+        ...this.identity(storeId, uid),
+        model: text(event.model),
+        messages: '尚未构造正式模型 messages。',
+        thread: json(event.thread),
+        reply: '',
+        error: '',
+        purpose: 'reply',
+      })
+      this.traces = this.traces.slice(-40)
+      this.traceStarted.set(id, performance.now())
+      this.messageDiagnostics.record(
+        storeId,
+        uid,
+        this.messageDiagnostics.refs(context),
+        aiState(
+          'preparing',
+          'context_preparing',
+          '正在准备上下文，尚未发起正式模型请求。',
+          false,
+          id,
+        ),
+      )
+      this.log('AI 上下文准备', '开始准备本次回复；尚未发起正式模型请求。', storeId, uid)
+      const retained = new Set(this.traces.map((row) => row.id))
+      for (const key of this.traceStarted.keys())
+        if (!retained.has(key)) this.traceStarted.delete(key)
+      return id
+    }
+    if (event.type === 'prepared') {
+      const row = this.traces.find((trace) => trace.id === event.traceId)
+      if (row) {
+        const compression = compressionInfoSchema.safeParse(event.compression)
+        row.messages = json(event.messages)
+        row.thread = json(event.thread)
+        row.model = text(event.model)
+        if (compression.success)
+          row.compression = { ...compression.data, summary: redact(compression.data.summary) }
+        this.log('AI 上下文已准备', '已构造正式模型 messages，尚未发起模型请求。', storeId, uid)
+        this.changed()
+        return row.id
+      }
       return
     }
     if (event.type === 'request') {
@@ -304,7 +377,32 @@ export class ReviewConsole {
     }
     const row = this.traces.find((t) => t.id === event.traceId)
     if (row) {
+      if (event.type === 'product-round' && (event.round === 1 || event.round === 2)) {
+        const rounds = (row.productRounds ??= [])
+        const round = rounds.find((item) => item.round === event.round)
+        if (event.status === 'prepared' && !round) {
+          const materials = productMaterialsTraceSchema.safeParse(event.productMaterials)
+          rounds.push({
+            round: event.round,
+            wire: json(event.wire),
+            ...(storeId === row.storeId && materials.success && {
+              // 保留模型请求原样，额外展示的采集文字同样遵守日志脱敏和长度上限。
+              productMaterials: materials.data.map((item) => ({
+                ...item,
+                snapshot: item.snapshot && {
+                  ...item.snapshot,
+                  title: redact(item.snapshot.title).slice(0, 500),
+                  body: redact(item.snapshot.body).slice(0, PRODUCT_MATERIAL_TRACE_LIMIT),
+                },
+              })),
+            }),
+          })
+        }
+        if (event.status === 'failed' && round) round.error = text(event.error)
+      }
       if (event.type === 'submitted') {
+        const round = row.productRounds?.at(-1)
+        if (round) round.submittedAt = Date.now()
         row.submittedAt = Date.now()
         this.messageDiagnostics.byTrace(
           row.id,
@@ -375,7 +473,7 @@ export class ReviewConsole {
       (item.sendMode.mode !== 'auto' ||
         (mode.mode === 'auto' && mode.revision === item.sendMode.revision)) &&
       item.proposal.isCurrent() &&
-      this.fingerprint(item.row.storeId, item.row.uid) === item.baseline &&
+      this.fingerprint(item.proposal) === item.baseline &&
       !!this.read().stores.find((s) => s.id === item.row.storeId && s.runtime.online && s.aiEnabled)
     )
   }
@@ -530,7 +628,7 @@ export class ReviewConsole {
         row,
         resolve,
         proposal,
-        baseline: this.fingerprint(row.storeId, row.uid),
+        baseline: this.fingerprint(proposal),
         timer: setInterval(() => {
           if (!this.current(item) || Date.now() - row.at > 10 * 60 * 1000)
             this.finish(item, 'expired', '候选已过期或会话状态改变，请恢复会话 AI 重新生成。')
@@ -582,7 +680,7 @@ export class ReviewConsole {
         item.proposal.retryNewMessage === true ||
         (!!current?.messages.length &&
           current.messages.at(-1)?.from === 'buyer' &&
-          this.fingerprint(item.row.storeId, item.row.uid) !== item.baseline)
+          this.fingerprint(item.proposal) !== item.baseline)
     }
     clearInterval(item.timer)
     this.pending.delete(item.row.id)

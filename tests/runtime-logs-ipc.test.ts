@@ -12,6 +12,8 @@ const state = vi.hoisted(() => ({
   },
 }))
 vi.mock('electron', () => ({
+  app: { getVersion: () => '1.0.66' },
+  net: { fetch: vi.fn() },
   BrowserWindow: { fromWebContents: () => state.win },
   clipboard: {},
   shell: {},
@@ -66,5 +68,18 @@ it('rejects pin requests from platform frames or untrusted senders', () => {
       ...event,
       senderFrame: { url: 'file:///other' },
     } as unknown as Electron.IpcMainInvokeEvent),
+  ).toThrow('不可信')
+})
+it('更新检查在联网前拒绝非布尔参数、平台子框架和不可信调用方', () => {
+  const check = state.handlers.get('app:check-updates')!
+  expect(() => check(event, 'true')).toThrow()
+  state.trusted = false
+  expect(() => check(event, true)).toThrow('不可信')
+  state.trusted = true
+  expect(() =>
+    check(
+      { ...event, senderFrame: { url: 'file:///other' } } as unknown as Electron.IpcMainInvokeEvent,
+      false,
+    ),
   ).toThrow('不可信')
 })

@@ -9,13 +9,19 @@ import {
   platformLearningPageSchema,
   platformLearningProductSchema,
   type PlatformLearningIdentity,
+  type PlatformLearningProduct,
 } from '../../src/shared/contracts/platform-learning'
 import {
   knowledgePipelineInputSchema,
+  knowledgeCollectionResultsSchema,
+  knowledgeCollectionDiagnosticsSchema,
+  knowledgeCollectionDiagnosticSchema,
+  type KnowledgeCollectionDiagnostic,
   type KnowledgeCatalogPage,
   type KnowledgePipelineInput,
 } from '../../src/shared/contracts/knowledge-pipeline'
 import type { KnowledgeJob, ProductBinding } from '../../src/shared/contracts/knowledge'
+import { sanitizePddDiagnostic } from '../pdd-collection-diagnostics'
 export interface KnowledgeCollectorOptions {
   repository: KnowledgeRepository
   provider: Pick<ReturnType<typeof createPddLearningProvider>, 'identity' | 'collectProducts'>
@@ -45,6 +51,12 @@ const payloadSchema = z
   })
   .strict()
 type RecordItem = z.infer<typeof recordSchema>
+const searchable = (text: string) => text.normalize('NFKC').trim().toLowerCase()
+function catalogMatches(item: PlatformLearningProduct, search: string) {
+  return (
+    !search || searchable(`${item.title} ${item.id} ${item.merchantCode ?? ''}`).includes(search)
+  )
+}
 interface Scope {
   token: string
   identity: PlatformLearningIdentity
@@ -98,7 +110,10 @@ export function createKnowledgeCollector(
   }
   function writeJob(job: KnowledgeJob, patch: Parameters<KnowledgeRepository['updateJob']>[1]) {
     check(job.storeId)
-    const result = repo.updateJob(job.id, patch)
+    const result = repo.updateJob(job.id, {
+      ...patch,
+      ...(patch.checkpoint ? { checkpoint: { ...job.checkpoint, ...patch.checkpoint } } : {}),
+    })
     options.changed?.()
     return result
   }
@@ -139,6 +154,7 @@ export function createKnowledgeCollector(
     signal: AbortSignal,
     catalogOnly: boolean,
     productIds?: string[],
+    onDiagnostic?: (entry: KnowledgeCollectionDiagnostic) => void,
   ) {
     check(identity.storeId, signal)
     const raw = await options.provider.collectProducts({
@@ -149,6 +165,7 @@ export function createKnowledgeCollector(
       catalogOnly,
       productIds,
       quiet: true,
+      onDiagnostic,
     })
     check(identity.storeId, signal)
     const page = platformLearningPageSchema.parse(raw)
@@ -162,6 +179,7 @@ export function createKnowledgeCollector(
     input: Extract<KnowledgePipelineInput, { action: 'catalog' }>,
   ): Promise<KnowledgeCatalogPage> {
     check(input.storeId)
+    const search = searchable(input.search ?? '')
     for (const [token, scope] of scopes) if (scope.expires < Date.now()) scopes.delete(token)
     for (const [token, cursor] of cursors) if (!scopes.has(cursor.scope)) cursors.delete(token)
     const signal = new AbortController().signal
@@ -174,7 +192,7 @@ export function createKnowledgeCollector(
         !saved ||
         !previous ||
         previous.identity.storeId !== input.storeId ||
-        previous.search !== (input.search ?? '')
+        previous.search !== search
       )
         throw Error('目录游标或筛选已失效，请重新读取')
       scope = previous
@@ -183,12 +201,10 @@ export function createKnowledgeCollector(
     } else {
       const identity = await options.provider.identity(input.storeId)
       check(input.storeId)
-      for (const load of thumbnailLoads.values())
-        if (load.storeId === input.storeId) load.controller.abort()
       scope = {
         token: randomUUID(),
         identity,
-        search: input.search ?? '',
+        search,
         records: new Map(),
         next: null,
         pageCount: 0,
@@ -198,10 +214,6 @@ export function createKnowledgeCollector(
         expires: Date.now() + 30 * 60000,
         busy: false,
       }
-      // Bound snapshots to the current store; the previous manager selection cannot silently change scope.
-      for (const [token, previous] of scopes)
-        if (previous.identity.storeId === input.storeId) scopes.delete(token)
-      scopes.set(scope.token, scope)
     }
     if (scope.busy) throw Error('此目录正在读取，请稍后重试')
     scope.busy = true
@@ -212,6 +224,7 @@ export function createKnowledgeCollector(
         throw Error('目录总量已变化，请重新读取')
       const first = scope.pageCount === 0
       if (first) scope.total = page.total ?? null
+      if (native && scopes.get(scope.token) !== scope) throw Error('商品目录已被重新读取')
       if (page.items.some((item) => scope.records.has(item.id)))
         throw Error('目录分页返回重复商品，未声称完整范围')
       for (const item of page.items) scope.records.set(item.id, { item, cursor: native })
@@ -227,14 +240,22 @@ export function createKnowledgeCollector(
         page.exhausted &&
         scope.total !== null &&
         scope.records.size === scope.total
-      const matching = [...scope.records.values()].filter(
-        ({ item }) =>
-          !scope.search ||
-          `${item.title} ${item.id}`.toLocaleLowerCase().includes(scope.search.toLocaleLowerCase()),
-      )
-      const items = page.items.filter((item) =>
-        matching.some((record) => record.item.id === item.id),
-      )
+      const items = page.items.filter((item) => catalogMatches(item, scope.search))
+      const matchingTotal =
+        scope.search && scope.complete
+          ? [...scope.records.values()].filter(({ item }) => catalogMatches(item, scope.search))
+              .length
+          : scope.search
+            ? null
+            : scope.total
+      if (!input.cursor) {
+        // A failed search leaves the previous verified scope and selection usable.
+        for (const [token, previous] of scopes)
+          if (previous.identity.storeId === input.storeId) scopes.delete(token)
+        for (const load of thumbnailLoads.values())
+          if (load.storeId === input.storeId) load.controller.abort()
+        scopes.set(scope.token, scope)
+      }
       const nextCursor = scope.next ? randomUUID() : null
       if (nextCursor) cursors.set(nextCursor, { scope: scope.token, native: scope.next! })
       return {
@@ -245,11 +266,12 @@ export function createKnowledgeCollector(
           title: item.title,
           ...(item.merchantCode !== undefined ? { merchantCode: item.merchantCode } : {}),
           hasThumbnail: Boolean(item.thumbnailUrl),
+          imported: Boolean(repo.replyBinding(input.storeId, item.id, '')),
         })),
         nextCursor,
-        total: scope.search ? (scope.complete ? matching.length : null) : scope.total,
+        total: matchingTotal,
         complete: scope.complete,
-        range: `在售商品；${page.scope}；已核对${scope.records.size}/${scope.total ?? '未知'}；${scope.search ? '标题/编号筛选仅覆盖已核对页；' : ''}${scope.complete ? '目录总量与全部页一致' : '范围尚未完整，全部筛选采集不可用'}`,
+        range: `在售商品；${page.scope}；已核对${scope.records.size}/${scope.total ?? '未知'}；${scope.search ? '名称、ID 或商品编码筛选覆盖已核对页；' : ''}${scope.complete ? '目录总量与全部页一致' : '范围尚未完整，全部筛选采集不可用'}`,
       }
     } catch (cause) {
       scope.complete = false
@@ -345,6 +367,35 @@ export function createKnowledgeCollector(
       check(job.storeId, controller.signal)
       job = writeJob(job, { expectedRevision: job.revision, status: 'running', error: '' })
       const payload = payloadSchema.parse(job.payload)
+      const log = (entry: KnowledgeCollectionDiagnostic) => {
+        // 取消、换店或关闭后不接收迟到日志；每条更新都读取最新任务版本，避免覆盖检查点。
+        if (closed || controller.signal.aborted) return
+        const current = currentJob(id, controller)
+        const previous = knowledgeCollectionDiagnosticsSchema.safeParse(
+          current.checkpoint.diagnostics,
+        )
+        const safe = knowledgeCollectionDiagnosticSchema.parse({
+          ...entry,
+          message: sanitizePddDiagnostic(entry.message),
+        })
+        job = writeJob(current, {
+          expectedRevision: current.revision,
+          checkpoint: {
+            diagnostics: [...(previous.success ? previous.data : []), safe].slice(-80),
+          },
+        })
+      }
+      log({
+        at: Date.now(),
+        step: '开始商品采集',
+        status: 'info',
+        path: '',
+        message: `本轮选择 ${payload.productIds.length} 件商品；只读取原料，不调用学习模型`,
+      })
+      job = writeJob(job, {
+        expectedRevision: job.revision,
+        progress: { completed: job.progress.completed, total: payload.productIds.length },
+      })
       await verify(payload.identity, controller.signal)
       currentJob(id, controller)
       assertSelectionLease(job, payload)
@@ -355,7 +406,14 @@ export function createKnowledgeCollector(
         let cursor: string | null = null
         const seen = new Set<string>()
         for (let count = 0; count < range.maxPages; count++) {
-          const page = await readPage(payload.identity, cursor, controller.signal, true)
+          const page = await readPage(
+            payload.identity,
+            cursor,
+            controller.signal,
+            true,
+            undefined,
+            log,
+          )
           currentJob(id, controller)
           for (const item of page.items) {
             if (seen.has(item.id)) throw Error('目录分页重复，刷新未继续')
@@ -370,6 +428,11 @@ export function createKnowledgeCollector(
           throw Error('所选绑定商品未在在售目录中全部找到')
       }
       const issues = z.array(z.string()).parse(job.checkpoint.issues ?? [])
+      const results = new Map(
+        knowledgeCollectionResultsSchema
+          .parse(job.checkpoint.results ?? [])
+          .map((row) => [row.productId, row]),
+      )
       const done = z
         .array(z.string())
         .parse(job.checkpoint.completedIds ?? [])
@@ -378,9 +441,21 @@ export function createKnowledgeCollector(
         if (done.includes(record.item.id)) continue
         currentJob(id, controller)
         assertSelectionLease(job, payload)
-        const page = await readPage(payload.identity, record.cursor, controller.signal, false, [
-          record.item.id,
-        ])
+        log({
+          at: Date.now(),
+          step: '采集商品',
+          status: 'info',
+          path: '',
+          message: `开始读取商品 ${record.item.id}`,
+        })
+        const page = await readPage(
+          payload.identity,
+          record.cursor,
+          controller.signal,
+          false,
+          [record.item.id],
+          log,
+        )
         currentJob(id, controller)
         assertSelectionLease(job, payload)
         if (page.items.length !== 1 || page.items[0]?.id !== record.item.id)
@@ -424,6 +499,13 @@ export function createKnowledgeCollector(
               images.push({
                 url,
                 error: cause instanceof Error ? cause.message.slice(0, 200) : '图片读取失败',
+              })
+              log({
+                at: Date.now(),
+                step: '下载商品图片',
+                status: 'failed',
+                path: '',
+                message: cause instanceof Error ? cause.message : '图片读取失败',
               })
             }
           }
@@ -479,6 +561,20 @@ export function createKnowledgeCollector(
           for (let index = issues.length - 1; index >= 0; index--)
             if (issues[index]!.startsWith(`${item.id}：`)) issues.splice(index, 1)
           issues.push(...limitations)
+          // Record what this attempt actually obtained, even when older source bytes remain available.
+          const detail = item.platformDetail
+          results.set(item.id, {
+            productId: item.id,
+            title: item.title,
+            detail: detail?.detailStatus ?? 'unavailable',
+            skuCount: detail?.skus.length ?? null,
+            skuPrices: detail?.skus.filter((sku) => sku.price).length ?? 0,
+            skuStocks: detail?.skus.filter((sku) => sku.stock !== null).length ?? 0,
+            acquiredImages: assets.length,
+            expectedImages: images.length,
+            limitations: limitations.map((value) => value.slice(item.id.length + 1)),
+            ...(detail?.collectionCoverage ? { sections: detail.collectionCoverage } : {}),
+          })
           // Completion may shrink during partial retries; the durable identity ledger must not.
           // Preserve earlier products' exact leases and extend only this transaction's product family.
           const checkpoints = new Map(
@@ -493,6 +589,7 @@ export function createKnowledgeCollector(
             checkpoint: {
               completedIds: done,
               issues,
+              results: [...results.values()],
               bindingLeases: [...checkpoints.values()],
               lastBindingId: binding.id,
             },
@@ -512,10 +609,20 @@ export function createKnowledgeCollector(
         if (closed || controller.signal.aborted) return
         const job = repo.getJob(id)
         if (!job || job.status !== 'running') return
+        const previous = knowledgeCollectionDiagnosticsSchema.safeParse(job.checkpoint.diagnostics)
+        const error = sanitizePddDiagnostic(
+          cause instanceof Error ? cause.message : '平台采集未完成',
+        )
         writeJob(job, {
           expectedRevision: job.revision,
           status: 'paused',
-          error: (cause instanceof Error ? cause.message : '平台采集未完成').slice(0, 4000),
+          error,
+          checkpoint: {
+            diagnostics: [
+              ...(previous.success ? previous.data : []),
+              { at: Date.now(), step: '采集暂停', status: 'failed', path: '', message: error },
+            ].slice(-80),
+          },
         })
       } catch {
         /* Account disposal may already have closed the writer. No late mutation is allowed. */
@@ -538,10 +645,8 @@ export function createKnowledgeCollector(
         digest(scope.identity) !== selection.identityVersion
       )
         throw Error('目录身份或范围已失效')
-      const matching = [...scope.records.values()].filter(
-        ({ item }) =>
-          !scope.search ||
-          `${item.title} ${item.id}`.toLocaleLowerCase().includes(scope.search.toLocaleLowerCase()),
+      const matching = [...scope.records.values()].filter(({ item }) =>
+        catalogMatches(item, scope.search),
       )
       if (selection.allMatching) {
         if (!scope.complete || selection.total !== matching.length || matching.length > 1000)

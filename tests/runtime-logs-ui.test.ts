@@ -15,6 +15,10 @@ const desktop = vi.hoisted(() => ({
 vi.mock('../src/shared/platform/desktop', () => ({ getDesktop: () => desktop }))
 afterEach(() => vi.clearAllMocks())
 async function setup() {
+  Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+    configurable: true,
+    value: vi.fn(),
+  })
   setActivePinia(createPinia())
   const runtime = useRuntimeStore()
   runtime.available = true
@@ -78,6 +82,33 @@ it('toggles the actual pin state and keeps the clear action separate from reply 
   expect(run.mock.calls.some(([input]) => input.action === 'review-reply')).toBe(false)
   view.unmount()
 })
+it('shows pre-submission model failures in AI context debugging', async () => {
+  const { view, runtime } = await setup()
+  runtime.snapshot.review.traces = [
+    {
+      id: 'trace',
+      at: 1,
+      startedAt: 1,
+      purpose: 'reply',
+      storeId: 's',
+      storeName: 'fixture',
+      uid: 'u',
+      buyerName: 'buyer',
+      model: 'fixture-vision',
+      messages: '尚未构造正式模型 messages。',
+      thread: '[{"from":"buyer","type":"image","content":"[图片]"}]',
+      reply: '',
+      error: 'vision_unavailable',
+    },
+  ]
+  await flushPromises()
+  await view.get('.el-tabs__item:nth-child(3)').trigger('click')
+  await flushPromises()
+  expect(view.text()).toContain('模型请求未提交')
+  expect(view.text()).toContain('vision_unavailable')
+  expect(view.text()).toContain('尚未构造正式模型 messages。')
+  view.unmount()
+})
 it('shows pin failures without claiming the native state changed', async () => {
   const { view } = await setup()
   desktop.setAlwaysOnTop.mockRejectedValueOnce(Error('设置失败'))
@@ -93,5 +124,54 @@ it('shows pin failures without claiming the native state changed', async () => {
       .find((b) => b.text() === '取消置顶')
       ?.attributes('aria-pressed'),
   ).toBe('true')
+  view.unmount()
+})
+
+it('在商品工具续轮显示本店快照，旧记录及资料未取得的调用仍可展开', async () => {
+  const { view, runtime } = await setup()
+  runtime.snapshot.review.traces = [
+    {
+      id: 'product-tool',
+      at: 5,
+      purpose: 'reply',
+      submittedAt: 2,
+      storeId: 's',
+      storeName: '验收店',
+      uid: 'u',
+      buyerName: 'buyer',
+      model: 'fixture-model',
+      messages: '[]',
+      thread: '[]',
+      reply: '',
+      error: '',
+      productRounds: [
+        { round: 1, submittedAt: 2, wire: '首轮请求' },
+        {
+          round: 2,
+          submittedAt: 4,
+          wire: '实际续轮模型请求',
+          productMaterials: [
+            {
+              callId: 'one',
+              productId: 'p1',
+              snapshot: { title: 'NFC 卡', revision: 1, body: '配送规则：港澳台不配送' },
+            },
+            { callId: 'two', productId: 'p2', snapshot: null },
+          ],
+        },
+      ],
+    },
+  ]
+  await view.get('.el-tabs__item:nth-child(3)').trigger('click')
+  await flushPromises()
+  const first = view.get('[data-tool-call-id="one"]')
+  expect(first.text()).toContain('NFC 卡 v1')
+  expect(first.text()).toContain('来源店铺 验收店（本店）')
+  expect(first.text()).toContain('配送规则：港澳台不配送')
+  expect(view.get('[data-tool-call-id="two"]').text()).toContain(
+    '本次未取得可展示的商品详情快照',
+  )
+  expect(view.text()).toContain('首轮请求')
+  expect(view.text()).toContain('实际续轮模型请求')
   view.unmount()
 })

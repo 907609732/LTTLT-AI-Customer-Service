@@ -34,7 +34,8 @@ export function combinePlatformProductViewports(
         old.merchantCode !== row.merchantCode ||
         old.barcode !== row.barcode ||
         old.price !== row.price ||
-        old.stock !== row.stock)
+        old.stock !== row.stock ||
+        old.isOnSale !== row.isOnSale)
     )
       throw Error('SKU滚动期间资料已变化')
     rows.set(key, row)
@@ -82,6 +83,16 @@ export function mergePlatformProductDetail(
   return platformProductDetailSchema.parse({
     ...dom,
     description: native.description || dom.description,
+    attributes: native.attributes.length ? native.attributes : dom.attributes,
+    images: [
+      ...new Set([
+        ...native.imageGroups.carousel.map((image) => image.url),
+        ...native.imageGroups.detail.map((image) => image.url),
+        ...native.imageGroups.sku.map((image) => image.url),
+        ...dom.images,
+      ]),
+    ],
+    imageGroups: native.imageGroups,
     skus,
     // Completion describes verified raw collection, not optional barcode entry or later OCR/learning.
     detailStatus: skus.length && !missingDynamics ? 'complete' : 'partial',

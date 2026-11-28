@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { knowledgePipelineInputSchema } from './knowledge-pipeline'
+import { productPackageRequestSchema } from './product-knowledge'
 import {
   knowledgeCommandSchema,
   knowledgeQuerySchema,
@@ -47,6 +48,15 @@ export interface KnowledgeQueryResults {
   misses: KnowledgePage<KnowledgeMiss>
   settings: KnowledgeSettings
 }
+export const knowledgeExportFormatSchema = z.enum([
+  'csv',
+  'json',
+  'image-training-jsonl',
+  'source-current-json',
+  'source-materials-json',
+  'source-history-json',
+])
+export type KnowledgeExportFormat = z.infer<typeof knowledgeExportFormatSchema>
 export const knowledgeReassociateSchema = z
   .object({
     rootBindingId: z.string().min(1).max(200),
@@ -81,6 +91,13 @@ export interface KnowledgeClearPreview {
 }
 export const knowledgeRequestSchema = z
   .discriminatedUnion('operation', [
+    z
+      .object({
+        workspaceId: z.string().min(1),
+        operation: z.literal('product-package'),
+        input: productPackageRequestSchema,
+      })
+      .strict(),
     z
       .object({
         workspaceId: z.string().min(1),
@@ -125,7 +142,7 @@ export const knowledgeRequestSchema = z
         operation: z.literal('export'),
         storeId: z.string().min(1),
         canonicalId: z.string().min(1).optional(),
-        format: z.enum(['csv', 'json']),
+        format: knowledgeExportFormatSchema,
       })
       .strict(),
     z

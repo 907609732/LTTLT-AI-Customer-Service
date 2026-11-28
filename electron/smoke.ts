@@ -14,6 +14,7 @@ import { registerPlatformFeatureIpc } from './platform-feature-ipc'
 import { businessChecks } from './business-checks'
 import { domSendChecks } from './dom-send-checks'
 import { simChecks } from './sim-checks'
+import { productReplyCheck } from './product-reply-check'
 import { genericPhraseChecks } from './generic-phrase-checks'
 import { managedChecks } from './managed-checks'
 
@@ -86,9 +87,12 @@ app
       // WebContentsView 需要正常窗口的合成画面，离屏父窗口无法提供平台页截图。
       win = createWindow()
     const dataDir = path.join(isolatedRoot, 'backend')
-    let runtime = createWorkspaceRuntime({
-      factory: () => createLocalRuntime({ dataDir, getWindow: () => win }),
-    })
+    const runtimeFactory = () =>
+      createLocalRuntime({
+        dataDir,
+        getWindow: () => win,
+      })
+    let runtime = createWorkspaceRuntime({ factory: runtimeFactory })
     let disposeBusiness = registerBusinessIpc(runtime)
     let disposeFeatures = registerPlatformFeatureIpc({ runtime, authorize: requireAppFrame })
     let pageSequence = 0
@@ -312,6 +316,64 @@ app
       assert.equal(
         await win.webContents.executeJavaScript(`document.querySelectorAll('.el-message').length`),
         1,
+      )
+    })
+    await check('jingmai-client-entry', '/', async () => {
+      await load('/')
+      const snapshot = runtime.snapshot()
+      assert.equal(snapshot.capabilities.jingmaiClientLauncher, process.platform === 'win32')
+      assert.ok(!snapshot.capabilities.platforms.some((platform) => platform.id === 'jd'))
+      await assert.rejects(
+        runtime.execute({
+          workspaceId: snapshot.workspaceId,
+          action: 'add-store',
+          values: { platform: 'jd', storeName: '京麦入口隔离检查' },
+        }),
+        /平台尚未接入/,
+      )
+      if (process.platform !== 'win32') return
+      // 隔离自动检查只读本机窗口状态。切换与打开由用户显式触发。
+      await win.webContents.executeJavaScript(
+        `document.querySelector('[aria-label="添加店铺"]').click()`,
+      )
+      await ready()
+      await win.webContents.executeJavaScript(
+        `document.querySelector('.add-platform-dialog [data-platform="jd"]').click()`,
+      )
+      await ready()
+      assert.ok(
+        await win.webContents.executeJavaScript(`(() => {
+          const dialog = document.querySelector('.add-platform-dialog');
+          const submit = dialog.querySelector('button[type="submit"]');
+          return !submit.disabled && submit.textContent.trim() === '打开京麦客户端'
+            && dialog.innerText.includes('店铺绑定、消息收发及商品订单同步待接入');
+        })()`),
+      )
+      const states = await win.webContents.executeJavaScript(`(async () => {
+        const dialog = document.querySelector('.add-platform-dialog');
+        const refresh = [...dialog.querySelectorAll('button')].find(button => button.textContent.trim() === '刷新状态');
+        refresh.click();
+        const deadline = Date.now() + 17000;
+        while (Date.now() < deadline) {
+          const labels = [...dialog.querySelectorAll('.add-platform-jingmai-windows dd')].map(el => el.textContent.trim());
+          if (!refresh.disabled && labels.length === 2 && labels.every(label => label !== '待检查')) return labels;
+          const error = dialog.querySelector('.el-alert__title');
+          if (error) throw Error(error.textContent);
+          await new Promise(resolve => setTimeout(resolve, 50));
+        }
+        throw Error('未取得京麦窗口状态');
+      })()`)
+      assert.equal(states.length, 2)
+      assert.ok(
+        states.every((state: unknown) =>
+          ['未运行', '运行中，窗口未打开', '窗口已打开', '多个窗口已打开', '无法验证'].includes(
+            String(state),
+          ),
+        ),
+      )
+      fs.writeFileSync(
+        path.join(output, 'jingmai-client-entry.png'),
+        (await win.capturePage()).toPNG(),
       )
     })
     await check('dialogs-and-navigation', '/', async () => {
@@ -584,7 +646,7 @@ app
         disposeFeatures()
         await runtime.dispose()
         runtime = createWorkspaceRuntime({
-          factory: () => createLocalRuntime({ dataDir, getWindow: () => win }),
+          factory: runtimeFactory,
         })
         disposeBusiness = registerBusinessIpc(runtime)
         disposeFeatures = registerPlatformFeatureIpc({ runtime, authorize: requireAppFrame })
@@ -611,6 +673,14 @@ app
       })
     await domSendChecks(check)
     await simChecks({ win, check, load })
+    await check('product:training-and-approved-reply', '/shop/manage?panel=training', () =>
+      productReplyCheck({
+        win,
+        load,
+        knowledge: (input) => runtime.knowledge().request(input),
+        repository: runtime.knowledge().repository,
+      }),
+    )
     for (const name of selectedChecks) {
       if (!report.some((result) => result.name === name))
         report.push({ name, route: '', pass: false, error: '指定验收项不存在或未运行' })

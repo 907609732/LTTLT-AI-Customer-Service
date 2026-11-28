@@ -112,8 +112,7 @@ async function resume(storeId: string, uid: string) {
           @click="togglePinned"
           >{{ pinned ? '取消置顶' : '置顶' }}</el-button
         >
-        <el-button @click="desktop.minimize()">最小化</el-button
-        ><el-button @click="desktop.close()">关闭</el-button>
+        <!-- 日志窗是系统标题栏的原生窗口，最小化/关闭由系统标题栏提供。 -->
       </div>
     </header>
     <section class="logs-body">
@@ -230,7 +229,7 @@ async function resume(storeId: string, uid: string) {
             这里显示实际发给模型的
             messages：系统规则、输出协议、检索到的知识、时间排序的最近对话和图片输入。未记录请求头和密钥。候选区展示经禁用词过滤及欢迎语处理后的最终正文。
           </p>
-          <p v-if="!traces.length">暂无模型请求。</p>
+          <p v-if="!traces.length">暂无 AI 上下文调试记录。</p>
           <article
             v-for="row in traces"
             :key="row.id"
@@ -244,7 +243,14 @@ async function resume(storeId: string, uid: string) {
               ><span>{{ time(row.startedAt ?? row.at) }} · 用户 {{ row.uid || '训练' }}</span>
             </div>
             <p class="trace-timing">
-              {{ row.purpose === 'compression' ? '摘要耗时' : 'AI 回复耗时' }}：{{
+              {{
+                row.submittedAt !== undefined
+                  ? '模型请求已提交'
+                  : row.error
+                    ? '模型请求未提交'
+                    : '模型请求尚未提交'
+              }}
+              · {{ row.purpose === 'compression' ? '摘要耗时' : 'AI 回复耗时' }}：{{
                 row.durationMs !== undefined
                   ? duration(row.durationMs)
                   : row.error
@@ -273,6 +279,36 @@ async function resume(storeId: string, uid: string) {
               <summary>实际模型请求 messages</summary>
               <pre>{{ row.messages }}</pre>
             </details>
+            <details v-for="round in row.productRounds" :key="round.round">
+              <summary>
+                商品工具第 {{ round.round }} 轮 · {{ round.submittedAt ? '已提交' : '未提交' }}
+                <span v-if="round.productMaterials?.length"> · 商品原始资料</span>
+              </summary>
+              <!-- 资料是本次详情调用的只读快照；正文下方仍保留实际模型请求。 -->
+              <details
+                v-for="material in round.productMaterials"
+                :key="material.callId"
+                class="tool-material"
+                :data-tool-call-id="material.callId"
+                open
+              >
+                <summary>
+                  商品原始资料 · {{ material.snapshot?.title ?? material.productId }}
+                  <span v-if="material.snapshot">v{{ material.snapshot.revision }}</span>
+                </summary>
+                <template v-if="material.snapshot">
+                  <p>
+                    版本 v{{ material.snapshot.revision }} · 来源店铺
+                    {{ row.storeName || row.storeId }}（本店）
+                  </p>
+                  <p>平台采集快照，导入只保存原料，不代表知识已审核。</p>
+                  <pre>{{ material.snapshot.body }}</pre>
+                </template>
+                <p v-else>本次未取得可展示的商品详情快照。</p>
+              </details>
+              <pre>{{ round.wire }}</pre>
+              <p v-if="round.error">{{ round.error }}</p>
+            </details>
             <details>
               <summary>排序后的原始对话（含时间）</summary>
               <pre>{{ row.thread }}</pre>
@@ -299,9 +335,6 @@ async function resume(storeId: string, uid: string) {
   color: #263958;
 }
 .logs-header {
-  -webkit-app-region: drag;
-  app-region: drag;
-  user-select: none;
   flex-shrink: 0;
   display: flex;
   justify-content: space-between;
@@ -309,10 +342,6 @@ async function resume(storeId: string, uid: string) {
   padding: 18px 24px;
   background: #e9f2ff;
   border-bottom: 1px solid #ccdcf4;
-}
-.logs-header .runtime-actions {
-  -webkit-app-region: no-drag;
-  app-region: no-drag;
 }
 .logs-header b {
   font-size: 18px;
@@ -366,6 +395,20 @@ summary {
   cursor: pointer;
   padding: 12px 0;
   color: #2679ef;
+}
+.tool-material {
+  margin: 0 0 12px;
+  padding: 0 12px 8px;
+  border: 1px solid #dce5f2;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+.tool-material summary span {
+  margin-left: 4px;
+  font-size: 12px;
+}
+.tool-material pre {
+  font-family: inherit;
 }
 p {
   font-size: 13px;

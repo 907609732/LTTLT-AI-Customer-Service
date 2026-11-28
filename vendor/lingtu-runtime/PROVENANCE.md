@@ -1,5 +1,17 @@
 # 上游来源与维护边界
 
+2026-11-29 整理任务思考档位：AiClient.complete仅增加可选、请求级`reasoningEffort`转发为OpenAI兼容`reasoning_effort`。宿主TypeScript只允许整理任务显式选择high/max并负责本机/托管剥离；存在档位时不再附加禁思考字段，无档位及显式disabled行为不变。vendor不选择档位、不推断模型能力，也不把字段写入日志或元数据。source-files.json同步实际SHA与补丁说明，回归覆盖真实backend→HTTP正文。
+
+2026-11-26 空正文诊断补充：completionMetadata仅新增供应商completion_tokens_details.reasoning_tokens整数（须在0和completion_tokens之间）及content/reasoning_content字符数，不保留或回传推理正文、请求头或私有字段。字符串正文接口、ai_empty_content拒绝及无自动重发保持。禁思考未发出的根因修正在宿主TypeScript原始配置读取，未向vendor加入模型业务策略。回归覆盖真实createBackend→onKnowledgeModel→HTTP正文及无正文元数据，来源原始哈希不变。
+
+2026-11-26 非流式学习等待：AiClient.complete仅在显式timeoutMs=0时省略本地Abort计时器，并在fetch init增加主进程私有waitForResponse=true以供宿主无deadline传输选择，不增加供应商JSON字段；普通正数及默认超时原样，外部AbortSignal和dispose仍可取消。完整HTTP正文非法JSON时抛原ai_bad_json并附安全code/responseReceived=true，网络/读取中断不附该证据、不在vendor自动重试。任务不限次数及每逻辑请求最多3次明确错误重试均留在本工程TypeScript。原始哈希保留，实际哈希与本机mock回归同步维护。
+
+2026-11-25 知识学习非思考传输：AiClient.complete仅增加可选、请求级`thinking:{type:'disabled'}`转发。宿主TypeScript负责本机/学习用途及既有兼容端点准入，不按本补丁猜测模型能力。省略时不增加字段，原商品工具选项与官方旧预设保持。字符串返回及空正文拒绝不变；只有reasoning_content而content为空的响应仍先回调真实完成原因/整数用量，再拒绝ai_empty_content，绝不把推理当学习正文。source-files.json保留上游blob和原始SHA，只更新实际SHA与补丁说明。针对性验证使用tests/product-package-reply.test.ts的本机HTTP夹具，不调用付费模型。
+
+2026-11-23 本机 DeepSeek Flash 兼容代理的工具回合由桌面传入固定非思考模式。AiClient 转发该协议选项并保留普通调用的预设判断，来源校验见 source-files.json。
+
+2026-11-22 商品详情工具在桌面 TypeScript 执行。固定来源只增加接待/训练回调、类型化模型回合、托管固定路径及现有发送门后的人工接管衔接。原始来源与实际摘要见 source-files.json。
+
 ## 2026-11-17：欢迎延迟声明与附加元数据（1.0.52）
 
 用户要求进店欢迎在批准后等待随机延迟再实际发送，默认 1～3 秒，可按店铺配置 1～3600 整数秒且下限不大于上限。store-welcome.cjs 只在既有严格欢迎记录中增加可选的 delayMinSeconds/delayMaxSeconds：默认 1/3，随文字、开关、版本和 enabledAt 写入同一条原子记录并共用版本 CAS，旧 version 1 迁移补默认值；显式越界、反序或非整数继续报错且不改写原文件，不增加旁路文件或两步提交。claim() 返回值保持原文字；新增 claimEntry() 同时返回已认领文字与版本。backend.cjs 的 welcomePolicy 在既有 observe 后提供 claimEntry。reply-engine 的 decorate 回调接收可变元数据对象，仅当欢迎文字确实位于最终正文开头时写入 meta.welcome={version}；候选通过既有 beforeSend 携带该可选字段，未注入 claimEntry 或普通回复不带任何欢迎信号，绝不按任意正文前缀猜测。
@@ -90,6 +102,14 @@ managed-session.cjs 与 backend.cjs 的托管视觉能力保留鉴权服务端�
 
 shared/multimodal.cjs 仅为已验证知识图片允许规范 base64 PNG 分块，单图最多 8 MiB、1400×1400，总正文 16 MiB，非图片正文仍最多 128 KiB；买家 imageInputs 和公开图片 URL 继续仅 HTTPS。managed-session.cjs 仅提高 chat 正文上限，其他团队/计费请求边界不变。来源和原始哈希保留在 source-files.json，并记录本地实际哈希；完整上游 232 测试已通过。Windows OCR 及学习策略均在自有 TypeScript 中实现。
 
+## 2026-11-18：上下文准备失败也保留有界调试 trace
+
+AiClient.reply 在图片地址/权限、知识及压缩准备前创建调用方 trace；准备完成时用同一 ID 更新脱敏后的正式 messages、线程与知识关联，模型提交仍由原 complete 边界发出 submitted。任何提交前异常记录安全错误码与耗时，并保持未提交状态；短期图片 URL 只进入真正的模型输入，不能进入 trace、知识、压缩或 reviewContext。空回复的上游异常对象及托管 backend 错误分类保持原样；调试 trace 仅用安全的 `ai_empty_reply` 代码，避免托管 backend 把生成失败错误地归为 request_failed。ai-client.js 与 tests/multimodal.test.mjs 更新本地补丁说明及实际 sha256，保留上游哈希；多模态公网 HTTPS、每轮最多四图、确认门和有界内存保留规则不变。
+
+## 2026-11-17：保留闲鱼图片地址供本轮视觉输入
+
+desk-v1/src/main/reply-engine.js 将图片类买家诊断正文固定为 `[图片]`，且 buyerTexts 对复核/错误上下文剥离临时地址，避免签名 URL 进入托管失败记录；正常线程仍交给模型客户端。desk-v1/src/main/ai-client.js 的 `imageInputs` 继续为模型正式 messages 生成真实图片输入，但 request trace 仅保留 `[图片地址已隐藏]`，并从 trace thread / trace buyers 移除短期 `imageUrl` 字段。shared/multimodal.cjs 从买家图片的 `imageUrl` 优先取图，缺失时兼容原 `content`，仍调用既有 `publicImageUrl` 做 HTTPS/公网地址校验和每轮四图限制。闲鱼 adapter 的非枚举临时字段只用于模型线程，不随事件/归档序列化；本机归档合并在发起本轮模型调用时恢复当前行图片字段。source-files.json 保留 upstreamGitBlob / upstreamSha256，仅更新上述三个文件的实际 sha256 与补丁说明；测试覆盖真请求、trace 脱敏、历史图片边界和 HTTPS 拒绝。
+
 ## 2026-11-16：会话定位最小兼容修订（hook v9）
 
 真实拼多多页面复现 focusConversation 返回 ok 但当前买家未变：列表选择处理绑定在 mousedown，原实现只发 click。仅该定位方法补充 mousedown/up，沿用原 click，不修改全局发送点击工具；按 data-random 的完整买家 ID 匹配，DOM/旧 mutation 分支均核对实际 activeUid 后才报告成功。修复复用既有平台 hook，不引入新依赖。保留 upstreamGitBlob/upstreamSha256，更新本文件实际摘要与 localPatch。
@@ -113,3 +133,19 @@ backend.cjs 的既有 save-config 仅新增 MANUAL_REPLY_KEYWORDS 分支：按 k
 ## 2026-11-17：同一买家随机回复节奏
 
 reply-engine 与 backend.cjs 新增可选 resolveUidIntervalMs：ReplyEngine 保存并转发给每个 StoreWorker，Worker 把 storeId、uid、lastSentAt 与自身随机源交给该函数。抽样、缓存、随保存失效和范围校验全部在本工程 TypeScript，vendor 不保存节奏业务规则；未注入时每次动态读取上游 perUidMinIntervalMs（旧 save-config 改值立即生效）。注入时不再叠加旧 0.5~2s 发送抖动，只保留所选的一套间隔；解析异常时退到 1 秒下限，不回退旧 60 秒。决策文案显示本次实际间隔，pacingIntervalMs(uid) 供本工程消息诊断读取同一值。发送审批、取消、发送前复核、重试与单店分钟上限均未改动；REPLY_PACING 旧保存分支保留但桌面端不再使用。随机模式、范围校验与旧值迁移在 electron/reply-pacing.ts（reply-pacing.json），config.json 的旧固定值原样保留用于审计/回退。source-files.json 保留 upstreamGitBlob/upstreamSha256，仅更新这两个文件的实际 sha256 与 localPatch。
+
+## 2026-11-24：托管商品回复工具传输
+
+`electron/managed-session.cjs` 增加固定的认证 POST `/api/client/chat/product-replies`，只有服务端账号投影了 `product_tools_v1` 时才能调用；`product_stock_v1` 只从服务端能力白名单映射到主进程 `productStock`。该适配不接受客户端 URL、模型或供应商密钥，并复用现有设备令牌刷新、取消信号、epoch 和错误处理。`source-files.json` 仅更新该文件的实际 SHA-256 与本地补丁说明；上游提交与原始哈希保持不变。
+
+## 2026-11-25：训练场粘贴截图（有界 PNG 数据 URL）
+
+用户要求训练场像对话一样直接粘贴图片，而不是填写图片地址。渲染层把粘贴/选择/拖入的图片缩放到 ≤1400×1400 并统一重编码为规范 PNG 数据 URL；`shared/multimodal.cjs` 的 `imageInputs` 新增可选 `training` 参数，仅在 `reviewContext.purpose==='training'` 时走既有的 `modelImageInput` 有界 PNG 校验（单图 ≤8 MiB、≤1400×1400，最多 4 张），其余买家接待线程继续只接受公网 HTTPS 图片地址，未放宽。`electron/backend.cjs` 的 `start-training` 放宽单条图片字符串长度上限以容纳 base64，并在构造线程前限制合计不超过 15 MiB 字符；`desk-v1/src/main/ai-client.js` 只按训练用途选择该校验。正式模型请求仍带真实图片 part，调试 trace 继续显示 `[图片]` / `[图片地址已隐藏]`，不记录截图正文。托管模式沿用服务端既有 PNG/尺寸/数量校验与 16 MiB 正文上限，未改服务端。`source-files.json` 保留 upstreamGitBlob / upstreamSha256，只更新上述文件及回归测试的实际 SHA-256 与 localPatch 说明。
+
+## 2026-11-25：正式商品知识请求快照及安全完成元数据
+
+`backend.cjs` 仅转发可选的 `resolveProductContext`；`AiClient.reply` 在模型分支之前读取一次主进程请求快照，并将同一快照传给普通上下文及既有商品工具准备器。宿主可对不可用知识返回明确人工核实候选。商品身份、正式包渲染、店铺/SKU范围、预算与发送前租约校验均留在 `electron/` TypeScript；未注入时既有文本、多模态与托管行为保持。新能力当前只由本机Key拼多多装配启用，不改变托管请求协议。
+
+`complete` 保持字符串返回，新增可选、请求级 `onCompletionMetadata`，仅提供允许列表完成原因及非负整数用量，不输出供应商原文、头或密钥，不增加 wire 字段。旧托管服务会归一完成原因，其回调明确标记 unknown，不把服务端合成的 stop 当作图片理解完整性证据。两个文件保留原始来源哈希并更新实际哈希；隔离商品包首次真实回环HTTP、上下文保护、旧资料防绕过及既有多模态/托管回归验证本注入点。
+
+快照注入仅传递 `hasImages` 布尔能力信息，不包含图片地址。空静态包在本机已支持的文字工具通道仍允许同一模型核验独立价格/库存；实际图片请求及尚不支持工具的通道保持明确人工核实，不能把空包作为有效事实引用。
