@@ -427,10 +427,7 @@ describe('reviewed product reply tools', () => {
     const model = mode === 'managed' ? f.managed : f.local
     const reply = '您是想了解下单后多久发货，还是想查询已下单的发货进度？'
     if (mode === 'managed') model.mockResolvedValueOnce(answer(reply, [], 'clarify'))
-    else
-      model
-        .mockResolvedValueOnce(skuCall())
-        .mockResolvedValueOnce(answer(reply, [], 'clarify'))
+    else model.mockResolvedValueOnce(skuCall()).mockResolvedValueOnce(answer(reply, [], 'clarify'))
 
     expect(await f.run('什么时候发货', 'training')).toMatchObject({ reply, handoff: false })
     expect(model).toHaveBeenCalledTimes(mode === 'managed' ? 1 : 2)
@@ -769,7 +766,9 @@ describe('reviewed product reply tools', () => {
   it('clarifies duplicate codes and tracks an uncovered buyer question once across both rounds', async () => {
     const f = fixture()
     f.add('s', 'different', 'M8', 'BOLT-4')
-    f.local.mockResolvedValueOnce(skuCall()).mockResolvedValueOnce(answer('请提供具体型号', [], 'clarify'))
+    f.local
+      .mockResolvedValueOnce(skuCall())
+      .mockResolvedValueOnce(answer('请提供具体型号', [], 'clarify'))
     expect(await f.run('BOLT-4 规格是什么')).toMatchObject({
       reply: expect.stringContaining('具体商品'),
       handoff: false,

@@ -54,11 +54,15 @@ it('未保存的图片说明禁用开始训练入口，保存修改后恢复', a
     .findAll('button')
     .find((candidate) => candidate.text() === '保存')!
     .trigger('click')
-  expect(wrapper.get('[data-testid="image-editor-start-training"]').attributes('disabled')).toBeDefined()
+  expect(
+    wrapper.get('[data-testid="image-editor-start-training"]').attributes('disabled'),
+  ).toBeDefined()
   expect(wrapper.text()).toContain('有未保存的图片说明，请先保存修改')
   await button(wrapper, '保存修改').trigger('click')
   await flushPromises()
-  expect(wrapper.get('[data-testid="image-editor-start-training"]').attributes('disabled')).toBeUndefined()
+  expect(
+    wrapper.get('[data-testid="image-editor-start-training"]').attributes('disabled'),
+  ).toBeUndefined()
   expect(saveDescriptions).toHaveBeenCalled()
   expect(trainImage).not.toHaveBeenCalled()
   wrapper.unmount()

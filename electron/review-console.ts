@@ -390,17 +390,18 @@ export class ReviewConsole {
           rounds.push({
             round: event.round,
             wire: json(event.wire),
-            ...(storeId === row.storeId && materials.success && {
-              // 保留模型请求原样，额外展示的采集文字同样遵守日志脱敏和长度上限。
-              productMaterials: materials.data.map((item) => ({
-                ...item,
-                snapshot: item.snapshot && {
-                  ...item.snapshot,
-                  title: redact(item.snapshot.title).slice(0, 500),
-                  body: redact(item.snapshot.body).slice(0, PRODUCT_MATERIAL_TRACE_LIMIT),
-                },
-              })),
-            }),
+            ...(storeId === row.storeId &&
+              materials.success && {
+                // 保留模型请求原样，额外展示的采集文字同样遵守日志脱敏和长度上限。
+                productMaterials: materials.data.map((item) => ({
+                  ...item,
+                  snapshot: item.snapshot && {
+                    ...item.snapshot,
+                    title: redact(item.snapshot.title).slice(0, 500),
+                    body: redact(item.snapshot.body).slice(0, PRODUCT_MATERIAL_TRACE_LIMIT),
+                  },
+                })),
+              }),
           })
         }
         if (event.status === 'failed' && round) round.error = text(event.error)

@@ -56,7 +56,13 @@ const skuToolCall = z.object({
   type: z.literal('function'),
   function: z.object({ name: z.literal('get_product_skus'), arguments: z.string().max(2048) }),
 })
-const toolCall = z.union([detailToolCall, stockToolCall, materialToolCall, queryToolCall, skuToolCall])
+const toolCall = z.union([
+  detailToolCall,
+  stockToolCall,
+  materialToolCall,
+  queryToolCall,
+  skuToolCall,
+])
 export type ProductToolCall = z.infer<typeof toolCall>
 
 /** 商品快照允许旧资料缺字段。null 表示未核对，审核结果由当前有效证据计算。 */
