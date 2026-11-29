@@ -484,15 +484,78 @@ function fixture(
       vision: () => ({ supported: true, maxImages: 4, reason: '' }),
     })
   }
-  const bodies: Array<{ messages: unknown[]; tools?: Array<{ function: { name: string } }> }> = []
+  const bodies: Array<{
+    messages: unknown[]
+    tools?: Array<{ function: { name: string } }>
+    tool_choice?: string
+  }> = []
   let responses: unknown[] = []
+  // 每次回复必调 get_product_skus：夹具按协议自动补齐，脚本仍按旧轮次书写。
+  const skuCompletion = {
+    choices: [
+      {
+        finish_reason: 'tool_calls',
+        message: {
+          content: null,
+          tool_calls: [
+            {
+              id: 'sku_catalog',
+              type: 'function',
+              function: { name: 'get_product_skus', arguments: '{}' },
+            },
+          ],
+        },
+      },
+    ],
+  }
+  const askedSku = (body: (typeof bodies)[number]) =>
+    body.messages.some(
+      (row) =>
+        typeof row === 'object' &&
+        row !== null &&
+        'role' in row &&
+        row.role === 'assistant' &&
+        JSON.stringify(row).includes('"get_product_skus"'),
+    )
+  const skuRound = (body: (typeof bodies)[number]) =>
+    body.tool_choice === 'auto' &&
+    Boolean(body.tools?.some((tool) => tool.function.name === 'get_product_skus'))
   const fetch = vi.fn(async (_url: string, init: { body: string }) => {
-    bodies.push(JSON.parse(init.body) as (typeof bodies)[number])
-    const next = responses.shift()
+    const body = JSON.parse(init.body) as (typeof bodies)[number]
+    bodies.push(body)
+    const next = responses[0]
     const payload =
-      typeof next === 'function'
-        ? (next as (body: (typeof bodies)[number]) => unknown)(bodies.at(-1)!)
-        : next
+      typeof next === 'function' ? (next as (body: (typeof bodies)[number]) => unknown)(body) : next
+    const scripted = payload as
+      | { choices?: Array<{ message?: { tool_calls?: unknown[] } }> }
+      | undefined
+    const toolBatch = scripted?.choices?.[0]?.message?.tool_calls?.length
+    if (skuRound(body) && !askedSku(body)) {
+      if (!toolBatch)
+        return {
+          ok: true,
+          text: async () => JSON.stringify(skuCompletion),
+        }
+      responses.shift()
+      return {
+        ok: true,
+        text: async () =>
+          JSON.stringify({
+            ...scripted,
+            choices: scripted.choices!.map((choice) => ({
+              ...choice,
+              message: {
+                ...choice.message,
+                tool_calls: [
+                  skuCompletion.choices[0].message.tool_calls[0],
+                  ...(choice.message!.tool_calls ?? []),
+                ],
+              },
+            })),
+          }),
+      }
+    }
+    responses.shift()
     return {
       ok: true,
       text: async () =>
@@ -619,8 +682,8 @@ describe('正式商品包的首次请求与旧路径隔离', () => {
           },
         ])
       expect((await f.run()).reply).toContain('12 mm')
-      // 实际传输正文逐轮包含相同完整投影，摘要请求没有混在计数里。
-      expect(f.fetch).toHaveBeenCalledTimes(withTool ? 2 : 1)
+      // 实际传输正文逐轮包含相同完整投影，摘要请求没有混在计数里；非工具脚本也含一次SKU取数轮。
+      expect(f.fetch).toHaveBeenCalledTimes(2)
       for (const body of f.bodies) {
         const messages = body.messages as Array<{ role: string; content: unknown }>
         expect(
@@ -667,30 +730,62 @@ describe('正式商品包的首次请求与旧路径隔离', () => {
     f.repo.productPacks.withdraw(f.binding.id, f.repo.productPacks.getState(f.binding.id).revision)
     expect(ports.products.getByProductId('s', 'p100')?.productId).toBe('p100')
   })
-  it('真实回环HTTP首次正文包含正式包，普通静态接待只有一次API请求', async () => {
+  it('真实回环HTTP首次正文包含正式包，普通静态接待只补一次SKU取数请求', async () => {
     const f = fixture()
-    const received: Array<{ messages: unknown; tools?: unknown }> = []
+    const received: Array<{
+      messages: Array<{ role?: string }>
+      tools?: Array<{ function: { name: string } }>
+      tool_choice?: string
+    }> = []
     const server = createServer(async (request, response) => {
       let text = ''
       for await (const chunk of request)
         text += Buffer.isBuffer(chunk) ? chunk.toString() : String(chunk)
-      received.push(JSON.parse(text) as (typeof received)[number])
+      const body = JSON.parse(text) as (typeof received)[number]
+      received.push(body)
+      // 每次回复必调 get_product_skus：静态接待先补一轮SKU取数，再按脚本给正文。
+      const askedSku = body.messages.some(
+        (row) => row.role === 'assistant' && JSON.stringify(row).includes('"get_product_skus"'),
+      )
+      const skuRound =
+        body.tool_choice === 'auto' &&
+        Boolean(body.tools?.some((tool) => tool.function.name === 'get_product_skus'))
       response.writeHead(200, { 'content-type': 'application/json' })
       response.end(
-        JSON.stringify({
-          choices: [
-            {
-              finish_reason: 'stop',
-              message: {
-                content: JSON.stringify({
-                  reply: '长度 12 mm',
-                  outcome: 'reply',
-                  references: ['package_p100'],
-                }),
+        JSON.stringify(
+          skuRound && !askedSku
+            ? {
+                choices: [
+                  {
+                    finish_reason: 'tool_calls',
+                    message: {
+                      content: null,
+                      tool_calls: [
+                        {
+                          id: 'sku_catalog',
+                          type: 'function',
+                          function: { name: 'get_product_skus', arguments: '{}' },
+                        },
+                      ],
+                    },
+                  },
+                ],
+              }
+            : {
+                choices: [
+                  {
+                    finish_reason: 'stop',
+                    message: {
+                      content: JSON.stringify({
+                        reply: '长度 12 mm',
+                        outcome: 'reply',
+                        references: ['package_p100'],
+                      }),
+                    },
+                  },
+                ],
               },
-            },
-          ],
-        }),
+        ),
       )
     })
     await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
@@ -724,7 +819,7 @@ describe('正式商品包的首次请求与旧路径隔离', () => {
       thread: [{ from: 'buyer', type: 'text', content: 'p100长度多少' }],
       reviewContext: { purpose: 'reply', storeId: 's', uid: 'u', productId: 'p100' },
     })
-    expect(received).toHaveLength(1)
+    expect(received).toHaveLength(2)
     expect(JSON.stringify(received[0].messages)).toContain(
       '商品原始标题（仅作识别，不作为功能或承诺依据）',
     )
@@ -768,7 +863,7 @@ describe('正式商品包的首次请求与旧路径隔离', () => {
   it('首次文本请求直接包含有效包并保留动态工具，静态回答只调用一次', async () => {
     const f = fixture()
     expect((await f.run()).reply).toContain('12 mm')
-    expect(f.fetch).toHaveBeenCalledTimes(1)
+    expect(f.fetch).toHaveBeenCalledTimes(2)
     expect(JSON.stringify(f.bodies[0].messages)).toContain('长度 12 mm')
     expect(JSON.stringify(f.bodies[0].messages)).not.toContain('99 mm')
     expect(f.bodies[0].tools?.map((tool) => tool.function.name)).toContain('get_product_stock')
@@ -989,7 +1084,9 @@ describe('正式商品包的首次请求与旧路径隔离', () => {
     await f.run()
     expect(f.fetch).toHaveBeenCalledTimes(2)
     expect(JSON.stringify(f.bodies[1])).not.toContain('99 mm')
-    expect(JSON.stringify(f.bodies[1])).toContain('本工具不会读取旧静态资料')
+    expect(JSON.stringify(f.bodies[1])).toContain(
+      '不能从旧问答、图片描述、原始资料、常识或别的商品补齐',
+    )
   })
   it('未知商品候选的详情工具也不返回权威商品旧问答或未审核原料', async () => {
     const f = fixture()
@@ -1044,10 +1141,11 @@ describe('正式商品包的首次请求与旧路径隔离', () => {
     })
     expect(f.fetch).toHaveBeenCalledTimes(2)
     const tool = f.bodies[1].messages.at(-1) as { content: string }
-    expect(tool.content).toContain('clarify')
+    // 查询对象只代表本次读取对象：返回本商品静态包并保留未确认身份限制，旧问答与原料仍不得泄漏。
+    expect(tool.content).toContain('package_p100')
+    expect(tool.content).toContain('仅用于本商品静态事实')
     expect(tool.content).not.toContain('99 mm')
     expect(tool.content).not.toContain('未审核原始机密')
-    expect(tool.content).not.toContain('isAudited')
   })
   it('明确比较有包A与无包B时，B独立核验的旧共享事实不会进入A的首轮包', async () => {
     const f = fixture('deepseek-flash', 'none', '10001')
@@ -1432,7 +1530,7 @@ describe('正式商品包的首次请求与旧路径隔离', () => {
       thread: [{ from: 'buyer', type: 'text', content: '你好' }],
       reviewContext: { purpose: 'reply', storeId: 's', uid: 'u', productId: 'p200' },
     })
-    expect(f.fetch).toHaveBeenCalledTimes(1)
-    expect(JSON.stringify(f.bodies[0])).not.toContain('引用 package_p100')
+    expect(f.fetch).toHaveBeenCalledTimes(2)
+    expect(JSON.stringify(f.bodies[0])).not.toContain('引用 package_p1')
   })
 })

@@ -14,7 +14,6 @@ import type {
 import KnowledgeCatalogDialog from '../src/modules/knowledge/components/KnowledgeCatalogDialog.vue'
 import KnowledgeProductCards from '../src/modules/knowledge/components/KnowledgeProductCards.vue'
 import KnowledgeProductPackage from '../src/modules/knowledge/components/KnowledgeProductPackage.vue'
-import KnowledgeImageEditorDialog from '../src/modules/knowledge/components/KnowledgeImageEditorDialog.vue'
 import KnowledgeToolbar from '../src/modules/knowledge/components/KnowledgeToolbar.vue'
 import KnowledgeManagerView from '../src/modules/knowledge/components/KnowledgeManagerView.vue'
 import KnowledgeStoreSelect from '../src/modules/knowledge/components/KnowledgeStoreSelect.vue'
