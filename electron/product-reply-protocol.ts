@@ -29,6 +29,8 @@ export const productQueryArguments = z
     page: z.number().int().min(1).max(10000).optional(),
   })
   .strict()
+/** 无参数：每次回复必调一次，取本店商品与SKU规格对照。 */
+export const productSkuArguments = z.object({}).strict()
 const detailToolCall = z.object({
   id: callId,
   type: z.literal('function'),
@@ -49,7 +51,12 @@ const queryToolCall = z.object({
   type: z.literal('function'),
   function: z.object({ name: z.literal('query_products'), arguments: z.string().max(2048) }),
 })
-const toolCall = z.union([detailToolCall, stockToolCall, materialToolCall, queryToolCall])
+const skuToolCall = z.object({
+  id: callId,
+  type: z.literal('function'),
+  function: z.object({ name: z.literal('get_product_skus'), arguments: z.string().max(2048) }),
+})
+const toolCall = z.union([detailToolCall, stockToolCall, materialToolCall, queryToolCall, skuToolCall])
 export type ProductToolCall = z.infer<typeof toolCall>
 
 /** 商品快照允许旧资料缺字段。null 表示未核对，审核结果由当前有效证据计算。 */
@@ -213,6 +220,20 @@ export const productQueryTool = {
         },
         page: { type: 'integer', minimum: 1, default: 1, description: '页码，从1开始。' },
       },
+      required: [],
+      additionalProperties: false,
+    },
+  },
+}
+export const productSkuTool = {
+  type: 'function',
+  function: {
+    name: 'get_product_skus',
+    description:
+      '返回本店全部商品及各自SKU规格对照：[{title, sku:[{skuId, spec}]}]。每次回复必须先调用本工具获取SKU规格信息；只含标题与规格，不含价格、库存或审核事实。',
+    parameters: {
+      type: 'object',
+      properties: {},
       required: [],
       additionalProperties: false,
     },

@@ -18,6 +18,12 @@ const tool = {
     arguments: JSON.stringify({ product_code: product, fields: ['fact', 'price', 'stock'] }),
   },
 }
+// 每次回复必调的SKU规格对照工具；与详情同批返回，验收仍保持 auto → none 两轮。
+const skuTool = {
+  id: 'fixture_skus',
+  type: 'function',
+  function: { name: 'get_product_skus', arguments: '{}' },
+}
 
 /** Real preload, current runtime, loopback model and the simulator all share this test conversation. */
 export async function productReplyCheck(options: {
@@ -85,7 +91,7 @@ export async function productReplyCheck(options: {
       }
       const message =
         wire.tool_choice === 'auto'
-          ? { content: null, tool_calls: [tool] }
+          ? { content: null, tool_calls: [skuTool, tool] }
           : wire.tool_choice === 'none' &&
               result?.role === 'tool' &&
               result.tool_call_id === tool.id &&

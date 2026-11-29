@@ -41,7 +41,6 @@ const emit = defineEmits<{
   select: [id: string, checked: boolean]
   edit: [row: KnowledgeProductCard]
   sources: [row: KnowledgeProductCard]
-  train: [row: KnowledgeProductCard]
   images: [row: KnowledgeProductCard]
   backup: [canonicalId: string]
   approve: [row: KnowledgeProductCard]
@@ -138,16 +137,6 @@ function toggleDescription(sourceId: string) {
     </div>
     <div class="knowledge-card-actions">
       <button
-        type="button"
-        class="primary"
-        data-testid="knowledge-card-training"
-        :disabled="pending"
-        title="打开商品综合学习；先估算并确认预算，再调用模型，结果需人工审核"
-        @click="emit('train', row)"
-      >
-        商品训练
-      </button>
-      <button
         v-if="row.drafts > 0"
         type="button"
         class="primary knowledge-card-approve"
@@ -169,13 +158,13 @@ function toggleDescription(sourceId: string) {
         {{ row.approved ? '已审核' : '无草稿' }}</button
       ><button @click="emit('backup', row.canonical.id)">同款备份</button
       ><button @click="emit('sources', row)">原始资料</button
-      ><button @click="emit('images', row)">编辑</button>
+      ><button type="button" class="primary" @click="emit('images', row)">整理知识库</button>
     </div>
   </article>
 </template>
 
 <style scoped>
-/* 训练入口保持可见；按钮组可整颗换行，避免新增入口后挤出窄屏卡片。 */
+/* 按钮组可整颗换行，避免入口挤出窄屏卡片。 */
 .knowledge-card-actions {
   flex-wrap: wrap;
   max-width: 420px;

@@ -43,15 +43,10 @@ function mountDialog(
 function button(wrapper: ReturnType<typeof mountDialog>, text: string) {
   return wrapper.findAll('button').find((candidate) => candidate.text() === text)!
 }
-it('opens product training only as navigation and keeps unsaved descriptions in the editor', async () => {
+it('未保存的图片说明禁用开始训练入口，保存修改后恢复', async () => {
   const saveDescriptions = vi.fn(async () => ({ saved: 1 }))
   const trainImage = vi.fn(async () => ({ description: '模型描述' }))
   const wrapper = mountDialog({ saveDescriptions, trainImage })
-  const training = () => wrapper.get('[data-testid="image-editor-product-training"]')
-  await training().trigger('click')
-  expect(wrapper.emitted('training')).toHaveLength(1)
-  expect(saveDescriptions).not.toHaveBeenCalled()
-  expect(trainImage).not.toHaveBeenCalled()
   await wrapper.findAll('.kie-card')[1]!.get('textarea').trigger('click')
   await wrapper.get('.kie-expand-text').setValue('尚未保存的说明')
   await wrapper
@@ -59,13 +54,12 @@ it('opens product training only as navigation and keeps unsaved descriptions in 
     .findAll('button')
     .find((candidate) => candidate.text() === '保存')!
     .trigger('click')
-  expect(training().attributes('disabled')).toBeDefined()
+  expect(wrapper.get('[data-testid="image-editor-start-training"]').attributes('disabled')).toBeDefined()
   expect(wrapper.text()).toContain('有未保存的图片说明，请先保存修改')
-  await training().trigger('click')
-  expect(wrapper.emitted('training')).toHaveLength(1)
   await button(wrapper, '保存修改').trigger('click')
   await flushPromises()
-  expect(training().attributes('disabled')).toBeUndefined()
+  expect(wrapper.get('[data-testid="image-editor-start-training"]').attributes('disabled')).toBeUndefined()
+  expect(saveDescriptions).toHaveBeenCalled()
   expect(trainImage).not.toHaveBeenCalled()
   wrapper.unmount()
 })
@@ -86,17 +80,8 @@ it('renders each image training row and writes entered descriptions to the knowl
   expect(wrapper.emitted('close')).toHaveLength(1)
   wrapper.unmount()
 })
-it('keeps batch text, quick status and ordering in the local draft only', async () => {
+it('keeps ordering and reset in the local draft only', async () => {
   const wrapper = mountDialog()
-  await wrapper.get('input.kie-batch').setValue('统一说明')
-  await button(wrapper, '批量应用').trigger('click')
-  expect(wrapper.text()).toContain('已编辑 2 / 2 张')
-  await wrapper
-    .findAll('.kie-card')[0]!
-    .findAll('button')
-    .find((candidate) => candidate.text() === '已人工标注')!
-    .trigger('click')
-  expect(wrapper.findAll('.kie-card')[0]!.get('.kie-tag.active').text()).toBe('已人工标注')
   await wrapper
     .findAll('.kie-card')[1]!
     .findAll('button')
@@ -115,6 +100,37 @@ it('keeps batch text, quick status and ordering in the local draft only', async 
   )
   await button(wrapper, '全部恢复暂未进行AI训练').trigger('click')
   expect(wrapper.text()).toContain('已编辑 0 / 2 张')
+  wrapper.unmount()
+})
+it('批量开始训练逐张训练全部图片并写入模型说明', async () => {
+  const trainImage = vi.fn(async (sourceId: string) => ({ description: `模型说明 ${sourceId}` }))
+  const wrapper = mountDialog({ trainImage })
+  await button(wrapper, '批量开始训练').trigger('click')
+  expect(wrapper.text()).toContain('将逐张调用模型 2 次')
+  await button(wrapper, '确认批量开始训练').trigger('click')
+  await flushPromises()
+  expect(trainImage.mock.calls.map(([sourceId]) => sourceId)).toEqual(['s1', 's2'])
+  const areas = wrapper.findAll('textarea.kie-textarea')
+  expect((areas[0]!.element as HTMLTextAreaElement).value).toBe('模型说明 s1')
+  expect((areas[1]!.element as HTMLTextAreaElement).value).toBe('模型说明 s2')
+  expect(wrapper.text()).toContain('批量训练完成 2 / 2 张')
+  wrapper.unmount()
+})
+it('批量训练单张失败不中断其余图片', async () => {
+  const trainImage = vi.fn(async (sourceId: string) => {
+    if (sourceId === 's1') throw Error('图片读取失败')
+    return { description: `模型说明 ${sourceId}` }
+  })
+  const wrapper = mountDialog({ trainImage })
+  await button(wrapper, '批量开始训练').trigger('click')
+  await button(wrapper, '确认批量开始训练').trigger('click')
+  await flushPromises()
+  expect(trainImage.mock.calls.map(([sourceId]) => sourceId)).toEqual(['s1', 's2'])
+  expect(wrapper.text()).toContain('图片读取失败')
+  expect((wrapper.findAll('textarea.kie-textarea')[1]!.element as HTMLTextAreaElement).value).toBe(
+    '模型说明 s2',
+  )
+  expect(wrapper.text()).toContain('批量训练完成 1 / 2 张')
   wrapper.unmount()
 })
 it('trains one image only after explicit confirmation and shows the model description', async () => {

@@ -21,12 +21,9 @@ interface DraftImage {
   assetId: string | null
   filename: string
   originalFilename: string
-  status: string
   description: string
   error: string
 }
-const DEFAULT_STATUS = '暂未进行AI训练'
-const QUICK_STATUSES = ['暂未进行AI训练', '已人工标注', '图片理解完成', '忽略不训练'] as const
 const props = defineProps<{
   title: string
   images: ImageTrainingRow[]
@@ -50,9 +47,9 @@ const props = defineProps<{
   }>
   trainingWithdraw?(): Promise<{ jobId: string; withdrawn: true }>
 }>()
-const emit = defineEmits<{ close: []; training: []; changed: [] }>()
+const emit = defineEmits<{ close: []; changed: [] }>()
 /**
- * 训练说明可以直接写入知识库；图片上传、文件名修改与状态标签仍是本地界面，
+ * 训练说明可以直接写入知识库；图片上传与文件名修改仍是本地界面，
  * 未接入的能力点击时明确提示，不伪造写入成功。
  */
 const draft = ref<DraftImage[]>(
@@ -62,8 +59,7 @@ const draft = ref<DraftImage[]>(
     assetId: image.assetId,
     filename: image.imagePath ?? '',
     originalFilename: image.imagePath ?? '',
-    status: image.status,
-    description: image.description === DEFAULT_STATUS ? '' : image.description,
+    description: image.description === '暂未进行AI训练' ? '' : image.description,
     error: '',
   })),
 )
@@ -76,7 +72,6 @@ const hasUnsavedDescriptions = computed(() =>
     (image) => image.description.trim() !== savedDescriptions.value.get(image.sourceId)?.trim(),
   ),
 )
-const batchText = ref('')
 const notice = ref('')
 const saving = ref(false)
 const trainingKey = ref('')
@@ -259,21 +254,44 @@ function notWired(action: string) {
 function pad(index: number) {
   return String(index + 1).padStart(2, '0')
 }
-function applyBatch() {
-  const text = batchText.value.trim()
-  if (!text) {
-    tell('请先输入要批量应用的说明文字。')
-    return
+/** 批量开始训练：逐张调用单图理解并写入草稿；单张失败只记在该行，不中断其余图片。 */
+const batchTraining = ref(false)
+const batchConfirm = ref(false)
+function requestBatchTrain() {
+  if (batchTraining.value || trainingKey.value || saving.value || !draft.value.length) return
+  batchConfirm.value = !batchConfirm.value
+}
+async function confirmBatchTrain() {
+  batchConfirm.value = false
+  if (batchTraining.value || trainingKey.value || saving.value) return
+  batchTraining.value = true
+  confirmKey.value = ''
+  const total = draft.value.length
+  let trained = 0
+  try {
+    for (const image of draft.value) {
+      trainingKey.value = image.key
+      image.error = ''
+      try {
+        const result = await props.trainImage(image.sourceId)
+        image.description = result.description
+        savedDescriptions.value.set(image.sourceId, result.description)
+        trained++
+      } catch (error) {
+        image.error = errorText(error) || '训练失败，请稍后重试'
+      } finally {
+        trainingKey.value = ''
+      }
+    }
+    tell(`批量训练完成 ${trained} / ${total} 张；请核对说明后保存修改。`)
+  } finally {
+    batchTraining.value = false
   }
-  draft.value.forEach((image) => (image.description = text))
-  tell(`已将 ${draft.value.length} 张图片说明批量设为「${text}」。`)
 }
 function resetAll() {
   draft.value.forEach((image) => {
-    image.status = DEFAULT_STATUS
     image.description = ''
   })
-  batchText.value = ''
   tell('已全部恢复为「暂未进行AI训练」。')
 }
 function move(index: number, delta: number) {
@@ -291,7 +309,7 @@ function close() {
   emit('close')
 }
 async function save() {
-  if (saving.value || trainingKey.value) return
+  if (saving.value || trainingKey.value || batchTraining.value) return
   const items = draft.value
     .filter((image) => image.description.trim())
     .map((image) => ({ sourceId: image.sourceId, description: image.description.trim() }))
@@ -316,7 +334,7 @@ async function save() {
   }
 }
 function requestTrain(image: DraftImage) {
-  if (trainingKey.value || saving.value) return
+  if (trainingKey.value || saving.value || batchTraining.value) return
   confirmKey.value = confirmKey.value === image.key ? '' : image.key
 }
 async function confirmTrain(image: DraftImage) {
@@ -385,18 +403,24 @@ onBeforeUnmount(() => {
           <button class="kie-primary" @click="notWired('添加图片')">+ 添加图片</button>
           <button @click="notWired('上传本地图片')">上传本地图片</button>
         </div>
-        <div class="kie-tool-group kie-tool-batch" aria-label="批量说明">
-          <input
-            v-model="batchText"
-            class="kie-batch"
-            type="text"
-            placeholder="批量设置所有图片说明文字..."
-            @keyup.enter="applyBatch"
-          />
-          <button class="kie-soft" @click="applyBatch">批量应用</button>
+        <div class="kie-tool-group kie-tool-batch" aria-label="批量训练">
+          <button
+            class="kie-primary"
+            data-testid="image-editor-batch-training"
+            :disabled="batchTraining || Boolean(trainingKey) || saving || !draft.length"
+            @click="requestBatchTrain"
+          >
+            {{ batchTraining ? '批量训练中…' : '批量开始训练' }}
+          </button>
           <button @click="resetAll">全部恢复暂未进行AI训练</button>
         </div>
         <span class="kie-stats">已编辑 {{ editedCount }} / {{ draft.length }} 张</span>
+      </div>
+
+      <div v-if="batchConfirm" class="kie-confirm" role="alert">
+        <span>将逐张调用模型 {{ draft.length }} 次训练全部图片说明，可能产生费用。</span>
+        <button class="kie-soft" @click="confirmBatchTrain">确认批量开始训练</button>
+        <button @click="batchConfirm = false">取消</button>
       </div>
 
       <div class="kie-training">
@@ -405,7 +429,7 @@ onBeforeUnmount(() => {
           <p>
             {{
               hasUnsavedDescriptions
-                ? '有未保存的图片说明，请先保存修改，再进入商品训练。'
+                ? '有未保存的图片说明，请先保存修改，再开始训练。'
                 : '融合图片与商品资料生成知识包；进入后先估算并确认预算。'
             }}
           </p>
@@ -418,14 +442,6 @@ onBeforeUnmount(() => {
             @click="openTrainingPreview"
           >
             开始训练
-          </button>
-          <button
-            class="kie-primary"
-            data-testid="image-editor-product-training"
-            :disabled="saving || Boolean(trainingKey) || hasUnsavedDescriptions"
-            @click="emit('training')"
-          >
-            商品训练
           </button>
         </div>
       </div>
@@ -505,24 +521,12 @@ onBeforeUnmount(() => {
                 <button class="kie-danger" @click="remove(index)">删除</button>
                 <button
                   class="kie-primary kie-train"
-                  :disabled="trainingKey === image.key || Boolean(confirmKey)"
+                  :disabled="batchTraining || trainingKey === image.key || Boolean(confirmKey)"
                   @click="requestTrain(image)"
                 >
                   {{ trainingKey === image.key ? '训练中…' : '开始训练' }}
                 </button>
               </div>
-            </div>
-
-            <div class="kie-tags" role="group" aria-label="AI训练状态">
-              <span class="kie-tags-label">AI训练状态</span>
-              <button
-                v-for="option in QUICK_STATUSES"
-                :key="option"
-                :class="['kie-tag', { active: image.status === option }]"
-                @click="image.status = option"
-              >
-                {{ option }}
-              </button>
             </div>
 
             <textarea
@@ -563,14 +567,14 @@ onBeforeUnmount(() => {
             <li>图片顺序即商品主图的展示顺序，可用「上移 / 下移」随时调整。</li>
             <li>批量说明与单张说明仅在当前弹窗内生效，点击「保存修改」后才会写入知识库。</li>
             <li>单张训练会调用模型 1 次并可能产生费用，请确认后再开始。</li>
-            <li>AI 训练状态标签与文件名修改当前仅作界面预览，保存后不写入知识库。</li>
+            <li>文件名修改当前仅作界面预览，保存后不写入知识库。</li>
           </ul>
         </aside>
       </div>
 
       <footer class="kie-foot">
         <span class="kie-foot-hint">{{
-          notice || '保存会把训练说明直接写入知识库；状态标签与文件名修改仍是界面预览。'
+          notice || '保存会把训练说明直接写入知识库；文件名修改仍是界面预览。'
         }}</span>
         <div class="kie-foot-actions">
           <button @click="close">取消</button>
@@ -874,19 +878,6 @@ onBeforeUnmount(() => {
   background: #fef2f2;
   border-color: #fecaca;
 }
-.knowledge-image-editor input.kie-batch {
-  width: auto;
-  min-width: 120px;
-  flex: 1 1 200px;
-  height: 32px;
-  padding: 0 10px;
-  font-size: 12.5px;
-  color: #1f2937;
-  background: #fff;
-  border: 1px solid #e5e7eb;
-  border-radius: 8px;
-}
-.knowledge-image-editor input.kie-batch::placeholder,
 .knowledge-image-editor input.kie-name::placeholder,
 .knowledge-image-editor textarea.kie-textarea::placeholder {
   color: #9ca3af;
@@ -1068,34 +1059,6 @@ onBeforeUnmount(() => {
 .knowledge-image-editor .kie-move button {
   padding: 0 10px;
 }
-.knowledge-image-editor .kie-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  align-items: center;
-  min-width: 0;
-}
-.knowledge-image-editor .kie-tags-label {
-  margin-right: 2px;
-  font-size: 12px;
-  color: #6b7280;
-}
-.knowledge-image-editor .kie-tags-label::after {
-  content: '：';
-}
-.knowledge-image-editor button.kie-tag {
-  min-height: 24px;
-  padding: 2px 8px;
-  font-size: 11.5px;
-  color: #6b7280;
-  border-radius: 6px;
-}
-.knowledge-image-editor button.kie-tag.active {
-  font-weight: 500;
-  color: #2563eb;
-  background: #eef4ff;
-  border-color: rgb(37 99 235 / 40%);
-}
 .knowledge-image-editor textarea.kie-textarea {
   display: block;
   width: 100%;
@@ -1111,7 +1074,6 @@ onBeforeUnmount(() => {
   border-radius: 8px;
   resize: vertical;
 }
-.knowledge-image-editor input.kie-batch:focus,
 .knowledge-image-editor input.kie-name:focus,
 .knowledge-image-editor textarea.kie-textarea:focus {
   outline: none;
@@ -1421,9 +1383,6 @@ onBeforeUnmount(() => {
   }
   .knowledge-image-editor .kie-tool-batch {
     flex-wrap: wrap;
-  }
-  .knowledge-image-editor input.kie-batch {
-    width: 100%;
   }
 }
 </style>

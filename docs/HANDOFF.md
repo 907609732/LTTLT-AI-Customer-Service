@@ -1,3 +1,11 @@
+## 2026-11-29 每次回复必调 get_product_skus（SKU规格对照）
+
+- 实际完成范围：本机商品工具协议新增无参固定工具 `get_product_skus`，返回本店有效根商品 `[{title, sku:[{skuId, spec}]}]`（SKU规格投影，不含价格/库存/审核事实）；默认协议与商品包两个系统提示分支均写入“每次回复必须先调用”要求。代码强制：首个不含该工具的批次不执行其调用并回推一次提示，仍缺失按 `ai_product_invalid_answer（sku_tool_missing）` 拒绝正文、买家得到人工核实；仅取SKU的批次自动续一轮；库存/详情/资料/列表允许SKU同批（每批≤2调用），SKU对照整份参与续轮预算，超限停止不裁剪。`productRounds` 上限放宽至 8 轮；验收桩模型改为 [sku, detail] 同批，保持 auto → none 两轮与原断言。托管通道工具集未含该工具，保持原协议不下发不强制。
+- 验证结果：`npx vitest run tests/product-reply.test.ts tests/review-console.test.ts tests/runtime-logs-ui.test.ts` 61/61 通过（含新增“回推提示后仍不调用即转人工”回归用例）；`npm run typecheck` 仅剩既有无关错误 tests/product-learning.test.ts:2886（该文件与 product-learning 源码均未改动，与本次修改无类型关联）。未跑全量 check、未构建安装包、未做实店验收；按规则未重启应用。
+- 未解决问题：AOCI 认知维护被上一会话遗留的未完成事务收据 `entries-97c235f3…` 阻断（recovery_pending）。收据后像已落在盘上（`aoci.code.txt` 哈希=收据 post_sha256，前像亦可证），但 `code:docs/CONSTRAINTS.md` 的证据绑定在批次签发后变化，`aoci_update_entry` 重提同一完整批次（原样、显式重绑、整条重创作三种）均返回 `write_conflict` 且零写入（formal_writes_started=false），现场未动。按工具 Guide 只能“后像续做或精确前像回滚”：续做被绑定冲突封死；回滚会回退该批 13 条条目（内容已可从收据前后像逐字节重建）并需随后重新 Plan 创作。此项待用户裁决，本轮不擅自回滚他人批次。
+- 下一项任务：裁决并闭合 AOCI 收据后执行 `aoci_maintain` 归位本轮改动与既有多文件漂移（当前约50个目标、含 .tmp-rt/ 与 enum_windows.ps1 等未跟踪文件的归属）；托管服务端如需该工具另行修改部署。
+- 验收条件：训练/测试会话发一条商品选型消息（如“E10/E20/E30/1S和人脸识别/人脸识别X分别拍哪个？”），轮次日志须出现 `get_product_skus` 调用且SKU规格进入上下文；模拟不调用工具的模型时须先出现回推提示轮，最终 `sku_tool_missing` 转人工核实。
+
 ## 2026-11-29 商品工具按需返回已审核知识库（不跑测试）
 
 用户日志中 `get_product_detail(827465172495, [fact,price])` 已真实被调用，但程序在首轮未注入正式包时直接返回 clarify/“尚未确认当前商品”，未读取截图中的已审核整理稿。本轮保留首轮不能凭搜索排名确认身份的规则，在本店候选参数校验之后按需读取正式投影；`get_product_detail` 与 `get_product_material` 共用正式包分支，返回完整 knowledge、审核状态、商品编号及 package_ 引用。撤回/失效/未审核稿均不回退旧静态资料；买家未询价时不因模型多填price索要SKU，实际价格/库存校验保持。

@@ -1,5 +1,9 @@
 # knowledge 模块
 
+2026-11-29 图片弹窗工具栏「批量应用」改为「批量开始训练」（用户指定）：批量填说明输入框与 `applyBatch` 一并移除；新按钮一次确认后逐张调用单图理解并写入草稿，单张失败只记在该行并继续其余图片，结束提示“批量训练完成 X / N 张”。训练期间互止单图训练与保存修改；单图确认式训练与整件训练入口不变。
+
+2026-11-29 界面入口精简（用户指定）：删除商品卡与「编辑图片与AI训练内容」弹窗里的「商品训练」按钮（弹窗内保留「开始训练→训练资料预览→继续商品训练」路径，商品训练面板仍可从商品编辑区「商品训练 / 综合知识包」页签进入）；商品卡「编辑」按钮改为主色蓝色填充并更名「整理知识库」，行为不变（打开图片与AI训练说明弹层）。图片卡片的「AI训练状态」快捷标签行（暂未进行AI训练/已人工标注/图片理解完成/忽略不训练）整行删除：该状态仅是弹窗内界面预览、从不写库，卡片缩略图下的真实状态标签继续来自 `sourceSummary.imageTraining` 投影，不受影响。随删清理 `QUICK_STATUSES`、状态写入与 `.kie-tag` 样式，弹窗内 `DraftImage` 不再含 status；文案同步去掉“状态标签”表述。
+
 2026-11-29 “训练完成的 AI 知识库”显示 `ai_empty_content`：整件训练入口此前漏传 learning 用途，且4096输出额度可能被模型默认思考消耗。用户追加要求后改为 `purpose=learning`、`localLearningThinking=provider-default` 与32768总输出 token（思考＋正文），保留服务商默认思考。`source-pipeline` 读取安全完成元数据，对空正文、输出截断和过滤返回中文错误，不保存不完整训练稿、不把推理当知识或自动重试。输入仍完整发送、等待完整响应，成功只保存待审核稿。本次用户要求不跑测试，仅编译与重启核对。
 
 2026-11-29 整件商品训练 JSON 的图片 `text` 之前始终为空：图片说明以知识条目保存在 `entries`（已审核），不写回原始图片来源，而 `buildProductTrainingInput` 只读来源自带的 `image.description`。现在 `buildProductTrainingInput(sources, descriptions)` 支持按 `imagePath` 合并已审核说明，优先用数据库说明补 `carousel/detail/sku` 的 `text`，来源自带描述仅作兜底；主进程 `train-product-knowledge` 用 `listImageTrainingDescriptions` 汇总传入，界面预览用最新商品卡 `sourceSummary.imageTraining`（保存说明后 `refresh` 会更新 `products`）传入，保证预览与实际发给模型的文本一致。未审核的模型草稿不进入训练输入。

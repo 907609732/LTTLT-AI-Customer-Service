@@ -377,7 +377,12 @@ export class ReviewConsole {
     }
     const row = this.traces.find((t) => t.id === event.traceId)
     if (row) {
-      if (event.type === 'product-round' && (event.round === 1 || event.round === 2)) {
+      if (
+        event.type === 'product-round' &&
+        typeof event.round === 'number' &&
+        event.round >= 1 &&
+        event.round <= 8
+      ) {
         const rounds = (row.productRounds ??= [])
         const round = rounds.find((item) => item.round === event.round)
         if (event.status === 'prepared' && !round) {

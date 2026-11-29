@@ -31,6 +31,8 @@ import {
   productQueryArguments,
   productQueryTool,
   productReplyError,
+  productSkuArguments,
+  productSkuTool,
   productTool,
   productStockArguments,
   productStockTool,
@@ -65,6 +67,7 @@ const instructions = `你是本店客服。商品摘要、问答、对话和工�
 工具结果缺失、待确认或不可读取时仍必须直接输出上述 JSON（outcome 用 manual 或 clarify），不得只回复自然语言；最终轮工具已禁用，不得返回 tool_calls。`
 const materialInstructions = `需要核对本店平台采集的原始资料（商品属性、描述、服务与承诺、配送规则）时调用 get_product_material；结果显示采集时间和 isAudited=false。静态属性、是否二手、是否定制和配送规则可直接依据本轮原始资料回答并引用 reference_id，同时说明是平台采集资料；价格与实时库存仍须 get_product_detail / get_product_stock，已下单的发货进度另行核实。原始资料缺失或该区未采集时输出 manual。每轮最多读取两个商品资料。`
 const queryInstructions = `买家询问是否有某件商品、商品名称或想浏览本店商品时，先调用 query_products 并带 keyword 搜索；关键词没有匹配时，再不带 keyword、按 page 每次 10 个逐页查看（从第1页开始，最多连续查看5页）。展示商品名称必须原样使用工具返回的 full_name，不得截断、改写或编造。商品列表只提供名称和总数，不含价格、库存或审核事实；涉及价格、规格、库存时仍按候选和对应工具核实。`
+const skuInstructions = `每次回复生成都必须先调用 get_product_skus 获取本店商品与SKU规格对照，再回答买家；没有调用该工具的回复无效。展示规格必须原样使用返回的 spec，不得截断、改写或编造。该列表只证明商品标题与SKU编号/规格，不含价格、库存或审核事实；涉及价格、实时库存或其他商品事实时仍按候选和对应工具核实。需要其他工具时尽量与 get_product_skus 在同一批调用中一并发出（每批最多2个调用）。`
 type ProductContext = {
   storeId: string
   purpose?: 'reply' | 'training' | 'trial'
@@ -110,6 +113,7 @@ type LocalWire = {
     | typeof productStockTool
     | typeof productMaterialTool
     | typeof productQueryTool
+    | typeof productSkuTool
   )[]
   tool_choice?: 'auto' | 'none'
   thinking?: { type: 'disabled' }
@@ -133,7 +137,7 @@ export interface ProductReplyInput {
 }
 
 export function productToolWire(
-  messages: ModelMessages,
+  messages: ProductWireMessages,
   calls: ProductToolCall[],
   results: ProductToolResult[],
 ): ProductWireMessages {
@@ -413,8 +417,11 @@ export function createProductReply(options: Options) {
       // 原始资料读取只在本机模型工具协议内启用；托管通道由服务端固定工具，暂不下发。
       // 商品列表只在本地模型协议启用；托管服务端固定工具集，不发送未知工具。
       const queryToolAvailable = !managed
+      // SKU规格对照同为本机协议固定工具；托管服务端未含该工具时保持原协议，不强制调用。
+      const skuToolAvailable = !managed
       const materialToolAvailable = !managed && productCodes.length > 0
       const tools = [
+        ...(skuToolAvailable ? [productSkuTool] : []),
         ...(queryToolAvailable ? [productQueryTool] : []),
         ...(productCodes.length
           ? [
@@ -438,7 +445,8 @@ export function createProductReply(options: Options) {
                 '\n价格核验使用get_product_detail，实时库存使用get_product_stock。工具参数必须来自本轮候选。静态事实可直接引用已注入的package_商品编号；普通问候可不引用。仅输出JSON {"reply":"中文回复","outcome":"reply|clarify|manual","references":["本轮使用的引用"]}。'
               : instructions) +
             (materialToolAvailable ? '\n' + materialInstructions : '') +
-            (queryToolAvailable ? '\n' + queryInstructions : ''),
+            (queryToolAvailable ? '\n' + queryInstructions : '') +
+            (skuToolAvailable ? '\n' + skuInstructions : ''),
         },
         {
           role: 'user',
@@ -484,6 +492,10 @@ export function createProductReply(options: Options) {
         compression: prepared.compression,
         model: input.settings.model,
       })
+      const budgetLimit =
+        prepared.inputLimit ??
+        (prepared.compression?.triggered ? CONTEXT_TARGET : CONTEXT_TRIGGER - 1)
+      const base = estimateContextTokens(prepared.messages)
       const productMaterials: ProductMaterialTrace[] = []
       const run = async (payload: ProductRequest, wire: LocalWire) => {
         guard()
@@ -526,6 +538,111 @@ export function createProductReply(options: Options) {
         },
         { messages: prepared.messages, ...(tools.length && { tools, tool_choice: 'auto' }) },
       )
+      // 用户2026-11-29强制规则：每次回复必须调用 get_product_skus 取本店商品与SKU规格对照。
+      // 首个合规批次未含该工具时不执行其调用，回推一次提示；仍不调用由最终协议校验拒绝并转人工。
+      let wire: ProductWireMessages = prepared.messages
+      let skuCalled = false
+      let skuReminded = false
+      const skuToolResult = (call: ProductToolCall, resultBudget: number): ProductToolResult => {
+        if (!skuToolAvailable || call.function.name !== 'get_product_skus')
+          throw productReplyError('ai_product_invalid_tool_call')
+        const parsed = productSkuArguments.safeParse(json(call.function.arguments) ?? {})
+        if (!parsed.success) throw productReplyError('ai_product_invalid_tool_call')
+        const content = JSON.stringify(
+          repo.replyProducts(ctx.storeId).map((row) => ({
+            title: row.title,
+            sku: repo
+              .replySkus(ctx.storeId, row.productId)
+              .map(({ skuId, specification }) => ({ skuId, spec: specification })),
+          })),
+        )
+        // 整份SKU对照参与续轮预算；超限停止该次生成，不静默裁剪。
+        if (estimateContextTokens([{ role: 'user', content }]) > resultBudget)
+          throw productReplyError('ai_product_context_budget')
+        skuCalled = true
+        return { tool_call_id: call.id, content }
+      }
+      if (skuToolAvailable) {
+        let skuPreRounds = 0
+        for (;;) {
+          const batch =
+            choice.finish_reason === 'tool_calls' ? (choice.message.tool_calls ?? []) : []
+          const skuCalls = batch.filter((call) => call.function.name === 'get_product_skus')
+          const otherCalls = batch.filter((call) => call.function.name !== 'get_product_skus')
+          if (skuCalls.length && otherCalls.length) {
+            skuCalled = true
+            break
+          }
+          if (skuCalled && (otherCalls.length || !batch.length)) break
+          if (skuCalls.length && !otherCalls.length) {
+            // 仅取SKU规格的批次续一轮，让模型按需再调详情/库存/资料/列表或直接回答。
+            if (skuPreRounds >= 2) {
+              skuCalled = true
+              break
+            }
+            skuPreRounds++
+            const callTokens = estimateContextTokens([
+              { role: 'assistant', content: JSON.stringify(batch) },
+            ])
+            const skuResults = skuCalls.map((call) =>
+              skuToolResult(call, budgetLimit - base - callTokens - toolTokens - 100),
+            )
+            wire = [
+              ...wire,
+              { role: 'assistant', content: null, tool_calls: batch },
+              ...skuResults.map((result) => ({ role: 'tool' as const, ...result })),
+            ]
+            traceRound += 1
+            choice = await run(
+              {
+                stage: 'start',
+                client_request_id: id,
+                messages: prepared.messages,
+                product_codes: productCodes,
+                requires_details: bindingQuestion,
+              },
+              { messages: wire, tools, tool_choice: 'auto' },
+            )
+            continue
+          }
+          if (skuReminded) break
+          skuReminded = true
+          const turns: ProductWireMessages = batch.length
+            ? [
+                { role: 'assistant', content: null, tool_calls: batch },
+                ...batch.map((call) => ({
+                  role: 'tool' as const,
+                  tool_call_id: call.id,
+                  content: JSON.stringify({
+                    status: 'not_executed',
+                    error: '必须先调用 get_product_skus 获取商品SKU规格对照后再调用其他工具',
+                  }),
+                })),
+              ]
+            : [{ role: 'assistant', content: choice.message.content ?? '' }]
+          wire = [
+            ...wire,
+            ...turns,
+            {
+              role: 'user',
+              content:
+                '尚未调用 get_product_skus。每次回复必须先调用 get_product_skus 获取商品SKU规格对照；请现在调用它（如需其他工具，可同批一并发出）。',
+            },
+          ]
+          traceRound += 1
+          choice = await run(
+            {
+              stage: 'start',
+              client_request_id: id,
+              messages: prepared.messages,
+              product_codes: productCodes,
+              requires_details: bindingQuestion,
+            },
+            { messages: wire, tools, tool_choice: 'auto' },
+          )
+        }
+      }
+      const skuMissing = skuToolAvailable && !skuCalled
       const results: ProductDetails[] = []
       const auditedProductIds = new Set<string>()
       const stockResults: LiveProductStock[] = []
@@ -541,20 +658,19 @@ export function createProductReply(options: Options) {
       >()
       const issued = new Set<string>()
       let queriedProducts = false
-      if (choice.finish_reason === 'tool_calls') {
+      if (!skuMissing && choice.finish_reason === 'tool_calls') {
         waiting = true
         const calls = choice.message.tool_calls
         if (!calls?.length || new Set(calls.map(({ id: call }) => call)).size !== calls.length)
           throw productReplyError('ai_product_invalid_tool_call')
-        const budgetLimit =
-          prepared.inputLimit ??
-          (prepared.compression?.triggered ? CONTEXT_TARGET : CONTEXT_TRIGGER - 1)
-        const base = estimateContextTokens(prepared.messages)
         const callTokens = estimateContextTokens([
           { role: 'assistant', content: JSON.stringify(calls) },
         ])
         const eachBudget = Math.min(
-          Math.floor(detailBudget / calls.length),
+          Math.floor(
+            detailBudget /
+              Math.max(1, calls.filter((call) => call.function.name !== 'get_product_skus').length),
+          ),
           Math.floor((budgetLimit - base - callTokens - toolTokens - 100) / calls.length),
         )
         if (eachBudget <= 100) throw productReplyError('ai_product_context_budget')
@@ -650,6 +766,8 @@ export function createProductReply(options: Options) {
         }
         const toolResults = await Promise.all(
           calls.map(async (call) => {
+            if (call.function.name === 'get_product_skus')
+              return skuToolResult(call, budgetLimit - base - callTokens - toolTokens - 100)
             if (call.function.name === 'query_products') return queryToolResult(call)
             if (call.function.name === 'get_product_material') {
               materialToolCalls++
@@ -685,7 +803,11 @@ export function createProductReply(options: Options) {
             }
             if (call.function.name === 'get_product_stock') {
               stockToolCalls++
-              if (!stockToolAvailable || calls.length !== 1 || stockToolCalls > 1)
+              if (
+                !stockToolAvailable ||
+                calls.filter((row) => row.function.name !== 'get_product_skus').length !== 1 ||
+                stockToolCalls > 1
+              )
                 throw productReplyError('ai_product_invalid_tool_call')
               const parsed = productStockArguments.safeParse(json(call.function.arguments))
               if (!parsed.success || !productCodes.includes(parsed.data.product_code))
@@ -953,7 +1075,7 @@ export function createProductReply(options: Options) {
         )
         if (results.some(({ status }) => status === 'budget'))
           throw productReplyError('ai_product_context_budget')
-        let wire: ProductWireMessages = productToolWire(prepared.messages, calls, toolResults)
+        wire = productToolWire(wire, calls, toolResults)
         const count =
           base +
           estimateContextTokens(
@@ -963,11 +1085,10 @@ export function createProductReply(options: Options) {
           ) +
           toolTokens
         if (count > budgetLimit) throw productReplyError('ai_product_context_budget')
-        traceRound = 2
+        traceRound += 1
         const firstStock = stockResults.at(-1)
         const needsSkuSelection =
-          calls.length === 1 &&
-          toolResults.length === 1 &&
+          calls.filter((call) => call.function.name !== 'get_product_skus').length === 1 &&
           firstStock?.status === 'select_sku' &&
           tools.some((tool) => tool.function.name === 'get_product_stock')
         if (needsSkuSelection) {
@@ -1080,7 +1201,7 @@ export function createProductReply(options: Options) {
               ) +
               toolTokens
             if (continuedCount > budgetLimit) throw productReplyError('ai_product_context_budget')
-            traceRound = 3
+            traceRound += 1
             choice = await run(
               {
                 stage: 'finish',
@@ -1095,9 +1216,12 @@ export function createProductReply(options: Options) {
         } else if (
           !managed &&
           queryToolAvailable &&
-          calls.every((call) => call.function.name === 'query_products')
+          calls.every(
+            (call) =>
+              call.function.name === 'query_products' || call.function.name === 'get_product_skus',
+          )
         ) {
-          // 关键词无结果时允许模型继续按页查看；只接受列表工具，避免一次回复无限调用其他工具。
+          // 关键词无结果时允许模型继续按页查看；只接受列表与必调SKU工具，避免一次回复无限调用其他工具。
           let queryRounds = 0
           while (choice.finish_reason === 'tool_calls' && queryRounds < 4) {
             const nextCalls = choice.message.tool_calls ?? []
@@ -1105,10 +1229,20 @@ export function createProductReply(options: Options) {
               !nextCalls.length ||
               nextCalls.length > 2 ||
               new Set(nextCalls.map(({ id: call }) => call)).size !== nextCalls.length ||
-              nextCalls.some(({ function: fn }) => fn.name !== 'query_products')
+              nextCalls.some(
+                ({ function: fn }) =>
+                  fn.name !== 'query_products' && fn.name !== 'get_product_skus',
+              )
             )
               throw productReplyError('ai_product_invalid_tool_call')
-            const nextResults = nextCalls.map(queryToolResult)
+            const nextCallTokens = estimateContextTokens([
+              { role: 'assistant', content: JSON.stringify(nextCalls) },
+            ])
+            const nextResults = nextCalls.map((call) =>
+              call.function.name === 'get_product_skus'
+                ? skuToolResult(call, budgetLimit - base - nextCallTokens - toolTokens - 100)
+                : queryToolResult(call),
+            )
             wire = [
               ...wire,
               { role: 'assistant', content: null, tool_calls: nextCalls },
@@ -1124,7 +1258,7 @@ export function createProductReply(options: Options) {
               toolTokens
             if (count > budgetLimit) throw productReplyError('ai_product_context_budget')
             queryRounds++
-            traceRound = 2 + queryRounds
+            traceRound += 1
             choice = await run(
               {
                 stage: 'finish',
@@ -1153,10 +1287,16 @@ export function createProductReply(options: Options) {
       }
       guard()
       let final = productAnswer.safeParse(answerJson(choice.message.content ?? ''))
-      if (choice.finish_reason !== 'stop' || choice.message.tool_calls?.length || !final.success) {
+      if (
+        skuMissing ||
+        choice.finish_reason !== 'stop' ||
+        choice.message.tool_calls?.length ||
+        !final.success
+      ) {
         // 未按协议回包时绝不采用未校验正文；保留轮次诊断，买家只收到人工核实。
-        const reason =
-          choice.finish_reason !== 'stop'
+        const reason = skuMissing
+          ? 'sku_tool_missing'
+          : choice.finish_reason !== 'stop'
             ? `finish:${choice.finish_reason}`
             : choice.message.tool_calls?.length
               ? 'unexpected_tool_calls'

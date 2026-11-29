@@ -200,11 +200,6 @@ async function learnDetailProduct() {
   if (supportsProductPackages.value) await switchDetailTab('package')
   else await learnProduct(detailBinding.value)
 }
-/** 这里只导航到预算与审核面板，打开入口不能隐式提交模型请求。 */
-async function openProductTraining(row: KnowledgeProductCard) {
-  await openProduct(row, 'package')
-  if (imageEditor.value?.binding.id === row.binding.id) imageEditor.value = undefined
-}
 const modelWindow = ref<number | undefined>()
 const currentModelIdentity = computed(() =>
   JSON.stringify(['local', runtime.snapshot.config.ai.baseUrl, runtime.snapshot.config.ai.model]),
@@ -270,13 +265,9 @@ const canUnlinkSelection = computed(
   () => view.value === 'library' && tab.value === 'products' && selection.value.length > 0,
 )
 const unlinkConfirm = ref(false)
-/** 商品卡“编辑”打开图片与AI训练说明弹层；草稿/已审核列表仍走原编辑工作区。 */
+/** 商品卡“整理知识库”打开图片与AI训练说明弹层；草稿/已审核列表仍走原编辑工作区。 */
 const imageEditor = ref<KnowledgeProductCard>()
 watch(storeId, () => (imageEditor.value = undefined))
-function openImageProductTraining() {
-  const row = imageEditor.value
-  if (row) void run(() => openProductTraining(row))
-}
 /**
  * 编辑弹窗顶部的商品原始资料：复用既有 detail 查询（与“原始资料”页签同一数据），
  * 只取本店本商品绑定下的平台来源，不新增接口；关闭或换商品后丢弃过期结果。
@@ -657,7 +648,6 @@ async function confirmUnlink() {
           @select="select"
           @edit="(row) => run(() => openProduct(row))"
           @sources="(row) => run(() => openProduct(row, 'sources'))"
-          @train="(row) => run(() => openProductTraining(row))"
           @images="(row) => (imageEditor = row)"
           @backup="(id) => run(() => backup(id))"
           :approving="approvingId"
@@ -1541,7 +1531,6 @@ v{{ source.revision }} · {{ source.hash }}
       :training-withdraw="withdrawTrainingReview"
       @close="imageEditor = undefined"
       @changed="refresh"
-      @training="openImageProductTraining"
     >
       <template #before-images>
         <KnowledgeProductRawPanel

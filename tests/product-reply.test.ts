@@ -128,6 +128,38 @@ const stockCall = (
     },
   ],
 })
+const skuToolCall = {
+  id: 'read_sku_catalog',
+  type: 'function',
+  function: { name: 'get_product_skus', arguments: '{}' },
+}
+const skuCall = () => ({
+  choices: [{ finish_reason: 'tool_calls', message: { content: null, tool_calls: [skuToolCall] } }],
+})
+type MockCompletion = {
+  choices: {
+    finish_reason: string
+    message: {
+      content: string | null
+      tool_calls?: { id: string; type: string; function: { name: string; arguments: string } }[]
+    }
+  }[]
+}
+/** 本地协议每次回复必调 get_product_skus；与实际工具同批返回时保持两轮生成。 */
+const withSku = (response: MockCompletion): MockCompletion => {
+  const choice = response.choices[0]!
+  return {
+    choices: [
+      {
+        ...choice,
+        message: {
+          ...choice.message,
+          tool_calls: [skuToolCall, ...(choice.message.tool_calls ?? [])],
+        },
+      },
+    ],
+  }
+}
 
 function fixture() {
   const directory = mkdtempSync(join(tmpdir(), 'lingtu-product-tool-'))
@@ -325,18 +357,19 @@ describe('reviewed product reply tools', () => {
   })
   it('answers greetings once and reads matched M4 facts only in the tool round', async () => {
     const f = fixture()
-    f.local.mockResolvedValueOnce(answer('您好！'))
+    f.local.mockResolvedValueOnce(skuCall()).mockResolvedValueOnce(answer('您好！'))
     expect(await f.run('您好')).toMatchObject({ reply: '您好！' })
-    expect(f.local).toHaveBeenCalledTimes(1)
+    expect(f.local).toHaveBeenCalledTimes(2)
     expect(f.local.mock.calls[0]?.[0].tools?.map((tool) => tool.function.name)).toEqual([
+      'get_product_skus',
       'query_products',
     ])
     f.local
-      .mockResolvedValueOnce(call('p4'))
+      .mockResolvedValueOnce(withSku(call('p4')))
       .mockResolvedValueOnce(answer('M4 螺丝长度 12 mm。', [f.approved.id]))
     expect(await f.run('请问 M4 螺丝规格长度？')).toMatchObject({ reply: 'M4 螺丝长度 12 mm。' })
-    const first = f.local.mock.calls[1]?.[0]
-    const second = f.local.mock.calls[2]?.[0]
+    const first = f.local.mock.calls[2]?.[0]
+    const second = f.local.mock.calls[3]?.[0]
     expect(first?.tool_choice).toBe('auto')
     expect(JSON.stringify(first)).not.toMatch(/p-other|35 mm/)
     expect(second?.tool_choice).toBe('none')
@@ -359,7 +392,7 @@ describe('reviewed product reply tools', () => {
       title: longTitle,
     })
     f.local
-      .mockResolvedValueOnce(queryCall({ keyword: '门锁' }))
+      .mockResolvedValueOnce(withSku(queryCall({ keyword: '门锁' })))
       .mockResolvedValueOnce(answer('有这款商品。'))
     expect(await f.run('有没有门锁')).toMatchObject({ reply: '有这款商品。', handoff: false })
     const result = JSON.parse(String(f.local.mock.calls[1]?.[0].messages.at(-1)?.content))
@@ -374,7 +407,7 @@ describe('reviewed product reply tools', () => {
     const f = fixture()
     for (let index = 1; index <= 11; index++) f.add('s', `page-${index}`, `PAGE${index}`)
     f.local
-      .mockResolvedValueOnce(queryCall({ page: 1 }, 'query_page_1'))
+      .mockResolvedValueOnce(withSku(queryCall({ page: 1 }, 'query_page_1')))
       .mockResolvedValueOnce(queryCall({ page: 2 }, 'query_page_2'))
       .mockResolvedValueOnce(answer('共13件商品。'))
     expect(await f.run('你们店铺卖什么')).toMatchObject({ reply: '共13件商品。' })
@@ -393,10 +426,14 @@ describe('reviewed product reply tools', () => {
     if (mode === 'managed') f.switchMode()
     const model = mode === 'managed' ? f.managed : f.local
     const reply = '您是想了解下单后多久发货，还是想查询已下单的发货进度？'
-    model.mockResolvedValueOnce(answer(reply, [], 'clarify'))
+    if (mode === 'managed') model.mockResolvedValueOnce(answer(reply, [], 'clarify'))
+    else
+      model
+        .mockResolvedValueOnce(skuCall())
+        .mockResolvedValueOnce(answer(reply, [], 'clarify'))
 
     expect(await f.run('什么时候发货', 'training')).toMatchObject({ reply, handoff: false })
-    expect(model).toHaveBeenCalledTimes(1)
+    expect(model).toHaveBeenCalledTimes(mode === 'managed' ? 1 : 2)
     const request = model.mock.calls[0]?.[0]
     if (!request || !('messages' in request)) throw Error('缺少首轮模型请求')
     expect(request.messages[0]?.content).toContain('查询已下单的发货进度')
@@ -469,7 +506,7 @@ describe('reviewed product reply tools', () => {
       })
       const model = mode === 'managed' ? f.managed : f.local
       model
-        .mockResolvedValueOnce(call('p4'))
+        .mockResolvedValueOnce(mode === 'managed' ? call('p4') : withSku(call('p4')))
         .mockResolvedValueOnce(answer('12 mm。', [f.approved.id]))
       await f.run('M4 螺丝规格长度？', 'training')
 
@@ -543,13 +580,14 @@ describe('reviewed product reply tools', () => {
       text: JSON.stringify(saved),
     })
     f.local
-      .mockResolvedValueOnce(materialCall('p4'))
+      .mockResolvedValueOnce(withSku(materialCall('p4')))
       .mockResolvedValueOnce(answer('这不是二手商品。', ['mat_p4']))
     expect(await f.run('M4 螺丝是二手吗', 'training')).toMatchObject({
       reply: '这不是二手商品。',
       handoff: false,
     })
     expect(f.local.mock.calls[0]?.[0].tools?.map((tool) => tool.function.name)).toEqual([
+      'get_product_skus',
       'query_products',
       'get_product_detail',
       'get_product_material',
@@ -632,7 +670,7 @@ describe('reviewed product reply tools', () => {
       sourceRefs: [{ sourceId: raw.id, revision: raw.revision }],
     })
     f.local
-      .mockResolvedValueOnce(call('p4'))
+      .mockResolvedValueOnce(withSku(call('p4')))
       .mockResolvedValueOnce(answer('M4 螺丝。', ['prod_p4']))
     expect(await f.run('M4 螺丝规格')).toMatchObject({ reply: 'M4 螺丝。', handoff: false })
     const tool = f.local.mock.calls[1]?.[0].messages.at(-1)
@@ -646,10 +684,10 @@ describe('reviewed product reply tools', () => {
   it('未经整件审核的商品引用不能替代审核证据，商品服务承诺仍需查询', async () => {
     const f = fixture()
     f.local
-      .mockResolvedValueOnce(call('p4'))
+      .mockResolvedValueOnce(withSku(call('p4')))
       .mockResolvedValueOnce(answer('M4 螺丝长12mm。', ['prod_p4']))
     expect(await f.run('M4 螺丝规格', 'training')).toMatchObject({ handoff: true })
-    f.local.mockResolvedValueOnce(answer('24小时发货。'))
+    f.local.mockResolvedValueOnce(skuCall()).mockResolvedValueOnce(answer('24小时发货。'))
     expect(await f.run('BOLT-4什么时候发货', 'training')).toMatchObject({ handoff: true })
   })
 
@@ -662,7 +700,7 @@ describe('reviewed product reply tools', () => {
       skuId: 'M4-12',
     })
     f.local
-      .mockResolvedValueOnce(call('p4', ['fact', 'price', 'stock']))
+      .mockResolvedValueOnce(withSku(call('p4', ['fact', 'price', 'stock'])))
       .mockResolvedValueOnce(answer('M4 螺丝长度 12 mm。', [f.approved.id]))
     expect(await f.run('M4 螺丝规格长度')).toMatchObject({
       reply: 'M4 螺丝长度 12 mm。',
@@ -687,7 +725,7 @@ describe('reviewed product reply tools', () => {
       skuId: 'M4-12',
     })
     f.local
-      .mockResolvedValueOnce(call('p4'))
+      .mockResolvedValueOnce(withSku(call('p4')))
       .mockResolvedValueOnce(answer('需要人工核实', [], 'manual'))
     expect(await f.run('M4 螺丝多少钱')).toMatchObject({
       reply: expect.stringContaining('所需规格'),
@@ -703,7 +741,7 @@ describe('reviewed product reply tools', () => {
     const f = fixture()
     f.repo.withdraw(f.approved.id, f.approved.revision)
     f.local
-      .mockResolvedValueOnce(call('p4'))
+      .mockResolvedValueOnce(withSku(call('p4')))
       .mockResolvedValueOnce(answer('请提供具体商品编号', [], 'clarify'))
     expect(await f.run('M4 螺丝规格长度')).toMatchObject({
       reply: '这项商品信息需要人工核实。',
@@ -714,7 +752,7 @@ describe('reviewed product reply tools', () => {
 
   it('rejects unknown or cross-shop calls and a superseding message before continuation', async () => {
     const f = fixture()
-    f.local.mockResolvedValueOnce(call('p-other'))
+    f.local.mockResolvedValueOnce(withSku(call('p-other')))
     await expect(f.run('M4 螺丝规格长度')).rejects.toMatchObject({
       code: 'ai_product_invalid_tool_call',
     })
@@ -731,23 +769,24 @@ describe('reviewed product reply tools', () => {
   it('clarifies duplicate codes and tracks an uncovered buyer question once across both rounds', async () => {
     const f = fixture()
     f.add('s', 'different', 'M8', 'BOLT-4')
-    f.local.mockResolvedValueOnce(answer('请提供具体型号', [], 'clarify'))
+    f.local.mockResolvedValueOnce(skuCall()).mockResolvedValueOnce(answer('请提供具体型号', [], 'clarify'))
     expect(await f.run('BOLT-4 规格是什么')).toMatchObject({
       reply: expect.stringContaining('具体商品'),
       handoff: false,
     })
     expect(f.local.mock.calls[0]?.[0].tools?.map((tool) => tool.function.name)).toEqual([
+      'get_product_skus',
       'query_products',
     ])
     f.local
-      .mockResolvedValueOnce(call('p4'))
+      .mockResolvedValueOnce(withSku(call('p4')))
       .mockResolvedValueOnce(answer('需要人工核实', [], 'manual'))
     expect(await f.run('M4 螺丝适配 SU7 吗？')).toMatchObject({ handoff: true })
     const misses = f.repo.listMisses({ storeId: 's' })
     expect(misses.total).toBe(1)
     expect(misses.items[0]).toMatchObject({ productId: 'p4', count: 1 })
     f.local
-      .mockResolvedValueOnce(call('p4'))
+      .mockResolvedValueOnce(withSku(call('p4')))
       .mockResolvedValueOnce(answer('需要人工核实', [], 'manual'))
     await f.run('M4 螺丝适配 SU7 吗？', 'training')
     expect(f.repo.listMisses({ storeId: 's' }).items[0]?.count).toBe(1)
@@ -834,7 +873,7 @@ describe('reviewed product reply tools', () => {
     bindStockVariants(f)
     f.enableStock()
     f.local
-      .mockResolvedValueOnce(stockCall('p4', { sku_id: 'sku-single' }))
+      .mockResolvedValueOnce(withSku(stockCall('p4', { sku_id: 'sku-single' })))
       .mockImplementationOnce(async (wire) => {
         const result = wire.messages.at(-1)
         expect(result?.role).toBe('tool')
@@ -878,7 +917,7 @@ describe('reviewed product reply tools', () => {
     bindStockVariants(f)
     f.enableStock()
     f.local
-      .mockResolvedValueOnce(stockCall('p4'))
+      .mockResolvedValueOnce(withSku(stockCall('p4')))
       .mockResolvedValueOnce(answer('请选择规格', [], 'clarify'))
     const result = await f.run('M4 螺丝有货吗')
     expect(result).toMatchObject({ handoff: false })
@@ -910,7 +949,7 @@ describe('reviewed product reply tools', () => {
     bindStockVariants(f)
     f.enableStock()
     f.local
-      .mockResolvedValueOnce(stockCall('p4'))
+      .mockResolvedValueOnce(withSku(stockCall('p4')))
       .mockResolvedValueOnce(stockCall('p4', { sku_id: 'sku-single' }, 'select_single'))
       .mockImplementationOnce(async (wire) => {
         const result = wire.messages.at(-1)
@@ -930,5 +969,24 @@ describe('reviewed product reply tools', () => {
       expect.objectContaining({ role: 'tool', tool_call_id: 'read_stock' }),
     ])
     expect(f.local.mock.calls[2]?.[0].tool_choice).toBe('none')
+  })
+
+  it('回推提示后仍不调用SKU规格工具时拒绝正文并转人工', async () => {
+    const f = fixture()
+    f.local
+      .mockResolvedValueOnce(answer('M4 螺丝长度 12 mm。', [f.approved.id]))
+      .mockResolvedValueOnce(answer('M4 螺丝长度 12 mm。', [f.approved.id]))
+    expect(await f.run('M4 螺丝规格长度')).toMatchObject({
+      reply: '这项商品信息需要人工核实。',
+      handoff: true,
+    })
+    expect(f.local).toHaveBeenCalledTimes(2)
+    const retry = f.local.mock.calls[1]?.[0]
+    expect(retry?.messages.at(-1)).toMatchObject({
+      role: 'user',
+      content: expect.stringContaining('get_product_skus'),
+    })
+    const errors = f.trace.mock.calls.map(([event]) => event).filter((event) => event.error)
+    expect(errors.at(-1)?.error).toBe('ai_product_invalid_answer（sku_tool_missing）')
   })
 })

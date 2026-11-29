@@ -98,7 +98,7 @@ export const modelTraceSchema = z.object({
         error: z.string().optional(),
       }),
     )
-    .max(2)
+    .max(8)
     .optional(),
   id: z.string(),
   at: z.number(),

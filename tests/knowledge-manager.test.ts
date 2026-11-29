@@ -176,13 +176,14 @@ it('offers visible training, review, backup, raw materials and edit actions on p
     })
     expect(
       wrapper.findAll('.knowledge-card-actions button').map((button) => button.text()),
-    ).toEqual(['商品训练', '无草稿', '同款备份', '原始资料', '编辑'])
+    ).toEqual(['无草稿', '同款备份', '原始资料', '整理知识库'])
     expect(
       wrapper.find('[data-testid="knowledge-card-approve"]').attributes('disabled'),
     ).toBeDefined()
-    await wrapper.get('[data-testid="knowledge-card-training"]').trigger('click')
-    expect(wrapper.emitted('train')).toEqual([[card]])
     await wrapper.findAll('.knowledge-card-actions button')[3]!.trigger('click')
+    expect(wrapper.emitted('images')).toEqual([[card]])
+    expect(wrapper.findAll('.knowledge-card-actions button')[3]!.classes()).toContain('primary')
+    await wrapper.findAll('.knowledge-card-actions button')[2]!.trigger('click')
     expect(wrapper.emitted('sources')).toHaveLength(1)
     await wrapper.setProps({ products: [{ ...card, drafts: 3 }] })
     const approve = wrapper.find('[data-testid="knowledge-card-approve"]')
@@ -436,7 +437,9 @@ it.each(['local', 'managed'] as const)(
       )
     })
     fake.pipeline.mockClear()
-    await wrapper.get('[data-testid="knowledge-card-training"]').trigger('click')
+    wrapper.getComponent(KnowledgeProductCards).vm.$emit('edit', card)
+    await flushPromises()
+    await wrapper.get('[data-testid="knowledge-detail-training"]').trigger('click')
     await flushPromises()
     const panel = wrapper.getComponent(KnowledgeProductPackage)
     expect(panel.props('binding')).toEqual(card.binding)
@@ -471,7 +474,9 @@ it('passes explicit unlimited and retry choices through the local product estima
           : original(input),
     )
   })
-  await wrapper.get('[data-testid="knowledge-card-training"]').trigger('click')
+  wrapper.getComponent(KnowledgeProductCards).vm.$emit('edit', card)
+  await flushPromises()
+  await wrapper.get('[data-testid="knowledge-detail-training"]').trigger('click')
   await flushPromises()
   fake.pipeline.mockClear()
   const panel = wrapper.getComponent(KnowledgeProductPackage)
@@ -535,29 +540,6 @@ it('passes explicit unlimited and retry choices through the local product estima
     },
   ])
   expect(fake.publish).not.toHaveBeenCalled()
-  wrapper.unmount()
-})
-it('routes image-editor training to the same product workspace without a model request', async () => {
-  const card = productCard('p1', '图片训练样品')
-  const { wrapper } = await setup(false, false, () => {
-    const original = fake.query.getMockImplementation()!
-    fake.query.mockImplementation(async (input) =>
-      input.type === 'products'
-        ? { items: [card], total: 1, revision: 1 }
-        : input.type === 'detail'
-          ? { canonical: card.canonical, bindings: [card.binding], entries: [], sources: [] }
-          : original(input),
-    )
-  })
-  wrapper.getComponent(KnowledgeProductCards).vm.$emit('images', card)
-  await flushPromises()
-  expect(wrapper.findComponent(KnowledgeImageEditorDialog).exists()).toBe(true)
-  fake.pipeline.mockClear()
-  await wrapper.get('[data-testid="image-editor-product-training"]').trigger('click')
-  await flushPromises()
-  expect(wrapper.findComponent(KnowledgeImageEditorDialog).exists()).toBe(false)
-  expect(wrapper.getComponent(KnowledgeProductPackage).props('binding')).toEqual(card.binding)
-  expect(fake.pipeline).not.toHaveBeenCalled()
   wrapper.unmount()
 })
 it('keeps root product training behind the existing unsaved-package close guard', async () => {
