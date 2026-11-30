@@ -129,7 +129,7 @@ npm.cmd start
 
 Windows 也可双击根目录的 **一键启动源码.bat**：首次运行自动安装缺失依赖，每次构建当前源码并打开桌面程序。控制台显示启动状态和运行日志，关闭控制台或按 Ctrl+C 会停止本次启动的程序。需要先退出已运行的源码版；此入口只启动桌面端，不启动独立托管服务端。
 
-已准备好依赖和桌面运行文件时，可双击 **启动源码（不构建）.bat**：只启动 Vite 和现有 Electron 运行文件，不安装依赖、不构建、不打包，继续使用原账号和知识数据。界面源码实时加载；主进程修改需要另行构建才能生效。日志保存在 `artifacts/source-live/`，关闭控制台会停止本次程序；已有桌面实例或 5173 端口被占用时会提示先退出。
+已准备好依赖和桌面运行文件时，可双击 **启动源码（不构建）.bat**：只启动 Vite 和现有 Electron 运行文件，不安装依赖、不构建、不打包，继续使用原账号和知识数据。界面源码实时加载；主进程修改需要另行构建才能生效。日志保存在 `.local/artifacts/source-live/`，关闭控制台会停止本次程序；已有桌面实例或 5173 端口被占用时会提示先退出。
 
 更多说明见 [当前状态](docs/HANDOFF.md)、[目录说明](docs/PROJECT_LAYOUT.md)、[版本说明](docs/VERSIONING.md)、[架构](docs/ARCHITECTURE.md)、[AI 状态恢复](docs/AI_STATE_RESTORE.md)、[本地接入](docs/LOCAL_INTEGRATION.md)、[托管服务](docs/MANAGED_SERVICE.md)和[云端构建](.github/BUILDING.md)。
 
