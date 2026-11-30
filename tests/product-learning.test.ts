@@ -742,7 +742,7 @@ it('无本地超时的旧默认任务收到length空正文，保留received证�
 it.each(['empty', 'length', 'json', 'schema', 'http-json'] as const)(
   '明确的%s响应仅重试当前逻辑调用，保存失败原文并复用最终缓存',
   async (kind) => {
-    vi.useFakeTimers()
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
     try {
       let calls = 0
       const f = setup(async (input) => {
@@ -767,10 +767,24 @@ it.each(['empty', 'length', 'json', 'schema', 'http-json'] as const)(
       })
       const started = await f.learner.start('s', f.binding.id, preview.estimateId)
       await vi.advanceTimersByTimeAsync(0)
+      // Native image preparation may finish on a later event-loop turn. Start the
+      // backoff assertions from the durable checkpoint, keeping virtual time frozen.
+      const { setTimeout: yieldToWorker } = await import('node:timers/promises')
+      const waitForCheckpoint = async (ready: () => boolean) => {
+        const deadline = performance.now() + 5000
+        while (!ready()) {
+          if (performance.now() >= deadline) throw Error('重试用例未到达预期任务检查点')
+          await yieldToWorker(10)
+        }
+      }
+      await waitForCheckpoint(() => Boolean(f.repo.getJob(started.jobId)?.checkpoint.pendingRetry))
       expect(f.model.complete).toHaveBeenCalledTimes(1)
       await vi.advanceTimersByTimeAsync(999)
       expect(f.model.complete).toHaveBeenCalledTimes(1)
       await vi.advanceTimersByTimeAsync(1)
+      await waitForCheckpoint(
+        () => !['queued', 'running'].includes(f.repo.getJob(started.jobId)!.status),
+      )
       const job = f.repo.getJob(started.jobId)!
       expect(job).toMatchObject({
         status: 'succeeded',
@@ -814,6 +828,7 @@ it.each(['empty', 'length', 'json', 'schema', 'http-json'] as const)(
       vi.useRealTimers()
     }
   },
+  20_000,
 )
 
 it('融合length增加输出预算并保留完整输入，思考用量可诊断且更大输出的阶段缓存仍复用', async () => {
@@ -4602,11 +4617,18 @@ it.each([8192, 12288])(
         label: `独立资料${index}`,
         text: `${index === 0 ? '支持型号M1。' : index === 19 ? '不支持型号M1。' : `资料段落${index}。`}${'安装应按步骤核对材料和方向。'.repeat(5)}`,
       })
-    const preview = await f.learner.estimate({
+    const estimate = f.learner.estimate({
       storeId: 's',
       bindingId: f.binding.id,
       mode: 'standard',
     })
+    if (contextWindowTokens === 8192) {
+      await expect(estimate).rejects.toThrow(/单条完整资料.*完整独立校验输入.*安全上限3072/)
+      expect(f.model.complete).not.toHaveBeenCalled()
+      expect(f.repo.productPacks.read(f.binding.id)).toMatchObject({ draft: null, published: null })
+      return
+    }
+    const preview = await estimate
     expect(preview.stages.fusion).toBeGreaterThan(1)
     const job = await settled(
       f,
@@ -4620,7 +4642,7 @@ it.each([8192, 12288])(
       f.model.complete.mock.calls.filter(
         ([input]) => input.messages[0]?.content === PRODUCT_GLOBAL_CHECK_PROMPT,
       ),
-    ).toHaveLength(contextWindowTokens === 8192 ? 0 : 1)
+    ).toHaveLength(1)
     expect(() =>
       f.repo.productPacks.publish(f.binding.id, view.draft!.id, view.state.revision),
     ).toThrow('校验')
@@ -4728,7 +4750,12 @@ it('响应收到后缓存写入失败，received检查点重启续跑不重复�
 }, 30000)
 
 it('实际source dispatcher的单图和整件商品共用持久理解缓存，start先返回jobId', async () => {
-  const f = setup()
+  const f = setup(async (input) => {
+    if (input.messages[0]?.content !== PRODUCT_FUSION_SCOPED_PROMPT) return normalComplete(input)
+    const payload: ScopedFixturePayload = JSON.parse(String(input.messages[1]!.content))
+    input.onCompletionMetadata?.({ finishReason: 'stop' })
+    return JSON.stringify(scopedFusion(payload))
+  })
   const pipeline = createKnowledgeSourcePipeline({
     repository: f.repo,
     model: f.model,
@@ -4763,7 +4790,8 @@ it('实际source dispatcher的单图和整件商品共用持久理解缓存，st
   if (!('jobId' in started) || typeof started.jobId !== 'string')
     throw Error('实际启动返回不符合契约')
   expect(f.model.complete).toHaveBeenCalledTimes(1)
-  expect((await settled(f, started.jobId)).status).toBe('succeeded')
+  const completed = await settled(f, started.jobId)
+  expect(completed.status, completed.error).toBe('succeeded')
   expect(f.model.complete).toHaveBeenCalledTimes(3)
 })
 

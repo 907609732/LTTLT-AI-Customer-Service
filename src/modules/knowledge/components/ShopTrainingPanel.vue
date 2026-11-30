@@ -94,6 +94,10 @@ async function onPick(event: Event) {
 function removeImage(index: number) {
   images.value = images.value.filter((_, current) => current !== index)
 }
+function clearConversation() {
+  history.value = []
+  clearImages()
+}
 function clearImages() {
   images.value = []
   imageUrls.value = ''
@@ -219,12 +223,7 @@ async function send() {
           :loading="task.pending.value"
           :disabled="!runtime.available || !question.trim() || addingImages"
           >发送测试</el-button
-        ><el-button
-          :disabled="task.pending.value"
-          @click="
-            history = []
-            clearImages()
-          "
+        ><el-button :disabled="task.pending.value" @click="clearConversation"
           >清空模拟对话</el-button
         >
       </div>

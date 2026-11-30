@@ -106,9 +106,12 @@ export interface KnowledgeCompletionMetadata {
 }
 // A withdrawn package cannot support a buyer's sizing decision, even when SKU tools are available.
 function requestsSizeRecommendation(question: string) {
-  return /(?:穿|选|买).{0,8}(?:多大|几码|哪个码|哪一?个?号|什么(?:码|号|尺码))|(?:推荐|建议|适合).{0,10}(?:尺码|码数|码|号)|(?:尺码|码数|[XSML]{1,4}码?).{0,8}(?:推荐|合身|合适|适合我)/iu.test(
-    question,
-  )
+  const text = question.normalize('NFKC')
+  const asksWhichSize =
+    /(?:穿|选|买).{0,8}(?:多大|几码|哪(?:个|一)?(?:个)?(?:码|号)|什么(?:码|号|尺码))|(?:推荐|建议|适合).{0,10}(?:尺码|码数|码|号)/u
+  const comparesSizes =
+    /(?:尺码|码数|\b(?:xs|s|m|l|x{1,4}l)\b码?).{0,12}(?:推荐|合身|合适|适合我|选哪|穿哪)/iu
+  return asksWhichSize.test(text) || comparesSizes.test(text)
 }
 
 export function createKnowledgeRuntime(options: {

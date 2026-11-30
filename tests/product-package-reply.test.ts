@@ -1485,18 +1485,17 @@ describe('正式商品包的首次请求与旧路径隔离', () => {
     })
     expect(complete).toHaveBeenCalledTimes(1)
   })
-  it.each(['我穿哪个码？', '身高165，体重55公斤，推荐哪个尺码？', '买多大合适？'])(
-    '正式包撤回后，尺码推荐直接转人工：%s',
-    async (question) => {
-      const f = fixture()
-      f.repo.productPacks.withdraw(
-        f.binding.id,
-        f.repo.productPacks.getState(f.binding.id).revision,
-      )
-      expect((await f.run(question)).handoff).toBe(true)
-      expect(f.fetch).not.toHaveBeenCalled()
-    },
-  )
+  it.each([
+    '我穿哪个码？',
+    '身高165，体重55公斤，推荐哪个尺码？',
+    '买多大合适？',
+    '身高165，Ｓ 和 Ｍ 选哪个？',
+  ])('正式包撤回后，尺码推荐直接转人工：%s', async (question) => {
+    const f = fixture()
+    f.repo.productPacks.withdraw(f.binding.id, f.repo.productPacks.getState(f.binding.id).revision)
+    expect((await f.run(question)).handoff).toBe(true)
+    expect(f.fetch).not.toHaveBeenCalled()
+  })
   it('未接包通道的已启包商品明确人工，不借旧路径回退', async () => {
     const f = fixture()
     f.disable()
