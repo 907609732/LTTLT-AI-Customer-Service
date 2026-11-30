@@ -1,5 +1,6 @@
 # Prettier resolves these entries relative to this file; ../ targets the repository root.
 ../node_modules
+../.local
 ../dist
 ../dist-electron
 ../dist-electron.previous

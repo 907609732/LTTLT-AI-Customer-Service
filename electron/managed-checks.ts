@@ -332,7 +332,7 @@ export async function managedChecks(options: {
         )
         const issueScreenshot = await win.webContents.capturePage()
         fs.writeFileSync(
-          path.resolve('artifacts/desktop/managed-request-review.png'),
+          path.resolve('.local/artifacts/desktop/managed-request-review.png'),
           issueScreenshot.toPNG(),
         )
         await assert.rejects(

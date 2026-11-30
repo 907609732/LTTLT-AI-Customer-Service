@@ -15,7 +15,7 @@ import { createKnowledgeWindow } from './knowledge-window'
 import { registerKnowledgeIpc } from './knowledge-ipc'
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'knowledge-ingestion-check-'))
-const output = path.resolve('artifacts/knowledge-ingestion-check/evidence')
+const output = path.resolve('.local/artifacts/knowledge-ingestion-check/evidence')
 fs.mkdirSync(output, { recursive: true })
 fs.writeFileSync(path.join(output, 'cleanup.json'), JSON.stringify({ directory: root }))
 app.setPath('userData', path.join(root, 'electron'))

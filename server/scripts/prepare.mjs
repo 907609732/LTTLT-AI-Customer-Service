@@ -3,15 +3,18 @@ import {readFile, writeFile, mkdir, cp} from 'node:fs/promises';
 import {existsSync} from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {warnLegacyOutputs} from '../../scripts/local-outputs.mjs';
+
+warnLegacyOutputs();
 
 // The imported server is self-contained under this folder, independent of the desktop build.
 const folder=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const root=folder;
 const lock=JSON.parse(await readFile(path.join(folder,'upstream.lock.json'),'utf8'));
-const target=path.join(folder,'.upstream');
+const target=path.join(folder,'../.local/server/upstream');
 function git(args,cwd=root){return execFileSync('git',args,{cwd,encoding:'utf8',stdio:['ignore','pipe','inherit']}).trim();}
 if(!existsSync(path.join(target,'.git'))){
- await mkdir(folder,{recursive:true});
+ await mkdir(path.dirname(target),{recursive:true});
  const args=['clone','--depth','1','--branch',lock.tag];
  if(process.env.LINGTU_UPSTREAM_REFERENCE)args.push('--reference-if-able',process.env.LINGTU_UPSTREAM_REFERENCE);
  git([...args,lock.repository,target]);

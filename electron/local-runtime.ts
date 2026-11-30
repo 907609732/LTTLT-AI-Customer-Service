@@ -1,3 +1,4 @@
+import { bundledProjectRoot } from './bundled-project-root'
 import { createProductReply } from './product-reply'
 import { createKnowledgeModelCompletion } from './runtime/knowledge-model-completion'
 import { createKnowledgeModelFetch } from './knowledge/wait-response-fetch'
@@ -143,7 +144,7 @@ type PlatformFactory = { createPlatformHost(options: Record<string, unknown>): P
 /** 唯一的第三方入口；最小兼容注入点见来源记录，跨进程数据经过本工程契约校验。 */
 function loadFactory<T>(relative: string, method: string): T {
   const loader = createRequire(path.join(__dirname, 'main.cjs'))
-  const value: unknown = loader(path.join(__dirname, '..', 'vendor', 'lingtu-runtime', relative))
+  const value: unknown = loader(path.join(bundledProjectRoot, 'vendor', 'lingtu-runtime', relative))
   if (
     !value ||
     typeof value !== 'object' ||

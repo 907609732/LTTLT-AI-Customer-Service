@@ -20,12 +20,12 @@ const executable = process.argv.includes('--project-runtime')
   : fs.existsSync(installed) && sha(installed) === sha(electron)
     ? installed
     : electron
-const output = path.resolve('artifacts/parallel-integration')
+const output = path.resolve('.local/artifacts/parallel-integration')
 fs.mkdirSync(output, { recursive: true })
 fs.writeFileSync(path.join(output, 'isolated-root.txt'), root)
 await build({
   entryPoints: ['electron/parallel-integration-check.ts'],
-  outfile: 'dist-electron/parallel-integration-check.cjs',
+  outfile: '.local/build/dist-electron/parallel-integration-check.cjs',
   bundle: true,
   platform: 'node',
   target: 'node20',
@@ -39,7 +39,7 @@ for (const phase of ['setup', 'restart', 'scheduler-restart']) {
   const code = await new Promise((resolve, reject) => {
     const child = spawn(
       executable,
-      ['dist-electron/parallel-integration-check.cjs', `--parallel-phase=${phase}`],
+      ['.local/build/dist-electron/parallel-integration-check.cjs', `--parallel-phase=${phase}`],
       { env, windowsHide: true, stdio: 'inherit' },
     )
     const timer = setTimeout(() => {

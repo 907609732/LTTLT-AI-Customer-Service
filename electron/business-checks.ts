@@ -149,9 +149,9 @@ export async function businessChecks(options: {
             `native titlebar drag did not move the actual window: ${before} -> ${after}`,
           )
         }
-        fs.mkdirSync(path.resolve('artifacts/runtime-log-controls'), { recursive: true })
+        fs.mkdirSync(path.resolve('.local/artifacts/runtime-log-controls'), { recursive: true })
         fs.writeFileSync(
-          path.resolve('artifacts/runtime-log-controls/native.png'),
+          path.resolve('.local/artifacts/runtime-log-controls/native.png'),
           (await win.webContents.capturePage()).toPNG(),
         )
       } finally {
@@ -459,9 +459,9 @@ export async function businessChecks(options: {
           },
         }),
       )
-      fs.mkdirSync(path.resolve('artifacts/desktop'), { recursive: true })
+      fs.mkdirSync(path.resolve('.local/artifacts/desktop'), { recursive: true })
       fs.writeFileSync(
-        path.resolve('artifacts/desktop/reply-pacing-settings.png'),
+        path.resolve('.local/artifacts/desktop/reply-pacing-settings.png'),
         (await win.webContents.capturePage()).toPNG(),
       )
       await win.webContents.executeJavaScript(`document.querySelector('[data-dismiss]').click()`)
@@ -536,9 +536,9 @@ export async function businessChecks(options: {
           `!document.querySelector('[data-next]').disabled && document.querySelector('.reception-settings').innerText.includes('已保存')`,
         )
         assert.equal((await snapshot()).welcomeByStore[storeId]?.text, '隔离接待欢迎语')
-        fs.mkdirSync(path.resolve('artifacts/desktop'), { recursive: true })
+        fs.mkdirSync(path.resolve('.local/artifacts/desktop'), { recursive: true })
         fs.writeFileSync(
-          path.resolve('artifacts/desktop/setup-reception-migration.png'),
+          path.resolve('.local/artifacts/desktop/setup-reception-migration.png'),
           (await win.webContents.capturePage()).toPNG(),
         )
         await win.webContents.executeJavaScript(`document.querySelector('[data-dismiss]').click()`)
@@ -702,9 +702,9 @@ export async function businessChecks(options: {
         )
         log('reuse-source-clicked')
         await wait(`Boolean(document.querySelector('[data-reuse-source-name]'))`)
-        fs.mkdirSync(path.resolve('artifacts/desktop'), { recursive: true })
+        fs.mkdirSync(path.resolve('.local/artifacts/desktop'), { recursive: true })
         fs.writeFileSync(
-          path.resolve('artifacts/desktop/shop-setup-reuse-dialog.png'),
+          path.resolve('.local/artifacts/desktop/shop-setup-reuse-dialog.png'),
           (await win.webContents.capturePage()).toPNG(),
         )
         assert.equal(
@@ -783,7 +783,7 @@ export async function businessChecks(options: {
         await wait(`Boolean(document.querySelector('.el-message-box'))`)
         await new Promise((resolve) => setTimeout(resolve, 250))
         fs.writeFileSync(
-          path.resolve('artifacts/desktop/shop-setup-reuse-conflict.png'),
+          path.resolve('.local/artifacts/desktop/shop-setup-reuse-conflict.png'),
           (await win.webContents.capturePage()).toPNG(),
         )
         console.log(
@@ -835,9 +835,9 @@ export async function businessChecks(options: {
         assert.ok(targetPrompt.includes('浙江'))
         assert.ok(targetPrompt.includes('24小时内'))
         assert.ok(after.stores.every((store) => !store.aiEnabled))
-        fs.mkdirSync(path.resolve('artifacts/desktop'), { recursive: true })
+        fs.mkdirSync(path.resolve('.local/artifacts/desktop'), { recursive: true })
         fs.writeFileSync(
-          path.resolve('artifacts/desktop/shop-setup-reuse.png'),
+          path.resolve('.local/artifacts/desktop/shop-setup-reuse.png'),
           (await win.webContents.capturePage()).toPNG(),
         )
       } finally {
@@ -893,7 +893,7 @@ export async function businessChecks(options: {
         `new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))`,
       )
       const shot = await win.webContents.capturePage()
-      fs.writeFileSync(path.resolve('artifacts/desktop/context-compression.png'), shot.toPNG())
+      fs.writeFileSync(path.resolve('.local/artifacts/desktop/context-compression.png'), shot.toPNG())
     })
     await check('business:logs-floating-window', '/', async () => {
       await load('/')
@@ -936,7 +936,7 @@ export async function businessChecks(options: {
         }
         if (!popup.isVisible() || !popup.isAlwaysOnTop()) {
           fs.writeFileSync(
-            path.resolve('artifacts/desktop/logs-floating-not-top.png'),
+            path.resolve('.local/artifacts/desktop/logs-floating-not-top.png'),
             (await popup.capturePage()).toPNG(),
           )
         }
@@ -965,7 +965,7 @@ export async function businessChecks(options: {
           1,
         )
         const shot = await popup.webContents.capturePage()
-        fs.writeFileSync(path.resolve('artifacts/desktop/logs-floating.png'), shot.toPNG())
+        fs.writeFileSync(path.resolve('.local/artifacts/desktop/logs-floating.png'), shot.toPNG())
         await assert.rejects(
           execute({ action: 'review-reply', values: { id: randomUUID(), approve: true } }),
         )
@@ -1100,9 +1100,9 @@ export async function businessChecks(options: {
         await win.webContents.executeJavaScript(
           `${panel}.scrollIntoView({block:'center'}); new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))`,
         )
-        fs.mkdirSync(path.resolve('artifacts/desktop'), { recursive: true })
+        fs.mkdirSync(path.resolve('.local/artifacts/desktop'), { recursive: true })
         fs.writeFileSync(
-          path.resolve('artifacts/desktop/welcome-timing-settings.png'),
+          path.resolve('.local/artifacts/desktop/welcome-timing-settings.png'),
           (await win.webContents.capturePage()).toPNG(),
         )
       } finally {
@@ -1184,7 +1184,7 @@ export async function businessChecks(options: {
       )
       assert.equal(visionSwitch, true)
       const shot = await win.webContents.capturePage()
-      fs.writeFileSync(path.resolve('artifacts/desktop/image-current-model.png'), shot.toPNG())
+      fs.writeFileSync(path.resolve('.local/artifacts/desktop/image-current-model.png'), shot.toPNG())
     })
     await check('business:work-order-persistence', '/shop/manage', async () => {
       const result = await execute({
@@ -1321,7 +1321,7 @@ export async function businessChecks(options: {
         `new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))`,
       )
       const shot = await win.webContents.capturePage()
-      fs.writeFileSync(path.resolve('artifacts/desktop/message-ai-diagnostics.png'), shot.toPNG())
+      fs.writeFileSync(path.resolve('.local/artifacts/desktop/message-ai-diagnostics.png'), shot.toPNG())
     })
     await check('business:untrusted-window-rejected', '/', async () => {
       const outsider = new BrowserWindow({

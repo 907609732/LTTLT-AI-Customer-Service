@@ -3,9 +3,12 @@
   "version": "1.0.93-alpha.1",
   "private": true,
   "description": "灵兔AI电商客服 · 本机模型 Key 与可选托管服务的电商客服桌面端",
-  "main": "dist-electron/main.cjs",
+  "main": ".local/build/dist-electron/main.cjs",
   "prettier": "./config/prettier.json",
   "scripts": {
+    "migrate:local": "node scripts/local-outputs.mjs",
+    "prebuild": "node scripts/local-outputs.mjs --warn",
+    "preelectron:dev": "node scripts/local-outputs.mjs --warn",
     "dev": "vite",
     "build:desktop": "node scripts/build-electron.mjs",
     "pack:win": "npm run build && electron-builder --config config/electron-builder.json --win --dir --x64 --publish never",

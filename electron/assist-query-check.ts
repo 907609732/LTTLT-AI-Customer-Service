@@ -63,9 +63,9 @@ app
       )
       await assert.rejects(run(), /请求失败/)
       results.push({ name: 'failed response cannot report success', pass: true })
-      fs.mkdirSync('artifacts/assist-query', { recursive: true })
+      fs.mkdirSync('.local/artifacts/assist-query', { recursive: true })
       fs.writeFileSync(
-        'artifacts/assist-query/report.json',
+        '.local/artifacts/assist-query/report.json',
         JSON.stringify({ electron: process.versions.electron, results }, null, 2),
       )
       console.log('原生查询观察：2/2')

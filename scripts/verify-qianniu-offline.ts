@@ -14,9 +14,9 @@ const executable = electron
 const [deliveryArg, ...rest] = process.argv.slice(2)
 assert.ok(deliveryArg && !rest.length, '用法：npm run verify:qianniu-offline -- <交付目录>')
 const deliveryDir = await fs.realpath(path.resolve(deliveryArg))
-const bundles = path.join(root, 'dist-electron')
-const output = path.join(root, 'artifacts', `qianniu-offline-${Date.now()}`)
-await fs.access(path.join(root, 'dist', 'index.html'))
+const bundles = path.join(root, '.local/build/dist-electron')
+const output = path.join(root, '.local/artifacts', `qianniu-offline-${Date.now()}`)
+await fs.access(path.join(root, '.local/build/dist', 'index.html'))
 await fs.access(path.join(bundles, 'preload.cjs'))
 await fs.mkdir(output, { recursive: true })
 

@@ -46,7 +46,7 @@ jobs:
           docker exec ${{ job.services.postgres.id }} psql -U postgres -c 'CREATE DATABASE lingtu_service_test;'
           docker exec ${{ job.services.postgres.id }} psql -U postgres -c 'CREATE DATABASE lingtu_service_test_log;'
       - name: Complete service tests on all three engines
-        working-directory: server/.upstream
+        working-directory: .local/server/upstream
         env:
           TEST_FIXED_MYSQL_DSN: root:isolated-ci-only@tcp(127.0.0.1:3306)/lingtu_service_test?charset=utf8mb4&parseTime=True&loc=UTC
           TEST_FIXED_MYSQL_LOG_DSN: root:isolated-ci-only@tcp(127.0.0.1:3306)/lingtu_service_test_log?charset=utf8mb4&parseTime=True&loc=UTC
@@ -54,13 +54,13 @@ jobs:
           TEST_FIXED_POSTGRES_LOG_DSN: host=127.0.0.1 port=5432 user=postgres password=isolated-ci-only dbname=lingtu_service_test_log sslmode=disable
         run: go test ./service -count=1 -timeout=300s
       - name: Complete managed MySQL tests
-        working-directory: server/.upstream
+        working-directory: .local/server/upstream
         env:
           LINGTU_TEST_ENGINE: mysql
           LINGTU_TEST_DSN: root:isolated-ci-only@tcp(127.0.0.1:3306)/lingtu_test?charset=utf8mb4&parseTime=True&loc=UTC
         run: go test -p 1 ./lingtu ./lingtuhost -count=1 -timeout=300s
       - name: Complete managed PostgreSQL tests
-        working-directory: server/.upstream
+        working-directory: .local/server/upstream
         env:
           LINGTU_TEST_ENGINE: postgres
           LINGTU_TEST_DSN: host=127.0.0.1 port=5432 user=postgres password=isolated-ci-only dbname=lingtu_test sslmode=disable
@@ -99,23 +99,25 @@ jobs:
           CGO_ENABLED: '0'
           SOURCE_SHA: ${{ github.sha }}
         run: |
-          Push-Location server/.upstream
+          Push-Location .local/server/upstream
           go build -trimpath -o ../bin/lingtu-managed.exe .
           if ($LASTEXITCODE -ne 0) { throw 'Windows server build failed' }
           Pop-Location
-          @{ sourceCommit = $env:SOURCE_SHA; apiOrigin = 'http://127.0.0.1:3000'; platform = 'windows-amd64'; localPreviewOnly = $true } | ConvertTo-Json | Set-Content server/bin/BUILD-MANIFEST.json
-          Get-FileHash server/bin/lingtu-managed.exe -Algorithm SHA256 | ForEach-Object { '{0}  lingtu-managed.exe' -f $_.Hash.ToLowerInvariant() } | Set-Content server/bin/SHA256SUMS.txt
+          @{ sourceCommit = $env:SOURCE_SHA; apiOrigin = 'http://127.0.0.1:3000'; platform = 'windows-amd64'; localPreviewOnly = $true } | ConvertTo-Json | Set-Content .local/server/bin/BUILD-MANIFEST.json
+          Get-FileHash .local/server/bin/lingtu-managed.exe -Algorithm SHA256 | ForEach-Object { '{0}  lingtu-managed.exe' -f $_.Hash.ToLowerInvariant() } | Set-Content .local/server/bin/SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
           name: lingtu-server-local-windows-${{ github.sha }}
           path: |
-            server/bin/lingtu-managed.exe
-            server/bin/NEW-API-LICENSE
-            server/bin/BUILD-MANIFEST.json
-            server/bin/SHA256SUMS.txt
+            .local/server/bin/lingtu-managed.exe
+            .local/server/bin/NEW-API-LICENSE
+            .local/server/bin/BUILD-MANIFEST.json
+            .local/server/bin/SHA256SUMS.txt
+          include-hidden-files: true
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: lingtu-server-verification-${{ github.sha }}
-          path: server/artifacts/verification.json
+          path: .local/server/artifacts/verification.json
+          include-hidden-files: true

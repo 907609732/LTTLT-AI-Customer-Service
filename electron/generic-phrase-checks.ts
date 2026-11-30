@@ -51,7 +51,7 @@ export async function genericPhraseChecks(options: {
       '多条话术卡片必须保留完整正文和适用条件，由列表滚动而非压缩卡片',
     )
     const shot = await win.webContents.capturePage()
-    fs.writeFileSync(path.resolve('artifacts/desktop/generic-phrases.png'), shot.toPNG())
+    fs.writeFileSync(path.resolve('.local/artifacts/desktop/generic-phrases.png'), shot.toPNG())
     await win.webContents.executeJavaScript(
       `document.querySelector('.qr-cat').click();const input=document.querySelector('input[aria-label="搜索通用话术"]');input.value='物流未更新';input.dispatchEvent(new Event('input',{bubbles:true}))`,
     )
@@ -73,7 +73,7 @@ export async function genericPhraseChecks(options: {
     await ready()
     const searchShot = await win.webContents.capturePage()
     fs.writeFileSync(
-      path.resolve('artifacts/desktop/generic-phrases-search.png'),
+      path.resolve('.local/artifacts/desktop/generic-phrases-search.png'),
       searchShot.toPNG(),
     )
     assert.equal(

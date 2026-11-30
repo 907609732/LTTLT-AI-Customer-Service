@@ -9,7 +9,7 @@ import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const output = path.join(root, 'artifacts', 'knowledge-electron')
+const output = path.join(root, '.local/artifacts', 'knowledge-electron')
 const vendorLink = path.join(output, 'vendor')
 fs.mkdirSync(path.join(output, 'dist-electron'), { recursive: true })
 if (!fs.existsSync(vendorLink))

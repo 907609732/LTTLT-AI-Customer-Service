@@ -6,7 +6,7 @@ import { build } from 'esbuild'
 
 // 京麦实机验收入口：打包成独立 CJS 后用当前 Node 运行，输出只含登录/桥接事实。
 const root = fileURLToPath(new URL('../', import.meta.url))
-const output = path.join(root, 'artifacts', `jingmai-live-${Date.now()}.cjs`)
+const output = path.join(root, '.local/artifacts', `jingmai-live-${Date.now()}.cjs`)
 await fs.mkdir(path.dirname(output), { recursive: true })
 await build({
   absWorkingDir: root,

@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { z } from 'zod'
 
-const output = path.resolve('artifacts/packaged')
+const output = path.resolve('.local/artifacts/packaged')
 fs.mkdirSync(output, { recursive: true })
 const expectedVersion = z
   .object({ version: z.string().min(1) })
@@ -14,7 +14,7 @@ const expectedVersion = z
 const executable = path.resolve(
   process.env.LINGTU_PACKAGED_EXE ||
     process.env.YUNDUO_PACKAGED_EXE ||
-    'release/win-unpacked/LingtuAI.exe',
+    '.local/release/win-unpacked/LingtuAI.exe',
 )
 const archive = path.join(path.dirname(executable), 'resources', 'app.asar')
 // This API comes from the locked electron-builder toolchain, never the app runtime.
@@ -54,7 +54,7 @@ for (const member of [
 }
 const excluded = members.filter(
   (name) =>
-    /^\/(server|artifacts|tests|electron)\//.test(name) ||
+    /^\/(\.local|server|artifacts|tests|electron)\//.test(name) ||
     /^\/dist-electron\/smoke\./.test(name) ||
     /\/private\.json$|\/master\.key$|\/managed\.db$|\.map$/.test(name),
 )

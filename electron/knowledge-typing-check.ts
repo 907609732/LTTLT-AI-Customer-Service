@@ -1,3 +1,4 @@
+import { bundledProjectRoot } from './bundled-project-root'
 /** Offline WebContents only: real adapter typing and exact knowledge trace guard. */
 import { BrowserWindow } from 'electron'
 import { createRequire } from 'node:module'
@@ -9,7 +10,7 @@ import { createKnowledgeRuntime } from './knowledge-runtime'
 export async function knowledgeTypingCheck(directory: string) {
   const loader = createRequire(path.join(__dirname, 'smoke.cjs'))
   const { PddWebAdapter } = loader(
-    path.join(__dirname, '..', 'vendor/lingtu-runtime/desk-v1/src/adapters/pdd-web.js'),
+    path.join(bundledProjectRoot, 'vendor/lingtu-runtime/desk-v1/src/adapters/pdd-web.js'),
   ) as { PddWebAdapter: new (options: Record<string, unknown>) => unknown }
   const win = new BrowserWindow({
     show: false,

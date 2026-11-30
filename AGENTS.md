@@ -1,5 +1,9 @@
 # AI 开发入口
 
+## 本地生成物
+
+构建、验收、覆盖率和打包产物统一写入仓库根的 `.local/`，该目录由 Git 忽略。新克隆直接运行正常命令即可。已有工作区拉取后，若构建提示发现旧目录，运行 `npm run migrate:local` 将旧生成物归档到 `.local/archive/`。依赖继续由 npm 安装到 `node_modules/`，服务运行数据仍位于 `server/runtime/`。
+
 知识来源三库结构及旧单库迁移先读 [KNOWLEDGE_STORAGE.md](docs/KNOWLEDGE_STORAGE.md)，运行资料的三个文件必须按同一仓储事务与恢复生命周期维护。
 
 Windows本机构建环境：主目录曾因可执行文件继承Low完整性标签，导致esbuild无法删除正常TEMP文件、Electron无法正常启动。已恢复本项目主目录的可继承Medium标签并验证直接build/start。写入型DeepSeek任务使用独立Git worktree，避免再次污染日常主目录；诊断及修复证据见docs/WINDOWS_BUILD.md。

@@ -10,7 +10,7 @@ await build({
     smoke: 'electron/smoke.ts',
     'lingtu-mcp': 'electron/agent/mcp-server.ts',
   },
-  outdir: 'dist-electron',
+  outdir: '.local/build/dist-electron',
   outExtension: { '.js': '.cjs' },
   bundle: true,
   platform: 'node',

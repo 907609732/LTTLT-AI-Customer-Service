@@ -9,7 +9,7 @@ import os from 'node:os'
 import path from 'node:path'
 
 const ROOT = process.cwd()
-const OUT = path.join(ROOT, 'artifacts', 'cdp')
+const OUT = path.join(ROOT, '.local/artifacts', 'cdp')
 const APP_PORT = 9222
 const BR_PORT = 9333
 const APP_NAME = '本机演练店'

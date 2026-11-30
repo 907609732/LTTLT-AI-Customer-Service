@@ -17,7 +17,7 @@ const dataRoot =
   path.join(process.env.LOCALAPPDATA || path.dirname(server), 'Lingtu', 'DatabaseMatrix')
 fs.mkdirSync(dataRoot, { recursive: true })
 const runDirectory = fs.mkdtempSync(path.join(dataRoot, 'run-'))
-const artifact = path.join(server, 'artifacts', 'database-matrix')
+const artifact = path.join(server, '../.local/server/artifacts/database-matrix')
 fs.mkdirSync(artifact, { recursive: true })
 const mysqlData = path.join(runDirectory, 'mysql')
 const pgData = path.join(runDirectory, 'postgres')
@@ -239,7 +239,7 @@ function test(name: string, args: string[], env: NodeJS.ProcessEnv, required: st
       '-json',
     ],
     {
-      cwd: path.join(server, '.upstream'),
+      cwd: path.join(server, '../.local/server/upstream'),
       env: { ...process.env, ...env },
       encoding: 'utf8',
       windowsHide: true,

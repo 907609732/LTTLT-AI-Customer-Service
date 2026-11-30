@@ -10,7 +10,7 @@ const root = fileURLToPath(new URL('../', import.meta.url))
 const source = path.join(root, 'electron/pdd-product-metadata.ts')
 const target = path.join(root, 'docs/product-import-rewrite/pdd_collect_products.py')
 const manifest = path.join(root, 'docs/product-import-rewrite/metadata-dom-source.json')
-const compiled = path.join(root, 'artifacts/pdd-metadata-dom/reader.cjs')
+const compiled = path.join(root, '.local/artifacts/pdd-metadata-dom/reader.cjs')
 await build({
   entryPoints: [source],
   outfile: compiled,

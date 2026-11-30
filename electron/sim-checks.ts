@@ -119,9 +119,9 @@ export async function simChecks(options: {
     const dialogRect = await evaluate<{ x: number; y: number; width: number; height: number }>(
       `(() => {const dialog = document.querySelector('.el-dialog'); if(!dialog) throw Error('添加店铺弹窗缺失'); const box = dialog.getBoundingClientRect(); return {x: Math.round(box.x), y: Math.round(box.y), width: Math.round(box.width), height: Math.round(box.height)}})()`,
     )
-    fs.mkdirSync(path.resolve('artifacts', 'desktop'), { recursive: true })
+    fs.mkdirSync(path.resolve('.local/artifacts', 'desktop'), { recursive: true })
     fs.writeFileSync(
-      path.resolve('artifacts', 'desktop', 'sim-add-store-dialog.png'),
+      path.resolve('.local/artifacts', 'desktop', 'sim-add-store-dialog.png'),
       (await win.webContents.capturePage(dialogRect)).toPNG(),
     )
     await evaluate(`document.querySelector('.el-dialog form button[type="submit"]').click()`)
@@ -249,7 +249,7 @@ export async function simChecks(options: {
       `(() => {const log = document.querySelector('[aria-label="模拟会话消息"]'); return Boolean(log && log.innerText.includes('你好，这件卫衣有 L 码吗？') && log.innerText.includes('有 L 码的，今天下单今天发出。'))})()`,
       '模拟客服台没有显示顾客消息与已确认的回复',
     )
-    const output = path.resolve('artifacts', 'desktop')
+    const output = path.resolve('.local/artifacts', 'desktop')
     fs.mkdirSync(output, { recursive: true })
     fs.writeFileSync(path.join(output, 'sim-console-ready.png'), (await win.capturePage()).toPNG())
   })
@@ -266,7 +266,7 @@ export async function simChecks(options: {
   })
 
   await check('sim:customer-page-screenshot', '/sim', async () => {
-    const output = path.resolve('artifacts', 'desktop')
+    const output = path.resolve('.local/artifacts', 'desktop')
     fs.mkdirSync(output, { recursive: true })
     const view = new BrowserWindow({
       show: false,

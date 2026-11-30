@@ -1,3 +1,4 @@
+import { bundledProjectRoot } from './bundled-project-root'
 import { BrowserWindow } from 'electron'
 import { createRequire } from 'node:module'
 import path from 'node:path'
@@ -22,7 +23,7 @@ interface TestAdapter {
 export async function domSendChecks(check: Check) {
   const loader = createRequire(path.join(__dirname, 'smoke.cjs'))
   const { PddWebAdapter } = loader(
-    path.join(__dirname, '..', 'vendor/lingtu-runtime/desk-v1/src/adapters/pdd-web.js'),
+    path.join(bundledProjectRoot, 'vendor/lingtu-runtime/desk-v1/src/adapters/pdd-web.js'),
   ) as { PddWebAdapter: new (options: Record<string, unknown>) => unknown }
   const fixture = new BrowserWindow({
     show: false,

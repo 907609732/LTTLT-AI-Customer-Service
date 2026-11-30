@@ -15,6 +15,11 @@ export default defineConfig({
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   server: { host: '127.0.0.1', port: 5173, strictPort: true },
   optimizeDeps: { entries: ['index.html'] },
-  build: { outDir: 'dist', assetsDir: 'assets' },
-  test: { environment: 'jsdom', include: ['tests/**/*.test.ts'], restoreMocks: true },
+  build: { outDir: '.local/build/dist', assetsDir: 'assets' },
+  test: {
+    environment: 'jsdom',
+    coverage: { reportsDirectory: '.local/artifacts/coverage' },
+    include: ['tests/**/*.test.ts'],
+    restoreMocks: true,
+  },
 })

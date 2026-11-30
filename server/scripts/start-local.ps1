@@ -2,7 +2,7 @@
 $ErrorActionPreference = 'Stop'
 $serverRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $runtimeDir = Join-Path $serverRoot 'runtime/local-http'
-$executable = Join-Path $serverRoot 'bin/lingtu-managed.exe'
+$executable = Join-Path $serverRoot '../.local/server/bin/lingtu-managed.exe'
 $configFile = Join-Path $runtimeDir 'private.json'
 if (-not (Test-Path -LiteralPath $executable)) { throw 'Build the Windows server first; see server/README.md.' }
 New-Item -ItemType Directory -Force -Path $runtimeDir | Out-Null

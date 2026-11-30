@@ -1,3 +1,4 @@
+import { bundledProjectRoot } from '../bundled-project-root'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import type { WebContents } from 'electron'
@@ -333,7 +334,7 @@ export class XianyuPageBridge {
 
   #bridgeSource(): string {
     if (!this.#source) {
-      const file = path.join(__dirname, '..', 'vendor', 'xianyu-bridge', 'bridge.js')
+      const file = path.join(bundledProjectRoot, 'vendor', 'xianyu-bridge', 'bridge.js')
       try {
         this.#source = `${IPC_SHIM}\n;${readFileSync(file, 'utf8')}`
       } catch {
