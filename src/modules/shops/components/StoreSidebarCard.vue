@@ -3,17 +3,15 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { ElDropdown, ElDropdownItem, ElDropdownMenu } from 'element-plus'
 import type { DropdownInstance } from 'element-plus'
 import type { LocalStore } from '@/shared/contracts/backend'
-import pdd from '@/UI/images/figma-add-img00.png'
-import pddClient from '@/UI/images/figma-add-img01.png'
-import douyin from '@/UI/images/figma-add-img1.png'
-import douyinClient from '@/UI/images/figma-add-img5.png'
-import dewu from '@/UI/images/figma-add-img2.png'
-import qianniu from '@/UI/images/figma-add-img3.png'
-import qianfan from '@/UI/images/figma-add-img4.png'
-import kuaishou from '@/UI/images/figma-add-img6.png'
-import jd from '@/UI/images/figma-add-img7.png'
-import wechat from '@/UI/images/figma-add-img30.png'
-import xianyu from '@/UI/images/figma-add-img31.png'
+import pdd from '@/UI/images/workbench-platform-pdd.png'
+import douyin from '@/UI/images/workbench-platform-doudian.png'
+import dewu from '@/UI/images/workbench-platform-dewu.png'
+import qianniu from '@/UI/images/workbench-platform-qianniu.png'
+import qianfan from '@/UI/images/workbench-platform-qianfan.png'
+import kuaishou from '@/UI/images/workbench-platform-kuaishou.png'
+import jd from '@/UI/images/workbench-platform-jingmai.png'
+import wechat from '@/UI/images/workbench-platform-wechat.png'
+import xianyu from '@/UI/images/workbench-platform-xianyu.png'
 
 const props = defineProps<{ shop: LocalStore; selected?: boolean; busy?: boolean }>()
 const emit = defineEmits<{
@@ -29,9 +27,9 @@ const emit = defineEmits<{
 const dropdown = ref<DropdownInstance>()
 const platforms: Record<string, { label: string; icon?: string }> = {
   'pdd-web': { label: '拼多多', icon: pdd },
-  'pdd-client': { label: '拼多多客户端', icon: pddClient },
+  'pdd-client': { label: '拼多多客户端', icon: pdd },
   'doudian-web': { label: '抖店', icon: douyin },
-  'doudian-client': { label: '抖店客户端', icon: douyinClient },
+  'doudian-client': { label: '抖店客户端', icon: douyin },
   dewu: { label: '得物', icon: dewu },
   qianniu: { label: '千牛', icon: qianniu },
   qianfan: { label: '千帆', icon: qianfan },

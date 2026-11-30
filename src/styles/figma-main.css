@@ -46,7 +46,7 @@
   width: 1184px;
   height: 1019px;
   border-radius: 0;
-  background: url('../UI/images/figma-home-glow-wide.svg') no-repeat;
+  background: url('../UI/images/home-background-glow-wide.svg') no-repeat;
   background-size: 1184px 1019px;
   pointer-events: none;
 }
@@ -55,7 +55,7 @@
   inset: -73px auto auto -21px;
   width: 506px;
   height: 576px;
-  background-image: url('../UI/images/figma-home-glow-side.svg');
+  background-image: url('../UI/images/home-background-glow-side.svg');
   background-size: 506px 576px;
 }
 
@@ -128,7 +128,7 @@
 .workbench-shell .store-home .home-add-store-btn .el-icon {
   width: 16px;
   height: 16px;
-  background: url('../UI/images/figma-home-plus.svg') center / contain no-repeat;
+  background: url('../UI/images/home-add-icon.svg') center / contain no-repeat;
 }
 
 .workbench-shell .store-home .home-add-store-btn .el-icon svg {
@@ -175,11 +175,11 @@
 .workbench-shell .store-home .home-action-icon .el-icon {
   width: 14px;
   height: 14px;
-  background: url('../UI/images/figma-home-assist.svg') center / contain no-repeat;
+  background: url('../UI/images/home-assist-icon.svg') center / contain no-repeat;
 }
 
 .workbench-shell .store-home .home-action-card:nth-child(2) .home-action-icon .el-icon {
-  background-image: url('../UI/images/figma-home-store.svg');
+  background-image: url('../UI/images/home-store-icon.svg');
 }
 
 .workbench-shell .store-home .home-action-icon svg {
@@ -300,40 +300,4 @@
   .workbench-shell .store-home .home-action-card > span:last-child {
     width: calc(100% - 20px);
   }
-}
-
-.workbench-shell .store-home .home-platform-pill:nth-child(1) img {
-  content: url('../UI/images/figma-home-taobao.png');
-}
-
-.workbench-shell .store-home .home-platform-pill:nth-child(2) img {
-  content: url('../UI/images/figma-home-pdd.png');
-}
-
-.workbench-shell .store-home .home-platform-pill:nth-child(3) img {
-  content: url('../UI/images/figma-home-douyin.png');
-}
-
-.workbench-shell .store-home .home-platform-pill:nth-child(4) img {
-  content: url('../UI/images/figma-home-qianniu.png');
-}
-
-.workbench-shell .store-home .home-platform-pill:nth-child(5) img {
-  content: url('../UI/images/figma-home-jd.png');
-}
-
-.workbench-shell .store-home .home-platform-pill:nth-child(6) img {
-  content: url('../UI/images/figma-home-kuaishou.png');
-}
-
-.workbench-shell .store-home .home-platform-pill:nth-child(7) img {
-  content: url('../UI/images/figma-home-wechat.png');
-}
-
-.workbench-shell .store-home .home-platform-pill:nth-child(8) img {
-  content: url('../UI/images/figma-home-qianfan.png');
-}
-
-.workbench-shell .store-home .home-platform-pill:nth-child(9) img {
-  content: url('../UI/images/figma-home-xianyu.png');
 }

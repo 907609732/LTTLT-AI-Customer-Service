@@ -124,7 +124,7 @@ app
     })
     let repo = runtime.knowledge().repository
     const thumbnail = repo.addAsset(
-      fs.readFileSync(path.resolve('src/UI/images/figma-add-img00.png')),
+      fs.readFileSync(path.resolve('src/UI/images/workbench-platform-pdd.png')),
       { name: '现有测试图标.png', mimeType: 'image/png' },
     )
     for (let i = 0; i < 8; i++) {

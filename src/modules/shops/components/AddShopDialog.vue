@@ -4,17 +4,15 @@ import { useRouter } from 'vue-router'
 import { useRuntimeStore } from '@/shared/state/runtime'
 import { useShopSetupStore } from '../setup-store'
 import { useTask } from '@/shared/ui/use-task'
-import pddWeb from '@/UI/images/figma-add-img00.png'
-import pddClient from '@/UI/images/figma-add-img01.png'
-import douyinWeb from '@/UI/images/figma-add-img1.png'
-import douyinClient from '@/UI/images/figma-add-img5.png'
-import dewu from '@/UI/images/figma-add-img2.png'
-import qianniu from '@/UI/images/figma-add-img3.png'
-import qianfan from '@/UI/images/figma-add-img4.png'
-import kuaishou from '@/UI/images/figma-add-img6.png'
-import jd from '@/UI/images/figma-add-img7.png'
-import wechat from '@/UI/images/figma-add-img30.png'
-import xianyu from '@/UI/images/figma-add-img31.png'
+import pddWeb from '@/UI/images/workbench-platform-pdd.png'
+import douyinWeb from '@/UI/images/workbench-platform-doudian.png'
+import dewu from '@/UI/images/workbench-platform-dewu.png'
+import qianniu from '@/UI/images/workbench-platform-qianniu.png'
+import qianfan from '@/UI/images/workbench-platform-qianfan.png'
+import kuaishou from '@/UI/images/workbench-platform-kuaishou.png'
+import jd from '@/UI/images/workbench-platform-jingmai.png'
+import wechat from '@/UI/images/workbench-platform-wechat.png'
+import xianyu from '@/UI/images/workbench-platform-xianyu.png'
 const props = withDefaults(defineProps<{ modelValue?: boolean }>(), { modelValue: false })
 const emit = defineEmits<{ 'update:modelValue': [visible: boolean] }>()
 const runtime = useRuntimeStore(),
@@ -25,9 +23,9 @@ const platform = ref(''),
   createdId = ref('')
 const catalog = [
   { id: 'pdd-web', label: '多多店铺', mode: '网页', icon: pddWeb },
-  { id: 'pdd-client', label: '多多店铺', mode: '客户端', icon: pddClient },
+  { id: 'pdd-client', label: '多多店铺', mode: '客户端', icon: pddWeb },
   { id: 'doudian-web', label: '抖店店铺', mode: '网页', icon: douyinWeb },
-  { id: 'doudian-client', label: '抖店店铺', mode: '客户端', icon: douyinClient },
+  { id: 'doudian-client', label: '抖店店铺', mode: '客户端', icon: douyinWeb },
   { id: 'kuaishou', label: '快手店铺', mode: '网页', icon: kuaishou },
   { id: 'jd', label: '京麦店铺', mode: '客户端', icon: jd },
   { id: 'dewu', label: '得物店铺', mode: '客户端', icon: dewu },

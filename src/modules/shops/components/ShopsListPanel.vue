@@ -8,10 +8,10 @@ import { openKnowledgeManager } from '@/modules/knowledge'
 import AddShopDialog from './AddShopDialog.vue'
 import RemoveShopDialog from './RemoveShopDialog.vue'
 import { useShopSetupStore } from '../setup-store'
-import pddIcon from '@/UI/images/figma-add-img00.png'
-import qianniuIcon from '@/UI/images/figma-add-img3.png'
-import xianyuIcon from '@/UI/images/figma-add-img31.png'
-import douyinIcon from '@/UI/images/figma-add-img1.png'
+import pddIcon from '@/UI/images/workbench-platform-pdd.png'
+import qianniuIcon from '@/UI/images/workbench-platform-qianniu.png'
+import xianyuIcon from '@/UI/images/workbench-platform-xianyu.png'
+import douyinIcon from '@/UI/images/workbench-platform-doudian.png'
 
 const setup = useShopSetupStore()
 const platformIcons: Record<string, string> = {
