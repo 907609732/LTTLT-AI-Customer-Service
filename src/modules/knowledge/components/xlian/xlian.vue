@@ -1,4 +1,6 @@
 <script setup lang="ts">
+defineOptions({ name: 'KnowledgeOrganizeResult' })
+
 // 商品知识库整理结果视图：只展示/编辑整理稿和审核状态，业务请求由父组件通过事件处理。
 defineProps<{
   text: string

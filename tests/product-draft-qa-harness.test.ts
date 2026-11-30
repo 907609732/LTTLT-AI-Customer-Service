@@ -1,13 +1,29 @@
 // @vitest-environment node
-import { expect, it, vi } from 'vitest'
-import {
-  DRAFT_QA_SYSTEM,
-  prepareDraftQa,
-  runPreparedDraftQa,
-} from '../artifacts/product-draft-qa-20261127/harness'
+import { beforeEach, expect, it, vi } from 'vitest'
+import type { DraftQaHarness } from './helpers/product-draft-qa-contract'
 import { productKnowledgePackageSchema } from '../src/shared/contracts/product-knowledge'
 import { renderProductKnowledge } from '../src/shared/knowledge/product-package'
 import { estimateContextTokens } from '../electron/context-compression'
+
+const harnessPath = '../artifacts/product-draft-qa-20261127/harness.ts'
+const modules = import.meta.glob<DraftQaHarness>(
+  '../artifacts/product-draft-qa-20261127/harness.ts',
+)
+let harness: DraftQaHarness
+beforeEach(async () => {
+  const load = modules[harnessPath]
+  if (!load)
+    throw Error(
+      `缺少历史 18 题实验验证器 ${harnessPath}。请恢复原始 harness.ts、完整 18 题及对应本地评分金标，再运行本实验。`,
+    )
+  harness = await load()
+  if (
+    typeof harness.DRAFT_QA_SYSTEM !== 'string' ||
+    typeof harness.prepareDraftQa !== 'function' ||
+    typeof harness.runPreparedDraftQa !== 'function'
+  )
+    throw Error(`${harnessPath} 需要导出 DRAFT_QA_SYSTEM、prepareDraftQa 和 runPreparedDraftQa。`)
+})
 
 /** 合成资料只用于免费离线smoke，不声称是真实店铺商品、真实草稿或自然语言验收金标。 */
 function fixture(commonText = '模拟资料：安装前核对设备型号。') {
@@ -64,7 +80,7 @@ function fixture(commonText = '模拟资料：安装前核对设备型号。') {
 
 it('18题完整复用生产render和估算口径，金标只留本地且明确不是正式首请求', () => {
   const f = fixture()
-  const plan = prepareDraftQa(f)
+  const plan = harness.prepareDraftQa(f)
   expect(plan.requests).toHaveLength(18)
   expect(plan.localRubrics).toHaveLength(18)
   expect(plan.formalFirstRequestVerified).toBe(false)
@@ -72,7 +88,7 @@ it('18题完整复用生产render和估算口径，金标只留本地且明确�
   expect(plan.windowBasis).toBe('conservative-16k')
   expect(plan.contextWindowTokens).toBe(16384)
   expect(plan.renderedText).toBe(renderProductKnowledge(f.content))
-  expect(plan.requests[0]!.messages[0]!.content).toBe(DRAFT_QA_SYSTEM)
+  expect(plan.requests[0]!.messages[0]!.content).toBe(harness.DRAFT_QA_SYSTEM)
   expect(String(plan.requests[0]!.messages[1]!.content)).toContain(plan.renderedText)
   expect(plan.requests[0]!.estimatedInputTokens).toBe(
     estimateContextTokens(plan.requests[0]!.messages),
@@ -89,27 +105,27 @@ it('18题完整复用生产render和估算口径，金标只留本地且明确�
 it('真实SKU映射和完整coverage必须存在，完整资料超窗时0调用而不裁正文', async () => {
   const f = fixture()
   expect(() =>
-    prepareDraftQa({ ...f, identity: { ...f.identity, doubleSkuId: 'missing' } }),
+    harness.prepareDraftQa({ ...f, identity: { ...f.identity, doubleSkuId: 'missing' } }),
   ).toThrow('真实单支和两支SKU')
-  expect(() => prepareDraftQa({ ...f, content: { ...f.content, coverage: [] } })).toThrow(
+  expect(() => harness.prepareDraftQa({ ...f, content: { ...f.content, coverage: [] } })).toThrow(
     '结构不合格',
   )
   const long = fixture('模拟完整资料：安装前必须核对设备型号和方向。'.repeat(240))
-  const plan = prepareDraftQa({ ...long, verifiedContextWindowTokens: 4096 })
+  const plan = harness.prepareDraftQa({ ...long, verifiedContextWindowTokens: 4096 })
   expect(plan.blocked).toBe(true)
   expect(plan.renderedText).toContain(long.content.inputs[0]!.text)
   const complete = vi.fn(async () => '{}')
-  await expect(runPreparedDraftQa(plan, { beforeSubmit() {}, complete })).rejects.toThrow(
+  await expect(harness.runPreparedDraftQa(plan, { beforeSubmit() {}, complete })).rejects.toThrow(
     '未裁正文或提交模型',
   )
   expect(complete).not.toHaveBeenCalled()
 })
 
 it('免费mock逐题经过ledger回调并保留实际元数据，格式通过也始终等待人工语义判断', async () => {
-  const plan = prepareDraftQa(fixture())
+  const plan = harness.prepareDraftQa(fixture())
   const submitted: string[] = []
   const recorded: string[] = []
-  const report = await runPreparedDraftQa(plan, {
+  const report = await harness.runPreparedDraftQa(plan, {
     beforeSubmit(request) {
       submitted.push(request.id)
     },
@@ -151,11 +167,11 @@ it('免费mock逐题经过ledger回调并保留实际元数据，格式通过也
 })
 
 it('无metadata的未知网络结果保留不确定状态并停止，不自动重发或继续收费', async () => {
-  const plan = prepareDraftQa(fixture())
+  const plan = harness.prepareDraftQa(fixture())
   const complete = vi.fn(async () => {
     throw Error('仅模拟网络中断')
   })
-  const report = await runPreparedDraftQa(plan, { beforeSubmit() {}, complete })
+  const report = await harness.runPreparedDraftQa(plan, { beforeSubmit() {}, complete })
   expect(complete).toHaveBeenCalledTimes(1)
   expect(report.records).toHaveLength(1)
   expect(report.records[0]).toMatchObject({

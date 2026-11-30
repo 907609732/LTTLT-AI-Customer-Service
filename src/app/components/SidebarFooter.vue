@@ -26,11 +26,6 @@ const emit = defineEmits<{
 }>()
 const tutorialError = ref('')
 
-function recharge() {
-  // 未登录（含切换账号待重启）时复用顶部登录弹窗，不在 footer 另建认证入口。
-  if (props.account.canRecharge) emit('recharge')
-  else emit('login')
-}
 async function tutorial() {
   tutorialError.value = ''
   try {

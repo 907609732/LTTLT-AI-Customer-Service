@@ -2871,6 +2871,7 @@ it.each([false, true])(
             wire as Wire & {
               referenceConstraints: {
                 scopePartitions: {
+                  id: string
                   canonicalSkuIds: string[]
                   originalScopes: string[][]
                   inputIds: string[]

@@ -23,7 +23,7 @@ const currentLabel = computed(() => (current.value ? optionLabel(current.value) 
 const selectWidth = computed(() => {
   const text = currentLabel.value || '请先添加店铺'
   let width = 0
-  for (const char of text) width += /[⺀-￿]/.test(char) ? 14 : 8
+  for (const char of text) width += /[\u2e80-\uffff]/.test(char) ? 14 : 8
   return `${Math.ceil(width + (currentBrand.value?.icon ? 26 : 0) + 46)}px`
 })
 function select(next: unknown) {
