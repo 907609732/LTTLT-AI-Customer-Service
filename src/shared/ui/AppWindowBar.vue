@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import BrandMark from './BrandMark.vue'
-import IconMinus from '@/shared/icons/IconMinus.vue'
-import IconFullScreen from '@/shared/icons/IconFullScreen.vue'
-import IconClose from '@/shared/icons/IconClose.vue'
+import IconMinus from '@/UI/icons/IconMinus.vue'
+import IconFullScreen from '@/UI/icons/IconFullScreen.vue'
+import IconClose from '@/UI/icons/IconClose.vue'
 import { getDesktop } from '@/shared/platform/desktop'
 
 const desktop = getDesktop()

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import logo from '@/assets/lingtu-ai-icon.png'
+import logo from '@/UI/images/lingtu-ai-icon.png'
 import { PRODUCT_NAME } from '@/shared/brand'
 withDefaults(defineProps<{ subtitle?: string; size?: string }>(), { subtitle: '', size: 'md' })
 </script>

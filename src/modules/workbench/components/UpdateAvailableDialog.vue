@@ -4,12 +4,12 @@ interface Props {
   modelValue?: boolean
 }
 import { notifyUnavailable } from '@/shared/ui/feedback'
-import IconClose from '@/shared/icons/IconClose.vue'
-import IconPromotion from '@/shared/icons/IconPromotion.vue'
-import IconDocument from '@/shared/icons/IconDocument.vue'
-import IconConnection from '@/shared/icons/IconConnection.vue'
-import IconDataLine from '@/shared/icons/IconDataLine.vue'
-import IconInfoFilled from '@/shared/icons/IconInfoFilled.vue'
+import IconClose from '@/UI/icons/IconClose.vue'
+import IconPromotion from '@/UI/icons/IconPromotion.vue'
+import IconDocument from '@/UI/icons/IconDocument.vue'
+import IconConnection from '@/UI/icons/IconConnection.vue'
+import IconDataLine from '@/UI/icons/IconDataLine.vue'
+import IconInfoFilled from '@/UI/icons/IconInfoFilled.vue'
 import BrandMark from '@/shared/ui/BrandMark.vue'
 import { ref } from 'vue'
 import { createUpdateAvailableDialogDemo } from '@/modules/workbench/demo/UpdateAvailableDialog'

@@ -9,6 +9,7 @@ const { version } = JSON.parse(
 
 export default defineConfig({
   base: './',
+  publicDir: 'src/UI/public',
   plugins: [vue()],
   define: { __APP_VERSION__: JSON.stringify(version) },
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },

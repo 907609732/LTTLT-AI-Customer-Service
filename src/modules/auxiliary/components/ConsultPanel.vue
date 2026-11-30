@@ -1,12 +1,12 @@
 <!-- ConsultPanel：保留还原样式标记，业务能力由模块服务逐步接入。 -->
 <script setup lang="ts">
 import { notifyUnavailable } from '@/shared/ui/feedback'
-import IconEditPen from '@/shared/icons/IconEditPen.vue'
-import IconDelete from '@/shared/icons/IconDelete.vue'
-import IconVideoPause from '@/shared/icons/IconVideoPause.vue'
-import IconChatDotRound from '@/shared/icons/IconChatDotRound.vue'
-import IconSetting from '@/shared/icons/IconSetting.vue'
-import IconCirclePlus from '@/shared/icons/IconCirclePlus.vue'
+import IconEditPen from '@/UI/icons/IconEditPen.vue'
+import IconDelete from '@/UI/icons/IconDelete.vue'
+import IconVideoPause from '@/UI/icons/IconVideoPause.vue'
+import IconChatDotRound from '@/UI/icons/IconChatDotRound.vue'
+import IconSetting from '@/UI/icons/IconSetting.vue'
+import IconCirclePlus from '@/UI/icons/IconCirclePlus.vue'
 import { ref, computed } from 'vue'
 import { createConsultPanelDemo } from '@/modules/auxiliary/demo/ConsultPanel'
 const demo = createConsultPanelDemo()

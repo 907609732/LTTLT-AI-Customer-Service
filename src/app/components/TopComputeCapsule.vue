@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import IconLightning from '@/shared/icons/IconLightning.vue'
-import IconArrowDown from '@/shared/icons/IconArrowDown.vue'
+import IconLightning from '@/UI/icons/IconLightning.vue'
+import IconArrowDown from '@/UI/icons/IconArrowDown.vue'
 import { useRuntimeStore } from '@/shared/state/runtime'
 import { useSidebarBalance } from '@/app/sidebar-footer'
 

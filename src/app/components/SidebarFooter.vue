@@ -2,10 +2,10 @@
 import { ref } from 'vue'
 import AppVersion from '@/shared/ui/AppVersion.vue'
 import UpdateStatus from '@/shared/ui/UpdateStatus.vue'
-import IconChatDotRound from '@/shared/icons/IconChatDotRound.vue'
-import IconDocument from '@/shared/icons/IconDocument.vue'
-import IconMonitor from '@/shared/icons/IconMonitor.vue'
-import IconService from '@/shared/icons/IconService.vue'
+import IconChatDotRound from '@/UI/icons/IconChatDotRound.vue'
+import IconDocument from '@/UI/icons/IconDocument.vue'
+import IconMonitor from '@/UI/icons/IconMonitor.vue'
+import IconService from '@/UI/icons/IconService.vue'
 import { openOfficialTutorial, type SidebarBalance } from '../sidebar-footer'
 
 const props = withDefaults(

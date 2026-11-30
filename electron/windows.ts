@@ -20,7 +20,7 @@ export function resolveAppIconPath(options: {
 }): string {
   return options.packaged
     ? path.join(options.resourcesPath, 'app.asar', 'dist', 'lingtu-ai.ico')
-    : path.join(options.sourceRoot, 'public', 'lingtu-ai.ico')
+    : path.join(options.sourceRoot, 'src', 'UI', 'public', 'lingtu-ai.ico')
 }
 
 export const appIconPath = resolveAppIconPath({

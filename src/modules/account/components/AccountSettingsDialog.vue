@@ -1,9 +1,9 @@
 <!-- AccountSettingsDialog：保留还原样式标记，业务能力由模块服务逐步接入。 -->
 <script setup lang="ts">
 import { notifyUnavailable } from '@/shared/ui/feedback'
-import IconSearch from '@/shared/icons/IconSearch.vue'
-import IconEditPen from '@/shared/icons/IconEditPen.vue'
-import IconDelete from '@/shared/icons/IconDelete.vue'
+import IconSearch from '@/UI/icons/IconSearch.vue'
+import IconEditPen from '@/UI/icons/IconEditPen.vue'
+import IconDelete from '@/UI/icons/IconDelete.vue'
 import { ref, computed } from 'vue'
 import { createAccountSettingsDialogDemo } from '@/modules/account/demo/AccountSettingsDialog'
 const demo = createAccountSettingsDialogDemo()

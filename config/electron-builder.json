@@ -52,7 +52,7 @@
   "win": {
     "target": ["nsis", "zip"],
     "signExecutable": false,
-    "icon": "public/lingtu-ai.ico"
+    "icon": "src/UI/public/lingtu-ai.ico"
   },
   "nsis": {
     "oneClick": false,
@@ -61,9 +61,9 @@
     "createDesktopShortcut": true,
     "deleteAppDataOnUninstall": false,
     "artifactName": "LingtuAI-Setup-${version}-win-${arch}.${ext}",
-    "installerIcon": "public/lingtu-ai.ico",
-    "uninstallerIcon": "public/lingtu-ai.ico",
-    "installerHeaderIcon": "public/lingtu-ai.ico"
+    "installerIcon": "src/UI/public/lingtu-ai.ico",
+    "uninstallerIcon": "src/UI/public/lingtu-ai.ico",
+    "installerHeaderIcon": "src/UI/public/lingtu-ai.ico"
   },
   "artifactName": "LingtuAI-${version}-win-${arch}.${ext}"
 }

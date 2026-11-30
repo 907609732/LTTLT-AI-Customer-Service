@@ -5,7 +5,7 @@ import { PRODUCT_NAME } from '@/shared/brand'
 import { useRuntimeStore } from '@/shared/state/runtime'
 import { useTask } from '@/shared/ui/use-task'
 import { getDesktop } from '@/shared/platform/desktop'
-import loginPromo from '@/assets/lingtu-ai-login-promo.png'
+import loginPromo from '@/UI/images/lingtu-ai-login-promo.png'
 import BrandMark from '@/shared/ui/BrandMark.vue'
 
 const router = useRouter()
