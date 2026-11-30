@@ -1,3 +1,4 @@
+import { bundledProjectRoot } from './bundled-project-root'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -197,7 +198,7 @@ export async function developerDebugChecks(options: CheckOptions) {
       assert.ok(result.text.includes('CTRL_C_OK'), 'Ctrl+C 后命令未继续')
       assert.equal(
         path.resolve(result.cwd).toLowerCase(),
-        path.resolve(__dirname, '..').toLowerCase(),
+        bundledProjectRoot.toLowerCase(),
         'CMD 默认目录不是源码项目根',
       )
       assert.equal(

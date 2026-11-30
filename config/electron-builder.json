@@ -3,14 +3,15 @@
   "productName": "灵兔AI电商客服",
   "executableName": "LingtuAI",
   "asar": true,
+  "extraMetadata": { "main": "dist-electron/main.cjs" },
   "npmRebuild": false,
   "extraResources": [
     {
-      "from": "dist-electron/lingtu-mcp.cjs",
+      "from": ".local/build/dist-electron/lingtu-mcp.cjs",
       "to": "ai-interface/lingtu-mcp.cjs"
     },
     {
-      "from": "dist-electron/lingtu-cli.cjs",
+      "from": ".local/build/dist-electron/lingtu-cli.cjs",
       "to": "ai-interface/lingtu-cli.cjs"
     },
     {
@@ -23,12 +24,15 @@
     }
   ],
   "directories": {
-    "output": "release"
+    "output": ".local/release"
   },
   "files": [
-    "dist/**/*",
-    "dist-electron/main.cjs",
-    "dist-electron/preload.cjs",
+    { "from": ".local/build/dist", "to": "dist", "filter": ["**/*", "!**/*.map"] },
+    {
+      "from": ".local/build/dist-electron",
+      "to": "dist-electron",
+      "filter": ["main.cjs", "preload.cjs"]
+    },
     "vendor/lingtu-runtime/electron/**/*",
     "vendor/lingtu-runtime/shared/**/*",
     "vendor/lingtu-runtime/desk-v1/src/**/*",

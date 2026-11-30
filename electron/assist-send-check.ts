@@ -12,7 +12,7 @@ import type { CommandInput } from '../src/shared/contracts/backend'
 // No production profile, platform login, model or real buyer is used.
 const isolated = fs.mkdtempSync(path.join(os.tmpdir(), 'lingtu-assist-send-'))
 app.setPath('userData', isolated)
-const output = path.resolve('artifacts/assist-send')
+const output = path.resolve('.local/artifacts/assist-send')
 const report: { name: string; pass: boolean; error?: string }[] = []
 app
   .whenReady()

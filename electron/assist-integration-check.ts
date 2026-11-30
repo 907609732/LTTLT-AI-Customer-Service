@@ -15,7 +15,7 @@ import { emptySnapshot, type BackendCommand } from '../src/shared/contracts/back
 delete process.env.VITE_DEV_SERVER_URL
 const isolated = fs.mkdtempSync(path.join(os.tmpdir(), 'lingtu-assist-integration-'))
 app.setPath('userData', isolated)
-const output = path.resolve('artifacts/assist-integration')
+const output = path.resolve('.local/artifacts/assist-integration')
 const report: { name: string; pass: boolean; error?: string }[] = []
 const wait = async (condition: () => boolean | Promise<boolean>, message: string) => {
   for (let attempt = 0; attempt < 200; attempt++) {

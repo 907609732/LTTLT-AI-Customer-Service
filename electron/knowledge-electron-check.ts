@@ -18,7 +18,7 @@ import {
 import { auditQuestion } from '../src/modules/knowledge/learning'
 
 const output = path.resolve(
-  'artifacts',
+  '.local/artifacts',
   'knowledge-electron',
   new Date().toISOString().replace(/[:.]/g, '-'),
 )

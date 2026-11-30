@@ -6,6 +6,7 @@ import vueParser from 'vue-eslint-parser'
 export default [
   {
     ignores: [
+      '.local/**',
       'artifacts/**',
       'dist/**',
       'dist-electron/**',

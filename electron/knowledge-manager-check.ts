@@ -17,7 +17,7 @@ import { knowledgeManagedClearCheck } from './knowledge-managed-clear-check'
 import { createCollectorMaterials } from './knowledge/collector-materials'
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'knowledge-manager-check-'))
-const output = path.resolve('artifacts/knowledge-manager-check/evidence')
+const output = path.resolve('.local/artifacts/knowledge-manager-check/evidence')
 fs.mkdirSync(output, { recursive: true })
 if (fs.existsSync(path.join(output, 'failure.txt')))
   fs.renameSync(

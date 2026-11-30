@@ -6,9 +6,9 @@ import { spawnSync } from 'node:child_process'
 // Build tools run only against the pinned generated tree; no deployment/bootstrap is invoked.
 const server = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const root = path.resolve(server, '..')
-const upstream = path.join(server, '.upstream')
+const upstream = path.join(root, '.local/server/upstream')
 // An optional physical cache avoids slow/EFS volumes and Windows junction binary-link failures.
-// The canonical source and all final products remain under server/.
+// The canonical generated source and final products share the repository cache directory.
 const buildRoot = process.env.YUNDUO_SERVER_BUILD_DIR
   ? path.resolve(process.env.YUNDUO_SERVER_BUILD_DIR)
   : upstream
@@ -18,8 +18,8 @@ if (
 )
   throw new Error('Build cache must be separate from the canonical upstream tree')
 const web = path.join(buildRoot, 'web')
-const output = path.join(server, 'artifacts')
-const bin = path.join(server, 'bin')
+const output = path.join(root, '.local/server/artifacts')
+const bin = path.join(root, '.local/server/bin')
 const bundledBun = path.join(
   process.env.APPDATA || '',
   'npm',

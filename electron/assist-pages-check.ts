@@ -104,9 +104,9 @@ app
       )
       assert.equal(pagination.current, 3)
       assert.equal(pagination.hasNext, false)
-      fs.mkdirSync('artifacts/assist-pages', { recursive: true })
+      fs.mkdirSync('.local/artifacts/assist-pages', { recursive: true })
       fs.writeFileSync(
-        'artifacts/assist-pages/report.json',
+        '.local/artifacts/assist-pages/report.json',
         JSON.stringify(
           {
             pass: true,

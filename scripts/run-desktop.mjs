@@ -14,7 +14,7 @@ if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 180000 || timeoutMs > 600000
 const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'yunduo-smoke-'))
 env.YUNDUO_SMOKE_DATA_DIR = tempRoot
 delete env.ELECTRON_RUN_AS_NODE
-const child = spawn(electron, ['dist-electron/smoke.cjs'], {
+const child = spawn(electron, ['.local/build/dist-electron/smoke.cjs'], {
   stdio: 'inherit',
   env,
   windowsHide: true,

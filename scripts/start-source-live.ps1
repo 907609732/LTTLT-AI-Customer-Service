@@ -7,7 +7,7 @@
 
     # Reuse the application's default legacy profile. Never supply a new user-data
     # directory, install dependencies or refresh the existing main-process build.
-    foreach ($relative in @('node_modules/vite/bin/vite.js', 'dist-electron/main.cjs', 'dist-electron/preload.cjs')) {
+    foreach ($relative in @('node_modules/vite/bin/vite.js', '.local/build/dist-electron/main.cjs', '.local/build/dist-electron/preload.cjs')) {
         if (-not (Test-Path -LiteralPath (Join-Path $ProjectRoot $relative) -PathType Leaf)) {
             throw "缺少运行文件：$relative。此入口不会安装依赖或构建，请先准备好运行文件。"
         }
@@ -24,7 +24,7 @@
     $desktopProcess = $null
     $previousUrl = $env:VITE_DEV_SERVER_URL
     $previousNodeMode = $env:ELECTRON_RUN_AS_NODE
-    $logDirectory = Join-Path $ProjectRoot ('artifacts/source-live/' + (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
+    $logDirectory = Join-Path $ProjectRoot ('.local/artifacts/source-live/' + (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
     New-Item -ItemType Directory -Path $logDirectory -Force | Out-Null
     Write-Host '不构建、不打包；使用现有桌面运行文件。' -ForegroundColor Cyan
     Write-Host "运行日志：$logDirectory"

@@ -19,7 +19,7 @@ import type { BackendResult, CommandInput } from '../src/shared/contracts/backen
 // Deliberately two separate Electron processes: the second must recover real files from the first.
 const root = process.env.LINGTU_PARALLEL_CHECK_DIR
 if (!root || !path.isAbsolute(root)) throw Error('需提供隔离验证目录')
-const output = path.resolve('artifacts/parallel-integration')
+const output = path.resolve('.local/artifacts/parallel-integration')
 fs.mkdirSync(root, { recursive: true })
 fs.mkdirSync(output, { recursive: true })
 app.setPath('userData', root)

@@ -16,12 +16,12 @@ const sha = (file) => createHash('sha256').update(fs.readFileSync(file)).digest(
 const executable =
   fs.existsSync(installed) && sha(installed) === sha(electron) ? installed : electron
 
-const output = path.resolve('artifacts/reporting-isolated')
+const output = path.resolve('.local/artifacts/reporting-isolated')
 fs.mkdirSync(output, { recursive: true })
 const root = fs.mkdtempSync(path.join(output, 'workspace-'))
 await build({
   entryPoints: ['electron/reporting-isolated-check.ts'],
-  outfile: 'dist-electron/reporting-isolated-check.cjs',
+  outfile: '.local/build/dist-electron/reporting-isolated-check.cjs',
   bundle: true,
   platform: 'node',
   target: 'node20',
@@ -44,7 +44,7 @@ try {
         executable,
         [
           ...(process.env.LINGTU_REPORTING_CHECK_NO_SANDBOX === '1' ? ['--no-sandbox'] : []),
-          'dist-electron/reporting-isolated-check.cjs',
+          '.local/build/dist-electron/reporting-isolated-check.cjs',
         ],
         { env, stdio: 'inherit', windowsHide: true },
       )

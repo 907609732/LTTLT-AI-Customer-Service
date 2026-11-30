@@ -224,7 +224,7 @@ export async function simChecks(options: {
       `(() => {const log = document.querySelector('[aria-label="模拟会话消息"]'); return Boolean(log && log.innerText.includes('你好，这件卫衣有 L 码吗？') && log.innerText.includes('有 L 码的，今天下单今天发出。'))})()`,
       '模拟客服台没有显示顾客消息与已确认的回复',
     )
-    const output = path.resolve('artifacts', 'desktop')
+    const output = path.resolve('.local/artifacts', 'desktop')
     fs.mkdirSync(output, { recursive: true })
     fs.writeFileSync(path.join(output, 'sim-console-ready.png'), (await win.capturePage()).toPNG())
   })
@@ -258,7 +258,7 @@ export async function simChecks(options: {
       `document.querySelector('[data-testid="knowledge-store"]').value`,
     )) as string
     assert.ok((await snapshot()).stores.some((store) => store.id === selectedStore))
-    const output = path.resolve('artifacts', 'desktop')
+    const output = path.resolve('.local/artifacts', 'desktop')
     fs.mkdirSync(output, { recursive: true })
     fs.writeFileSync(
       path.join(output, 'knowledge-training-legacy.png'),
@@ -272,7 +272,7 @@ export async function simChecks(options: {
   })
 
   await check('sim:customer-page-screenshot', '/sim', async () => {
-    const output = path.resolve('artifacts', 'desktop')
+    const output = path.resolve('.local/artifacts', 'desktop')
     fs.mkdirSync(output, { recursive: true })
     const view = new BrowserWindow({
       show: false,

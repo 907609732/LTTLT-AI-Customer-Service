@@ -9,7 +9,7 @@ client/
 ├─ .github/                 云端工作流与构建说明
 ├─ config/                  TypeScript、ESLint、Prettier 与 electron-builder 配置
 ├─ src/                     Vue 页面、模块、共享契约、样式
-├─ public/                  前端静态资源
+├─ src/UI/                  图片、图标组件与前端静态资源
 ├─ electron/                主进程、preload、本地服务与平台适配
 ├─ server/                  独立 Go 服务端、原生管理网页覆盖层与运维入口
 ├─ vendor/lingtu-runtime/   客户端实际依赖的固定运行时与 AGPL 许可
@@ -36,14 +36,17 @@ server 内的 overlay、patches.json、upstream.lock.json、scripts、tests、�
 
 ## 生成文件与私有数据
 
+构建、验收、覆盖率和打包产物统一写入仓库根的 `.local/`，该目录由 Git 忽略。新克隆直接运行正常命令即可。已有工作区拉取后，若构建提示发现旧目录，运行 `npm run migrate:local` 将旧生成物归档到 `.local/archive/`。依赖继续由 npm 安装到 `node_modules/`，服务运行数据仍位于 `server/runtime/`。
+
+
 | 路径                           | 用途                               | 提交要求                               |
 | ------------------------------ | ---------------------------------- | -------------------------------------- |
 | node_modules/                  | npm 安装的依赖                     | 不提交，可用 npm ci 重建               |
-| dist/、dist-electron/          | 网页与桌面构建产物                 | 不提交，可重建                         |
-| release/                       | 安装程序、ZIP、本机下载产物        | 不提交 Git，发布另行授权               |
-| artifacts/、coverage/          | 检查日志、截图、临时备份、覆盖率   | 不提交，保留现场供核对                 |
-| server/.upstream/              | 固定上游生成源码与管理网页产物     | 不提交，可按锁重新准备                 |
-| server/bin/、server/artifacts/ | 服务端程序和验证证据               | 不提交 Git                             |
+| .local/build/dist/、.local/build/dist-electron/          | 网页与桌面构建产物                 | 不提交，可重建                         |
+| .local/release/                       | 安装程序、ZIP、本机下载产物        | 不提交 Git，发布另行授权               |
+| .local/artifacts/、其下的 coverage/          | 检查日志、截图、临时备份、覆盖率   | 不提交，保留现场供核对                 |
+| .local/server/upstream/              | 固定上游生成源码与管理网页产物     | 不提交，可按锁重新准备                 |
+| .local/server/bin/、.local/server/artifacts/ | 服务端程序和验证证据               | 不提交 Git                             |
 | server/runtime/                | 本机数据库、密钥、凭据、浏览器资料 | 私有运行数据，不提交、不随意删除或移动 |
 
 桌面日常数据仍在 app.getPath('userData')/local-runtime；详情见 LOCAL_INTEGRATION.md。整理目录不迁移、重置或覆盖这些数据。

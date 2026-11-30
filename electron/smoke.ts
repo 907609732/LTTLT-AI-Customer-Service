@@ -26,10 +26,8 @@ const isolatedRoot =
 app.setPath('userData', path.join(isolatedRoot, 'electron'))
 
 const selectedChecks = (process.env.LINGTU_DESKTOP_CHECKS ?? '').split(',').filter(Boolean)
-const output = path.join(
-  __dirname,
-  '..',
-  'artifacts',
+const output = path.resolve(
+  '.local/artifacts',
   selectedChecks.length ? `desktop-selected-${Date.now()}` : 'desktop',
 )
 const routes = [

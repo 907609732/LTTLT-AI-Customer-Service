@@ -9,7 +9,7 @@ import { registerStoreBrowserEnvironment } from './store-browser'
 // Only loopback synthetic pages and a fresh profile; never opens a merchant platform.
 const isolated = fs.mkdtempSync(path.join(os.tmpdir(), 'lingtu-store-browser-'))
 app.setPath('userData', isolated)
-const output = path.resolve('artifacts/store-browser')
+const output = path.resolve('.local/artifacts/store-browser')
 app
   .whenReady()
   .then(async () => {

@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
 import electron from 'electron'
 const root = process.cwd(),
-  output = path.join(root, 'artifacts/knowledge-manager-check')
+  output = path.join(root, '.local/artifacts/knowledge-manager-check')
 fs.mkdirSync(output, { recursive: true })
 const link = path.join(output, 'vendor')
 if (!fs.existsSync(link)) fs.symlinkSync(path.join(root, 'vendor'), link, 'junction')

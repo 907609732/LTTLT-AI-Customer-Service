@@ -142,3 +142,7 @@ Windows 也可双击根目录的 **一键启动源码.bat**：首次运行自动
 完整边界见 [LICENSING.md](docs/legal/LICENSING.md)、[LICENSE_SCOPE.md](docs/legal/LICENSE_SCOPE.md) 和 [THIRD_PARTY_NOTICES.md](docs/legal/THIRD_PARTY_NOTICES.md)；闲鱼桥接脚本的来源、哈希与本维护副本的 Apache-2.0 许可见 [vendor/xianyu-bridge/PROVENANCE.md](vendor/xianyu-bridge/PROVENANCE.md)。本仓库的软件许可不改变第三方权利，也不表示获得相关平台的官方认可。
 
 BY 五成
+
+## 本地生成物
+
+构建、验收、覆盖率和打包产物统一写入仓库根的 `.local/`，该目录由 Git 忽略。新克隆直接运行正常命令即可。已有工作区拉取后，若构建提示发现旧目录，运行 `npm run migrate:local` 将旧生成物归档到 `.local/archive/`。依赖继续由 npm 安装到 `node_modules/`，服务运行数据仍位于 `server/runtime/`。

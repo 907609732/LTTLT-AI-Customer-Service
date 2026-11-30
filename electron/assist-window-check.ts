@@ -9,7 +9,7 @@ import { createWindow } from './windows'
 // Targeted native window verification only: no store runtime, credentials, platform traffic or AI.
 const isolated = fs.mkdtempSync(path.join(os.tmpdir(), 'lingtu-assist-native-'))
 app.setPath('userData', isolated)
-const output = path.resolve('artifacts/assist-window')
+const output = path.resolve('.local/artifacts/assist-window')
 const report: { name: string; pass: boolean; error?: string }[] = []
 const wait = async (condition: () => boolean) => {
   for (let attempt = 0; attempt < 100; attempt++) {

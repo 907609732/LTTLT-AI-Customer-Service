@@ -1,3 +1,4 @@
+import { bundledProjectRoot } from '../bundled-project-root'
 import { createRequire } from 'node:module'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -18,6 +19,7 @@ export function filterBannedText(text: string, rules: BannedRule[]): string {
 function vendorFilter(text: string, rules: BannedRule[]): string {
   const relative = 'vendor/lingtu-runtime/desk-v1/src/main/reply-engine.js'
   const roots = [
+    bundledProjectRoot,
     ...(typeof __dirname === 'string'
       ? [path.join(__dirname, '..'), path.join(__dirname, '..', '..')]
       : []),

@@ -14,9 +14,10 @@ export default defineConfig({
   define: { __APP_VERSION__: JSON.stringify(version) },
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   server: { host: '127.0.0.1', port: 5173, strictPort: true },
-  build: { outDir: 'dist', assetsDir: 'assets' },
+  build: { outDir: '.local/build/dist', assetsDir: 'assets' },
   test: {
     environment: 'jsdom',
+    coverage: { reportsDirectory: '.local/artifacts/coverage' },
     include: ['tests/**/*.test.ts'],
     restoreMocks: true,
     maxWorkers: 2,

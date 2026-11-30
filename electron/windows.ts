@@ -1,3 +1,4 @@
+import { bundledProjectRoot } from './bundled-project-root'
 import { app, BrowserWindow, shell } from 'electron'
 import path from 'node:path'
 import { isExternalUrl } from './policy'
@@ -26,7 +27,7 @@ export function resolveAppIconPath(options: {
 export const appIconPath = resolveAppIconPath({
   packaged: app?.isPackaged === true,
   resourcesPath: process.resourcesPath,
-  sourceRoot: path.join(__dirname, '..'),
+  sourceRoot: bundledProjectRoot,
 })
 const appWebContents = new Set<number>()
 export const isAppWebContents = (id: number): boolean => appWebContents.has(id)

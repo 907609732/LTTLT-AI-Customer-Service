@@ -11,7 +11,7 @@ await build({
     'lingtu-mcp': 'electron/agent/mcp-server.ts',
     'lingtu-cli': 'electron/agent/cli.ts',
   },
-  outdir: 'dist-electron',
+  outdir: '.local/build/dist-electron',
   outExtension: { '.js': '.cjs' },
   bundle: true,
   platform: 'node',
@@ -26,7 +26,7 @@ await build({
 // Source-only entry: electron-builder's exact file whitelist excludes this preload.
 await build({
   entryPoints: ['electron/preload.ts'],
-  outfile: 'dist-electron/developer-preload.cjs',
+  outfile: '.local/build/dist-electron/developer-preload.cjs',
   bundle: true,
   platform: 'node',
   target: 'node20',

@@ -4,7 +4,7 @@ import {resolve} from 'node:path';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 const root=resolve(import.meta.dirname,'..');
-const upstream=resolve(root,'.upstream');
+const upstream=resolve(root,'../.local/server/upstream');
 const lock=JSON.parse(readFileSync(resolve(root,'upstream.lock.json'),'utf8'));
 const additions=JSON.parse(readFileSync(resolve(root,'translations.json'),'utf8'));
 test('generated locale overlays use the native namespace and preserve existing translations',()=>{

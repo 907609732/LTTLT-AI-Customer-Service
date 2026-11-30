@@ -60,21 +60,22 @@ jobs:
             sourceCommit = $env:SOURCE_SHA; workflow = $env:BUILD_URL
             signed = $false; serverBundled = $false
           }
-          $manifest | ConvertTo-Json | Set-Content release/RELEASE-MANIFEST.json -Encoding utf8
-          $packages = @(Get-ChildItem release -File | Where-Object { $_.Extension -in '.exe','.zip' })
+          $manifest | ConvertTo-Json | Set-Content .local/release/RELEASE-MANIFEST.json -Encoding utf8
+          $packages = @(Get-ChildItem .local/release -File | Where-Object { $_.Extension -in '.exe','.zip' })
           if (@($packages | Where-Object Extension -eq '.exe').Count -ne 1 -or @($packages | Where-Object Extension -eq '.zip').Count -ne 1) { throw 'Expected exactly one installer and ZIP' }
-          $files = @($packages) + @(Get-Item release/RELEASE-MANIFEST.json)
+          $files = @($packages) + @(Get-Item .local/release/RELEASE-MANIFEST.json)
           $lines = $files | ForEach-Object { '{0}  {1}' -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(), $_.Name }
-          $lines | Set-Content release/SHA256SUMS.txt -Encoding ascii
+          $lines | Set-Content .local/release/SHA256SUMS.txt -Encoding ascii
       - name: Keep build artifacts
         uses: actions/upload-artifact@v4
         with:
           name: lingtu-ai-windows-${{ github.sha }}
           path: |
-            release/*.exe
-            release/*.zip
-            release/SHA256SUMS.txt
-            release/RELEASE-MANIFEST.json
+            .local/release/*.exe
+            .local/release/*.zip
+            .local/release/SHA256SUMS.txt
+            .local/release/RELEASE-MANIFEST.json
+          include-hidden-files: true
           if-no-files-found: error
           retention-days: 30
       - name: Preserve verification evidence
@@ -83,10 +84,11 @@ jobs:
         with:
           name: lingtu-ai-verification-${{ github.sha }}
           path: |
-            artifacts/desktop/report.json
-            artifacts/desktop/managed-account-settings.png
-            artifacts/packaged/
-            artifacts/knowledge-manager-check/evidence/
-            artifacts/knowledge-ingestion-check/evidence/
+            .local/artifacts/desktop/report.json
+            .local/artifacts/desktop/managed-account-settings.png
+            .local/artifacts/packaged/
+            .local/artifacts/knowledge-manager-check/evidence/
+            .local/artifacts/knowledge-ingestion-check/evidence/
+          include-hidden-files: true
           if-no-files-found: warn
           retention-days: 30

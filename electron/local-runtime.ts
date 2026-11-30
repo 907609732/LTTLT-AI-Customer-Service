@@ -1,3 +1,4 @@
+import { bundledProjectRoot } from './bundled-project-root'
 import { createKnowledgePlatformProducts } from './knowledge-platform-products'
 import { selectProductSpecContext } from './product-spec-context'
 import { createKnowledgeCompatibilityPorts } from './knowledge-compatibility'
@@ -178,7 +179,7 @@ type PlatformFactory = { createPlatformHost(options: Record<string, unknown>): P
 /** 唯一的第三方入口；最小兼容注入点见来源记录，跨进程数据经过本工程契约校验。 */
 function loadFactory<T>(relative: string, method: string): T {
   const loader = createRequire(path.join(__dirname, 'main.cjs'))
-  const value: unknown = loader(path.join(__dirname, '..', 'vendor', 'lingtu-runtime', relative))
+  const value: unknown = loader(path.join(bundledProjectRoot, 'vendor', 'lingtu-runtime', relative))
   if (
     !value ||
     typeof value !== 'object' ||
@@ -749,7 +750,7 @@ export function createLocalRuntime(options: {
       getStoreWebContents: (storeId) => vendorManager?.webContentsOf?.(storeId) ?? null,
       openExternal: (url) => shell.openExternal(url),
       // Bundled main lives in dist-electron; the debug CMD starts at the source project root.
-      ptyCwd: () => path.resolve(__dirname, '..'),
+      ptyCwd: () => bundledProjectRoot,
     })
   }
   const platformProducts = createKnowledgePlatformProducts({
