@@ -20,7 +20,8 @@ export function readPlatformProductSnapshot(
       continue
     try {
       const detail = platformProductDetailSchema.safeParse(JSON.parse(source.text))
-      if (detail.success && detail.data.productId === productId) return { source, detail: detail.data }
+      if (detail.success && detail.data.productId === productId)
+        return { source, detail: detail.data }
     } catch {
       // 平台文字原料可能是纯文本；继续寻找商品详情快照。
     }

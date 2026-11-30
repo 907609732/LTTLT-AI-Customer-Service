@@ -221,7 +221,10 @@ async function send() {
           >发送测试</el-button
         ><el-button
           :disabled="task.pending.value"
-          @click="history = []; clearImages()"
+          @click="
+            history = []
+            clearImages()
+          "
           >清空模拟对话</el-button
         >
       </div>

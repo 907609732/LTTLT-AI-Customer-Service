@@ -168,9 +168,7 @@ it('在商品工具续轮显示本店快照，旧记录及资料未取得的调�
   expect(first.text()).toContain('NFC 卡 v1')
   expect(first.text()).toContain('来源店铺 验收店（本店）')
   expect(first.text()).toContain('配送规则：港澳台不配送')
-  expect(view.get('[data-tool-call-id="two"]').text()).toContain(
-    '本次未取得可展示的商品详情快照',
-  )
+  expect(view.get('[data-tool-call-id="two"]').text()).toContain('本次未取得可展示的商品详情快照')
   expect(view.text()).toContain('首轮请求')
   expect(view.text()).toContain('实际续轮模型请求')
   view.unmount()

@@ -30,11 +30,7 @@
     "logs",
     "run"
   ],
-  "exclude_files": [
-    "*.backup.*",
-    "*.bak",
-    ".coverage"
-  ],
+  "exclude_files": ["*.backup.*", "*.bak", ".coverage"],
   "exclude_exts": [],
   "sensitive_name_rules": "v2",
   "curation_exclude": [],
@@ -250,9 +246,7 @@
       }
     ]
   },
-  "installed_agents": [
-    "codex"
-  ],
+  "installed_agents": ["codex"],
   "automation": {
     "mode": "auto"
   },

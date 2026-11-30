@@ -270,7 +270,9 @@ export function createKnowledgeSourcePipeline(options: {
         // 只读取完成原因及字符计数，不把推理正文当作知识，也不自动重发付费请求。
         const completionError = () => {
           if (completion.finishReason === 'length')
-            return Error('模型输出达到32768 token上限（含思考与正文），未取得完整知识库，训练稿未保存。')
+            return Error(
+              '模型输出达到32768 token上限（含思考与正文），未取得完整知识库，训练稿未保存。',
+            )
           if (completion.finishReason === 'content_filter')
             return Error('模型服务拦截了本次输出，未返回可用知识库，训练稿未保存。')
           return Error(
