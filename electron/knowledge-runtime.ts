@@ -104,6 +104,13 @@ export interface KnowledgeCompletionMetadata {
   /** 只保留响应字段的字符数以诊断空正文，不保存或展示推理正文。 */
   response?: { contentChars: number; reasoningChars: number }
 }
+// A withdrawn package cannot support a buyer's sizing decision, even when SKU tools are available.
+function requestsSizeRecommendation(question: string) {
+  return /(?:穿|选|买).{0,8}(?:多大|几码|哪个码|哪一?个?号|什么(?:码|号|尺码))|(?:推荐|建议|适合).{0,10}(?:尺码|码数|码|号)|(?:尺码|码数|[XSML]{1,4}码?).{0,8}(?:推荐|合身|合适|适合我)/iu.test(
+    question,
+  )
+}
+
 export function createKnowledgeRuntime(options: {
   repository: KnowledgeRepository
   workspaceId: string
@@ -501,6 +508,8 @@ export function createKnowledgeRuntime(options: {
         outputTokens: input.settings?.maxTokens ?? 512,
         ...(verified && { verifiedWindowTokens: verified.contextWindowTokens }),
         ...(!supported ||
+        (packages.some((item) => item.projection.status === 'withdrawn') &&
+          requestsSizeRecommendation(query)) ||
         (!dynamicTools &&
           packages.length === selected.length &&
           packages.every((item) => !item.projection.compactText))
