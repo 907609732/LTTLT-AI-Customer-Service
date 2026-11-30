@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { PRODUCT_NAME } from '@/shared/brand'
-import supportQr from './assets/support-wecom.png'
+import supportQr from '@/UI/images/support-wecom.png'
 withDefaults(defineProps<{ modelValue?: boolean }>(), { modelValue: false })
 const emit = defineEmits<{ 'update:modelValue': [visible: boolean] }>()
 </script>

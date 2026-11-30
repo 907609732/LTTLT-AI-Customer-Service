@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import ContactQrDialog from './ContactQrDialog.vue'
-import icon from '@/assets/lingtu-ai-icon.png'
+import icon from '@/UI/images/lingtu-ai-icon.png'
 withDefaults(defineProps<{ text?: string; plain?: boolean }>(), { text: '联系客服', plain: false })
 const visible = ref(false)
 </script>

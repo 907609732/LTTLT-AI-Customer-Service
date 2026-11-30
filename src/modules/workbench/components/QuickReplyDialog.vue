@@ -2,7 +2,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { ElMessage } from 'element-plus'
-import IconSearch from '@/shared/icons/IconSearch.vue'
+import IconSearch from '@/UI/icons/IconSearch.vue'
 import {
   browseGenericPhrases,
   genericPhrases,

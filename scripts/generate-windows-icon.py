@@ -24,8 +24,8 @@ from pathlib import Path
 from PIL import Image, ImageChops, ImageDraw
 
 ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_SOURCE = ROOT / "src" / "assets" / "lingtu-ai-icon.png"
-DEFAULT_OUTPUT = ROOT / "public" / "lingtu-ai.ico"
+DEFAULT_SOURCE = ROOT / "src" / "UI" / "images" / "lingtu-ai-icon.png"
+DEFAULT_OUTPUT = ROOT / "src" / "UI" / "public" / "lingtu-ai.ico"
 
 # Explorer/taskbar request these sizes; 16/24/32 are the ones that previously
 # looked square in the taskbar, 256 is used by the shell and electron-builder.

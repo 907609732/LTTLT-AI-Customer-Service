@@ -4,10 +4,10 @@ interface Props {
   modelValue?: boolean
 }
 import { notifyUnavailable } from '@/shared/ui/feedback'
-import IconClose from '@/shared/icons/IconClose.vue'
-import IconWarningFilled from '@/shared/icons/IconWarningFilled.vue'
-import IconOdometer from '@/shared/icons/IconOdometer.vue'
-import IconClock from '@/shared/icons/IconClock.vue'
+import IconClose from '@/UI/icons/IconClose.vue'
+import IconWarningFilled from '@/UI/icons/IconWarningFilled.vue'
+import IconOdometer from '@/UI/icons/IconOdometer.vue'
+import IconClock from '@/UI/icons/IconClock.vue'
 import BrandMark from '@/shared/ui/BrandMark.vue'
 import { ref, computed } from 'vue'
 import { createUpdateDownloadDialogDemo } from '@/modules/workbench/demo/UpdateDownloadDialog'

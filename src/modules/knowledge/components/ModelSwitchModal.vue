@@ -4,7 +4,7 @@ interface Props {
   modelValue?: boolean
 }
 import { notifyUnavailable } from '@/shared/ui/feedback'
-import productIcon from '@/assets/lingtu-ai-icon.png'
+import productIcon from '@/UI/images/lingtu-ai-icon.png'
 import { ref } from 'vue'
 import { createModelSwitchModalDemo } from '@/modules/knowledge/demo/ModelSwitchModal'
 const demo = createModelSwitchModalDemo()
