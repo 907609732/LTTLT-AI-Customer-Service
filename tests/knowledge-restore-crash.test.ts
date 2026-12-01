@@ -3,7 +3,7 @@ import { build } from 'esbuild'
 import { fork, type ChildProcess, type ForkOptions } from 'node:child_process'
 import { mkdtempSync, rmSync, existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { createHash } from 'node:crypto'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import { createKnowledgeRepository } from '../electron/knowledge/repository'
@@ -73,7 +73,14 @@ function disk(directory: string): Record<string, string> {
       }),
   )
 }
-it.each(['knowledge.sqlite', 'knowledge.sqlite-wal', 'knowledge.sqlite-shm', 'installed'])(
+it.each([
+  'knowledge.sqlite',
+  'knowledge.sqlite-wal',
+  'knowledge.sqlite-shm',
+  'knowledge-materials.sqlite',
+  'knowledge-history.sqlite',
+  'installed',
+])(
   'fails closed on fresh owner startup after a real process kill at %s replacement',
   async (phase) => {
     const root = mkdtempSync(join(tmpdir(), 'knowledge-restore-crash-'))
@@ -105,7 +112,19 @@ it.each(['knowledge.sqlite', 'knowledge.sqlite-wal', 'knowledge.sqlite-shm', 'in
       expect(started.message).toContain('恢复中断')
       expect(started.message).toContain(directory)
       expect(disk(directory)).toEqual(interrupted)
-      expect(Object.values(interrupted)).toEqual(expect.arrayContaining(Object.values(before)))
+      for (const [path, hash] of Object.entries(before)) {
+        // SQLite can rebuild its transient WAL index when the restore preflight reads the
+        // database. The database and WAL hold the recoverable bytes; both must survive intact.
+        const copies = Object.entries(interrupted).filter(
+          ([file]) => basename(file) === basename(path),
+        )
+        expect(copies.length, path).toBeGreaterThan(0)
+        if (!path.endsWith('-shm'))
+          expect(
+            copies.map(([, digest]) => digest),
+            path,
+          ).toContain(hash)
+      }
       expect(
         readdirSync(directory).some((name) => /^knowledge-restore-.*\.sqlite$/.test(name)),
       ).toBe(true)

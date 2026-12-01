@@ -40,9 +40,9 @@ it('AI 耗时从收到生成请求开始，含上下文准备，到正文完成�
     expect(
       (await client.reply({ thread: [{ from: 'buyer', type: 'text', content: '你好' }] })).reply,
     ).toBe('计时测试')
-    const request = events.find((event) => event.type === 'request'),
+    const started = events.find((event) => event.type === 'started'),
       result = events.find((event) => event.type === 'result')
-    expect(request?.startedAt).toBeGreaterThanOrEqual(before)
+    expect(started?.startedAt).toBeGreaterThanOrEqual(before)
     expect(result?.durationMs).toBeTypeOf('number')
     expect(Number(result?.durationMs)).toBeGreaterThanOrEqual(25)
   } finally {

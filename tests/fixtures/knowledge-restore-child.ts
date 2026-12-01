@@ -5,12 +5,26 @@ import { createKnowledgeRepository } from '../../electron/knowledge/repository'
 import { restoreKnowledgeBackup } from '../../electron/knowledge/backup'
 import { createWorkspaceRuntime } from '../../electron/workspace-runtime'
 import { emptySnapshot } from '../../src/shared/contracts/backend'
+import { knowledgeRequire } from '../../electron/knowledge/node-loader'
 import type { LocalRuntime } from '../../electron/local-runtime'
 
 export async function run(mode: string, directory: string, backupDirectory: string) {
   if (mode === 'wal') {
-    const repo = createKnowledgeRepository({ directory, workspaceId: 'wal-child' })
-    repo.saveCanonical({ title: 'uncheckpointed old knowledge' })
+    // 直接构造旧版 WAL 遗留状态，验证新分库恢复仍归档旧日志文件。
+    const { DatabaseSync } = knowledgeRequire('node:sqlite') as typeof import('node:sqlite')
+    const db = new DatabaseSync(join(directory, 'knowledge.sqlite'))
+    db.exec('PRAGMA journal_mode=WAL')
+    const id = 'uncheckpointed-old-knowledge'
+    db.prepare('INSERT INTO canonical VALUES(?,?)').run(
+      id,
+      JSON.stringify({
+        id,
+        title: 'uncheckpointed old knowledge',
+        code: '',
+        revision: 1,
+        updatedAt: Date.now(),
+      }),
+    )
     process.send?.({ phase: 'wal-ready' })
     setInterval(() => {}, 1000)
     return

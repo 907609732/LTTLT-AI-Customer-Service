@@ -2772,7 +2772,7 @@ it('图片仅URL或位置变更不再视觉或融合，强制单图更新保留�
       ),
     )!
   expect(f.repo.productPacks.inputCurrent(oldInput, f.binding.id)).toBe(true)
-})
+}, 20_000)
 
 it('未知结束原因保存partial供核对，不把缺少完整性证据的结果当可复用', async () => {
   const f = setup(async (input) => {

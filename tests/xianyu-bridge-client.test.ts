@@ -6,13 +6,8 @@ import {
   type XianyuBridgeTransportError,
 } from '../electron/xianyu/bridge-client'
 
-// The transport only needs a source string to inject; the real bridge is executed
-// by tests/xianyu-bridge-guards.test.ts. Point the build-time path at the source
-// tree so this test does not depend on dist-electron when running from source.
-vi.mock('node:path', () => {
-  const join = () => `${process.cwd()}/vendor/xianyu-bridge/bridge.js`
-  return { default: { join }, join }
-})
+// Run against the repository fixtures with Node's real path implementation.
+vi.mock('../electron/bundled-project-root', () => ({ bundledProjectRoot: process.cwd() }))
 
 const logger: XianyuBridgeLogger = {
   debug() {},

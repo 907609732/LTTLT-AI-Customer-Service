@@ -205,6 +205,8 @@ it('商品知识进入真实配置页，AI训练打开知识库训练场且移�
   })
   await router.push('/')
   setup.open('shop-a')
+  setup.step = 5
+  setup.saved = true
   const wrapper = mount(ShopSetupGuide, {
     global: {
       plugins: [ElementPlus, router],
@@ -224,8 +226,7 @@ it('商品知识进入真实配置页，AI训练打开知识库训练场且移�
   await wrapper.find('button.shop-setup-resume').trigger('click')
   await flushPromises()
   expect(setup.visible).toBe(true)
-  setup.step = 0
-  await nextTick()
+  expect(setup.step).toBe(5)
   expect(wrapper.text()).not.toContain('模型连接设置')
   await wrapper
     .findAll('button')
@@ -235,8 +236,6 @@ it('商品知识进入真实配置页，AI训练打开知识库训练场且移�
   expect(knowledge.open).toHaveBeenCalledWith('shop-a', { tab: 'training' })
   expect(router.currentRoute.value.query.panel).not.toBe('training')
   setup.resume()
-  setup.step = 5
-  setup.saved = true
   await flushPromises()
   await wrapper
     .findAll('button')
@@ -293,6 +292,8 @@ it('整页向导进入配置页保留继续入口，用户退出后结束引导'
   })
   await router.push('/')
   setup.open('shop-a')
+  setup.step = 5
+  setup.saved = true
   const wrapper = mount(ShopSetupGuide, {
     attachTo: document.body,
     global: { plugins: [ElementPlus, router], stubs: { transition: false } },

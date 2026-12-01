@@ -352,13 +352,28 @@ try {
   await evaluate(
     `(async () => { document.querySelector('.top-compute-trigger').click(); await Promise.resolve(); document.querySelector('.account-entry').click() })()`,
   )
+  let officialLoginReady = false
+  for (let attempt = 0; attempt < 80; attempt++) {
+    officialLoginReady =
+      (await evaluate(`(() => {
+        const dialog = document.querySelector('.simple-login-dialog');
+        const apiEntry = dialog?.querySelector('.api-entry button');
+        if (!dialog?.querySelector('button[aria-label="浏览器登录"]') ||
+            !apiEntry?.getClientRects().length || apiEntry.disabled) return false;
+        apiEntry.click();
+        return true;
+      })()`)) === true
+    if (officialLoginReady) break
+    await delay(250)
+  }
+  if (!officialLoginReady) throw new Error('Packaged official login or own API entry unavailable')
   let loginReady = false
   for (let attempt = 0; attempt < 80; attempt++) {
     loginReady =
       (await evaluate(`(() => {
         const dialog = document.querySelector('.simple-login-dialog');
         return Boolean(dialog && dialog.getBoundingClientRect().width &&
-          dialog.innerText.includes('使用自己的 Key') && dialog.innerText.includes('服务端登录') &&
+          dialog.innerText.includes('使用自己的 Key') &&
           !dialog.innerText.includes('托管 API 服务地址') &&
           dialog.querySelector('input[aria-label="登录 API Key"]'));
       })()`)) === true

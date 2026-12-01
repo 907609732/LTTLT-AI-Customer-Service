@@ -94,6 +94,8 @@ it('仅投影页面自身响应的真实商品SKU字段，编码与条码独立�
       merchantCode: 'GOODS-CODE',
       title: '门卡',
       description: '仅支持明确型号',
+      attributes: [],
+      imageGroups: { carousel: [], detail: [], sku: [] },
       skus: [
         {
           skuId: '9007199254740993',
@@ -102,6 +104,7 @@ it('仅投影页面自身响应的真实商品SKU字段，编码与条码独立�
           barcode: '6901234567892',
           price: '32.00',
           stock: 0,
+          isOnSale: null,
         },
       ],
     })
@@ -299,7 +302,7 @@ it.each(['456', 9007199254740992])('编辑入口拒绝不匹配或不安全请�
     await observer.ready()
     entryResponse(api, 'mismatch', { success: false, error_code: 900009, result: null }, productId)
     await expect(observer.wait(signal())).rejects.toThrow('身份')
-    expect(api.calls).toEqual(['Network.enable'])
+    expect(api.calls).toEqual(['Network.enable', 'Runtime.enable'])
   } finally {
     observer.dispose()
   }
@@ -343,7 +346,7 @@ it('编辑入口观察忽略其他路径和来源，不读取无关响应', asyn
     api.response('foreign', { private: true }, `https://example.com${entryPath}`)
     api.response('different', { private: true }, nativeUrl)
     await expect(observer.wait(signal(), 25)).rejects.toThrow('尚未')
-    expect(api.calls).toEqual(['Network.enable'])
+    expect(api.calls).toEqual(['Network.enable', 'Runtime.enable'])
   } finally {
     observer.dispose()
   }
