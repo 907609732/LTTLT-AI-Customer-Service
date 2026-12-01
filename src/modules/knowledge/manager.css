@@ -162,7 +162,7 @@
   padding: 6px 12px;
   line-height: 1.6;
 }
-.knowledge-manager--embedded .knowledge-top-actions button {
+.knowledge-manager--embedded .knowledge-top-actions .knowledge-exit {
   width: auto;
   padding: 5px 12px;
 }

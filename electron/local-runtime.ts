@@ -354,7 +354,9 @@ export function createLocalRuntime(options: {
   const productReceptionEnabled = (storeId: string) =>
     managed.active.mode === 'local' &&
     read().stores.some((store) => store.id === storeId && store.platform === 'pdd-web')
-  let liveStock: ReturnType<typeof createPddLearningProvider>['readProductStock'] | undefined
+  const liveStock: {
+    current?: ReturnType<typeof createPddLearningProvider>['readProductStock']
+  } = {}
   const productGuards = new Map<string, { stock?: () => string; material?: () => string }>()
   function captureProductGuard(traceId: string, kind: 'stock' | 'material', guard: () => string) {
     const previous = productGuards.get(traceId)
@@ -789,10 +791,10 @@ export function createLocalRuntime(options: {
       throw Error('托管商品工具尚未接通')
     },
     bindManagedId: (_messages, id) => id,
-    stockSupported: (storeId) => productReceptionEnabled(storeId) && !!liveStock,
+    stockSupported: (storeId) => productReceptionEnabled(storeId) && !!liveStock.current,
     readLiveStock: (input) => {
-      if (!liveStock) throw Error('拼多多库存读取尚未就绪')
-      return liveStock(input)
+      if (!liveStock.current) throw Error('拼多多库存读取尚未就绪')
+      return liveStock.current(input)
     },
     captureStockGuard: (traceId, guard) => captureProductGuard(traceId, 'stock', guard),
     captureMaterialGuard: (traceId, guard) => captureProductGuard(traceId, 'material', guard),
@@ -1257,7 +1259,7 @@ export function createLocalRuntime(options: {
       ).buildIdentityScript({ timeoutMs: 5000, refresh: true }),
   }
   const learningProvider = createPddLearningProvider(providerOptions)
-  liveStock = learningProvider.readProductStock
+  liveStock.current = learningProvider.readProductStock
   const { daily: knowledgeDaily } = createKnowledgePipelineAssembly({
     workspaceId,
     repository: knowledgeRepository,
