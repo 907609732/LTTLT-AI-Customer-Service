@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 import { createKnowledgeRepository } from '../electron/knowledge'
 import { createKnowledgeLearner } from '../electron/knowledge/learning'
+import { createCollectorMaterials } from '../electron/knowledge/collector-materials'
 import { estimateContextTokens } from '../electron/context-compression'
 import type { KnowledgeModelPort } from '../electron/knowledge-runtime'
 const cleanup: (() => void)[] = []
@@ -18,7 +19,7 @@ function setup(
   complete: KnowledgeModelPort['complete'],
   ocrText?: Parameters<typeof createKnowledgeLearner>[0]['ocrText'],
   minimumIntervalMs = 0,
-  modelOverrides: Record<string, unknown> = {},
+  modelOverrides: Partial<KnowledgeModelPort> = {},
 ) {
   const directory = mkdtempSync(join(tmpdir(), 'knowledge-learn-'))
   cleanup.push(() => rmSync(directory, { recursive: true, force: true }))
@@ -35,12 +36,244 @@ function setup(
       vision: () => ({ supported: true, maxImages: 4, reason: '' }),
       minimumIntervalMs: () => minimumIntervalMs,
       ...modelOverrides,
-    } as KnowledgeModelPort,
+    },
     ocrText,
   })
   cleanup.push(() => learner.dispose())
   return { repo, b, learner }
 }
+it('pins managed learning metadata and budgets, and rejects changed policy before a paid submission', async () => {
+  let calls = 0
+  let version = 2
+  const { repo, b, learner } = setup(
+    async (input) => {
+      calls++
+      expect(input).toMatchObject({
+        purpose: 'learning',
+        policyVersion: 2,
+        learningSource: 'pdd_detail_text',
+        maxTokens: 2048,
+      })
+      return '{"candidates":[]}'
+    },
+    undefined,
+    0,
+    {
+      learningPolicy: async () => ({
+        version,
+        maxCallsPerProduct: 20,
+        maxOutputTokens: 2048,
+        visionEnabled: true,
+        allowedSources: ['pdd_detail_text', 'pdd_detail_image'],
+      }),
+    },
+  )
+  const source = repo.saveSource({
+    storeId: 's',
+    bindingId: b.id,
+    kind: 'document',
+    label: '资料',
+    text: '型号50mm',
+  })
+  const estimate = await learner.estimate('s', [b.id], [source.id])
+  expect(estimate.message).toContain('输出≤2048')
+  expect(calls).toBe(0)
+  const started = await learner.start('s', [b.id], [source.id], estimate.estimateId)
+  expect((await settled(repo, started.jobId)).status).toBe('succeeded')
+  const next = await learner.estimate('s', [b.id], [source.id])
+  version = 3
+  await expect(learner.start('s', [b.id], [source.id], next.estimateId)).rejects.toThrow(
+    '策略已变化',
+  )
+  expect(calls).toBe(1)
+})
+it('uses the managed per-product budget and blocks overflow before creating a paid learning job', async () => {
+  const complete = vi.fn(async () => '{"candidates":[]}')
+  let maxCallsPerProduct = 40
+  const { repo, b, learner } = setup(complete, undefined, 0, {
+    learningPolicy: async () => ({
+      version: 2,
+      maxCallsPerProduct,
+      maxOutputTokens: 4096,
+      visionEnabled: true,
+      allowedSources: ['pdd_detail_text'],
+    }),
+  })
+  const ids = Array.from({ length: 41 }, (_, index) => {
+    const text = `商品资料 ${index + 1}`
+    const source = repo.saveSource({
+      storeId: 's',
+      bindingId: b.id,
+      kind: 'document',
+      label: text,
+      text,
+    })
+    return source.id
+  })
+  expect((await learner.estimate('s', [b.id], ids.slice(0, 33))).message).toContain('预计33次')
+  expect((await learner.estimate('s', [b.id], ids.slice(0, 40))).message).toContain('预计40次')
+  await expect(learner.estimate('s', [b.id], ids)).rejects.toThrow('40次调用上限')
+  maxCallsPerProduct = 20
+  await expect(learner.estimate('s', [b.id], ids.slice(0, 33))).rejects.toThrow('20次调用上限')
+  expect(complete).not.toHaveBeenCalled()
+  expect(repo.listJobs({ storeId: 's' }).total).toBe(0)
+})
+it('keeps completed steps after an explicit managed rate rejection and resumes under a wider budget', async () => {
+  let maxCallsPerProduct = 20
+  const rateLimit = (status: number | null) =>
+    Object.assign(Error('rate_limited'), {
+      name: 'ManagedSessionError',
+      code: 'rate_limited',
+      status,
+    })
+  const complete = vi.fn<KnowledgeModelPort['complete']>(async () => '{"candidates":[]}')
+  complete
+    .mockResolvedValueOnce('{"candidates":[]}')
+    .mockRejectedValueOnce(rateLimit(429))
+    .mockRejectedValueOnce(rateLimit(null))
+  const { repo, b, learner } = setup(complete, undefined, 0, {
+    learningPolicy: async () => ({
+      version: 2,
+      maxCallsPerProduct,
+      maxOutputTokens: 4096,
+      visionEnabled: true,
+      allowedSources: ['pdd_detail_text'],
+    }),
+  })
+  const sourceIds = ['第一段', '第二段'].map(
+    (text) =>
+      repo.saveSource({ storeId: 's', bindingId: b.id, kind: 'document', label: text, text }).id,
+  )
+  const estimate = await learner.estimate('s', [b.id], sourceIds)
+  const { jobId } = await learner.start('s', [b.id], sourceIds, estimate.estimateId)
+  expect(await settled(repo, jobId)).toMatchObject({
+    status: 'paused',
+    progress: { completed: 1, total: 2 },
+    checkpoint: { state: 'ready', index: 1 },
+  })
+  expect(complete).toHaveBeenCalledTimes(2)
+
+  maxCallsPerProduct = 1
+  await learner.resume('s', jobId)
+  expect(await settled(repo, jobId)).toMatchObject({
+    status: 'failed',
+    progress: { completed: 1, total: 2 },
+  })
+  expect(complete).toHaveBeenCalledTimes(2)
+
+  maxCallsPerProduct = 40
+  await learner.resume('s', jobId)
+  expect(await settled(repo, jobId)).toMatchObject({
+    status: 'paused',
+    progress: { completed: 1, total: 2 },
+    checkpoint: { state: 'ready', index: 1 },
+  })
+  expect(complete).toHaveBeenCalledTimes(3)
+
+  await learner.resume('s', jobId)
+  expect(await settled(repo, jobId)).toMatchObject({
+    status: 'succeeded',
+    progress: { completed: 2, total: 2 },
+  })
+  expect(complete).toHaveBeenCalledTimes(4)
+  expect(complete.mock.calls[3]?.[0].messages).toEqual(complete.mock.calls[1]?.[0].messages)
+})
+it('learns stored list thumbnails as product-local image evidence without importing raw list fields', async () => {
+  let calls = 0
+  const { repo, b, learner } = setup(async (input) => {
+    calls++
+    const content = input.messages[1]!.content
+    if (typeof content === 'string') throw Error('Expected image content')
+    expect(content.some((part) => part.type === 'image_url')).toBe(true)
+    expect(JSON.stringify(input.messages)).not.toContain('RAW_LIST_PRICE_AND_STOCK')
+    expect(JSON.stringify(input.messages)).not.toContain('RAW_CAPTURE_NOT_MODEL')
+    const metadataPart = content.find((part) => part.type === 'text')
+    if (metadataPart?.type !== 'text') throw Error('Expected image metadata')
+    const metadata = JSON.parse(metadataPart.text) as {
+      sourceId: string
+      images: { imageAssetId: string; locator: { image: number; tile: number } }[]
+    }
+    const image = metadata.images[0]!
+    return JSON.stringify({
+      candidates: [
+        {
+          question: '长度',
+          answer: '50 mm',
+          sourceId: metadata.sourceId,
+          field: 'fact',
+          evidence: { kind: 'image-text', ...image, quote: '50 mm' },
+        },
+      ],
+    })
+  })
+  const canvas = createCanvas(100, 40)
+  canvas.getContext('2d').fillText('50 mm', 2, 20)
+  const asset = repo.addAsset(canvas.toBuffer('image/png'), {
+    name: '缩略图',
+    mimeType: 'image/png',
+  })
+  const thumbnailUrl = 'https://img.pddpic.com/product.png'
+  createCollectorMaterials(repo).writeList(
+    's',
+    {
+      id: b.productId,
+      title: '商品',
+      description: 'RAW_LIST_PRICE_AND_STOCK',
+      specifications: '',
+      thumbnailUrl,
+      sourceUrl: 'https://mms.pinduoduo.com/goods/goods_list',
+    },
+    1000,
+    { scope: 'RAW_CAPTURE_NOT_MODEL', pageCursor: null },
+    [{ url: thumbnailUrl, assetId: asset.id }],
+  )
+  const source = repo.listSources({ bindingId: b.id })[0]!
+  expect(source.label).toBe('平台目录快照')
+  const estimate = await learner.estimate('s', [b.id], [source.id])
+  expect(estimate.images).toBe(1)
+  expect(estimate.characters).toBe(0)
+  expect(estimate.message).toContain('仅学习已保存的商品列表缩略图')
+  expect(calls).toBe(0)
+  expect(repo.listJobs({ storeId: 's' }).total).toBe(0)
+  const { jobId } = await learner.start('s', [b.id], [source.id], estimate.estimateId)
+  const job = await settled(repo, jobId)
+  expect(job.status).toBe('succeeded')
+  expect(job.error).toContain('缩略图')
+  expect(calls).toBe(1)
+  expect(repo.listEntries({ storeId: 's' }).items[0]).toMatchObject({
+    approved: null,
+    draft: {
+      scope: { kind: 'binding', bindingId: b.id },
+      answer: '50 mm',
+      sourceRefs: [{ sourceId: source.id, revision: source.revision }],
+    },
+  })
+})
+it('explains how to supply material when a catalog has only a URL and no image bytes', async () => {
+  let calls = 0
+  const { repo, b, learner } = setup(async () => {
+    calls++
+    return '{"candidates":[]}'
+  })
+  const source = repo.saveSource({
+    storeId: 's',
+    bindingId: b.id,
+    kind: 'platform',
+    label: '平台目录快照',
+    text: '{"thumbnailUrl":"https://img.pddpic.com/missing.png","price":"777"}',
+    assetIds: [],
+  })
+  await expect(learner.estimate('s', [b.id], [source.id])).rejects.toThrow('请补充商品资料文件')
+  expect(calls).toBe(0)
+  const raw = repo.saveSource({
+    storeId: 's',
+    bindingId: b.id,
+    kind: 'platform',
+    label: '平台完整原始快照',
+    text: 'RAW_LIST_PRICE_AND_STOCK',
+  })
+  await expect(learner.estimate('s', [b.id], [raw.id])).rejects.toThrow('没有可学习资料')
+})
 it('adds cached OCR as untrusted context alongside actual image pixels without changing the system rules', async () => {
   let calls = 0
   const { repo, b, learner } = setup(

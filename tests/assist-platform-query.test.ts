@@ -28,6 +28,25 @@ function fixture() {
   return { callbacks, request, page, emit }
 }
 describe('平台查询原生请求完成观察', () => {
+  it('慢导航完成后仍核对其原生响应和DOM，不因导航已超过八秒而跳过核对', async () => {
+    vi.useFakeTimers()
+    const f = fixture(),
+      monitor = createAssistQueryMonitor()
+    const ready = vi.fn(async () => true)
+    const pending = monitor.run(
+      f.page,
+      async () => {
+        f.emit('onSendHeaders')
+        await new Promise((resolve) => setTimeout(resolve, 9000))
+        f.emit('onCompleted')
+      },
+      ready,
+    )
+    await vi.advanceTimersByTimeAsync(9300)
+    await expect(pending).resolves.toBeUndefined()
+    expect(ready).toHaveBeenCalled()
+    monitor.dispose()
+  })
   it('原生表单重置可以无请求，但仍等待稳定；正式读取默认必须有查询', async () => {
     vi.useFakeTimers()
     const f = fixture(),

@@ -46,7 +46,7 @@ async function fixture() {
   return { wrapper, runtime, run }
 }
 
-it('配置中心不再挂载新 footer，只保留旧回复监控与构建注入版本', async () => {
+it('配置中心共享帮助、更新和监控入口，账号与充值仍使用主顶栏', async () => {
   const { wrapper, runtime } = await fixture()
   runtime.snapshot.review.replies = [
     reply('r1', 'pending'),
@@ -55,30 +55,25 @@ it('配置中心不再挂载新 footer，只保留旧回复监控与构建注入
   ]
   await flushPromises()
 
-  expect(wrapper.findComponent(SidebarFooter).exists()).toBe(false)
-  expect(wrapper.find('footer.sidebar-footer').exists()).toBe(false)
-  for (const text of ['剩余算力', '充值', '添加客服', '使用教程', '检查更新', '快捷回复'])
-    expect(wrapper.text()).not.toContain(text)
-
-  const monitor = wrapper.get('.sider__monitor [aria-label="回复监控"]')
-  expect(monitor.text()).toContain('回复监控')
-  expect(monitor.text()).toContain('2 待确认')
-  expect(wrapper.get('.app-version').text()).toMatch(/^v\d+\.\d+\.\d+$/)
+  expect(wrapper.findComponent(SidebarFooter).exists()).toBe(true)
+  for (const text of ['添加客服', '使用教程', '快捷回复']) expect(wrapper.text()).toContain(text)
+  const monitor = wrapper.get('[aria-label="回复监控"]')
+  expect(monitor.get('[aria-label="待确认回复数"]').text()).toBe('2')
+  expect(wrapper.get('.app-version').text()).toMatch(/v\d+\.\d+\.\d+/)
+  expect(wrapper.findComponent({ name: 'UpdateStatus' }).exists()).toBe(true)
 })
 
 it('旧回复监控保留忙碌禁用和真实失败提示', async () => {
   const busy = await fixture()
   busy.run.mockImplementationOnce(() => new Promise(() => {}))
-  await busy.wrapper.get('.sider__monitor [aria-label="回复监控"]').trigger('click')
+  await busy.wrapper.get('[aria-label="回复监控"]').trigger('click')
   await flushPromises()
-  expect(
-    busy.wrapper.get('.sider__monitor [aria-label="回复监控"]').attributes('disabled'),
-  ).toBeDefined()
+  expect(busy.wrapper.get('[aria-label="回复监控"]').attributes('disabled')).toBeDefined()
   expect(busy.run).toHaveBeenLastCalledWith({ action: 'open-reply-monitor' })
 
   const failed = await fixture()
   failed.run.mockRejectedValueOnce(Error('监控打开失败'))
-  await failed.wrapper.get('.sider__monitor [aria-label="回复监控"]').trigger('click')
+  await failed.wrapper.get('[aria-label="回复监控"]').trigger('click')
   await flushPromises()
-  expect(failed.wrapper.get('.sider__monitor-error').text()).toContain('监控打开失败')
+  expect(failed.wrapper.get('.monitor-error').text()).toContain('监控打开失败')
 })

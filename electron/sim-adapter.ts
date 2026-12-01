@@ -8,10 +8,8 @@ import { SIM_PLATFORM_ID, type SimMessage } from '../src/shared/contracts/simula
  * 采集监控器拿 drainEvents 增量收消息，回复引擎拿 popPending 认领待回复会话，
  * 确认后的人工发送经 sendText 写回本机线程。
  *
- * 明确不做的事：
- * - 没有平台页面，所以 reviewHistory 明确返回“未知”，不伪造网页复核结论；
- * - 图片/视频消息如实报不支持，不用文字假装替代；
- * - 所有结果都遵循上游契约的失败枚举，避免上游把异常当成“已发送”。
+ * 发送确认通过 conversationHistory 重新读取本机线程。可选的网页复核接口专供具有真实页面的适配器。
+ * 图片、视频和失败结果继续按契约如实返回。
  */
 
 /** 与上游 adapter-contract 的 FAILURE_REASONS 对齐；这里只返回这些值。 */
@@ -141,17 +139,6 @@ export class SimLocalAdapter {
   async drainEvents(sinceSeq = 0): Promise<SimResult> {
     const result = this.#hub.drainEvents(this.storeId, Number(sinceSeq))
     return ok({ seq: result.seq, events: result.events })
-  }
-
-  /** 没有平台网页可复核：如实返回“未知”，供后续复核流程显示原因而不是假通过。 */
-  async reviewHistory(uid: string): Promise<Record<string, unknown>> {
-    return {
-      known: false,
-      uid: String(uid || ''),
-      page: '',
-      messages: [],
-      reason: '模拟店铺没有平台网页，无法做网页复核',
-    }
   }
 
   async probe(): Promise<SimResult> {

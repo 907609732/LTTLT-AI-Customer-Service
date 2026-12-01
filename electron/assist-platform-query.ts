@@ -87,9 +87,11 @@ export function createAssistQueryMonitor(origin = 'https://mms.pinduoduo.com') {
       }
       traces.set(page.id, trace)
       observer.traces.set(page.id, { owner, trace })
-      const deadline = Date.now() + 8000
       try {
         await action()
+        // Navigation can consume the initial load budget. Always inspect its completed native
+        // request and rendered page before timing out; the caller bounds the action separately.
+        const deadline = Date.now() + 8000
         while (Date.now() < deadline) {
           signal?.throwIfAborted()
           if (page.isDestroyed() || traces.get(page.id) !== trace) throw Error('平台查询已取消')

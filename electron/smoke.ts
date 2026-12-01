@@ -17,6 +17,7 @@ import { registerDeveloperDebugIpc } from './developer-debug/ipc'
 import { developerDebugChecks } from './developer-debug-checks'
 import { businessChecks } from './business-checks'
 import { domSendChecks } from './dom-send-checks'
+import { productReplyCheck } from './product-reply-check'
 import { simChecks } from './sim-checks'
 import { genericPhraseChecks } from './generic-phrase-checks'
 import { managedChecks } from './managed-checks'
@@ -760,6 +761,14 @@ app
       })
     await domSendChecks(check)
     await simChecks({ win, check, load })
+    await check('product:training-and-approved-reply', '/shop/manage?panel=training', () =>
+      productReplyCheck({
+        win,
+        load,
+        knowledge: (input) => runtime.knowledge().request(input),
+        repository: runtime.knowledge().repository,
+      }),
+    )
     if (!selectedChecks.length || selectedChecks.includes('business:developer-console'))
       await developerDebugChecks({ win, runtime, check, outputDir: output, load })
     for (const name of selectedChecks) {

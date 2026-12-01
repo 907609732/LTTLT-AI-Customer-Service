@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import {
   advancePddProductSkuViewport,
+  clickPddProductEdit,
+  clickPddProductDetailsTitle,
+  readPddProductDetailsHref,
   readPddProductDetail,
 } from '../electron/platform-product-dom'
 
@@ -25,6 +28,49 @@ beforeEach(() => {
   fixture()
 })
 afterEach(() => vi.unstubAllGlobals())
+it('uses the verified goods-list title href for read-only details and preserves platform paging parameters', () => {
+  vi.stubGlobal('location', new URL('https://mms.pinduoduo.com/goods/goods_list'))
+  const href = 'https://mms.pinduoduo.com/goods/goods_detail?goods_id=12345678&page_num=12'
+  document.body.innerHTML = `<main id="pdd-app-skeleton-main-content"><table><tbody>
+    <tr><td class="goods-id">ID: <span>12345678</span></td><td><a href="${href}">纯棉上衣</a><a href="https://example.com/ignored">无关</a></td></tr>
+    <tr><td class="goods-id">ID: 99999999</td><td><a href="https://mms.pinduoduo.com/goods/goods_detail?goods_id=99999999">其他商品</a></td></tr>
+    </tbody></table></main>`
+  expect(readPddProductDetailsHref('12345678')).toBe(href)
+  expect(() => readPddProductDetailsHref('missing')).toThrow(/列表行/)
+})
+it('序列化后仍能匹配含空白的商品编号，只点击所选商品编辑入口', () => {
+  vi.stubGlobal('location', new URL('https://mms.pinduoduo.com/goods/goods_list'))
+  document.body.innerHTML = `<main id="pdd-app-skeleton-main-content"><table><tbody>
+    <tr><td class="goods-id">ID: <span>12345678</span></td><td><a data-tracking-click-viewid="edit">编辑</a></td></tr>
+    <tr><td class="goods-id">ID: 99999999</td><td><a data-tracking-click-viewid="edit">编辑</a></td></tr>
+    </tbody></table></main><button>保存</button>`
+  const clicks = [...document.querySelectorAll('a,button')].map((node) => {
+    const click = vi.fn()
+    node.addEventListener('click', click)
+    return click
+  })
+  Function(`return (${clickPddProductEdit.toString()})`)()('12345678')
+  expect(clicks.map((click) => click.mock.calls.length)).toEqual([1, 0, 0])
+  expect(() => clickPddProductEdit('missing')).toThrow('原生入口')
+  vi.stubGlobal('location', new URL('https://example.com/goods/goods_list'))
+  expect(() => clickPddProductEdit('12345678')).toThrow('来源')
+})
+it('新版无 href 的 span 标题只点击所属商品的蓝色入口，不点击编辑和下架', () => {
+  vi.stubGlobal('location', new URL('https://mms.pinduoduo.com/goods/goods_list'))
+  document.body.innerHTML = `<main id="pdd-app-skeleton-main-content"><table><tbody>
+    <tr><td class="goods-id">ID: <span>12345678</span></td><td><span class="goods-name" data-tracking-click-viewid="ele_blue_title">商品标题</span><a data-tracking-click-viewid="edit">编辑</a><a data-tracking-click-viewid="offonline">下架</a></td></tr>
+    <tr><td class="goods-id">ID: 99999999</td><td><span class="goods-name" data-tracking-click-viewid="ele_blue_title">其他商品</span></td></tr>
+    </tbody></table></main>`
+  const clicks = [...document.querySelectorAll('span.goods-name,a')].map((node) => {
+    const fn = vi.fn()
+    node.addEventListener('click', fn)
+    return fn
+  })
+  expect(readPddProductDetailsHref('12345678')).toBe('')
+  Function(`return (${clickPddProductDetailsTitle.toString()})`)()('12345678')
+  expect(clicks.map((fn) => fn.mock.calls.length)).toEqual([1, 0, 0, 0])
+  expect(() => clickPddProductDetailsTitle('missing')).toThrow('未唯一核对')
+})
 it('includes actual carousel pictures with detail pictures and excludes tutorial or unrelated images', () => {
   document.getElementById('basic.carousel_gallery')!.remove()
   document

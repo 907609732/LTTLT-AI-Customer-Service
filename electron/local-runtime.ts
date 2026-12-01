@@ -350,7 +350,7 @@ export function createLocalRuntime(options: {
       ? context.products[0]?.skus[0]?.skuId || '__unresolved__'
       : '__unresolved__'
   }
-  // 只有本机拼多多通道装配商品工具，托管训练预检仍由 main 的适配器负责。
+  // 正式商品知识包只在本机拼多多通道开放；托管服务独立声明可用工具。
   const productReceptionEnabled = (storeId: string) =>
     managed.active.mode === 'local' &&
     read().stores.some((store) => store.id === storeId && store.platform === 'pdd-web')
@@ -687,7 +687,7 @@ export function createLocalRuntime(options: {
       logWindow.focus()
       return
     }
-    const win = createWindow()
+    const win = createWindow({ native: true })
     logWindow = win
     win.setAlwaysOnTop(true)
     const parent = options.getWindow()
@@ -786,12 +786,15 @@ export function createLocalRuntime(options: {
     resolveSku: productSku,
     packageReceptionEnabled: productReceptionEnabled,
     mode: () => managed.active.mode,
-    managedSupported: () => false,
-    managed: async () => {
-      throw Error('托管商品工具尚未接通')
-    },
-    bindManagedId: (_messages, id) => id,
-    stockSupported: (storeId) => productReceptionEnabled(storeId) && !!liveStock.current,
+    managedSupported: () => managed.snapshot().session.account?.capabilities?.productTools === true,
+    managed: managed.productReply,
+    bindManagedId: (messages, client_request_id) =>
+      managedContext.bind({ messages, client_request_id }).client_request_id,
+    stockSupported: (storeId) =>
+      providerStore(storeId)?.platform === 'pdd-web' &&
+      !!liveStock.current &&
+      (managed.active.mode === 'local' ||
+        managed.snapshot().session.account?.capabilities?.productStock === true),
     readLiveStock: (input) => {
       if (!liveStock.current) throw Error('拼多多库存读取尚未就绪')
       return liveStock.current(input)
@@ -892,10 +895,7 @@ export function createLocalRuntime(options: {
     knowledgePorts: createKnowledgeCompatibilityPorts(knowledgeRepository),
     knowledgeContext: knowledge.context,
     resolveProductContext: knowledge.resolveProductContext,
-    productReply: (input: Parameters<typeof productReply>[0]) =>
-      input.reviewContext && productReceptionEnabled(input.reviewContext.storeId)
-        ? productReply(input)
-        : Promise.resolve(undefined),
+    productReply,
     onKnowledgeModel: (port: KnowledgeModelPort) => {
       const basePort: KnowledgeModelPort = {
         complete: createKnowledgeModelCompletion({
@@ -903,6 +903,13 @@ export function createLocalRuntime(options: {
           mode: () => managed.active.mode,
           snapshot: () => backendRef.current?.snapshot(),
         }),
+        receptionBusy: () =>
+          review
+            .snapshot()
+            .traces.some(
+              (trace) =>
+                trace.purpose === 'reply' && !trace.completedAt && !trace.error && !trace.reply,
+            ),
         // Keep bulk learning below the managed service's standard five-per-minute ceiling.
         minimumIntervalMs: () => (managed.active.mode === 'managed' ? 13000 : 0),
         identity: () =>

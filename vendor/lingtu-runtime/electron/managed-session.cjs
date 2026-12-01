@@ -158,7 +158,7 @@ function createManagedSession(options = {}) {
     if (m?.status === 'disabled') throw error('account_disabled');
     if (!m || m.user_id !== credential?.userId || m.status !== 'enabled' || !text(m.display_name) || !m.trial || !['limit', 'used', 'reserved', 'remaining', 'expires_at'].every(k => finite(m.trial[k]))) throw error('invalid_response');
     // The authenticated service authorizes the upstream model; configured connections have aliases.
-    const capabilities=m.capabilities?{vision:m.capabilities.vision===true&&text(m.capabilities.model,128)&&m.capabilities.max_images===4,model:typeof m.capabilities.model==='string'?m.capabilities.model.slice(0,128):'',maxImages:4}:undefined;
+    const capabilities=m.capabilities?{vision:m.capabilities.vision===true&&text(m.capabilities.model,128)&&m.capabilities.max_images===4,model:typeof m.capabilities.model==='string'?m.capabilities.model.slice(0,128):'',maxImages:4,...(m.capabilities.product_tools_v1===true?{productTools:true}:{}),...(m.capabilities.product_stock_v1===true?{productStock:true}:{})}:undefined;
     return { userId: m.user_id, displayName: m.display_name,...(capabilities?{capabilities}:{}), trial: { limit: m.trial.limit, used: m.trial.used, reserved: m.trial.reserved, remaining: m.trial.remaining, expiresAt: m.trial.expires_at } };
   }
   function later(fn, ms) { timer = schedule(fn, ms); timer?.unref?.(); }
@@ -280,6 +280,18 @@ function createManagedSession(options = {}) {
       return result;
     } catch (err) { failure(err, e); throw err; }
   }
+  // 商品回复的各阶段沿用同一个服务端额度预留。
+  async function productReply(payload, { signal } = {}) {
+    if (!state.account?.capabilities?.productTools || !text(payload?.client_request_id,128)) throw error('invalid_request');
+    const e=epoch;
+    try {
+      if (!credential || credential.expiresAt <= now()) throw error('session_expired');
+      if (!access || access.expiresAt <= now() + 30) await refresh(); check(e);
+      const result=await request('/chat/product-replies',{body:payload,bearer:access.token,signal}); check(e);
+      if (credential.expiresAt <= now()) throw error('session_expired');
+      return result;
+    } catch (err) { failure(err,e); throw err; }
+  }
   // Fixed authenticated policy projection for the main process. This is not a
   // general request adapter and never accepts a caller-supplied path.
   async function config({ signal } = {}) {
@@ -328,7 +340,7 @@ function createManagedSession(options = {}) {
     } catch (err) { failure(err, e); throw err; }
   }
   function dispose() { stop(); credential = null; disposed = true; }
-  return { init, snapshot, beginLogin, cancelLogin, logout, refresh, chat, config, summarize, serviceRequest, dispose };
+  return { init, snapshot, beginLogin, cancelLogin, logout, refresh, chat, productReply, config, summarize, serviceRequest, dispose };
 }
 module.exports = { createManagedSession, ManagedSessionError };
 

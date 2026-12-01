@@ -134,7 +134,7 @@ describe('本机模拟店铺适配器', () => {
     )
   })
 
-  it('发文字写入本机线程，图片与视频如实报不支持，网页复核返回未知', async () => {
+  it('发文字写入本机线程，图片与视频如实报不支持，发送复核可读本机线程', async () => {
     const hub = new SimHub({ file: tempFile(), now: () => 1_700_000_000_000 })
     hub.attach('sim-1', '演示模拟店')
     const adapter = createSimAdapter(
@@ -151,8 +151,12 @@ describe('本机模拟店铺适配器', () => {
     expect(image.ok).toBe(false)
     if (!image.ok) expect(image.reason).toBe('input_not_found')
 
-    const reviewed = await adapter.reviewHistory(uid)
-    expect(reviewed.known).toBe(false)
+    const reviewed = await adapter.conversationHistory(uid)
+    expect(reviewed).toMatchObject({
+      ok: true,
+      messages: [{ from: 'seller', content: '已下单，请放心' }],
+    })
+    expect('reviewHistory' in adapter).toBe(false)
 
     hub.buyerMessage('sim-1', uid, '好的')
     const drained = await adapter.drainEvents(0)

@@ -9,7 +9,9 @@ import { useShopSetupStore } from '@/modules/shops'
 import { openKnowledgeManager } from '@/modules/knowledge'
 import { useRuntimeStore } from '@/shared/state/runtime'
 import { useRoute, useRouter } from 'vue-router'
-import AppVersion from '@/shared/ui/AppVersion.vue'
+import SidebarFooter from '@/app/components/SidebarFooter.vue'
+import ContactQrDialog from '@/shared/ui/ContactQrDialog.vue'
+import { QuickReplyDialog } from '@/modules/workbench'
 import { useTask } from '@/shared/ui/use-task'
 import {
   navGroups,
@@ -23,6 +25,8 @@ const router = useRouter(),
 const setup = useShopSetupStore()
 const runtime = useRuntimeStore()
 const task = useTask()
+const quickReplyVisible = ref(false)
+const contactVisible = ref(false)
 const pendingReplyCount = computed(
   () => runtime.snapshot.review.replies.filter((reply) => reply.status === 'pending').length,
 )
@@ -159,21 +163,14 @@ async function openMonitor() {
               </template>
             </template>
           </nav>
-          <div class="sider__monitor">
-            <button
-              type="button"
-              class="sider__monitor-button"
-              aria-label="回复监控"
-              :disabled="task.pending.value"
-              @click="openMonitor"
-            >
-              回复监控<span v-if="pendingReplyCount"> · {{ pendingReplyCount }} 待确认</span>
-            </button>
-            <p v-if="task.error.value" class="sider__monitor-error" role="alert">
-              {{ task.error.value }}
-            </p>
-          </div>
-          <AppVersion />
+          <SidebarFooter
+            :pending-count="pendingReplyCount"
+            :monitor-busy="task.pending.value"
+            :monitor-error="task.error.value"
+            @quick-reply="quickReplyVisible = true"
+            @reply-monitor="openMonitor"
+            @contact="contactVisible = true"
+          />
         </aside>
 
         <main class="main" data-v-105c9fec="">
@@ -213,6 +210,8 @@ async function openMonitor() {
         </main>
       </div>
     </div>
+    <QuickReplyDialog v-model="quickReplyVisible" />
+    <ContactQrDialog v-model="contactVisible" />
   </div>
 </template>
 
@@ -226,36 +225,11 @@ async function openMonitor() {
   grid-template-rows: minmax(0, 1fr);
 }
 .shop-manage .sider {
-  /* 菜单独占剩余高度；底部只保留旧的回复监控和版本，低窗口下不挤压菜单。 */
+  /* 菜单与底栏分别滚动，窄窗口也能访问帮助和更新。 */
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto auto;
+  grid-template-rows: auto minmax(0, 1fr) auto;
 }
 .sider__nav {
   min-height: 0;
-}
-.sider__monitor {
-  margin-top: 0;
-  padding: 8px 12px 0;
-  border-top: 1px solid #edf0f4;
-}
-.sider__monitor-button {
-  width: 100%;
-  border: 1px solid #dfe6ef;
-  border-radius: 5px;
-  padding: 6px 8px;
-  background: #fff;
-  color: #56657a;
-  font-size: 12px;
-  text-align: left;
-  cursor: pointer;
-}
-.sider__monitor-button:disabled {
-  opacity: 0.5;
-  cursor: wait;
-}
-.sider__monitor-error {
-  margin: 5px 0 0;
-  color: #c65746;
-  font-size: 11px;
 }
 </style>

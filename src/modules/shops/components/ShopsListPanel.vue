@@ -8,21 +8,9 @@ import { openKnowledgeManager } from '@/modules/knowledge'
 import AddShopDialog from './AddShopDialog.vue'
 import RemoveShopDialog from './RemoveShopDialog.vue'
 import { useShopSetupStore } from '../setup-store'
-import pddIcon from '@/UI/images/workbench-platform-pdd.png'
-import qianniuIcon from '@/UI/images/workbench-platform-qianniu.png'
-import xianyuIcon from '@/UI/images/workbench-platform-xianyu.png'
-import douyinIcon from '@/UI/images/workbench-platform-doudian.png'
+import { platformBrand } from '@/shared/ui/platform-brand'
 
 const setup = useShopSetupStore()
-const platformIcons: Record<string, string> = {
-  'pdd-web': pddIcon,
-  'pdd-client': pddIcon,
-  qianniu: qianniuIcon,
-  xianyu: xianyuIcon,
-  'doudian-web': douyinIcon,
-  'doudian-client': douyinIcon,
-}
-
 const runtime = useRuntimeStore(),
   router = useRouter(),
   task = useTask()
@@ -41,15 +29,7 @@ const stores = computed(() => runtime.snapshot.stores)
 const platforms = computed(() => [...new Set(stores.value.map((s) => s.platform))])
 const groups = computed(() => [...new Set(stores.value.map((s) => s.group).filter(Boolean))])
 const platformName = (id: string) =>
-  runtime.snapshot.capabilities.platforms.find((p) => p.id === id)?.label ||
-  {
-    'pdd-web': '拼多多网页版',
-    'pdd-client': '拼多多客户端',
-    'doudian-client': '抖店客户端',
-    qianniu: '千牛',
-    'sim-local': '本机模拟',
-  }[id] ||
-  id
+  runtime.snapshot.capabilities.platforms.find((p) => p.id === id)?.label || platformBrand(id).label
 // 连接成功不能证明已登录；只有明确认证结果才显示登录状态。
 function loginState(shop: LocalStore) {
   return shop.runtime.authenticated === true && shop.runtime.online
@@ -234,9 +214,9 @@ const reception = [
         <article v-for="shop in rows" :key="shop.id" class="shop-card" :data-store="shop.id">
           <div class="shop-card__lead">
             <img
-              v-if="platformIcons[shop.platform]"
+              v-if="platformBrand(shop.platform).icon"
               class="store-platform"
-              :src="platformIcons[shop.platform]"
+              :src="platformBrand(shop.platform).icon"
               alt=""
             />
             <span v-else class="store-platform" aria-hidden="true">{{
@@ -348,8 +328,8 @@ const reception = [
 
 <style scoped>
 .shops-restored {
-  padding: 18px 28px 24px;
-  color: #263550;
+  padding: 20px 24px;
+  color: #1f2329;
   height: 100%;
   display: flex;
   flex-direction: column;
@@ -359,18 +339,34 @@ const reception = [
 .shops-restored .page-head {
   display: flex;
   justify-content: space-between;
+  align-items: center;
   gap: 16px;
-  margin: 0 0 24px;
+  margin: 0 0 16px;
 }
 .shops-restored h1 {
-  font-size: 20px;
-  margin: 0 0 6px;
+  font-size: 18px;
+  font-weight: 600;
+  color: #1f2329;
+  margin: 0 0 4px;
+  letter-spacing: -0.01em;
 }
 .shops-restored p,
 .shops-restored small {
-  color: #8394af;
-  font-size: 12px;
+  color: #646a73;
+  font-size: 13px;
   margin: 0;
+}
+.shops-restored p[role='status'] {
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: #f0f7ff;
+  border: 1px solid #d0e2ff;
+  color: #1e40af;
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 .shops-restored .page-head__acts {
   display: flex;
@@ -382,38 +378,59 @@ const reception = [
 .shops-restored input {
   font: inherit;
 }
-.shops-restored button,
-.shops-restored select,
-.shops-restored input {
-  border: 1px solid #b9d2ff;
-  border-radius: 18px;
-  background: white;
-  color: #426088;
-  padding: 6px 12px;
-}
 .shops-restored button {
   cursor: pointer;
   white-space: nowrap;
 }
 .shops-restored button:disabled {
-  opacity: 0.5;
-  cursor: default;
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 .shops-restored button:focus-visible,
 .shops-restored input:focus-visible,
 .shops-restored select:focus-visible {
-  outline: 2px solid #347bff;
-  outline-offset: 2px;
+  outline: 2px solid #3366ff;
+  outline-offset: 1px;
+}
+.shops-restored .page-head__acts .btn {
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.15s ease;
+}
+.shops-restored .page-head__acts .btn:not(.btn--ghost) {
+  background: #3366ff;
+  border: 1px solid #3366ff;
+  color: #fff;
+}
+.shops-restored .page-head__acts .btn:not(.btn--ghost):hover:not(:disabled) {
+  background: #2453e8;
+  border-color: #2453e8;
+}
+.shops-restored .page-head__acts .btn--ghost {
+  background: #fff;
+  border: 1px solid #dcdfe6;
+  color: #606266;
+}
+.shops-restored .page-head__acts .btn--ghost:hover:not(:disabled) {
+  border-color: #c6e2ff;
+  color: #3366ff;
+  background: #ecf5ff;
 }
 .shops-restored .shops-panel {
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
-  border: 1px solid #c8ddff;
-  border-radius: 18px;
+  border: 1px solid #e4e7ed;
+  border-radius: 8px;
   background: #fff;
-  box-shadow: 0 4px 14px #3978d009;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.02);
   overflow: hidden;
 }
 .shops-restored .shops-panel__bar {
@@ -422,75 +439,113 @@ const reception = [
   align-items: center;
   flex-wrap: wrap;
   gap: 12px;
-  padding: 12px 16px;
-  background: #f8fbff;
-  border-bottom: 1px solid #c8ddff;
+  padding: 10px 16px;
+  background: #fafbfc;
+  border-bottom: 1px solid #ebeef5;
 }
 .shops-restored .panel__title {
   display: flex;
   align-items: center;
   gap: 10px;
-  font-size: 14px;
-  font-weight: 700;
+  font-size: 13px;
+  font-weight: 600;
+  color: #1f2329;
 }
 .shops-restored .panel__title > b {
-  color: #347bff;
-  background: #e9f3ff;
-  border-radius: 50%;
-  padding: 2px 6px;
+  color: #606266;
+  background: #f0f2f5;
+  border-radius: 10px;
+  padding: 1px 8px;
+  font-size: 12px;
+  font-weight: 600;
 }
 .shops-restored .shop-stat button {
-  color: #0c9e6b;
-  background: #d9fae9;
-  border: 0;
+  color: #15803d;
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  border-radius: 4px;
+  padding: 2px 8px;
   font-size: 12px;
+  font-weight: 500;
 }
 .shops-restored .shop-stat button[aria-pressed='true'] {
-  outline: 2px solid #15ac79;
+  background: #dcfce7;
+  border-color: #86efac;
 }
 .shops-restored .panel__tools {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  font-size: 12px;
+  font-size: 13px;
+}
+.shops-restored .panel__tools select {
+  height: 32px;
+  border: 1px solid #dcdfe6;
+  border-radius: 6px;
+  background: #fff;
+  color: #606266;
+  padding: 0 8px;
+  font-size: 13px;
+  outline: none;
+}
+.shops-restored .panel__tools select:focus {
+  border-color: #3366ff;
+  box-shadow: 0 0 0 2px rgba(51, 102, 255, 0.12);
 }
 .shops-restored .panel__tools input {
+  height: 32px;
   width: 180px;
   min-width: 0;
+  border: 1px solid #dcdfe6;
+  border-radius: 6px;
+  background: #fff;
+  color: #606266;
+  padding: 0 10px;
+  font-size: 13px;
+  outline: none;
+}
+.shops-restored .panel__tools input:focus {
+  border-color: #3366ff;
+  box-shadow: 0 0 0 2px rgba(51, 102, 255, 0.12);
 }
 .shops-restored .shops-list {
   flex: 1;
   min-height: 180px;
   overflow: auto;
-  padding: 8px 16px;
+  padding: 10px 16px;
 }
 .shops-restored .shop-card {
   display: grid;
   grid-template-columns: minmax(210px, 0.9fr) minmax(480px, 2fr) minmax(210px, 0.85fr) auto;
-  gap: 8px;
+  gap: 12px;
   align-items: center;
   margin-bottom: 8px;
-  padding: 8px 10px;
-  border: 1px solid #b4d0ff;
-  border-radius: 14px;
-  background: #fbfdff;
+  padding: 10px 12px;
+  border: 1px solid #ebeef5;
+  border-radius: 6px;
+  background: #fff;
+  transition: all 0.15s ease;
+}
+.shops-restored .shop-card:hover {
+  border-color: #c6e2ff;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
 }
 .shops-restored .shop-card__lead {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   min-width: 0;
 }
 .store-platform {
-  background: #e7f0ff;
-  color: #2879ef;
-  border-radius: 9px;
-  width: 32px;
-  height: 32px;
+  background: #f2f3f5;
+  color: #3366ff;
+  border-radius: 6px;
+  width: 36px;
+  height: 36px;
   display: grid;
   place-items: center;
   flex-shrink: 0;
-  font-weight: bold;
+  font-weight: 600;
 }
 .store-identity {
   min-width: 0;
@@ -504,22 +559,26 @@ const reception = [
 }
 .store-name strong {
   overflow-wrap: anywhere;
+  color: #1f2329;
 }
 .shops-restored .store-name input {
   width: 70px;
-  padding: 2px 7px;
-  font-size: 11px;
+  padding: 2px 6px;
+  font-size: 12px;
+  border: 1px solid #dcdfe6;
+  border-radius: 4px;
 }
 .shops-restored small {
   display: block;
   margin-top: 4px;
+  color: #8f959e;
   overflow-wrap: anywhere;
 }
 .shops-restored .shop-card__col {
-  border: 1px solid #b9d2ff;
-  border-radius: 9px;
-  padding: 6px 8px;
-  background: #f0f6ff;
+  border: 1px solid #ebeef5;
+  border-radius: 6px;
+  padding: 6px 10px;
+  background: #fafbfc;
   min-width: 0;
 }
 .shops-restored .shop-card__col-hd {
@@ -527,51 +586,109 @@ const reception = [
   align-items: center;
   gap: 8px;
   font-size: 12px;
-  margin-bottom: 5px;
+  margin-bottom: 6px;
+}
+.shops-restored .shop-card__col-hd b {
+  color: #1f2329;
 }
 .shops-restored em {
-  color: #8c9fba;
-  font-size: 10px;
+  color: #8f959e;
+  font-size: 11px;
   font-style: normal;
 }
 .shops-restored .shop-card__acts {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px;
+  gap: 6px;
 }
 .shops-restored .chip {
   font-size: 12px;
-  font-weight: 600;
-  color: #2876ed;
-  padding: 3px 8px;
-  box-shadow: 0 1px 3px #2469ba12;
+  font-weight: 500;
+  color: #606266;
+  padding: 3px 10px;
+  border: 1px solid #dcdfe6;
+  border-radius: 4px;
+  background: #fff;
+  transition: all 0.15s ease;
+}
+.shops-restored .chip:hover:not(:disabled) {
+  color: #3366ff;
+  border-color: #b3d8ff;
+  background: #ecf5ff;
 }
 .shops-restored .shop-card__del {
   border: 0;
   background: transparent;
-  color: #8a9bb3;
-  padding: 4px;
+  color: #909399;
+  padding: 4px 8px;
   font-size: 12px;
+  border-radius: 4px;
+  transition: all 0.15s ease;
+}
+.shops-restored .shop-card__del:hover:not(:disabled) {
+  color: #f56c6c;
+  background: #fef0f0;
 }
 .shops-restored .shops-empty {
-  padding: 40px 16px;
+  padding: 64px 16px;
   text-align: center;
-  color: #8394af;
+  color: #8f959e;
+  font-size: 13px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.shops-restored .shops-empty button {
+  margin-left: 6px;
+  color: #3366ff;
+  border: none;
+  background: none;
+  text-decoration: underline;
+  cursor: pointer;
+  padding: 0;
 }
 .shops-restored .list-pager {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 12px;
-  padding: 12px 16px;
-  border-top: 1px solid #c8ddff;
+  padding: 10px 16px;
+  border-top: 1px solid #ebeef5;
+  background: #fafbfc;
   font-size: 12px;
-  color: #8394af;
+  color: #8f959e;
+}
+.shops-restored .list-pager select {
+  height: 28px;
+  border: 1px solid #dcdfe6;
+  border-radius: 4px;
+  background: #fff;
+  color: #606266;
+  padding: 0 6px;
+  font-size: 12px;
+  margin-left: 6px;
 }
 .pager-actions {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+.pager-actions button {
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid #dcdfe6;
+  border-radius: 4px;
+  background: #fff;
+  color: #606266;
+  font-size: 12px;
+  transition: all 0.15s ease;
+}
+.pager-actions button:hover:not(:disabled) {
+  color: #3366ff;
+  border-color: #b3d8ff;
+  background: #ecf5ff;
 }
 .shops-restored .list-error {
   color: #c43c3c;

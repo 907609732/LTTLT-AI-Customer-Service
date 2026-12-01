@@ -216,19 +216,9 @@ try {
   await app.waitFor(`document.querySelector('[aria-label="添加店铺"]')`, '工作台没有添加店铺按钮')
   await app.evaluate(`document.querySelector('[aria-label="添加店铺"]').click()`)
   await app.waitFor(`document.querySelector('.el-dialog')`, '添加店铺弹窗没有打开')
+  await app.evaluate(`document.querySelector('.add-platform-options button').click()`)
+  await app.waitFor(`document.querySelector('[aria-label="本机模拟店铺入口"]')`, '更多选项未展开')
   await app.evaluate(`document.querySelector('[aria-label="本机模拟店铺入口"]').click()`)
-  await app.waitFor(
-    `document.querySelector('.el-dialog [aria-label="店铺平台"]')`,
-    '模拟店铺入口未展开',
-  )
-  await app.evaluate(`document.querySelector('.el-dialog [aria-label="店铺平台"]').click()`)
-  await app.waitFor(
-    `Array.from(document.querySelectorAll('.el-select-dropdown__item')).some((node) => node.textContent.includes('本机模拟店铺'))`,
-    '平台下拉里没有「本机模拟店铺」',
-  )
-  await app.evaluate(
-    `Array.from(document.querySelectorAll('.el-select-dropdown__item')).find((node) => node.textContent.includes('本机模拟店铺')).click()`,
-  )
   await app.waitFor(`document.body.innerText.includes('只在本机运行')`, '选中后没有出现诚实说明')
   await app.evaluate(
     `(() => {const input = document.querySelector('.el-dialog input[aria-label="店铺名称"]'); input.value = ${JSON.stringify(APP_NAME)}; input.dispatchEvent(new Event('input', { bubbles: true }))})()`,

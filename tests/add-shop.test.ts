@@ -166,3 +166,38 @@ it('关闭重开清空本次重试编号', async () => {
   expect(run.mock.calls.filter(([c]) => c.action === 'add-store')).toHaveLength(2)
   wrapper.unmount()
 })
+
+it('展开更多选项后可为闲鱼填写店名，仍接续登录向导', async () => {
+  const { wrapper, run, runtime } = await fixture()
+  runtime.snapshot.capabilities.platforms.push({ id: 'xianyu', label: '闲鱼' })
+  await flushPromises()
+  await wrapper.get('[data-platform="xianyu"]').trigger('click')
+  await wrapper.get('.add-platform-options button').trigger('click')
+  await wrapper.get('[aria-label="店铺名称"]').setValue('闲鱼甲店')
+  await wrapper.get('form').trigger('submit')
+  await flushPromises()
+  expect(run.mock.calls.map(([command]) => command)).toEqual([
+    { action: 'add-store', values: { platform: 'xianyu', storeName: '闲鱼甲店' } },
+    { action: 'open-store', storeId: 'new-shop' },
+  ])
+  expect(useShopSetupStore().awaitingLogin).toBe(true)
+  wrapper.unmount()
+})
+
+it('本机模拟店铺按名称创建后打开设置，不打开平台登录或启用 AI', async () => {
+  const { wrapper, run } = await fixture()
+  await wrapper.get('.add-platform-options button').trigger('click')
+  await wrapper.get('[aria-label="本机模拟店铺入口"]').trigger('click')
+  expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeDefined()
+  await wrapper.get('[aria-label="店铺名称"]').setValue('本机回归')
+  await wrapper.get('form').trigger('submit')
+  await flushPromises()
+  expect(run.mock.calls.map(([command]) => command.action)).not.toContain('open-store')
+  expect(run).toHaveBeenCalledWith({
+    action: 'add-store',
+    values: { platform: 'sim-local', storeName: '本机回归' },
+  })
+  expect(useShopSetupStore().storeId).toBe('new-shop')
+  expect(useShopSetupStore().visible).toBe(true)
+  wrapper.unmount()
+})

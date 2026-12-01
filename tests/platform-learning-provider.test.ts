@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   createPddLearningProvider,
   PlatformProductDetailBlockedError,
+  PlatformProductDetailPermissionError,
   type PddLearningWindow,
 } from '../electron/pdd-learning-provider'
 import type { NativeHistoryObserver } from '../electron/platform-learning-chat'
@@ -26,7 +27,7 @@ beforeEach(() => {
     <tr><td><a href="https://mobile.yangkeduo.com/goods.html?goods_id=12345678">纯棉上衣</a><span>商品ID：12345678</span></td><td>19.90</td><td>出售中</td></tr>
     </tbody></table><div>共有 1 条</div></main>`
 })
-function fixture() {
+function fixture(native = false) {
   const readProductDetail = vi.fn(
     async () =>
       undefined as
@@ -81,12 +82,15 @@ function fixture() {
         headers: { 'content-type': 'image/png' },
       }),
   )
+  let popup: (details: { url: string }) => { action: 'deny' } = () => ({ action: 'deny' })
   const page = {
     session: { fetch: fetchImage } as unknown as import('electron').Session,
     getURL: () => origin,
     isDestroyed: () => destroyed,
     executeJavaScript: async (script: string) => Function(`return (${script})`)() as unknown,
-    setWindowOpenHandler: () => {},
+    setWindowOpenHandler: (handler: typeof popup) => {
+      popup = handler
+    },
     on: () => {},
   }
   const win: PddLearningWindow = {
@@ -106,7 +110,7 @@ function fixture() {
     setTitle: () => {},
   }
   const adapter = {
-    readIdentity: async () => ({ ...live, mallId }),
+    readIdentity: async (): Promise<unknown> => ({ ...live, mallId }),
     _wc: () => page,
     pendingSnapshot: async () => ({ ok: true, count: 1, uids: ['buyer-1'] }),
     conversationHistory: history,
@@ -125,7 +129,7 @@ function fixture() {
       return win
     },
     now: () => 1000,
-    readProductDetail,
+    ...(!native ? { readProductDetail } : {}),
     timeoutMs: 100,
     createHistoryObserver: () => historyObserver,
     runQuery: async (
@@ -160,10 +164,63 @@ function fixture() {
     },
     destroyed: () => destroyed,
     shown: () => shown,
+    popup: (url: string) => popup({ url }),
   }
 }
 
 describe('PDD learning provider real-page boundary', () => {
+  it('身份暂不可读只重试一次，明确登出不重试且从不伪造身份', async () => {
+    const f = fixture()
+    const read = vi.spyOn(f.adapter, 'readIdentity')
+    read.mockResolvedValueOnce({
+      authenticated: null,
+      mallId: '',
+      customerServiceId: '',
+      storeName: '',
+      identityError: '店铺信息获取失败或超时，请重试',
+    })
+    expect((await f.provider.identity('shop')).platformStoreId).toBe('mall-1')
+    expect(read).toHaveBeenCalledTimes(2)
+    read.mockClear()
+    read.mockResolvedValueOnce({
+      authenticated: false,
+      mallId: '',
+      customerServiceId: '',
+      storeName: '',
+    })
+    await expect(f.provider.identity('shop')).rejects.toThrow('身份尚未核实')
+    expect(read).toHaveBeenCalledTimes(1)
+  })
+  it.each([
+    [
+      'https://mms.pinduoduo.com/goods/goods_detail?goods_id=12345678&page_num=12',
+      '商品原生响应观察接口未就绪',
+    ],
+    ['https://mms.pinduoduo.com/goods/goods_detail?goods_id=99999999', '详情地址与当前商品不一致'],
+    ['https://example.com/goods/goods_detail?goods_id=12345678', '详情地址与当前商品不一致'],
+  ])('无 href 标题监听先于点击，核对弹窗商品和来源：%s', async (url, reason) => {
+    const f = fixture(true)
+    document.querySelector('tbody td')!.innerHTML =
+      '<span class="goods-id">ID: 12345678</span><span class="goods-name" data-tracking-click-viewid="ele_blue_title">纯棉上衣</span>'
+    const clicks = vi.fn(() => f.popup(url))
+    document.querySelector('.goods-name')!.addEventListener('click', clicks)
+    const logs: import('../src/shared/contracts/knowledge-pipeline').KnowledgeCollectionDiagnostic[] =
+      []
+    await expect(
+      f.provider.collectProducts({
+        identity: await f.provider.identity('shop'),
+        range,
+        cursor: null,
+        signal: new AbortController().signal,
+        onDiagnostic: (e) => logs.push(e),
+        quiet: true,
+      }),
+    ).rejects.toThrow(reason)
+    expect(clicks).toHaveBeenCalledOnce()
+    expect(logs.some((e) => e.message.includes('标题没有 href'))).toBe(true)
+    // 失败后恢复常规弹窗拦截，不继续接受迟到导航。
+    expect(f.popup(url)).toEqual({ action: 'deny' })
+  })
   it.each(['规格编码：SKU-ONLY', '商品ID：12345678'])(
     'does not use the next %s field as an empty merchant code',
     async (next) => {
@@ -416,6 +473,25 @@ describe('PDD learning provider real-page boundary', () => {
     expect(result.items[0]?.platformDetail).toBeUndefined()
     expect(result.rangeComplete).toBe(true)
   })
+  it('selects a native on-sale tab containing a space and product count', async () => {
+    const f = fixture()
+    const tabs = [...document.querySelectorAll('[role="tab"]')]
+    const onSale = tabs[1]!
+    onSale.textContent = '出售中 (1)'
+    onSale.addEventListener('click', () => {
+      tabs[0]!.setAttribute('aria-selected', 'false')
+      onSale.setAttribute('aria-selected', 'true')
+    })
+    const result = await f.provider.collectProducts({
+      identity: await f.provider.identity('shop'),
+      range: { ...range, productStatus: 'on-sale' },
+      cursor: null,
+      signal: new AbortController().signal,
+      catalogOnly: true,
+    })
+    expect(onSale.getAttribute('aria-selected')).toBe('true')
+    expect(result.items.map((item) => item.id)).toEqual(['12345678'])
+  })
   it('selected-detail mode rejects an item absent from the verified catalog page', async () => {
     const f = fixture()
     await expect(
@@ -433,11 +509,12 @@ describe('PDD learning provider real-page boundary', () => {
     ).rejects.toThrow('所选')
   })
 
-  it('只跳过平台明确拒绝的禁售详情，保留列表且标明范围不完整', async () => {
+  it.each([
+    new PlatformProductDetailBlockedError('商品禁售中，不可编辑'),
+    new PlatformProductDetailPermissionError('当前账号缺少编辑商品权限'),
+  ])('明确受限的详情保留列表并披露范围：%s', async (cause) => {
     const f = fixture()
-    f.readProductDetail.mockRejectedValue(
-      new PlatformProductDetailBlockedError('商品禁售中，不可编辑'),
-    )
+    f.readProductDetail.mockRejectedValue(cause)
     const result = await f.provider.collectProducts({
       identity: await f.provider.identity('shop'),
       range,
@@ -447,7 +524,7 @@ describe('PDD learning provider real-page boundary', () => {
     expect(result.items).toHaveLength(1)
     expect(result.items[0]?.platformDetail).toBeUndefined()
     expect(result.rangeComplete).toBe(false)
-    expect(result.scope).toContain('商品禁售中')
+    expect(result.scope).toContain(cause.message)
   })
   it('将已核对的原生商品详情与本页同编号商品合并', async () => {
     const f = fixture()

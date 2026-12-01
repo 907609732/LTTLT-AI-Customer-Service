@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
 import { createKnowledgeRepository } from '../electron/knowledge'
 import { createKnowledgeCollector } from '../electron/knowledge/collector'
 import { createKnowledgePipelineCoordinator } from '../electron/knowledge/pipeline'
@@ -58,6 +59,89 @@ function detail(overrides: Partial<PlatformProductDetail> = {}): PlatformProduct
   }
 }
 describe('collector material revisions', () => {
+  it('服务配送来源仅归本店商品，同值重采不失效，变化只修改相关来源', () => {
+    const f = fixture()
+    const metadata = JSON.parse(
+      readFileSync('tests/fixtures/knowledge-ingestion/pdd-product-metadata.json', 'utf8'),
+    ).expected
+    const coverage = Object.fromEntries(
+      ['basic', 'attributes', 'description', 'services', 'shipping'].map((key) => [
+        key,
+        { status: 'captured', source: 'native+page', reason: '' },
+      ]),
+    )
+    const input = detail({ ...metadata, productId: '12345678', collectionCoverage: coverage })
+    f.repository.bindProduct({
+      canonicalId: f.binding.canonicalId,
+      storeId: 'other',
+      productId: 'other',
+      title: '外店同款',
+    })
+    const first = f.materials.write('s', input)
+    const source = f.repository
+      .listSources({ bindingId: f.binding.id })
+      .find((s) => s.label === '平台服务与配送资料')!
+    expect(source.bindingId).toBe(f.binding.id)
+    expect(JSON.stringify(JSON.parse(source.text))).not.toMatch(/quantity|stock|is_onsale/)
+    const entry = f.repository.saveDraft({
+      scope: { kind: 'binding', bindingId: f.binding.id },
+      question: '发货时间',
+      answer: '24小时发货及揽收',
+      sourceRefs: [{ sourceId: source.id, revision: source.revision }],
+    })
+    f.repository.publish({
+      entryId: entry.id,
+      expectedDraftRevision: entry.revision,
+      expectedSourceRevisions: { [source.id]: source.revision },
+    })
+    expect(
+      f.repository.resolveKnowledge({ storeId: 'other', productId: 'other', query: '发货时间' })
+        .citations,
+    ).toHaveLength(0)
+    f.materials.write('s', { ...input, capturedAt: 2000 })
+    expect(f.repository.getSource(source.id)?.revision).toBe(source.revision)
+    const changed = f.materials.write('s', {
+      ...input,
+      capturedAt: 3000,
+      shipping: { ...input.shipping!, templateName: '新模板' },
+    })
+    expect(changed.staticSource.revision).toBe(first.staticSource.revision)
+    expect(f.repository.getSource(source.id)?.revision).toBe(source.revision + 1)
+  })
+  it('明确重新导入已解除关联的商品和SKU时复用身份，不恢复旧审核知识或来源', () => {
+    const f = fixture()
+    f.materials.write('s', detail())
+    const oldBindings = f.repository.listBindings()
+    const oldSource = f.repository
+      .listSources({ bindingId: f.binding.id })
+      .find((s) => s.label === '平台静态资料')!
+    const entry = f.repository.saveDraft({
+      scope: { kind: 'binding', bindingId: f.binding.id },
+      question: '旧材质',
+      answer: '旧审核答案',
+    })
+    f.repository.publish({
+      entryId: entry.id,
+      expectedDraftRevision: entry.revision,
+      expectedSourceRevisions: {},
+    })
+    f.repository.unlinkBinding(f.binding.id, f.binding.revision)
+    const result = f.materials.write('s', detail({ capturedAt: 2000 }))
+    expect(result.binding.id).toBe(f.binding.id)
+    expect(result.binding.canonicalId).not.toBe(f.binding.canonicalId)
+    expect(
+      f.repository
+        .listBindings()
+        .map((b) => b.id)
+        .sort(),
+    ).toEqual(oldBindings.map((b) => b.id).sort())
+    expect(f.repository.getEntry(entry.id)?.approved).toBeNull()
+    expect(f.repository.getSource(oldSource.id)?.removed).toBe(true)
+    expect(
+      f.repository.resolveKnowledge({ storeId: 's', productId: '12345678', query: '旧材质' })
+        .citations,
+    ).toEqual([])
+  })
   it('uses current dynamic capture time after recollecting a removed family', () => {
     const f = fixture()
     f.materials.write('s', detail({ capturedAt: 1000 }))
@@ -252,6 +336,45 @@ async function selection(f: ReturnType<typeof pipelineFixture>) {
   }
 }
 describe('catalog-first durable collection', () => {
+  it('保留有界脱敏诊断、失败步骤与选中总数，续跑不丢失完成检查点', async () => {
+    const f = pipelineFixture()
+    const catalog = await selection(f)
+    const original = f.provider.collectProducts
+    let fail = true
+    f.provider.collectProducts = async (input) => {
+      if (!input.catalogOnly) {
+        for (let i = 0; i < 95; i++)
+          input.onDiagnostic?.({
+            at: i,
+            step: '读取详情',
+            status: 'info',
+            path: '/goods/goods_list',
+            message: 'token=PRIVATE',
+          })
+        if (fail) throw Error('读取详情入口失败：原生蓝色标题未唯一核对')
+      }
+      return original(input)
+    }
+    const { jobId } = await f.coordinator.request({
+      action: 'start',
+      kind: 'collect',
+      storeId: 's',
+      catalog,
+    })
+    const paused = await settle(f, jobId)
+    expect(paused.status).toBe('paused')
+    expect(paused.progress.total).toBe(1)
+    const logs = paused.checkpoint.diagnostics as { step: string }[]
+    expect(logs).toHaveLength(80)
+    expect(logs.at(-1)?.step).toBe('采集暂停')
+    expect(JSON.stringify(logs)).not.toContain('PRIVATE')
+    fail = false
+    await f.coordinator.request({ action: 'resume', storeId: 's', jobId })
+    const completed = await settle(f, jobId)
+    expect(completed.status).toBe('succeeded')
+    expect(completed.checkpoint.completedIds).toEqual(['12345678'])
+    expect(completed.checkpoint.diagnostics).toHaveLength(80)
+  })
   it('saves verified list codes and picture bytes when detail fields are unavailable', async () => {
     let fail = false
     let thumbnailUrl = 'https://img.pddpic.com/list.png'

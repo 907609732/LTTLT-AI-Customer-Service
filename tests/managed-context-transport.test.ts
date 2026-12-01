@@ -159,6 +159,68 @@ describe('托管聊天策略透传', () => {
 })
 
 describe('托管后端显式策略透传', () => {
+  it('商品工具续轮与普通模型请求共用队列，完成回调区分代理与模型的结束原因', async () => {
+    interface ProductInput {
+      enqueueManaged<T>(work: () => Promise<T>): Promise<T>
+    }
+    const { createBackend } = require(
+      path.resolve('vendor/lingtu-runtime/electron/backend.cjs'),
+    ) as {
+      createBackend(options: Record<string, unknown>): {
+        engine: {
+          aiClient: {
+            productReply(input: object): Promise<void>
+            complete(input: unknown): Promise<string>
+          }
+        }
+        dispose(): void
+      }
+    }
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lingtu-managed-queue-'))
+    disposals.push(() => fs.rmSync(dataDir, { recursive: true, force: true }))
+    let release!: () => void
+    const hold = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const order: string[] = []
+    const backend = createBackend({
+      dataDir,
+      modelMode: 'managed',
+      productReply: (input: ProductInput) =>
+        input.enqueueManaged(async () => {
+          order.push('product-start')
+          await hold
+          order.push('product-finish')
+        }),
+      managedChat: async () => {
+        order.push('chat')
+        return {
+          choices: [{ finish_reason: 'stop', message: { content: 'test' } }],
+          usage: { prompt_tokens: 5, completion_tokens: 3 },
+        }
+      },
+    })
+    disposals.unshift(() => backend.dispose())
+    const metadata = vi.fn()
+    const product = backend.engine.aiClient.productReply({})
+    const chat = backend.engine.aiClient.complete({
+      messages: [{ role: 'user', content: 'test' }],
+      onCompletionMetadata: metadata,
+    })
+    try {
+      await Promise.resolve()
+      expect(order).toEqual(['product-start'])
+    } finally {
+      release()
+    }
+    await Promise.all([product, chat])
+    expect(order).toEqual(['product-start', 'product-finish', 'chat'])
+    expect(metadata).toHaveBeenCalledWith({
+      finishReason: 'unknown',
+      usage: { inputTokens: 5, outputTokens: 3 },
+      response: { contentChars: 4, reasoningChars: 0 },
+    })
+  })
   it('仅从明确标记的 complete 输入携带学习用途，旧调用与其他字段保持不变', async () => {
     const { createBackend } = require(
       path.resolve('vendor/lingtu-runtime/electron/backend.cjs'),

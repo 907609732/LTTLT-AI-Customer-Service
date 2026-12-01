@@ -96,8 +96,10 @@ function toggleDescription(sourceId: string) {
         {{ row.summary || '暂无商品文案摘要，点击编辑补充。' }}
       </p>
       <small class="knowledge-muted knowledge-card-meta">
-        商品编码：{{ row.productSummary?.code || row.canonical.code || '暂无编码' }} ·
-        {{ row.sources }} 份来源 · {{ row.productSummary?.skuCount ?? 0 }} 个SKU ·
+        共享商品：{{ row.canonical.title }} · 商品编码：{{
+          row.productSummary?.code || row.canonical.code || '暂无编码'
+        }}
+        · {{ row.sources }} 份来源 · {{ row.productSummary?.skuCount ?? 0 }} 个SKU ·
         {{ row.productSummary?.specifications.join(' / ') || '规格未采集' }} ·
         {{
           row.productSummary?.capturedAt

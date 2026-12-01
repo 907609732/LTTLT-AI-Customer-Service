@@ -312,10 +312,10 @@ class AiClient {
           return {...normalized,productReply:true,traceId};
         }
       }
-      const knowledge = this.contextProvider ? await this.contextProvider({thread:thread.map(({imageUrl,...message})=>message),goodsTitle,reviewContext:safeReviewContext,productContext}) : [];
+      const knowledge = this.contextProvider ? await this.contextProvider({thread:traceThread,goodsTitle,reviewContext:safeReviewContext,productContext}) : [];
       let messages = buildMessages({ systemPrompt, thread, goodsTitle, orderId, goodsName, knowledge, imageUrls, completeKnowledge:this.completeKnowledge });
       let compression;
-      if(this.prepareContext){const prepared=await this.prepareContext({messages,thread:thread.map(({imageUrl,...message})=>message),knowledge,goodsTitle,orderId,goodsName,reviewContext:safeReviewContext,productContext,timeoutMs,isCurrent,model:this.settings.model,complete:options=>this.complete(options)});messages=prepared.messages;compression=prepared.compression;}
+      if(this.prepareContext){const prepared=await this.prepareContext({messages,thread:traceThread,knowledge,goodsTitle,orderId,goodsName,reviewContext:safeReviewContext,productContext,timeoutMs,isCurrent,model:this.settings.model,complete:options=>this.complete(options)});messages=prepared.messages;compression=prepared.compression;}
       if(imageUrls.length)validateMessages(messages);
       const traceMessages=messages.map(message=>typeof message.content==='string'?message:{...message,content:message.content.map(part=>part.type==='image_url'?{...part,image_url:{url:'[图片地址已隐藏]'}}:part)});
       this.onTrace?.({type:'prepared',traceId,messages:traceMessages,thread:traceThread,knowledge,reviewContext:safeReviewContext,model:this.settings.model,compression});
