@@ -6,7 +6,7 @@ import os from 'node:os'
 
 // electron.exe 在 Windows 的管道输出可能被缓冲；验收以退出码和报告为准。
 const env = { ...process.env }
-// Slow local machines may opt into a bounded longer harness deadline; CI keeps 180s.
+// Slower machines can extend the overall harness deadline within the supported bounds.
 // This does not change individual checks, request timeouts or production behavior.
 const timeoutMs = Number(process.env.LINGTU_DESKTOP_TIMEOUT_MS || 180000)
 if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 180000 || timeoutMs > 600000)
