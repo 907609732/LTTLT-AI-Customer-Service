@@ -1,5 +1,4 @@
 import { bundledProjectRoot } from './bundled-project-root'
-import { bundledProjectRoot } from './bundled-project-root'
 import { BrowserWindow } from 'electron'
 import { createRequire } from 'node:module'
 import path from 'node:path'
