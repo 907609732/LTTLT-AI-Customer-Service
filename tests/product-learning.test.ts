@@ -355,6 +355,16 @@ function setup(
   cleanup.push(() => learner.dispose())
   return { directory, repo, learner, binding, staticSource, imageSource, asset, model }
 }
+// Native workers and SQLite can finish between virtual timer ticks. Wait for their
+// durable checkpoint without advancing the retry clock.
+async function waitForCheckpoint(ready: () => boolean) {
+  const { setTimeout: yieldToWorker } = await import('node:timers/promises')
+  const deadline = performance.now() + 5000
+  while (!ready()) {
+    if (performance.now() >= deadline) throw Error('重试用例未到达预期任务检查点')
+    await yieldToWorker(10)
+  }
+}
 async function settled(f: ReturnType<typeof setup>, jobId: string) {
   for (let index = 0; index < 500; index++) {
     const job = f.repo.getJob(jobId)!
@@ -767,16 +777,6 @@ it.each(['empty', 'length', 'json', 'schema', 'http-json'] as const)(
       })
       const started = await f.learner.start('s', f.binding.id, preview.estimateId)
       await vi.advanceTimersByTimeAsync(0)
-      // Native image preparation may finish on a later event-loop turn. Start the
-      // backoff assertions from the durable checkpoint, keeping virtual time frozen.
-      const { setTimeout: yieldToWorker } = await import('node:timers/promises')
-      const waitForCheckpoint = async (ready: () => boolean) => {
-        const deadline = performance.now() + 5000
-        while (!ready()) {
-          if (performance.now() >= deadline) throw Error('重试用例未到达预期任务检查点')
-          await yieldToWorker(10)
-        }
-      }
       await waitForCheckpoint(() => Boolean(f.repo.getJob(started.jobId)?.checkpoint.pendingRetry))
       expect(f.model.complete).toHaveBeenCalledTimes(1)
       await vi.advanceTimersByTimeAsync(999)
@@ -1424,7 +1424,7 @@ it.each([false, true])(
 )
 
 it('旧schema任务自动3次历史不洗，明确手动纠正只提交一次附约束请求且再错即停', async () => {
-  vi.useFakeTimers()
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
   try {
     let original = ''
     const f = setup(async (input) => {
@@ -1447,6 +1447,7 @@ it('旧schema任务自动3次历史不洗，明确手动纠正只提交一次附
     })
     const started = await f.learner.start('s', f.binding.id, preview.estimateId)
     await vi.advanceTimersByTimeAsync(0)
+    await waitForCheckpoint(() => Boolean(f.repo.getJob(started.jobId)?.checkpoint.pendingRetry))
     const waiting = f.repo.getJob(started.jobId)!
     const baseKey = (waiting.checkpoint.pendingRetry as { key: string }).key
     f.learner.pause('s', started.jobId)
@@ -1476,6 +1477,7 @@ it('旧schema任务自动3次历史不洗，明确手动纠正只提交一次附
     })
     f.learner.retryReceived('s', started.jobId)
     await vi.advanceTimersByTimeAsync(0)
+    await waitForCheckpoint(() => f.repo.getJob(started.jobId)?.status === 'failed')
     const result = f.repo.getJob(started.jobId)!
     expect(result).toMatchObject({
       status: 'failed',
@@ -1499,10 +1501,10 @@ it('旧schema任务自动3次历史不洗，明确手动纠正只提交一次附
   } finally {
     vi.useRealTimers()
   }
-})
+}, 30_000)
 
 it('契约纠正暂停重开后仍只消费原一次额度，失败响应普通继续不重复提交', async () => {
-  vi.useFakeTimers()
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
   try {
     const f = setup(async (input) => {
       input.onCompletionMetadata?.({ finishReason: 'stop' })
@@ -1520,6 +1522,7 @@ it('契约纠正暂停重开后仍只消费原一次额度，失败响应普通�
     })
     const started = await f.learner.start('s', f.binding.id, preview.estimateId)
     await vi.advanceTimersByTimeAsync(0)
+    await waitForCheckpoint(() => Boolean(f.repo.getJob(started.jobId)?.checkpoint.pendingRetry))
     f.learner.pause('s', started.jobId)
     await vi.advanceTimersByTimeAsync(1000)
     const paused = f.repo.getJob(started.jobId)!
@@ -1549,6 +1552,7 @@ it('契约纠正暂停重开后仍只消费原一次额度，失败响应普通�
     cleanup.push(() => learner.dispose())
     learner.resume('s', started.jobId)
     await vi.advanceTimersByTimeAsync(0)
+    await waitForCheckpoint(() => repo.getJob(started.jobId)?.status === 'failed')
     expect(repo.getJob(started.jobId)).toMatchObject({
       status: 'failed',
       checkpoint: { submittedCalls: 2, totalRetries: 1, state: 'received' },
@@ -1569,7 +1573,7 @@ it('契约纠正暂停重开后仍只消费原一次额度，失败响应普通�
   } finally {
     vi.useRealTimers()
   }
-})
+}, 30_000)
 
 it('新任务纠正原文归档变更时停止，不借旧hash提交第二次收费请求', async () => {
   const f = setup(async (input) => {
@@ -3749,7 +3753,7 @@ it('集中收集让程序质量和语义疑问都处理到末批，付费子回�
     finalResults.map((result) => result.candidate.sections[0]!.facts[0]!.text),
   )
   expect(f.repo.productPacks.read(f.binding.id).published).toBeNull()
-}, 30000)
+}, 60_000)
 
 it.each([false, true])(
   'keepunknown补全保留像素及模型未知且不重复提问，新疑问=%s仍需集中确认',

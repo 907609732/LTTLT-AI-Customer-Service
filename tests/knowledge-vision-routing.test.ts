@@ -1019,13 +1019,13 @@ describe('独立图片模型连接与路由', () => {
     cleanup.push(() => learner.dispose())
     const estimate = await learner.estimate('store-1', [binding.id], [source.id])
     const job = await learner.start('store-1', [binding.id], [source.id], estimate.estimateId)
-    let settled = repo.getJob(job.jobId)!
-    for (let index = 0; index < 100 && ['queued', 'running'].includes(settled.status); index++) {
-      await new Promise((resolve) => setTimeout(resolve, 10))
-      settled = repo.getJob(job.jobId)!
-    }
-    expect(settled.status).toBe('succeeded')
+    await vi.waitUntil(() => !['queued', 'running'].includes(repo.getJob(job.jobId)!.status), {
+      timeout: 15000,
+      interval: 50,
+    })
+    const settled = repo.getJob(job.jobId)!
+    expect(settled.status, settled.error).toBe('succeeded')
     expect(fixture.calls).toHaveLength(1)
     expect(JSON.stringify(fixture.calls[0]!.body)).toContain('data:image/png;base64,')
-  })
+  }, 30000)
 })
