@@ -321,7 +321,9 @@ it('resets the miss filter and keeps late results from polling a newly selected 
   await flushPromises()
   fake.command.mockImplementation(command)
 
-  expect(wrapper.get('[data-testid="knowledge-store"]').attributes('data-store-id')).toBe('b')
+  expect((wrapper.get('[data-testid="knowledge-store"]').element as HTMLSelectElement).value).toBe(
+    'b',
+  )
   expect(wrapper.find('.knowledge-alert.error').exists()).toBe(false)
   expect(wrapper.text()).not.toContain('店铺或账号已改变')
   await button(wrapper, '待学问题 0').trigger('click')

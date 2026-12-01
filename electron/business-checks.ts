@@ -1342,16 +1342,12 @@ export async function businessChecks(options: {
         // 用产品自己的店铺下拉切回目标店铺，避免本用例依赖其他用例留下的选择。
         await wait(`Boolean(document.querySelector('[data-testid="knowledge-store"]'))`)
         const selectedStore = (await win.webContents.executeJavaScript(
-          `document.querySelector('[data-testid="knowledge-store"]').dataset.storeId`,
+          `document.querySelector('[data-testid="knowledge-store"]').value`,
         )) as string
-        if (selectedStore !== shop) {
-          const target = `Array.from(document.querySelectorAll('[data-store-option]')).find(option => option.dataset.storeOption === ${JSON.stringify(shop)})`
+        if (selectedStore !== shop)
           await win.webContents.executeJavaScript(
-            `document.querySelector('[data-testid="knowledge-store"]').click()`,
+            `(() => {const select = document.querySelector('[data-testid="knowledge-store"]'); select.value = ${JSON.stringify(shop)}; select.dispatchEvent(new Event('change', { bubbles: true }))})()`,
           )
-          await wait(`Boolean(${target})`)
-          await win.webContents.executeJavaScript(`(${target}).click()`)
-        }
         await wait(
           `Array.from(document.querySelectorAll('[data-testid="product-edit"]')).some(button => button.closest('.knowledge-card')?.textContent.includes(${JSON.stringify(productId)}))`,
         )

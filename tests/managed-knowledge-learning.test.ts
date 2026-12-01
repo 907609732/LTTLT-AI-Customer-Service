@@ -542,8 +542,8 @@ it('counts root and SKU bindings of the same product together against the cap', 
     storeId: 's',
     bindingId: sku.id,
     kind: 'platform',
-    label: '平台静态资料',
-    text: '该规格为纯棉。',
+    label: '平台动态快照',
+    text: JSON.stringify({ price: '19.90', stock: 20, capturedAt: Date.now() }),
     locator: { url: 'https://mms.pinduoduo.com/goods/goods_add/index?goods_id=1' },
   })
   const estimate = await f.learner.estimate(

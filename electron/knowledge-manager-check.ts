@@ -434,12 +434,12 @@ app
       ),
       false,
     )
-    await input('[data-testid="knowledge-dynamic-ttl"]', '90')
+    await input('.knowledge-settings input[type="number"][max="10080"]', '90')
     await evaluate(`document.querySelector('.knowledge-settings').requestSubmit()`)
     await until(`document.body.innerText.includes('知识库设置已保存')`)
     assert.equal(repo.getSettings().dynamicTtlMinutes, 90)
     assert.equal(repo.getSettings().dailyCheckEnabled, false)
-    await input('[data-testid="knowledge-dynamic-ttl"]', '60')
+    await input('.knowledge-settings input[type="number"][max="10080"]', '60')
     await evaluate(`document.querySelector('.knowledge-settings').requestSubmit()`)
     for (let i = 0; i < 100 && repo.getSettings().dynamicTtlMinutes !== 60; i++) await delay(20)
     assert.equal(repo.getSettings().dynamicTtlMinutes, 60)
@@ -450,7 +450,7 @@ app
     await screenshot('manager-1280.png')
     await manager.open({ workspaceId: w, storeId: b })
     await until(
-      `document.querySelector('[data-testid="knowledge-store"]')?.dataset.storeId===${JSON.stringify(b)}`,
+      `document.querySelector('[data-testid="knowledge-store"]').value===${JSON.stringify(b)}`,
     )
     assert.equal(creations, 1)
     assert.equal(runtime.snapshot().selection.storeId, a)

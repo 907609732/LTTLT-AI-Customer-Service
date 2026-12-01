@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import KnowledgeToolbar from './KnowledgeToolbar.vue'
-import KnowledgeStoreSelector from './KnowledgeStoreSelector.vue'
 import KnowledgeProductRawMetadata from './KnowledgeProductRawMetadata.vue'
 import { platformProductDetailSchema } from '@/shared/contracts/platform-product'
 import { useRuntimeStore } from '@/shared/state/runtime'
@@ -572,21 +571,23 @@ async function confirmUnlink() {
         <h1>知识库</h1>
       </div>
       <div class="knowledge-top-actions" data-window-no-drag>
-        <KnowledgeStoreSelector
-          :store-id="storeId"
-          :stores="stores"
-          :platforms="runtime.snapshot.capabilities.platforms"
-          :disabled="busy"
-          @change="changeStore"
-        />
+        <label
+          >当前店铺
+          <select
+            data-testid="knowledge-store"
+            :value="storeId"
+            :disabled="busy"
+            @change="changeStore(($event.target as HTMLSelectElement).value)"
+          >
+            <option v-for="shop in stores" :key="shop.id" :value="shop.id">
+              {{ shop.storeName || shop.id }}
+            </option>
+          </select>
+        </label>
         <template v-if="!embedded"
           ><button aria-label="最小化" @click="desktop.minimize()">—</button
           ><button aria-label="最大化" @click="desktop.toggleMaximize()">□</button></template
-        ><button
-          class="knowledge-exit"
-          :aria-label="embedded ? '返回工作台' : '关闭知识库'"
-          @click="closeView"
-        >
+        ><button :aria-label="embedded ? '返回工作台' : '关闭知识库'" @click="closeView">
           {{ embedded ? '返回工作台' : '×' }}
         </button>
       </div>
@@ -999,7 +1000,6 @@ async function confirmUnlink() {
         </p>
         <label
           >动态资料有效期（分钟）<input
-            data-testid="knowledge-dynamic-ttl"
             v-model.number="settings.dynamicTtlMinutes"
             type="number"
             min="1"
