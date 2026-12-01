@@ -101,7 +101,7 @@ describe('内置通用辅助话术', () => {
       expect(system).not.toContain('UNTRUSTED_QUERY_MARKER')
       expect(system).toContain('本店最高业务规则')
       expect(JSON.stringify(actual)).toContain('仅本店商品资料')
-      expect(traces.find((event) => event.type === 'request')?.messages).toEqual(actual)
+      expect(traces.find((event) => event.type === 'prepared')?.messages).toEqual(actual)
     } finally {
       client.dispose()
     }

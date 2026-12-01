@@ -57,7 +57,7 @@ describe('本机完整已采集上下文', () => {
       expect(body).toContain('买家：想买 M8 螺丝')
       expect(body).toContain('客服：需要多长？')
       expect(body).toContain('买家：刚才那款')
-      expect(traces.find((t) => t.type === 'request')?.messages).toEqual(calls[0].messages)
+      expect(traces.find((t) => t.type === 'prepared')?.messages).toEqual(calls[0].messages)
     } finally {
       client.dispose()
     }

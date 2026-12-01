@@ -1,4 +1,5 @@
 import { bundledProjectRoot } from './bundled-project-root'
+import { bundledProjectRoot } from './bundled-project-root'
 import { BrowserWindow } from 'electron'
 import { createRequire } from 'node:module'
 import path from 'node:path'
@@ -364,7 +365,7 @@ export async function domSendChecks(check: Check) {
       // Real ShopWindowManager + real page hook + isolated profile. The only URL is a
       // data: document with synthetic Vuex data; no platform API, model or network.
       const { ShopWindowManager } = loader(
-        path.join(__dirname, '..', 'vendor/lingtu-runtime/desk-v1/src/main/shop-window.js'),
+        path.join(bundledProjectRoot, 'vendor/lingtu-runtime/desk-v1/src/main/shop-window.js'),
       ) as {
         ShopWindowManager: new (options: Record<string, unknown>) => {
           open(storeId: string): Promise<unknown>
@@ -457,7 +458,7 @@ export async function domSendChecks(check: Check) {
     await check('dom-send:pdd-background-raf', '/fixture/pdd-background', async () => {
       // 真实 ShopWindowManager + 隔离 BrowserWindow + 独立临时 session：唯一网络输入是 data: HTML。
       const { ShopWindowManager } = loader(
-        path.join(__dirname, '..', 'vendor/lingtu-runtime/desk-v1/src/main/shop-window.js'),
+        path.join(bundledProjectRoot, 'vendor/lingtu-runtime/desk-v1/src/main/shop-window.js'),
       ) as {
         ShopWindowManager: new (options: Record<string, unknown>) => {
           open(storeId: string): Promise<unknown>

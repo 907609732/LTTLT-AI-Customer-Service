@@ -903,6 +903,7 @@ export async function businessChecks(options: {
     })
     await check('business:context-compression-16k-to-8k', '/logs', async () => {
       const before = calls.length
+      const previousTraces = new Set((await snapshot()).review.traces.map((trace) => trace.id))
       await execute({
         action: 'start-training',
         storeId: storeA,
@@ -918,8 +919,10 @@ export async function businessChecks(options: {
       const wire = modelMessagesSchema.parse(calls.at(-1)?.messages)
       assert.ok(estimateContextTokens(wire) <= 8192)
       assert.ok(JSON.stringify(wire).includes('上下文压缩测试最后诉求'))
-      const traces = (await snapshot()).review.traces
-      const final = traces.at(-1)
+      const traces = (await snapshot()).review.traces.filter(
+        (trace) => !previousTraces.has(trace.id),
+      )
+      const final = traces.find((trace) => trace.purpose === 'reply' && trace.storeId === storeA)
       assert.equal(final?.compression?.triggered, true)
       assert.ok((final?.compression?.beforeTokens || 0) >= 16384)
       assert.ok((final?.compression?.afterTokens || Infinity) <= 8192)
@@ -933,7 +936,7 @@ export async function businessChecks(options: {
       )
       assert.equal(
         await win.webContents.executeJavaScript(
-          `document.querySelector('.trace-timing').textContent.includes('AI 回复耗时')`,
+          `Array.from(document.querySelectorAll('article.logs-card')).some(card => card.querySelector('.trace-timing')?.textContent.includes('AI 回复耗时') && card.textContent.includes('上下文压缩测试最后诉求') && card.textContent.includes('已压缩'))`,
         ),
         true,
       )
@@ -1777,12 +1780,15 @@ export async function businessChecks(options: {
         )
         log('workorder-fallback')
         await load('/shop/manage?panel=shops')
-        await wait(
-          `Boolean([...document.querySelectorAll('button')].find(button=>button.textContent.trim()==='自己的 Key'))`,
-        )
-        await win.webContents.executeJavaScript(
-          `[...document.querySelectorAll('button')].find(button=>button.textContent.trim()==='自己的 Key').click()`,
-        )
+        for (const selector of [
+          '.top-compute-trigger',
+          '.account-entry',
+          '.simple-login-dialog .api-entry button',
+        ]) {
+          const button = `document.querySelector(${JSON.stringify(selector)})`
+          await wait(`Boolean(${button}?.getClientRects().length && !${button}.disabled)`)
+          await win.webContents.executeJavaScript(`${button}.click()`)
+        }
         await wait(`Boolean(document.querySelector('.vision-model-settings'))`)
         assert.equal(
           await win.webContents.executeJavaScript(

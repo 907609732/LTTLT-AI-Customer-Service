@@ -329,6 +329,8 @@ export function createKnowledgeLearner(options: {
           collectorMaterialLabels.services,
         ].includes(source.label as typeof collectorMaterialLabels.static) ||
         source.label.startsWith(collectorMaterialLabels.imageDescriptionPrefix) ||
+        (Boolean(options.model.prepareLearning) &&
+          source.label === collectorMaterialLabels.images) ||
         verifiedPriceOnlySnapshot)
     )
   }
