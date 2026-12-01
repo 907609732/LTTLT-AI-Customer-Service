@@ -11,8 +11,8 @@
     "pack:win": "npm run build && electron-builder --config config/electron-builder.json --win --dir --x64 --publish never",
     "dist:win": "npm run build && electron-builder --config config/electron-builder.json --win nsis zip --x64 --publish never",
     "electron:dev": "npm run build:desktop && concurrently -k \"vite\" \"wait-on http://127.0.0.1:5173 && cross-env VITE_DEV_SERVER_URL=http://127.0.0.1:5173 electron .\"",
-    "typecheck": "vue-tsc --noEmit && tsc -p config/tsconfig.electron.json && tsc -p config/tsconfig.server-tools.json && tsc -p config/tsconfig.tools.json",
-    "lint": "eslint --config config/eslint.config.mjs src electron tests scripts vite.config.ts server/scripts/verify.ts server/scripts/database-matrix.ts && node scripts/check-boundaries.mjs",
+    "typecheck": "vue-tsc --noEmit && tsc -p config/tsconfig.electron.json && tsc -p config/tsconfig.tools.json",
+    "lint": "eslint --config config/eslint.config.mjs src electron tests scripts vite.config.ts && node scripts/check-boundaries.mjs",
     "format": "prettier --write . --config config/prettier.json --ignore-path config/prettier.ignore",
     "format:check": "prettier --check . --config config/prettier.json --ignore-path config/prettier.ignore",
     "test": "vitest run",
@@ -25,12 +25,7 @@
     "start": "npm run build && electron .",
     "preview": "vite preview",
     "test:upstream": "node --test vendor/lingtu-runtime/tests/*.test.mjs vendor/lingtu-runtime/desk-v1/test/*.test.js",
-    "check:vendor": "node scripts/check-vendor.mjs",
-    "server:prepare": "node server/scripts/prepare.mjs",
-    "server:verify": "node server/scripts/verify.ts",
-    "server:start": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File server/scripts/start-local.ps1",
-    "server:test:databases": "node server/scripts/database-matrix.ts",
-    "server:verify:databases": "node server/scripts/verify.ts --database-matrix"
+    "check:vendor": "node scripts/check-vendor.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "2.4.0",

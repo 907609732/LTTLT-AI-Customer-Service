@@ -92,7 +92,7 @@ message-diagnostics.ts 将采集消息与引擎 decision、正式请求 submitte
 
 上下文在 AiClient 完整组装 messages 后交给注入的 electron/context-compression.ts：16K 估算触发，原系统及近期消息保护，使用当前模型摘要旧资料，正式请求目标 8K。正式回复 trace 从生成入口开始，先记录安全对话摘要；上下文构造完成后更新为脱敏 messages，模型接口实际提交后才标记 submitted，准备阶段失败也保留错误 trace。摘要与正式回复各自 trace，review 契约携带计量与摘要元数据；待发送候选只关联正式回复 trace。全程不新增 IPC 或跨会话摘要缓存。细节见 CONTEXT_COMPRESSION.md。
 
-桌面由 electron/local-runtime.ts 装配固定运行时，默认 local，可按公开来源配置显式选择 managed。managed-controller 复用受限设备会话协议；本机与所有托管账号共用同一本机 `local-runtime` 业务目录和 `yunduo-local` 平台分区，登录只决定托管 AI、团队与计费资格，模式/账号切换需停 AI 并重启。旧 `managed-workspaces` 目录保留但不读取、不自动合并。server/ 独立保留 Go 与原生管理网页，不替换 Vue。business-ipc 继续提供白名单 snapshot/execute/event，契约过滤凭据；见 MANAGED_SERVICE.md。
+桌面由 electron/local-runtime.ts 装配固定运行时，默认 local，可按公开来源配置显式选择 managed。managed-controller 复用受限设备会话协议；本机与所有托管账号共用同一本机 `local-runtime` 业务目录和 `yunduo-local` 平台分区，登录只决定托管 AI、团队与计费资格，模式/账号切换需停 AI 并重启。旧 `managed-workspaces` 目录保留但不读取、不自动合并。Go 服务与 React 管理网页由独立服务端仓库维护，客户端通过 HTTP API 访问。business-ipc 继续提供白名单 snapshot/execute/event，契约过滤凭据；见 MANAGED_SERVICE.md。
 
 渲染层由 shared/platform/backend.ts 适配桌面桥，shared/state/runtime.ts 的 Pinia store 共享快照、店铺选择及平台展示。模块组件保留自己的编辑草稿；商品服务在模块内转换分页和校验响应。真实保存使用后端版本检查，不将页面显示或夹具结果视为真实买家操作成功。
 
@@ -112,7 +112,7 @@ local 模式资料与服务商密钥留在本机独立目录，模型请求交�
 
 接待规则与定时器只生成待批准事项，不自动执行平台动作。一次批准绑定本店、本买家、页面与具体内容，结果未知不可重发。`PlatformWriteCoordinator` 将原有文字发送、会话定位和复核纳入同店队列；平台操作使用已捕获的内部方法，避免重入死锁。人工切换或新消息使旧基线失效；独立调用 provider 未接共享互斥时还要求该店 AI 已暂停。转接请求匹配既有本店/全局人工关键词，目标必须来自平台当前可转接名单，未知在线状态不标为在线。
 
-托管业务错误通过封闭 `{ok,data|error}` envelope 跨过 Electron，平台层解包后供团队和计费模块使用。401 同账号终态保留错误码，成功数据仍要求原账号登录有效；响应原文和凭据不序列化到界面。服务端配置与商户验收见 `server/BILLING_DEPLOYMENT.md`，本轮实测状态见 `REMAINING_FEATURES.md`。
+托管业务错误通过封闭 `{ok,data|error}` envelope 跨过 Electron，平台层解包后供团队和计费模块使用。401 同账号终态保留错误码，成功数据仍要求原账号登录有效；响应原文和凭据不序列化到界面。服务端配置与商户验收见 独立服务端的 `BILLING_DEPLOYMENT.md`，本轮实测状态见 `REMAINING_FEATURES.md`。
 
 ## 桌面隔离
 

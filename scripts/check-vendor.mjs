@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 
-for (const directory of ['vendor/lingtu-runtime', 'server']) {
+for (const directory of ['vendor/lingtu-runtime']) {
   const root = path.resolve(directory)
   const manifest = JSON.parse(fs.readFileSync(path.join(root, 'source-files.json'), 'utf8'))
   for (const file of manifest.files) {
