@@ -85,6 +85,10 @@ onBeforeUnmount(() => {
   generation++
   requestId++
 })
+function clearConversation() {
+  images.value = ''
+  history.value = []
+}
 async function send() {
   if (pending.value) return
   if (!props.storeId || productIssue.value) {
@@ -240,7 +244,7 @@ async function send() {
           :loading="pending"
           :disabled="!runtime.available || !storeId || !question.trim() || Boolean(productIssue)"
           >发送测试</el-button
-        ><el-button :disabled="pending" @click="history = []">清空模拟对话</el-button>
+        ><el-button :disabled="pending" @click="clearConversation">清空模拟对话</el-button>
       </div>
     </form>
   </RuntimePanel>

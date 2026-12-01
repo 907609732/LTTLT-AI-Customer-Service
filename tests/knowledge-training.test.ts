@@ -471,8 +471,11 @@ describe('shop training panel isolation', () => {
     await flushPromises()
     expect(wrapper.text()).toContain('可清空回复')
     const clear = wrapper.findAll('button').find((button) => button.text() === '清空模拟对话')!
+    const attachment = wrapper.get<HTMLTextAreaElement>('[aria-label="测试图片地址"]')
+    await attachment.setValue('https://img.example/next.png')
     await clear.trigger('click')
     expect(wrapper.text()).not.toContain('可清空回复')
+    expect(attachment.element.value).toBe('')
     expect(wrapper.get('[aria-label="测试图片地址"]').element.tagName).toBe('TEXTAREA')
     wrapper.unmount()
   })

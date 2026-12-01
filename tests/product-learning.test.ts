@@ -742,7 +742,7 @@ it('无本地超时的旧默认任务收到length空正文，保留received证�
 it.each(['empty', 'length', 'json', 'schema', 'http-json'] as const)(
   '明确的%s响应仅重试当前逻辑调用，保存失败原文并复用最终缓存',
   async (kind) => {
-    vi.useFakeTimers()
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
     try {
       let calls = 0
       const f = setup(async (input) => {
@@ -767,10 +767,24 @@ it.each(['empty', 'length', 'json', 'schema', 'http-json'] as const)(
       })
       const started = await f.learner.start('s', f.binding.id, preview.estimateId)
       await vi.advanceTimersByTimeAsync(0)
+      // Native image preparation may finish on a later event-loop turn. Start the
+      // backoff assertions from the durable checkpoint, keeping virtual time frozen.
+      const { setTimeout: yieldToWorker } = await import('node:timers/promises')
+      const waitForCheckpoint = async (ready: () => boolean) => {
+        const deadline = performance.now() + 5000
+        while (!ready()) {
+          if (performance.now() >= deadline) throw Error('重试用例未到达预期任务检查点')
+          await yieldToWorker(10)
+        }
+      }
+      await waitForCheckpoint(() => Boolean(f.repo.getJob(started.jobId)?.checkpoint.pendingRetry))
       expect(f.model.complete).toHaveBeenCalledTimes(1)
       await vi.advanceTimersByTimeAsync(999)
       expect(f.model.complete).toHaveBeenCalledTimes(1)
       await vi.advanceTimersByTimeAsync(1)
+      await waitForCheckpoint(
+        () => !['queued', 'running'].includes(f.repo.getJob(started.jobId)!.status),
+      )
       const job = f.repo.getJob(started.jobId)!
       expect(job).toMatchObject({
         status: 'succeeded',
@@ -4602,13 +4616,20 @@ it.each([8192, 12288])(
         bindingId: f.binding.id,
         kind: 'document',
         label: `独立资料${index}`,
-        text: `${index === 0 ? '支持型号M1。' : index === 19 ? '不支持型号M1。' : `资料段落${index}。`}${'安装应按步骤核对材料和方向。'.repeat(5)}`,
+        text: `${index === 0 ? '支持型号M1。' : index === 19 ? '不支持型号M1。' : `资料段落${index}。`}${'安装应按步骤核对材料和方向。'.repeat(contextWindowTokens === 8192 && index === 0 ? 750 : 5)}`,
       })
-    const preview = await f.learner.estimate({
+    const estimate = f.learner.estimate({
       storeId: 's',
       bindingId: f.binding.id,
       mode: 'standard',
     })
+    if (contextWindowTokens === 8192) {
+      await expect(estimate).rejects.toThrow(/超过安全预算.*安全上限3072/)
+      expect(f.model.complete).not.toHaveBeenCalled()
+      expect(f.repo.productPacks.read(f.binding.id)).toMatchObject({ draft: null, published: null })
+      return
+    }
+    const preview = await estimate
     expect(preview.stages.fusion).toBeGreaterThan(1)
     const job = await settled(
       f,
@@ -4622,7 +4643,7 @@ it.each([8192, 12288])(
       f.model.complete.mock.calls.filter(
         ([input]) => input.messages[0]?.content === PRODUCT_GLOBAL_CHECK_PROMPT,
       ),
-    ).toHaveLength(contextWindowTokens === 8192 ? 0 : 1)
+    ).toHaveLength(1)
     expect(() =>
       f.repo.productPacks.publish(f.binding.id, view.draft!.id, view.state.revision),
     ).toThrow('校验')
