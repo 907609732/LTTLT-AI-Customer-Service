@@ -212,6 +212,8 @@ const {
   approvingId,
   changed,
 } = useKnowledgeManager()
+// 图片加载器仅随店铺、工作区或显示范围变化。普通进度刷新不应取消预览。
+const loadAsset = computed(() => client().asset)
 const router = props.embedded ? useRouter() : undefined
 if (props.embedded) onBeforeRouteLeave(prepareLeave)
 const packagePanel = ref<{ saveBeforeClose(): Promise<void> }>()
@@ -532,7 +534,7 @@ async function confirmUnlink() {
     <KnowledgeOcrPreview
       v-if="ocrPreview"
       :preview="ocrPreview"
-      :load-asset="client().asset"
+      :load-asset="loadAsset"
       @close="ocrPreview = undefined"
     />
     <div v-if="archiveOpen" class="knowledge-modal-backdrop">
@@ -722,7 +724,7 @@ async function confirmUnlink() {
           :selection="selection"
           :page="page"
           :can-learn="Boolean(capabilities?.learn)"
-          :load-asset="client().asset"
+          :load-asset="loadAsset"
           @select="select"
           @edit="openProductProfile"
           @knowledge="(row) => run(() => openProduct(row))"
@@ -1163,7 +1165,7 @@ async function confirmUnlink() {
         :review-read="
           (jobId) => client().pipeline({ action: 'product-review-read', storeId, jobId })
         "
-        :load-asset="client().asset"
+        :load-asset="loadAsset"
         :review-save="
           (jobId, input) =>
             client().pipeline({ action: 'product-review-save', storeId, jobId, ...input })
@@ -1251,7 +1253,7 @@ async function confirmUnlink() {
           :stores="stores"
           :has-canonical="Boolean(detail?.canonical)"
           :scope-value="scopeValue"
-          :load-asset="client().asset"
+          :load-asset="loadAsset"
           @patch="
             (patch) => {
               if (draft) {
@@ -1333,13 +1335,13 @@ async function confirmUnlink() {
                   : source.assetIds"
                 :key="assetId"
                 :asset-id="assetId"
-                :load="client().asset"
+                :load="loadAsset"
               /><KnowledgeSourceImage
                 v-if="source.locator.imageAssetId"
                 :asset-id="source.locator.imageAssetId"
                 :label="source.label"
                 :locator="source.locator"
-                :load="client().asset"
+                :load="loadAsset"
               /><button
                 @click="
                   run(async () => {
@@ -1608,7 +1610,7 @@ v{{ source.revision }} · {{ source.hash }}
       v-if="imageEditor"
       :title="imageEditor.binding.title || imageEditor.canonical.title"
       :images="imageEditor.sourceSummary.imageTraining ?? []"
-      :load-asset="client().asset"
+      :load-asset="loadAsset"
       :save-descriptions="saveImageTraining"
       :train-image="trainImage"
       :training-json="imageEditorTrainingJson"
@@ -1724,7 +1726,7 @@ v{{ source.revision }} · {{ source.hash }}
       :saving="productProfileSaving"
       :staging="productProfileStaging"
       :error="productProfileError"
-      :load-asset="client().asset"
+      :load-asset="loadAsset"
       :return-focus="productProfileFocus"
       @change="updateProductProfileForm"
       @add-images="addProductImages"

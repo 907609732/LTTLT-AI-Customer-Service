@@ -314,6 +314,18 @@ app
     assert(imported.every((s) => repo.getBinding(s.bindingId!)?.productId === '1'))
     await click('查看资料图片')
     await until(`Boolean(document.querySelector('[aria-label="来源图片预览"] img'))`)
+    // Dismissing the import status re-renders the manager while the same image is open.
+    const previewUrl = await evaluate<string>(
+      `document.querySelector('[aria-label="来源图片预览"] img').src`,
+    )
+    await click('×')
+    assert.equal(
+      await evaluate<string | undefined>(
+        `document.querySelector('[aria-label="来源图片预览"] img')?.src`,
+      ),
+      previewUrl,
+      '刷新导入状态后应保留同一来源图片的预览',
+    )
     await screenshot('source-page-preview.png')
     await click('关闭图片')
     await click('学习本商品资料')
