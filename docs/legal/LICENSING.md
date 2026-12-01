@@ -10,7 +10,7 @@
 
 **本仓库不是整体 Apache-2.0 项目。** 根许可证不覆盖：
 
-- `server/` 中导入或派生的 New API 服务端；
+- 历史 `server/` 中导入或派生的 New API 服务端；
 - `vendor/lingtu-runtime/` 的固定客户端运行时；
 - 第三方依赖、字体、测试夹具、平台图标、截图、设计导出物和其他第三方素材；
 - 来源或权属未确认的外部贡献、历史还原代码及素材；
@@ -28,11 +28,11 @@
 
 ## 三、AGPL 组件与其他单独许可
 
-### `server/`
+### 独立托管服务端
 
-`server/` 是导入并维护的托管服务端，包含 [QuantumNous/New API](https://github.com/QuantumNous/new-api) 派生代码，适用 **AGPL-3.0-or-later**。固定上游版本为 `v1.0.0-rc.49`，提交 `48a6c87f9e7757fdc58e5be9bcb4f8281ad0dfd0`。上游版权归 QuantumNous 及相应贡献者；本地修改和对应源码记录见 `server/PROVENANCE.md`、`server/upstream.lock.json` 和本仓库源码。
+独立 `managed-server` 项目维护托管服务端，包含 [QuantumNous/New API](https://github.com/QuantumNous/new-api) 派生代码，适用 **AGPL-3.0-or-later**。固定上游版本为 `v1.0.0-rc.49`，提交 `48a6c87f9e7757fdc58e5be9bcb4f8281ad0dfd0`。上游版权归 QuantumNous 及相应贡献者；本地修改和对应源码记录见 独立服务端的 `PROVENANCE.md`、`upstream.lock.json` 和对应源码。
 
-`server/` 不纳入根 Apache-2.0。分发服务端、其修改版本或通过网络提供交互时，仍须按 AGPL 履行适用义务，包括在要求范围内提供对应源码和安装信息。仅提供上游链接、仅隔离客户数据或仅公开桌面客户端源码，不能当然替代这些义务。
+服务端不纳入根 Apache-2.0。分发服务端、其修改版本或通过网络提供交互时，仍须按 AGPL 履行适用义务，包括在要求范围内提供对应源码和安装信息。仅提供上游链接、仅隔离客户数据或仅公开桌面客户端源码，不能当然替代这些义务。
 
 ### `vendor/lingtu-runtime/`
 
