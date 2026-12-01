@@ -79,6 +79,9 @@ interface CheckResult {
 const report: CheckResult[] = []
 
 app.commandLine.appendSwitch('disable-renderer-backgrounding')
+// Windows CI may cover the host window while its attached login view still needs a compositor surface.
+if (process.platform === 'win32')
+  app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion')
 app.commandLine.appendSwitch('force-device-scale-factor', '1')
 app
   .whenReady()
@@ -146,8 +149,8 @@ app
       }
       fs.writeFileSync(path.join(output, 'report-progress.json'), JSON.stringify(report, null, 2))
     }
-    const ready = () =>
-      win.webContents.executeJavaScript(
+    const ready = (contents = win.webContents) =>
+      contents.executeJavaScript(
         // 遮挡窗口可能停止合成帧；内容就绪仍由下方 DOM 和错误断言验证。
         `new Promise(resolve => {
           const timer = setTimeout(resolve, 250);
@@ -593,9 +596,7 @@ app
         assert.equal(guide.setupPage, false, '八步引导期间不能显示旧基础设置页')
         assert.equal(guide.sidebarActive, true, '引导应保留左侧店铺栏')
         assert.equal(guide.headerActive, true, '引导应保留顶部导航')
-        await view.webContents.executeJavaScript(
-          `new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))`,
-        )
+        await ready(view.webContents)
         fs.writeFileSync(
           path.join(output, 'add-store-login-view.png'),
           (await view.webContents.capturePage()).toPNG(),
