@@ -11,9 +11,6 @@ const legacyPaths = [
   'artifacts',
   'coverage',
   'release',
-  'server/.upstream',
-  'server/bin',
-  'server/artifacts',
 ]
 
 function stat(file) {
@@ -39,7 +36,6 @@ export function migrateLegacyOutputs(root = repoRoot) {
   const existing = legacyPaths.filter((relative) => stat(path.join(root, relative)))
   if (!existing.length) return undefined
 
-  assertDirectory(path.join(root, 'server'))
   assertDirectory(path.join(root, '.local'))
   const archive = path.join(root, '.local', 'archive')
   assertDirectory(archive)
