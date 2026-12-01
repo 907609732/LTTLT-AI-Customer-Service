@@ -137,7 +137,6 @@ Windows 也可双击根目录的 **一键启动源码.bat**：首次运行自动
 
 [许可范围](docs/legal/LICENSE_SCOPE.md) · [第三方声明](docs/legal/THIRD_PARTY_NOTICES.md) · [企业合作](docs/legal/COMMERCIAL_LICENSE.md)
 
-
 BY 五成
 
 ## 本地生成物

@@ -999,6 +999,7 @@ async function confirmUnlink() {
         </p>
         <label
           >动态资料有效期（分钟）<input
+            data-testid="knowledge-dynamic-ttl"
             v-model.number="settings.dynamicTtlMinutes"
             type="number"
             min="1"

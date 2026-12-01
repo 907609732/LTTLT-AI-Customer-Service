@@ -39,13 +39,12 @@ Go 服务端及 React 管理后台由独立 Git 仓库维护。客户端通过�
 
 构建、验收、覆盖率和打包产物统一写入仓库根的 `.local/`，该目录由 Git 忽略。新克隆直接运行正常命令即可。已有工作区拉取后，若构建提示发现旧目录，运行 `npm run migrate:local` 将旧生成物归档到 `.local/archive/`。依赖继续由 npm 安装到 `node_modules/`，服务运行数据仍位于 `server/runtime/`。
 
-
-| 路径                           | 用途                               | 提交要求                               |
-| ------------------------------ | ---------------------------------- | -------------------------------------- |
-| node_modules/                  | npm 安装的依赖                     | 不提交，可用 npm ci 重建               |
-| .local/build/dist/、.local/build/dist-electron/          | 网页与桌面构建产物                 | 不提交，可重建                         |
-| .local/release/                       | 安装程序、ZIP、本机下载产物        | 不提交 Git，发布另行授权               |
-| .local/artifacts/、其下的 coverage/          | 检查日志、截图、临时备份、覆盖率   | 不提交，保留现场供核对                 |
+| 路径                                            | 用途                             | 提交要求                 |
+| ----------------------------------------------- | -------------------------------- | ------------------------ |
+| node_modules/                                   | npm 安装的依赖                   | 不提交，可用 npm ci 重建 |
+| .local/build/dist/、.local/build/dist-electron/ | 网页与桌面构建产物               | 不提交，可重建           |
+| .local/release/                                 | 安装程序、ZIP、本机下载产物      | 不提交 Git，发布另行授权 |
+| .local/artifacts/、其下的 coverage/             | 检查日志、截图、临时备份、覆盖率 | 不提交，保留现场供核对   |
 
 桌面日常数据仍在 app.getPath('userData')/local-runtime；详情见 LOCAL_INTEGRATION.md。整理目录不迁移、重置或覆盖这些数据。
 

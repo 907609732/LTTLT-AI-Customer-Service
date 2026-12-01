@@ -941,7 +941,10 @@ export async function businessChecks(options: {
         `new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))`,
       )
       const shot = await win.webContents.capturePage()
-      fs.writeFileSync(path.resolve('.local/artifacts/desktop/context-compression.png'), shot.toPNG())
+      fs.writeFileSync(
+        path.resolve('.local/artifacts/desktop/context-compression.png'),
+        shot.toPNG(),
+      )
     })
     await check('business:logs-floating-window', '/', async () => {
       await load('/')
@@ -1282,7 +1285,10 @@ export async function businessChecks(options: {
       )
       assert.equal(visionSwitch, true)
       const shot = await win.webContents.capturePage()
-      fs.writeFileSync(path.resolve('.local/artifacts/desktop/image-current-model.png'), shot.toPNG())
+      fs.writeFileSync(
+        path.resolve('.local/artifacts/desktop/image-current-model.png'),
+        shot.toPNG(),
+      )
     })
     await check('business:knowledge-product-editor', '/knowledge', async () => {
       await load('/')
@@ -1336,12 +1342,16 @@ export async function businessChecks(options: {
         // 用产品自己的店铺下拉切回目标店铺，避免本用例依赖其他用例留下的选择。
         await wait(`Boolean(document.querySelector('[data-testid="knowledge-store"]'))`)
         const selectedStore = (await win.webContents.executeJavaScript(
-          `document.querySelector('[data-testid="knowledge-store"]').value`,
+          `document.querySelector('[data-testid="knowledge-store"]').dataset.storeId`,
         )) as string
-        if (selectedStore !== shop)
+        if (selectedStore !== shop) {
+          const target = `Array.from(document.querySelectorAll('[data-store-option]')).find(option => option.dataset.storeOption === ${JSON.stringify(shop)})`
           await win.webContents.executeJavaScript(
-            `(() => {const select = document.querySelector('[data-testid="knowledge-store"]'); select.value = ${JSON.stringify(shop)}; select.dispatchEvent(new Event('change', { bubbles: true }))})()`,
+            `document.querySelector('[data-testid="knowledge-store"]').click()`,
           )
+          await wait(`Boolean(${target})`)
+          await win.webContents.executeJavaScript(`(${target}).click()`)
+        }
         await wait(
           `Array.from(document.querySelectorAll('[data-testid="product-edit"]')).some(button => button.closest('.knowledge-card')?.textContent.includes(${JSON.stringify(productId)}))`,
         )
@@ -2027,7 +2037,10 @@ export async function businessChecks(options: {
         `new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))`,
       )
       const shot = await win.webContents.capturePage()
-      fs.writeFileSync(path.resolve('.local/artifacts/desktop/message-ai-diagnostics.png'), shot.toPNG())
+      fs.writeFileSync(
+        path.resolve('.local/artifacts/desktop/message-ai-diagnostics.png'),
+        shot.toPNG(),
+      )
     })
     await check('business:untrusted-window-rejected', '/', async () => {
       const outsider = new BrowserWindow({

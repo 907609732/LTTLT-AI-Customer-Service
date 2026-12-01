@@ -18,10 +18,17 @@ const emit = defineEmits<{
   collect: []
 }>()
 const filter = ref(props.search)
-watch(() => props.search, (value) => { filter.value = value })
+watch(
+  () => props.search,
+  (value) => {
+    filter.value = value
+  },
+)
 const pageIds = computed(() => props.catalog.items.map(({ productId }) => productId))
 const pageSelected = computed(() => pageIds.value.filter((id) => selected.value.includes(id)))
-const allOnPage = computed(() => pageIds.value.length > 0 && pageSelected.value.length === pageIds.value.length)
+const allOnPage = computed(
+  () => pageIds.value.length > 0 && pageSelected.value.length === pageIds.value.length,
+)
 function selectPage(event: Event) {
   if ((event.target as HTMLInputElement).checked)
     selected.value = [...new Set([...selected.value, ...pageIds.value])]
@@ -50,12 +57,8 @@ function selectPage(event: Event) {
         />
         <button type="submit" :disabled="busy">搜索</button>
       </form>
-      <p>
-        {{ catalog.range }} · 筛选总量 {{ catalog.total ?? '未知' }}
-      </p>
-      <p>
-        已明确选择 {{ all ? catalog.total : selected.length }} 项（含其他目录页的选择）
-      </p>
+      <p>{{ catalog.range }} · 筛选总量 {{ catalog.total ?? '未知' }}</p>
+      <p>已明确选择 {{ all ? catalog.total : selected.length }} 项（含其他目录页的选择）</p>
       <label
         ><input
           type="checkbox"

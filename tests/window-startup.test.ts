@@ -56,6 +56,8 @@ it('辅助窗口与离屏验收不会自动最大化', () => {
 it('源码窗口使用 public 中存在的圆形图标，不依赖可能缺失的 dist', () => {
   createWindow()
   expect(windows[0]!.options?.icon).toBe(appIconPath)
-  expect(appIconPath.endsWith(`${path.sep}src${path.sep}UI${path.sep}public${path.sep}lingtu-ai.ico`)).toBe(true)
+  expect(
+    appIconPath.endsWith(`${path.sep}src${path.sep}UI${path.sep}public${path.sep}lingtu-ai.ico`),
+  ).toBe(true)
   expect(existsSync(appIconPath)).toBe(true)
 })
