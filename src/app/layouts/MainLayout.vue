@@ -276,17 +276,6 @@ async function navigate(path: string) {
       <TopComputeCapsule @recharge="navigate('/shop/recharge')" @login="loginVisible = true" />
       <div class="titlebar-drag-region" aria-hidden="true"></div>
       <div class="top-actions">
-        <button class="top-pill login-trigger" @click="loginVisible = true">
-          {{
-            runtime.snapshot.managed.active.mode === 'managed' &&
-            runtime.snapshot.managed.session.status === 'signed_in'
-              ? runtime.snapshot.managed.session.account?.displayName || '已登录'
-              : runtime.snapshot.capabilities.modelMode === 'local' &&
-                  runtime.snapshot.capabilities.apiKeyConfigured
-                ? '自己的 Key'
-                : '登录'
-          }}
-        </button>
         <label
           v-if="runtime.platformStoreId"
           data-no-drag

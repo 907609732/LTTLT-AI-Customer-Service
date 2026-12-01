@@ -218,7 +218,9 @@ export async function managedChecks(options: {
       assert.equal(runtime.snapshot().managed.session.account?.trial.remaining, 19)
       options.bind(runtime)
       await load('/')
-      await win.webContents.executeJavaScript(`document.querySelector('.login-trigger').click()`)
+      await win.webContents.executeJavaScript(
+        `(async () => { document.querySelector('.top-compute-trigger').click(); await Promise.resolve(); document.querySelector('.account-entry').click() })()`,
+      )
       for (let attempt = 0; attempt < 50; attempt++) {
         if (
           await win.webContents.executeJavaScript(
@@ -311,7 +313,9 @@ export async function managedChecks(options: {
         )
         assert.equal(chatCalls.length, 2, '未知结果不应自动重发')
         await load('/')
-        await win.webContents.executeJavaScript(`document.querySelector('.login-trigger').click()`)
+        await win.webContents.executeJavaScript(
+          `(async () => { document.querySelector('.top-compute-trigger').click(); await Promise.resolve(); document.querySelector('.account-entry').click() })()`,
+        )
         for (let attempt = 0; attempt < 50; attempt++) {
           if (
             await win.webContents.executeJavaScript(`document.body.innerText.includes('请求编号')`)

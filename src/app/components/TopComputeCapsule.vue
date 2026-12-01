@@ -94,9 +94,9 @@ onBeforeUnmount(() => {
   document.removeEventListener('pointerdown', onPointer)
   document.removeEventListener('keydown', onKeydown)
 })
-function act() {
+function act(action: 'login' | 'recharge') {
   open.value = false
-  if (balance.value.canRecharge) emit('recharge')
+  if (action === 'recharge') emit('recharge')
   else emit('login')
 }
 </script>
@@ -155,12 +155,17 @@ function act() {
         </div>
       </dl>
       <p class="top-compute-note">{{ balance.detail }}</p>
-      <div
-        v-if="balance.canRecharge || balance.state === 'login' || balance.state === 'local'"
-        class="top-compute-actions"
-      >
-        <button type="button" class="top-compute-cta" @click="act">
-          {{ balance.canRecharge ? '去充值' : balance.state === 'login' ? '登录账号' : '账号设置' }}
+      <div class="top-compute-actions">
+        <button type="button" class="top-compute-cta account-entry" @click="act('login')">
+          {{ balance.state === 'login' ? '登录账号' : '账号设置' }}
+        </button>
+        <button
+          v-if="balance.canRecharge"
+          type="button"
+          class="top-compute-cta"
+          @click="act('recharge')"
+        >
+          去充值
         </button>
       </div>
     </div>
@@ -339,6 +344,7 @@ function act() {
   line-height: 1.5;
 }
 .top-compute-actions {
+  gap: 8px;
   display: flex;
   margin-top: 10px;
 }

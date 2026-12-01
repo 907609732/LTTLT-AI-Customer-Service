@@ -319,12 +319,12 @@ try {
           visible(update) && !update.disabled && settled.includes(update.textContent.trim()) &&
           buttons.every((node) => allowed.has(node)) &&
           footer.querySelector('.app-version')?.textContent.trim() === ${JSON.stringify('v' + expectedVersion)} &&
-          !document.querySelector('.advanced-model') && document.querySelector('.login-trigger')),
+          !document.querySelector('.advanced-model') && document.querySelector('.top-compute-trigger')),
         buttons: buttons.map((node) => node.textContent.trim()),
         updateText: update?.textContent.trim() || '',
         updateDisabled: Boolean(update?.disabled),
         version: footer?.querySelector('.app-version')?.textContent.trim() || '',
-        loginEntry: Boolean(document.querySelector('.login-trigger')),
+        loginEntry: Boolean(document.querySelector('.top-compute-trigger')),
         advancedModel: Boolean(document.querySelector('.advanced-model')),
       };
     })()`)) as PackagedSidebar
@@ -349,7 +349,9 @@ try {
     .min(1)
     .parse(await captureHidden())
   fs.writeFileSync(path.join(output, 'settings.png'), Buffer.from(screenshot, 'base64'))
-  await evaluate(`document.querySelector('.login-trigger').click()`)
+  await evaluate(
+    `(async () => { document.querySelector('.top-compute-trigger').click(); await Promise.resolve(); document.querySelector('.account-entry').click() })()`,
+  )
   let loginReady = false
   for (let attempt = 0; attempt < 80; attempt++) {
     loginReady =

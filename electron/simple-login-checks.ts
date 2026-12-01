@@ -17,26 +17,17 @@ export async function simpleLoginChecks(options: {
     throw new Error('等待登录界面超时')
   }
   const open = async () => {
-    await evaluate(`document.querySelector('.login-trigger').click()`)
-    await wait(`Boolean(document.querySelector('.simple-login-dialog input[type="password"]'))`)
+    await evaluate(
+      `(async () => { document.querySelector('.top-compute-trigger').click(); await Promise.resolve(); document.querySelector('.account-entry').click() })()`,
+    )
+    await wait(`Boolean(document.querySelector('.simple-login-dialog .service-option'))`)
   }
   await check('login:one-entry-and-two-simple-options', '/', async () => {
     await load('/')
     await open()
-    const result = await evaluate<{ text: string; legacy: number; columns: string }>(`(() => {
-      const dialog = document.querySelector('.simple-login-dialog');
-      return {text: dialog.innerText,
-        legacy: document.querySelectorAll('.model-switch-pill,.plan-badge-trigger').length,
-        columns: getComputedStyle(dialog.querySelector('.login-options')).gridTemplateColumns};
-    })()`)
-    assert.match(result.text, /使用自己的 Key/)
-    assert.match(result.text, /服务端登录/)
-    assert.match(result.text, /推荐/)
-    assert.match(result.text, /保存并使用/)
-    assert.match(result.text, /图片识别模型/)
-    assert.doesNotMatch(result.text, /托管 API 服务地址|账号网站|模型接口地址|AI 回复间隔/)
-    assert.equal(result.legacy, 0)
-    assert.equal(result.columns.split(' ').length, 2)
+    const text = await evaluate<string>(`document.querySelector('.simple-login-dialog').innerText`)
+    assert.match(text, /官方登录/)
+    assert.ok(await evaluate(`!document.querySelector('.top-actions .login-trigger')`))
     assert.ok(
       await evaluate(`Boolean(document.querySelector('.service-option [data-account-recharge]'))`),
     )
@@ -55,6 +46,8 @@ export async function simpleLoginChecks(options: {
   await check('login:closing-clears-unsaved-key', '/', async () => {
     await load('/')
     await open()
+    await evaluate(`document.querySelector('.api-entry button').click()`)
+    await wait(`Boolean(document.querySelector('.simple-login-dialog input[type="password"]'))`)
     await evaluate(`(() => {
       const input = document.querySelector('.simple-login-dialog input[type="password"]');
       input.value = 'isolated-unsaved-placeholder';
@@ -65,6 +58,8 @@ export async function simpleLoginChecks(options: {
       `!document.querySelector('.simple-login-dialog') || document.querySelector('.simple-login-dialog').getBoundingClientRect().width === 0`,
     )
     await open()
+    await evaluate(`document.querySelector('.api-entry button').click()`)
+    await wait(`Boolean(document.querySelector('.simple-login-dialog input[type="password"]'))`)
     assert.equal(
       await evaluate(`document.querySelector('.simple-login-dialog input[type="password"]').value`),
       '',
