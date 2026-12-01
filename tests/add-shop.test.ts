@@ -51,7 +51,9 @@ async function fixture() {
 it('真实平台按实际能力展示状态，默认未选且未接入不可添加', async () => {
   const { wrapper, run } = await fixture()
   expect(wrapper.findAll('[data-platform]')).toHaveLength(11)
-  expect(wrapper.find('[data-platform="qianniu"]').text()).toContain('开发中')
+  expect(wrapper.find('[data-platform="qianniu"]').text()).toContain(
+    '千牛功能仅在服务端登录模式下可用',
+  )
   expect(wrapper.find('[data-platform="doudian-web"]').text()).toContain('未开通')
   expect(wrapper.find('[data-platform="doudian-web"]').attributes('disabled')).toBeDefined()
   expect(wrapper.find('[data-platform="jd"]').attributes('disabled')).toBeDefined()
@@ -188,6 +190,17 @@ it('闲鱼店铺必须填写名称并随添加提交', async () => {
 it('千牛从本机服务读取账号，未连接不能添加，绑定精确客服身份', async () => {
   const { wrapper, run, runtime } = await fixture()
   runtime.snapshot.capabilities.platforms.push({ id: 'qianniu', label: '千牛客户端' })
+  await flushPromises()
+  expect(wrapper.find('[data-platform="qianniu"]').attributes('disabled')).toBeDefined()
+  const managed = runtime.snapshot.managed
+  managed.active.mode = managed.configured.mode = 'managed'
+  managed.session.status = 'signed_in'
+  managed.session.expiresAt = Date.now() / 1000 + 60
+  managed.session.account = {
+    userId: 1,
+    displayName: '测试',
+    trial: { limit: 0, used: 0, reserved: 0, remaining: 0, expiresAt: 0 },
+  }
   await flushPromises()
   await wrapper.find('[data-platform="qianniu"]').trigger('click')
   expect(wrapper.find('button[type="submit"]').attributes('disabled')).toBeDefined()

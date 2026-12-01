@@ -135,7 +135,7 @@ async function run() {
     assert.ok(!initial.capabilities.platforms.some((platform) => platform.id === 'qianniu'))
     await assert.rejects(
       execute({ action: 'add-store', values: { platform: 'qianniu' } }),
-      /该平台尚未接入/,
+      /千牛功能仅在服务端登录模式下可用/,
     )
     const added = await execute({
       action: 'add-store',

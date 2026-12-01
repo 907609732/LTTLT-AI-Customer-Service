@@ -72,7 +72,11 @@ import { emptyReview } from '../src/shared/contracts/review'
 import { createSimAdapter } from './sim-adapter'
 import { createSimManagerFactory } from './sim-manager'
 import { QianniuIntegration } from './qianniu'
-import { QIANNIU_PLATFORM_ID, qianniuAccountsSchema } from '../src/shared/contracts/qianniu'
+import {
+  QIANNIU_PLATFORM_ID,
+  qianniuAccountsSchema,
+  qianniuAccessMessage,
+} from '../src/shared/contracts/qianniu'
 import { JingmaiIntegration } from './jingmai'
 import {
   JINGMAI_PLATFORM_ID,
@@ -201,6 +205,7 @@ export function createLocalRuntime(options: {
   let managedContextIdentity = ''
   // 工厂可能在装配期间就回调 onChange，此时控制器尚未赋值，先返回空标识。
   let managedIdentity: () => string = () => ''
+  const qianniuAccessRef: { sync?: () => void } = {}
   const managed = createManagedController({
     rootDir: options.dataDir,
     factory: loadFactory<ManagedSessionFactory>(
@@ -214,6 +219,7 @@ export function createLocalRuntime(options: {
       backendRef.current?.stopAi()
     },
     changed: () => {
+      qianniuAccessRef.sync?.()
       const identity = managedIdentity()
       if (identity !== managedContextIdentity) {
         managedContextIdentity = identity
@@ -497,7 +503,25 @@ export function createLocalRuntime(options: {
   }
   // 本机模拟店铺的数据只落在本地数据目录：主进程独占读写，渲染层只经业务快照看到结果。
   const simHub = new SimHub({ file: path.join(dataDir, 'simulator-stores.json') })
-  const qianniu = new QianniuIntegration(app.getAppPath(), dataDir)
+  const requireQianniuAccess = () => {
+    const message = qianniuAccessMessage(managed.snapshot())
+    if (closed || message) throw Error(message || '本地服务已关闭')
+  }
+  const qianniu = new QianniuIntegration(app.getAppPath(), dataDir, requireQianniuAccess)
+  let qianniuExpiry: ReturnType<typeof setTimeout> | undefined
+  const syncQianniuAccess = () => {
+    clearTimeout(qianniuExpiry)
+    const state = managed.snapshot()
+    if (closed || qianniuAccessMessage(state)) {
+      qianniu.dispose()
+      return
+    }
+    const remaining = (state.session.expiresAt ?? 0) * 1000 - Date.now()
+    qianniuExpiry = setTimeout(syncQianniuAccess, Math.max(1, Math.min(remaining, 2_147_483_647)))
+    qianniuExpiry.unref()
+  }
+  qianniuAccessRef.sync = syncQianniuAccess
+  syncQianniuAccess()
   const jingmai = new JingmaiIntegration({
     projectDir: app.getAppPath(),
     dataDir,
@@ -1069,7 +1093,10 @@ export function createLocalRuntime(options: {
     () => simServer.dispose(),
     () => knowledge.dispose(),
     () => localBackend.dispose(),
-    () => qianniu.dispose(),
+    () => {
+      clearTimeout(qianniuExpiry)
+      qianniu.dispose()
+    },
     () => jingmai.dispose(),
     () => knowledgeRepository.dispose(),
     () => host.close(),
@@ -1219,6 +1246,7 @@ export function createLocalRuntime(options: {
       }
       if (command.action === 'connect-qianniu') {
         const accounts = await qianniu.service.connect()
+        requireQianniuAccess()
         if (closed) throw Error('本地服务已关闭')
         return {
           status: 'ok',
@@ -1234,6 +1262,7 @@ export function createLocalRuntime(options: {
         const account = accounts.find((row) => row.serviceId === command.values.serviceId)
         if (!account?.nativeReady || !account.online)
           throw Error('请先登录千牛并等待接待中心连接就绪')
+        requireQianniuAccess()
         if (qianniu.isBound(account.serviceId)) throw Error('该千牛客服账号已经添加')
         const result = resultSchema.parse(
           await localBackend.execute({

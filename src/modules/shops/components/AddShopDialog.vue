@@ -8,7 +8,11 @@ import {
   type JingmaiClientStatus,
   type JingmaiShop,
 } from '@/shared/contracts/jingmai'
-import { qianniuAccountsSchema, type QianniuAccount } from '@/shared/contracts/qianniu'
+import {
+  qianniuAccessMessage,
+  qianniuAccountsSchema,
+  type QianniuAccount,
+} from '@/shared/contracts/qianniu'
 import { useRuntimeStore } from '@/shared/state/runtime'
 import { useShopSetupStore } from '../setup-store'
 import { useTask } from '@/shared/ui/use-task'
@@ -62,6 +66,7 @@ const jingmaiAvailable = computed(() =>
   runtime.snapshot.capabilities.platforms.some((row) => row.id === 'jingmai'),
 )
 const jingmaiConnected = computed(() => Boolean(jingmaiAccount.value?.venderId))
+const qianniuRestriction = computed(() => qianniuAccessMessage(runtime.snapshot.managed))
 const platforms = computed(() =>
   catalog.map((item) => ({
     ...item,
@@ -69,7 +74,8 @@ const platforms = computed(() =>
     available:
       item.id === 'jd'
         ? jingmaiAvailable.value
-        : ['pdd-web', 'doudian-client', 'xianyu', 'qianniu'].includes(item.id) &&
+        : !(item.id === 'qianniu' && qianniuRestriction.value) &&
+          ['pdd-web', 'doudian-client', 'xianyu', 'qianniu'].includes(item.id) &&
           runtime.snapshot.capabilities.platforms.some((p) => p.id === item.id),
   })),
 )
@@ -299,7 +305,7 @@ function submit() {
                   : item.available
                     ? '已开通'
                     : item.id === 'qianniu'
-                      ? '开发中'
+                      ? qianniuRestriction || '缺少千牛组件'
                       : '未开通'
               }}</span
             >
@@ -322,7 +328,7 @@ function submit() {
           </p>
           <el-button
             :loading="task.pending.value"
-            :disabled="Boolean(createdId)"
+            :disabled="Boolean(createdId || qianniuRestriction)"
             @click="connectQianniu"
           >
             {{ qianniuAccounts.length ? '刷新千牛账号' : '连接千牛客户端' }}

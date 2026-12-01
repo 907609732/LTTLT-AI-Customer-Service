@@ -41,6 +41,7 @@ export class QianniuService {
   constructor(
     projectDir: string,
     private dataDir: string,
+    private readonly requireAccess: () => void,
   ) {
     this.sdkDir = path.resolve(projectDir, '..', 'qianniu-delivery', 'sdk')
     this.runtimeDir = path.resolve(projectDir, '..', 'qianniu-re', 'runtime')
@@ -61,11 +62,13 @@ export class QianniuService {
     timeoutMs = 10000,
     isCurrent?: () => boolean,
   ) {
+    this.requireAccess()
     if (!this.client || this.controller.signal.aborted) throw Error('千牛服务尚未连接')
     if (this.inFlight < 6) this.inFlight++
     else await new Promise<void>((resolve) => this.waiters.push(resolve))
     try {
       if (this.controller.signal.aborted) throw Error('千牛连接已关闭')
+      this.requireAccess()
       // Waiting for a global request slot cannot outlive the candidate's mode/version lease.
       if (isCurrent && !isCurrent()) throw Error('千牛候选已失效，未提交')
       return await this.client.request(route, body, {
@@ -91,6 +94,8 @@ export class QianniuService {
           fetchImpl: typeof fetch
         }) => QianniuClient
       }
+      this.requireAccess()
+      if (this.controller.signal.aborted) throw Error('千牛连接已关闭')
       this.client = new sdk.SidecarClient({
         controlUrl: 'http://127.0.0.1:31201',
         sendUrl: 'http://127.0.0.1:31200',
@@ -119,6 +124,7 @@ export class QianniuService {
     const binary = path.join(this.runtimeDir, 'qnpy-service', 'qnpy-service.exe')
     await fs.access(binary)
     if (this.controller.signal.aborted) throw Error('千牛连接已关闭')
+    this.requireAccess()
     // The vendor runtime has a test-send path; it must stay disabled for real stores.
     this.child = spawn(binary, [], {
       cwd: path.dirname(binary),
@@ -153,6 +159,7 @@ export class QianniuService {
   }
 
   async ensure() {
+    this.requireAccess()
     if (this.controller.signal.aborted) throw Error('千牛连接已关闭')
     if (this.connected) return
     if (!this.starting)

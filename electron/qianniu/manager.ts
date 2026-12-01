@@ -24,12 +24,21 @@ interface Manager {
 
 /** Owns only Lingtu's attachment; the user's 千牛 window and login stay in the native client. */
 export class QianniuIntegration {
-  readonly service: QianniuService
+  private currentService?: QianniuService
   private registry: Registry | undefined
   private adapters = new Map<string, QianniuAdapter>()
 
-  constructor(projectDir: string, dataDir: string) {
-    this.service = new QianniuService(projectDir, dataDir)
+  constructor(
+    private readonly projectDir: string,
+    private readonly dataDir: string,
+    private readonly requireAccess: () => void,
+  ) {}
+  get service() {
+    return (this.currentService ??= new QianniuService(
+      this.projectDir,
+      this.dataDir,
+      this.requireAccess,
+    ))
   }
   adapter(store: Store) {
     if (!store.customerServiceId) throw Error('千牛店铺尚未绑定客服账号，请重新添加')
@@ -41,6 +50,7 @@ export class QianniuIntegration {
     return adapter
   }
   bind(storeId: string, account: QianniuAccount) {
+    this.requireAccess()
     if (!this.registry) throw Error('店铺服务尚未就绪')
     this.registry.update(storeId, {
       customerServiceId: account.serviceId,
@@ -97,6 +107,7 @@ export class QianniuIntegration {
   dispose() {
     for (const adapter of this.adapters.values()) adapter.setOpen(false)
     this.adapters.clear()
-    this.service.dispose()
+    this.currentService?.dispose()
+    this.currentService = undefined
   }
 }

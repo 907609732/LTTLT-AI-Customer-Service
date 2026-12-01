@@ -261,7 +261,7 @@ it.each(['mode', 'stop', 'message'] as const)(
 )
 
 it('千牛发送在全局请求队列等待期间切模式，SDK 不提交写请求', async () => {
-  const service = new QianniuService(process.cwd(), 'unused-test-directory')
+  const service = new QianniuService(process.cwd(), 'unused-test-directory', () => {})
   const active: (() => void)[] = []
   const request = vi.fn(() => new Promise<void>((resolve) => active.push(resolve)))
   Reflect.set(service, 'client', { request, dispose: () => {} })
