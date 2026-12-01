@@ -25,6 +25,8 @@ const asar = createRequire(import.meta.url)('@electron/asar') as {
 const members = asar.listPackage(archive).map((name) => name.replaceAll('\\', '/'))
 for (const required of [
   '/dist/index.html',
+  '/node_modules/@napi-rs/canvas/index.js',
+  '/node_modules/@napi-rs/canvas-win32-x64-msvc/skia.win32-x64-msvc.node',
   '/dist-electron/main.cjs',
   '/dist-electron/preload.cjs',
   '/vendor/lingtu-runtime/electron/backend.cjs',
@@ -301,24 +303,26 @@ try {
   let workbenchReady = false
   let sidebar: PackagedSidebar | undefined
   for (let attempt = 0; attempt < 80; attempt++) {
-    // 更新检查是底部第三项：核对快捷回复、回复监控、真实更新按钮及版本，
-    // 而不是只数按钮个数；出现任何未登记按钮都视为简化侧栏被破坏。
+    // Independently verify each footer control and the running package version.
     sidebar = (await evaluate(`(() => {
       const footer = document.querySelector('.sidebar-footer');
       const buttons = footer ? [...footer.querySelectorAll('button')] : [];
       const quick = buttons.find((node) => node.textContent.trim() === '快捷回复');
       const monitor = footer?.querySelector('button[aria-label="回复监控"]');
+      const helpButtons = [...(footer?.querySelectorAll('.footer-actions button') || [])];
+      const contact = helpButtons.find((node) => node.textContent.trim() === '添加客服');
+      const tutorial = helpButtons.find((node) => node.textContent.trim() === '使用教程');
       const update = footer?.querySelector('button.app-update-check');
       const visible = (node) => Boolean(node && node.getClientRects().length);
       // 自动检查完成后停在明确的最终状态；更新提示自带的关闭/下载按钮属于同一流程。
       const settled = ['检查更新','检查失败，点击重试','已是最新版本 · 再次检查','暂无正式版本 · 再次检查','发现新版本'];
-      const allowed = new Set([quick, monitor, update, ...(footer?.querySelectorAll('.app-update-notice button') || [])]);
+      const allowed = new Set([quick, monitor, contact, tutorial, update, ...(footer?.querySelectorAll('.app-update-notice button') || [])]);
       return {
-        ok: Boolean(footer && visible(quick) && visible(monitor) &&
+        ok: Boolean(footer && visible(quick) && visible(monitor) && visible(contact) && visible(tutorial) &&
           monitor.textContent.trim().startsWith('回复监控') &&
           visible(update) && !update.disabled && settled.includes(update.textContent.trim()) &&
           buttons.every((node) => allowed.has(node)) &&
-          footer.querySelector('.app-version')?.textContent.trim() === ${JSON.stringify('v' + expectedVersion)} &&
+          footer.querySelector('.app-version')?.textContent.trim() === ${JSON.stringify('当前版本 v' + expectedVersion)} &&
           !document.querySelector('.advanced-model') && document.querySelector('.top-compute-trigger')),
         buttons: buttons.map((node) => node.textContent.trim()),
         updateText: update?.textContent.trim() || '',
