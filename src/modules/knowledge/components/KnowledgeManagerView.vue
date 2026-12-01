@@ -212,6 +212,8 @@ const {
   approvingId,
   changed,
 } = useKnowledgeManager()
+// Keep source previews open during progress refreshes. Each request captures the current store lease.
+const loadSourceAsset = (id: string) => client().asset(id)
 const router = props.embedded ? useRouter() : undefined
 if (props.embedded) onBeforeRouteLeave(prepareLeave)
 const packagePanel = ref<{ saveBeforeClose(): Promise<void> }>()
@@ -1268,7 +1270,18 @@ async function confirmUnlink() {
         />
         <p v-else class="knowledge-empty">选择条目进行编辑与来源对照，或手写新的问答。</p>
       </div>
-      <div v-else-if="detailTab === 'sources'" class="knowledge-sources">
+      <div
+        v-else-if="detailTab === 'sources'"
+        :key="
+          JSON.stringify([
+            runtime.snapshot.workspaceId,
+            storeId,
+            detailBinding?.id,
+            trainingSession,
+          ])
+        "
+        class="knowledge-sources"
+      >
         <p v-if="detailBinding">
           当前目标：{{ detailBinding.title || detailBinding.productId }}（{{
             detailBinding.productId
@@ -1333,13 +1346,13 @@ async function confirmUnlink() {
                   : source.assetIds"
                 :key="assetId"
                 :asset-id="assetId"
-                :load="client().asset"
+                :load="loadSourceAsset"
               /><KnowledgeSourceImage
                 v-if="source.locator.imageAssetId"
                 :asset-id="source.locator.imageAssetId"
                 :label="source.label"
                 :locator="source.locator"
-                :load="client().asset"
+                :load="loadSourceAsset"
               /><button
                 @click="
                   run(async () => {
