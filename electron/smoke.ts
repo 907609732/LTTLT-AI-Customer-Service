@@ -310,37 +310,21 @@ app
     })
     await check('login-preview', '/login', async () => {
       await load('/login')
-      await win.webContents.executeJavaScript(
-        `document.querySelectorAll('.login-mode-switch button')[1].click()`,
-      )
-      await ready()
       assert.equal(
         await win.webContents.executeJavaScript(
-          `document.querySelectorAll('input[type="password"]').length`,
+          `document.querySelector('[data-testid="managed-login"]')?.textContent.trim()`,
         ),
-        1,
+        '浏览器登录',
       )
-      await win.webContents.executeJavaScript(
-        `const input = document.querySelector('input[autocomplete="username"]'); input.value = '13800000000'; input.dispatchEvent(new Event('input', {bubbles:true}))`,
-      )
-      await ready()
       assert.equal(
         await win.webContents.executeJavaScript(
-          `document.querySelector('input[autocomplete="username"]').value`,
+          `document.querySelector('input[type="password"]') === null`,
         ),
-        '13800000000',
+        true,
       )
-      await win.webContents.executeJavaScript(`document.querySelector('.login-submit').click()`)
+      await win.webContents.executeJavaScript(`document.querySelector('.local-workbench').click()`)
       await ready()
-      assert.equal(
-        await win.webContents.executeJavaScript('location.hash'),
-        '#/login',
-        '未接入登录不能伪造成功跳转',
-      )
-      assert.equal(
-        await win.webContents.executeJavaScript(`document.querySelectorAll('.el-message').length`),
-        1,
-      )
+      assert.equal(await win.webContents.executeJavaScript('location.hash'), '#/')
     })
     await check('dialogs-and-navigation', '/', async () => {
       await load('/')

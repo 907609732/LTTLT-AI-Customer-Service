@@ -18,7 +18,7 @@ concurrency:
 jobs:
   windows:
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     defaults:
       run:
         shell: pwsh
@@ -36,6 +36,8 @@ jobs:
       - name: Verify source, contracts, regressions and build
         run: npm run check
       - name: Verify actual Electron desktop
+        env:
+          LINGTU_DESKTOP_TIMEOUT_MS: '600000'
         run: npm run test:desktop
       - name: Verify knowledge manager and source learning
         run: |

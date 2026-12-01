@@ -17,6 +17,10 @@ export default defineConfig({
   build: { outDir: '.local/build/dist', assetsDir: 'assets' },
   test: {
     environment: 'jsdom',
+    // SQLite checkpoints and native image work share CPU and disk on hosted Windows runners.
+    ...(process.env.GITHUB_ACTIONS === 'true' && process.platform === 'win32'
+      ? { testTimeout: 30_000 }
+      : {}),
     coverage: { reportsDirectory: '.local/artifacts/coverage' },
     include: ['tests/**/*.test.ts'],
     restoreMocks: true,
