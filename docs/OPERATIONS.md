@@ -6,7 +6,7 @@
 
 ## 环境
 
-Windows + Node.js >=24 + npm；依赖版本以 package-lock.json 为准，云端使用 Node 24。不要随意执行全量大版本升级。Electron运行时按锁文件固定为43.8.9。Go/Bun 仅为独立服务端构建所需，见 server/README.md。
+Windows + Node.js >=24 + npm；依赖版本以 package-lock.json 为准，云端使用 Node 24。不要随意执行全量大版本升级。Electron运行时按锁文件固定为43.8.9。Go/Bun 仅为独立服务端构建所需，见 独立服务端项目的 README.md。
 
 本轮本机验证环境：Windows、Node.js 24.18.0、npm 11.16.0。其他环境按实际改动选择针对性检查，不要假定已验证兼容。
 
@@ -20,7 +20,7 @@ Windows + Node.js >=24 + npm；依赖版本以 package-lock.json 为准，云端
 
 ## 配置、日志和测试产物
 
-桌面数据在 app.getPath('userData')/local-runtime，Key 与托管会话由主进程系统加密保存；来源与账号隔离见 LOCAL_INTEGRATION.md、MANAGED_SERVICE.md。本机独立服务的数据、管理员启动凭据与主密钥在 server/runtime/local-http，日志为该目录 stdout.log/stderr.log。不要打印凭据，不把 Key 写入 VITE\_\*，不将运行数据和日志提交源码。数据库与主密钥需一起备份；本轮整理不迁移、重置或删除数据。
+桌面数据在 app.getPath('userData')/local-runtime，Key 与托管会话由主进程系统加密保存；来源与账号隔离见 LOCAL_INTEGRATION.md、MANAGED_SERVICE.md。本机独立服务的数据、管理员启动凭据与主密钥在 独立服务端项目的 runtime/local-http，日志为该目录 stdout.log/stderr.log。不要打印凭据，不把 Key 写入 VITE\_\*，不将运行数据和日志提交源码。数据库与主密钥需一起备份；本轮整理不迁移、重置或删除数据。
 
 - 开发错误：启动终端和 DevTools；渲染错误缓存在 window.\_\_vueErrors（最多 50 条），供本地诊断使用。
 - 桌面验收：artifacts/desktop/report.json 和逐路由 PNG。
@@ -43,6 +43,6 @@ Windows + Node.js >=24 + npm；依赖版本以 package-lock.json 为准，云端
 
 云端构建配置已收回 .github/workflows/lingtu-ai-desktop.yml，默认只生成 Actions Artifacts，不发布 Release。用户已授权本轮推送与 main 合并，将以对应 PR 的云端检查核对交付；构建、打包和下载说明见 PACKAGING.md。旧发布和撤回记录可从Git历史查阅。
 
-本机 HTTP 服务启动：npm run server:start；管理入口 http://127.0.0.1:3000/lingtu/admin，仅监听回环。不要在文档中记录实际账号密码；凭据来源和重复启动行为见 server/README.md。server/.upstream 和 bin 可重建，runtime 是私有数据，不能当作缓存清理。保留用户已有运行服务，不为整理目录而重启。
+本机 HTTP 服务启动：在独立服务端项目运行 npm start；管理入口 http://127.0.0.1:3000/lingtu/admin，仅监听回环。不要在文档中记录实际账号密码；凭据来源和重复启动行为见 独立服务端项目的 README.md。服务端 .local/server/upstream 和 .local/server/bin 可重建，runtime 是私有数据，不能当作缓存清理。保留用户已有运行服务，不为整理目录而重启。
 
 客户端安装包构建入口和打包后验收已实现；代码签名、自动更新、生产服务部署、恢复演练和告警未交付，不得按已完成操作。

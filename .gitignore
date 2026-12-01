@@ -5,10 +5,8 @@ dist-electron.previous/
 artifacts/
 coverage/
 release/
-server/.upstream/
-server/artifacts/
-server/runtime/
-server/bin/
+# Legacy location. Server sources and runtime belong to the sibling repository.
+/server/
 .env
 .env.*
 !.env.example
