@@ -29,3 +29,7 @@ qnpy-service.exe
 *.exe
 *.pyc
 *.pyd
+
+# Private Qianniu components must never enter desktop source control.
+[qQ][nN].[eE][xX][eE]
+[qQ][nN][pP][yY]-[sS][eE][rR][vV][iI][cC][eE].[eE][xX][eE]

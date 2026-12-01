@@ -1,0 +1,12 @@
+name: Desktop source policy
+on: [push, pull_request, merge_group]
+permissions:
+  contents: read
+jobs:
+  private-component-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 .github/check-private-components.py
