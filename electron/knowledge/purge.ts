@@ -10,6 +10,7 @@ import type {
   ProductBinding,
 } from '../../src/shared/contracts/knowledge'
 import { clearKnowledgeCopy } from './clear'
+import { productPackageClosure, productPackageStatePrefix } from './product-pack'
 
 const rows = <T>(db: DatabaseSync, table: string): T[] =>
   (db.prepare(`SELECT body FROM ${table}`).all() as { body: string }[]).map(
@@ -73,6 +74,10 @@ export function purgeStoreKnowledge(
   }
   const bindings = rows<ProductBinding>(db, 'bindings')
   const own = new Set(bindings.filter((binding) => binding.storeId === storeId).map((b) => b.id))
+  const other = new Set(bindings.filter((binding) => !own.has(binding.id)).map((b) => b.id))
+  // 本店包历史和像素结果纳入清理。其他店仍在引用的来源与内容寻址附件必须保留。
+  const ownPackages = productPackageClosure(db, own)
+  const otherPackages = productPackageClosure(db, other)
   const orphanCanonicals = new Set(
     bindings
       .filter((binding) => own.has(binding.id))
@@ -114,7 +119,7 @@ export function purgeStoreKnowledge(
   // Only assets reached from this store's own entries/sources can be considered for
   // removal. B's unreferenced uploads have no storeId in the content-addressed table,
   // so a global "orphan" sweep would be unsafe.
-  const targetAssetIds = new Set<string>()
+  const targetAssetIds = new Set(ownPackages.assetIds)
   const collectTargetVersion = (version: KnowledgeVersion | null) => {
     if (!version || !scopeIsStoreOnly(version.scope)) return
     for (const id of versionAssetIds(version)) targetAssetIds.add(id)
@@ -165,13 +170,11 @@ export function purgeStoreKnowledge(
     db.prepare('DELETE FROM reviews WHERE entry_id=? AND revision=?').run(row.id, row.revision)
   }
 
-  for (const id of own) db.prepare('DELETE FROM bindings WHERE id=?').run(id)
-
   const remainingEntries = rows<KnowledgeEntry>(db, 'entries')
   const remainingVersions = db
     .prepare('SELECT id,revision,reviewed,body FROM entry_versions')
     .all() as EntryVersionRow[]
-  const referencedSources = new Set<string>()
+  const referencedSources = new Set(otherPackages.sourceIds)
   for (const entry of remainingEntries)
     for (const version of [entry.draft, entry.approved])
       if (version) for (const ref of version.sourceRefs) referencedSources.add(ref.sourceId)
@@ -188,7 +191,26 @@ export function purgeStoreKnowledge(
     db.prepare('DELETE FROM sources WHERE id=?').run(source.id)
   }
 
-  const referencedAssets = new Set<string>()
+  // 三库连接约束要求先清来源。被他店审计引用的来源仍需其已停用的绑定。
+  const retainedBindings = new Set(
+    rows<KnowledgeSource>(db, 'sources').map((source) => source.bindingId),
+  )
+  for (const id of own) {
+    if (!retainedBindings.has(id)) db.prepare('DELETE FROM bindings WHERE id=?').run(id)
+    db.prepare('DELETE FROM metadata WHERE key IN (?,?,?)').run(
+      productPackageStatePrefix + id,
+      `product-stage-cache:${id}`,
+      `product-organize-baseline:${id}`,
+    )
+  }
+  for (const id of ownPackages.versionIds)
+    if (!otherPackages.versionIds.has(id))
+      db.prepare('DELETE FROM product_knowledge_versions WHERE id=?').run(id)
+  for (const id of ownPackages.imageResultIds)
+    if (!otherPackages.imageResultIds.has(id))
+      db.prepare('DELETE FROM image_learning_results WHERE id=?').run(id)
+
+  const referencedAssets = new Set(otherPackages.assetIds)
   for (const source of rows<KnowledgeSource>(db, 'sources'))
     for (const id of sourceAssetIds(source)) referencedAssets.add(id)
   for (const row of db.prepare('SELECT body FROM source_versions').all() as { body: string }[]) {
@@ -225,11 +247,18 @@ export function purgeStoreKnowledge(
 
   for (const id of jobIds) {
     db.prepare('DELETE FROM jobs WHERE id=?').run(id)
-    db.prepare('DELETE FROM metadata WHERE key LIKE ?').run(`learning-rejected-response:${id}:%`)
+    for (const prefix of [
+      'learning-rejected-response:',
+      'product-learning-rejected:',
+      'product-learning-literal-citations:',
+    ])
+      db.prepare('DELETE FROM metadata WHERE key LIKE ?').run(`${prefix}${id}:%`)
   }
   db.prepare('DELETE FROM metadata WHERE key=?').run(`daily-check:${storeId}`)
   for (const row of db
-    .prepare("SELECT key,value FROM metadata WHERE key LIKE 'learning-estimate:%'")
+    .prepare(
+      "SELECT key,value FROM metadata WHERE key LIKE 'learning-estimate:%' OR key LIKE 'product-learning-estimate:%'",
+    )
     .all() as {
     key: string
     value: string
@@ -247,7 +276,9 @@ export function purgeStoreKnowledge(
       `legacy-source:${id}`,
     )
   }
-  for (const id of own) db.prepare('DELETE FROM metadata WHERE key=?').run(`cleared-binding:${id}`)
+  for (const id of own)
+    if (!retainedBindings.has(id))
+      db.prepare('DELETE FROM metadata WHERE key=?').run(`cleared-binding:${id}`)
   for (const id of removedLegacyIntents)
     db.prepare('DELETE FROM metadata WHERE key=?').run(`legacy-intent-mappings:${id}`)
   // Never remove a shared canonical row or another store's content. The marker only

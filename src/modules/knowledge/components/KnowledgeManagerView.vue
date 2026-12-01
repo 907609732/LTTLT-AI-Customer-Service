@@ -1,5 +1,8 @@
 <script setup lang="ts">
+import { computed, ref, watch } from 'vue'
 import KnowledgeToolbar from './KnowledgeToolbar.vue'
+import KnowledgeProductRawMetadata from './KnowledgeProductRawMetadata.vue'
+import { platformProductDetailSchema } from '@/shared/contracts/platform-product'
 import { useRuntimeStore } from '@/shared/state/runtime'
 import KnowledgeSourceImage from './KnowledgeSourceImage.vue'
 import KnowledgeImportPreview from './KnowledgeImportPreview.vue'
@@ -11,10 +14,24 @@ import KnowledgeProductCards from './KnowledgeProductCards.vue'
 import KnowledgeProductProfileDialog from './KnowledgeProductProfileDialog.vue'
 import ShopTrainingPanel from './ShopTrainingPanel.vue'
 import KnowledgeOcrPreview from './KnowledgeOcrPreview.vue'
-import KnowledgeDraftEditor from './KnowledgeDraftEditor.vue'
-import KnowledgeReviewDialog from './KnowledgeReviewDialog.vue'
+import KnowledgeImageEditorDialog from './KnowledgeImageEditorDialog.vue'
+import KnowledgeProductRawPanel from './KnowledgeProductRawPanel.vue'
+import { productRawView, type ProductRawItem } from '@/shared/knowledge/product-raw-material'
 import {
-  sourceLocationLabel,
+  buildProductTrainingInput,
+  type ProductTrainingDescriptions,
+} from '@/shared/knowledge/product-training-input'
+import { sourceFileLabel } from '@/shared/knowledge/source-locator-label'
+import { knowledgeSourceGroup } from '@/shared/knowledge/source-group'
+import KnowledgeDraftEditor from './KnowledgeDraftEditor.vue'
+import KnowledgeProductPackage from './KnowledgeProductPackage.vue'
+import KnowledgeReviewDialog from './KnowledgeReviewDialog.vue'
+import type {
+  KnowledgeProductCard,
+  KnowledgeSource,
+  KnowledgeVersion,
+} from '@/shared/contracts/knowledge'
+import {
   entryStatusLabel,
   scopeLabel,
   fieldLabel,
@@ -26,8 +43,20 @@ import { useKnowledgeManager } from '../manager-controller'
 import { onBeforeRouteLeave, useRouter } from 'vue-router'
 const props = withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
 const runtime = useRuntimeStore()
+// 仅已知商品快照使用结构化查看；其余原料仍保留原文，不以任意JSON冒充采集成功。
+function productMaterial(source: KnowledgeSource) {
+  if (source.kind !== 'platform') return null
+  try {
+    const parsed = platformProductDetailSchema.safeParse(JSON.parse(source.text))
+    return parsed.success ? parsed.data : null
+  } catch {
+    return null
+  }
+}
 const {
   desktop,
+  ocrPreview,
+  recognizeProduct,
   storeId,
   search,
   page,
@@ -64,6 +93,7 @@ const {
   sourceOriginLabel,
   detailBinding,
   detailTab,
+  setPackageSaveGuard,
   draft,
   autosave,
   reviewEntries,
@@ -138,6 +168,7 @@ const {
   clearSelection,
   learnSelected,
   select,
+  unlinkSelected,
   removeBinding,
   bindShared,
   doTrial,
@@ -162,8 +193,8 @@ const {
   loadCatalog,
   collectCatalog,
   learnProduct,
-  recognizeProduct,
-  ocrPreview,
+  saveImageDescriptions,
+  trainImageDescription,
   startLearn,
   chooseSources,
   archiveChats,
@@ -177,6 +208,9 @@ const {
   batchResults,
   hide,
   prepareLeave,
+  approveProduct,
+  approveConfirm,
+  approvingId,
   changed,
 } = useKnowledgeManager()
 const router = props.embedded ? useRouter() : undefined
@@ -185,11 +219,317 @@ async function closeView() {
   if (router) await router.push('/')
   else await hide()
 }
+const packagePanel = ref<{ saveBeforeClose(): Promise<void> }>()
+watch(packagePanel, (panel) =>
+  setPackageSaveGuard(panel ? () => panel.saveBeforeClose() : undefined),
+)
+/** 页签切换先保存人工包草稿，保存失败保留原页与编辑内容。 */
+async function switchDetailTab(next: typeof detailTab.value) {
+  await packagePanel.value?.saveBeforeClose()
+  detailTab.value = next
+}
+const supportsProductPackages = computed(
+  () =>
+    runtime.snapshot.capabilities.modelMode === 'local' &&
+    currentStore.value?.platform === 'pdd-web',
+)
+/** 本机拼多多整件入口统一到包学习，避免旧问答管线重复付费理解同一份图片。 */
+async function learnDetailProduct() {
+  if (!detailBinding.value) return
+  if (supportsProductPackages.value) await switchDetailTab('package')
+  else await learnProduct(detailBinding.value)
+}
+const modelWindow = ref<number | undefined>()
+const currentModelIdentity = computed(() =>
+  JSON.stringify(['local', runtime.snapshot.config.ai.baseUrl, runtime.snapshot.config.ai.model]),
+)
+watch([settings, currentModelIdentity], () => {
+  modelWindow.value = settings.value?.verifiedModelWindows?.find(
+    (item) => item.modelIdentity === currentModelIdentity.value,
+  )?.contextWindowTokens
+})
+function updateModelWindow() {
+  if (!settings.value) return
+  const others = (settings.value.verifiedModelWindows ?? []).filter(
+    (item) => item.modelIdentity !== currentModelIdentity.value,
+  )
+  settings.value.verifiedModelWindows = modelWindow.value
+    ? [
+        ...others,
+        {
+          modelIdentity: currentModelIdentity.value,
+          contextWindowTokens: modelWindow.value,
+          source: 'user',
+        },
+      ]
+    : others
+}
+function setLearningMode(event: Event) {
+  if (!settings.value) return
+  const mode = (event.target as HTMLSelectElement).value
+  if (mode !== 'quick' && mode !== 'standard' && mode !== 'high') return
+  settings.value.learningDefaults = {
+    mode,
+    maxRepairs: 1,
+    maxConcurrency: settings.value.learningDefaults?.maxConcurrency ?? 1,
+    maxImageRechecks: 2,
+  }
+}
+function setLearningConcurrency(event: Event) {
+  if (!settings.value) return
+  settings.value.learningDefaults = {
+    mode: settings.value.learningDefaults?.mode ?? 'standard',
+    maxRepairs: 1,
+    maxConcurrency: Number((event.target as HTMLInputElement).value),
+    maxImageRechecks: 2,
+  }
+}
 const missFilters = [
   { value: 'open', label: '待处理' },
   { value: 'resolved', label: '已解决' },
   { value: 'ignored', label: '已忽略' },
 ] as const
+const pageIds = computed(() =>
+  tab.value === 'products' && view.value === 'library'
+    ? products.value.map((product) => product.binding.id)
+    : entries.value.map((entry) => entry.id),
+)
+const pageAllSelected = computed(
+  () => pageIds.value.length > 0 && pageIds.value.every((id) => selection.value.includes(id)),
+)
+const pagePartiallySelected = computed(
+  () => !pageAllSelected.value && pageIds.value.some((id) => selection.value.includes(id)),
+)
+const canUnlinkSelection = computed(
+  () => view.value === 'library' && tab.value === 'products' && selection.value.length > 0,
+)
+const unlinkConfirm = ref(false)
+/** 商品卡“整理知识库”打开图片与AI训练说明弹层；草稿/已审核列表仍走原编辑工作区。 */
+const imageEditor = ref<KnowledgeProductCard>()
+watch(storeId, () => (imageEditor.value = undefined))
+/**
+ * 编辑弹窗顶部的商品原始资料：复用既有 detail 查询（与“原始资料”页签同一数据），
+ * 只取本店本商品绑定下的平台来源，不新增接口；关闭或换商品后丢弃过期结果。
+ */
+const imageEditorRaw = ref<ProductRawItem[]>([])
+const imageEditorRawLoading = ref(false)
+const imageEditorRawError = ref('')
+let imageEditorRawTicket = 0
+// 当前详情优先，历史及图片等辅助来源按需展开，避免原始 JSON 铺满整个商品页。
+const sourceGroups = computed(() => {
+  const current: KnowledgeSource[] = [],
+    other: KnowledgeSource[] = [],
+    history: KnowledgeSource[] = []
+  for (const source of sources.value) {
+    if (knowledgeSourceGroup(source) === 'history') history.push(source)
+    else if (knowledgeSourceGroup(source) === 'current') current.push(source)
+    else other.push(source)
+  }
+  return [
+    {
+      id: 'current',
+      title: '当前商品资料',
+      rows: current,
+      expanded: true,
+      format: 'source-current-json' as const,
+    },
+    {
+      id: 'other',
+      title: '其他来源资料',
+      rows: other,
+      expanded: false,
+      format: 'source-materials-json' as const,
+    },
+    {
+      id: 'history',
+      title: '历史 / 已移除资料',
+      rows: history,
+      expanded: false,
+      format: 'source-history-json' as const,
+    },
+  ]
+    .filter((group) => group.rows.length)
+    .map((group) => ({
+      ...group,
+      rows: group.rows.slice().sort((a, b) => b.updatedAt - a.updatedAt),
+    }))
+})
+watch(imageEditor, async (row) => {
+  const ticket = ++imageEditorRawTicket
+  imageEditorRaw.value = []
+  imageEditorRawError.value = ''
+  if (!row) return
+  imageEditorRawLoading.value = true
+  try {
+    const result = await client().query({ type: 'detail', canonicalId: row.canonical.id })
+    if (ticket !== imageEditorRawTicket) return
+    const bindingIds = new Set(
+      result.bindings
+        .filter((b) => b.storeId === row.binding.storeId && b.productId === row.binding.productId)
+        .map((b) => b.id),
+    )
+    imageEditorRaw.value = result.sources
+      .filter((source) => source.bindingId && bindingIds.has(source.bindingId))
+      .flatMap((source) => {
+        const view = productRawView(source)
+        return view
+          ? [
+              {
+                view,
+                origin: sourceOriginLabel(source).replace(/^来源店铺：/, ''),
+                fileLabel: sourceFileLabel(source.locator),
+              },
+            ]
+          : []
+      })
+      .sort(
+        (a, b) =>
+          Number(a.view.removed) - Number(b.view.removed) ||
+          b.view.filled - a.view.filled ||
+          b.view.updatedAt - a.view.updatedAt,
+      )
+  } catch (cause) {
+    if (ticket === imageEditorRawTicket)
+      imageEditorRawError.value = cause instanceof Error ? cause.message : String(cause)
+  } finally {
+    if (ticket === imageEditorRawTicket) imageEditorRawLoading.value = false
+  }
+})
+// 合并原始资料得到整件商品训练输入 JSON；只读投影，不触发模型或写库。
+// 图片说明保存在知识条目里，不写回来源 JSON，这里按 imagePath 并入 text 字段。
+const imageEditorTrainingJson = computed(() => {
+  const card = imageEditor.value
+  if (!card) return ''
+  // 保存说明后 refresh 会替换 products，优先取最新卡片，避免预览落后于数据库。
+  const latest = products.value.find((item) => item.binding.id === card.binding.id) ?? card
+  const descriptions: ProductTrainingDescriptions = {}
+  for (const image of latest.sourceSummary.imageTraining ?? [])
+    if (image.imagePath && image.description && image.description !== '暂未进行AI训练')
+      descriptions[image.imagePath] = image.description
+  return (
+    buildProductTrainingInput(
+      imageEditorRaw.value.map((item) => ({
+        json: item.view.json,
+        removed: item.view.removed,
+        updatedAt: item.view.updatedAt,
+      })),
+      descriptions,
+    ) ?? ''
+  )
+})
+async function saveImageTraining(items: { sourceId: string; description: string }[]) {
+  if (!imageEditor.value) throw Error('商品已关闭，请重新打开编辑')
+  return saveImageDescriptions(imageEditor.value.binding, items)
+}
+async function trainImage(sourceId: string) {
+  if (!imageEditor.value) throw Error('商品已关闭，请重新打开编辑')
+  return trainImageDescription(imageEditor.value.binding, sourceId)
+}
+/** 把合并后的整件商品 JSON 发给模型，返回可用于核对的知识库文本（仅预览，不写库）。 */
+async function trainProductKnowledge() {
+  if (!imageEditor.value) throw Error('商品已关闭，请重新打开编辑')
+  const binding = imageEditor.value.binding
+  return client().pipeline({
+    action: 'train-product-knowledge',
+    storeId: binding.storeId,
+    bindingId: binding.id,
+  })
+}
+/** 训练稿按商品绑定读取/保存/审核；不要求先建立人工补充任务。 */
+function trainingBinding() {
+  if (!imageEditor.value) throw Error('商品已关闭，请重新打开编辑')
+  return imageEditor.value.binding
+}
+function readTrainingReview() {
+  const binding = trainingBinding()
+  return client().pipeline({
+    action: 'product-training-read',
+    storeId: binding.storeId,
+    bindingId: binding.id,
+  })
+}
+function saveTrainingReview(input: { expectedJobRevision: number; text: string }) {
+  const binding = trainingBinding()
+  return client().pipeline({
+    action: 'product-training-save',
+    storeId: binding.storeId,
+    bindingId: binding.id,
+    ...input,
+  })
+}
+function approveTrainingReview() {
+  const binding = trainingBinding()
+  return client().pipeline({
+    action: 'product-training-approve',
+    storeId: binding.storeId,
+    bindingId: binding.id,
+  })
+}
+function withdrawTrainingReview() {
+  const binding = trainingBinding()
+  return client().pipeline({
+    action: 'product-training-withdraw',
+    storeId: binding.storeId,
+    bindingId: binding.id,
+  })
+}
+function imageLearningInfo(source: KnowledgeSource) {
+  if (!source.label.startsWith('平台商品图片学习资料：')) return undefined
+  try {
+    const data = JSON.parse(source.text) as {
+      image?: {
+        group?: string
+        position?: number
+        skuId?: string
+        image_path?: string | null
+        assetId?: string
+        download_status?: string
+        error?: string
+      }
+    }
+    const image = data.image
+    if (!image) return undefined
+    const matches = (version: KnowledgeVersion | null | undefined) =>
+      !!version &&
+      version.modelEvidence?.kind === 'pdd-image-description' &&
+      version.modelEvidence.imagePath === image.image_path &&
+      version.modelEvidence.imageAssetId === image.assetId &&
+      version.sourceRefs.some(
+        (ref) => ref.sourceId === source.id && ref.revision === source.revision,
+      )
+    const approved = detail.value?.entries.find((entry) => matches(entry.approved))?.approved
+    const pending = !approved && detail.value?.entries.some((entry) => matches(entry.draft))
+    return {
+      status: approved
+        ? '已审核'
+        : pending
+          ? '待审核'
+          : image.download_status === 'failed'
+            ? '下载失败'
+            : image.group === 'unknown'
+              ? '分组未知'
+              : '暂未进行AI训练',
+      imagePath: image.image_path ?? '',
+      description: approved?.answer ?? '暂未进行AI训练',
+      group: image.group ?? '未知分组',
+      position: image.position ?? 0,
+      skuId: image.skuId ?? '',
+      error: image.error ?? '',
+    }
+  } catch {
+    return undefined
+  }
+}
+function togglePage(checked: boolean) {
+  selection.value = checked
+    ? [...new Set([...selection.value, ...pageIds.value])]
+    : selection.value.filter((id) => !pageIds.value.includes(id))
+  allScope.value = false
+}
+async function confirmUnlink() {
+  await run(unlinkSelected)
+  if (!error.value) unlinkConfirm.value = false
+}
 </script>
 
 <template>
@@ -236,13 +576,15 @@ const missFilters = [
           <select
             data-testid="knowledge-store"
             :value="storeId"
+            :disabled="busy"
             @change="changeStore(($event.target as HTMLSelectElement).value)"
           >
             <option v-for="shop in stores" :key="shop.id" :value="shop.id">
               {{ shop.storeName || shop.id }}
             </option>
-          </select></label
-        ><template v-if="!embedded"
+          </select>
+        </label>
+        <template v-if="!embedded"
           ><button aria-label="最小化" @click="desktop.minimize()">—</button
           ><button aria-label="最大化" @click="desktop.toggleMaximize()">□</button></template
         ><button :aria-label="embedded ? '返回工作台' : '关闭知识库'" @click="closeView">
@@ -307,12 +649,13 @@ const missFilters = [
         :context-key="`${runtime.snapshot.workspaceId}:${storeId}:${tab}:${view}`"
         :read-only="summary?.readOnly"
         :capabilities="capabilities"
-        @catalog="run(() => loadCatalog())"
+        @catalog="run(() => loadCatalog('', ''))"
         @archive="run(archiveChats)"
         @sources="run(chooseSources)"
         @write="run(writeOne)"
         @export-json="run(() => exportEntries('json', 'shop'))"
         @export-csv="run(() => exportEntries('csv', 'shop'))"
+        @export-image-training-jsonl="run(() => exportEntries('image-training-jsonl', 'shop'))"
         @backup="run(backupStore)"
         @restore="run(chooseStoreRestore)"
       />
@@ -337,19 +680,9 @@ const missFilters = [
         ><input
           type="checkbox"
           :disabled="busy || loading"
-          :checked="
-            (tab === 'products' && view === 'library' ? products : entries).length > 0 &&
-            (tab === 'products' && view === 'library'
-              ? products.every((p) => selection.includes(p.binding.id))
-              : entries.every((e) => selection.includes(e.id)))
-          "
-          @change="
-            selection = ($event.target as HTMLInputElement).checked
-              ? tab === 'products' && view === 'library'
-                ? products.map((p) => p.binding.id)
-                : entries.map((e) => e.id)
-              : []
-          "
+          :checked="pageAllSelected"
+          :indeterminate="pagePartiallySelected"
+          @change="togglePage(($event.target as HTMLInputElement).checked)"
         />
         全选本页</label
       ><button :disabled="busy || loading || !total" @click="run(selectAll)">
@@ -365,6 +698,8 @@ const missFilters = [
         @click="run(learnSelected)"
       >
         学习选中的 {{ selection.length }} 件商品</button
+      ><button v-if="canUnlinkSelection" class="danger" @click="unlinkConfirm = true">
+        解除关联</button
       ><button :disabled="!selection.length" @click="run(bulkReview)">审核所选草稿</button>
     </div>
     <section
@@ -417,7 +752,11 @@ const missFilters = [
               removing = true
             }
           "
+          @sources="(row) => run(() => openProduct(row, 'sources'))"
+          @images="(row) => (imageEditor = row)"
           @backup="(id) => run(() => backup(id))"
+          :approving="approvingId"
+          @approve="(row) => run(() => approveProduct(row))"
         />
         <section
           v-if="!products.length && summary?.products === 0 && currentStore"
@@ -557,7 +896,9 @@ const missFilters = [
                   ? '商品身份未知'
                   : miss.reason === 'expired-field'
                     ? '依据已过期'
-                    : '没有匹配的有效审核知识'
+                    : miss.reason === 'live-stock-unavailable'
+                      ? '实时库存暂不可读取'
+                      : '没有匹配的有效审核知识'
               }}
               · 来源：正式接待
             </p>
@@ -622,6 +963,41 @@ const missFilters = [
         </p>
       </template>
       <form v-else-if="settings" class="knowledge-settings" @submit.prevent="run(saveSettings)">
+        <label
+          >商品学习默认策略<select
+            :value="settings.learningDefaults?.mode ?? 'standard'"
+            @change="setLearningMode"
+          >
+            <option value="quick">快速</option>
+            <option value="standard">标准（默认）</option>
+            <option value="high">高精度</option>
+          </select></label
+        >
+        <label
+          >学习并发（1～4）<input
+            :value="settings.learningDefaults?.maxConcurrency ?? 1"
+            type="number"
+            min="1"
+            max="4"
+            @change="setLearningConcurrency"
+        /></label>
+        <p class="knowledge-muted">
+          默认单并发，标准最多一轮修订，高精度最多复看两次。首期仅本机拼多多，人工发布。
+        </p>
+        <label
+          >当前本机模型上下文容量（Token，可留空）<input
+            v-model.number="modelWindow"
+            type="number"
+            min="8192"
+            max="2097152"
+            @change="updateModelWindow"
+        /></label>
+        <p class="knowledge-muted">
+          {{
+            runtime.snapshot.config.ai.model || '尚未配置模型'
+          }}：填写服务商支持或你明确指定的容量；256K 填
+          262144。此项是用户设置，留空采用保守预算，不按模型名称推测。
+        </p>
         <label
           >动态资料有效期（分钟）<input
             v-model.number="settings.dynamicTtlMinutes"
@@ -692,14 +1068,22 @@ const missFilters = [
         <button @click="run(closeEditor)">保存并关闭</button>
       </header>
       <nav>
-        <button @click="detailTab = 'qa'">知识问答</button
-        ><button v-if="detail" @click="detailTab = 'sources'">原始资料 / 来源版本</button
-        ><button @click="detailTab = 'trial'">试问</button
+        <button @click="run(() => switchDetailTab('qa'))">知识问答</button
+        ><button v-if="detail" @click="run(() => switchDetailTab('sources'))">
+          原始资料 / 来源版本</button
+        ><button
+          v-if="detailBinding"
+          class="primary"
+          data-testid="knowledge-detail-training"
+          @click="run(() => switchDetailTab('package'))"
+        >
+          商品训练</button
+        ><button @click="run(() => switchDetailTab('trial'))">试问</button
         ><button
           v-if="detail"
           @click="
             run(async () => {
-              detailTab = 'bindings'
+              await switchDetailTab('bindings')
               await loadCanonicals()
             })
           "
@@ -707,7 +1091,137 @@ const missFilters = [
           共享与SKU关联
         </button>
       </nav>
-      <div v-if="detailTab === 'qa'" class="knowledge-review-grid">
+      <p
+        v-if="detailTab === 'package' && !supportsProductPackages"
+        class="knowledge-alert"
+        role="status"
+      >
+        商品训练目前仅支持本机 Key 模式的拼多多商品；当前通道可查看已有知识包，暂不能训练或发布。
+      </p>
+      <KnowledgeProductPackage
+        v-if="detailTab === 'package' && detailBinding"
+        :key="`${runtime.snapshot.workspaceId}:${detailBinding.id}`"
+        ref="packagePanel"
+        :binding="detailBinding"
+        :jobs="jobs"
+        :default-mode="settings?.learningDefaults?.mode"
+        :unlimited-calls="
+          runtime.snapshot.capabilities.modelMode === 'local' &&
+          currentStore?.platform === 'pdd-web'
+        "
+        :auto-retry="
+          runtime.snapshot.capabilities.modelMode === 'local' &&
+          currentStore?.platform === 'pdd-web'
+        "
+        :read-only="
+          summary?.readOnly ||
+          runtime.snapshot.capabilities.modelMode !== 'local' ||
+          currentStore?.platform !== 'pdd-web'
+        "
+        :load="
+          () => client().productPackage({ action: 'read', storeId, bindingId: detailBinding!.id })
+        "
+        :history="() => client().productPackageHistory(storeId, detailBinding!.id)"
+        :images="() => client().productPackageImages(storeId, detailBinding!.id)"
+        :save="(input) => client().productPackage({ action: 'save', storeId, draft: input })"
+        :publish="
+          (draftId, expectedRevision, manualReviewEdits) =>
+            client().productPackage({
+              action: 'publish',
+              storeId,
+              bindingId: detailBinding!.id,
+              draftId,
+              expectedRevision,
+              manualReviewEdits,
+            })
+        "
+        :withdraw="
+          (expectedRevision) =>
+            client().productPackage({
+              action: 'withdraw',
+              storeId,
+              bindingId: detailBinding!.id,
+              expectedRevision,
+            })
+        "
+        :rollback="
+          (versionId, expectedRevision) =>
+            client().productPackage({
+              action: 'rollback',
+              storeId,
+              bindingId: detailBinding!.id,
+              versionId,
+              expectedRevision,
+            })
+        "
+        :estimate="
+          (mode, force, options) =>
+            client().pipeline({
+              action: 'product-estimate',
+              storeId,
+              bindingId: detailBinding!.id,
+              mode,
+              force,
+              unlimitedCalls: options.unlimitedCalls,
+              autoRetry: options.autoRetry,
+              collectQuestions: options.collectQuestions,
+            })
+        "
+        :start="
+          (estimateId) =>
+            client().pipeline({
+              action: 'product-start',
+              storeId,
+              bindingId: detailBinding!.id,
+              estimateId,
+            })
+        "
+        :job-action="jobAction"
+        :review-read="
+          (jobId) => client().pipeline({ action: 'product-review-read', storeId, jobId })
+        "
+        :load-asset="client().asset"
+        :review-save="
+          (jobId, input) =>
+            client().pipeline({ action: 'product-review-save', storeId, jobId, ...input })
+        "
+        :review-complete="
+          (jobId, input) =>
+            client().pipeline({ action: 'product-review-complete', storeId, jobId, ...input })
+        "
+        :review-auto-fill="
+          (jobId, input) =>
+            client().pipeline({ action: 'product-review-auto-fill', storeId, jobId, ...input })
+        "
+        :review-organize="
+          (jobId, input) =>
+            client().pipeline({ action: 'product-review-organize', storeId, jobId, ...input })
+        "
+        :review-organize-read="
+          (jobId) => client().pipeline({ action: 'product-review-organize-read', storeId, jobId })
+        "
+        :review-organize-save="
+          (jobId, input) =>
+            client().pipeline({ action: 'product-review-organize-save', storeId, jobId, ...input })
+        "
+        :review-organize-approve="
+          (jobId) =>
+            client().pipeline({ action: 'product-review-organize-approve', storeId, jobId })
+        "
+        :review-organize-withdraw="
+          (jobId) =>
+            client().pipeline({ action: 'product-review-organize-withdraw', storeId, jobId })
+        "
+        @changed="refresh"
+        @source="
+          (id) =>
+            run(async () => {
+              await switchDetailTab('sources')
+              sourceVersions = await client().sourceHistory(id)
+            })
+        "
+      />
+      <div v-else-if="detailTab === 'qa'" class="knowledge-review-grid">
         <div class="knowledge-entry-list">
           <p class="knowledge-muted">
             已审核 {{ editableEntries.filter((e) => e.approved).length }} 条；自动保存不发布。
@@ -783,49 +1297,94 @@ const missFilters = [
         <button
           v-if="detailBinding"
           :disabled="busy || !capabilities?.learn"
-          @click="run(() => learnProduct(detailBinding!))"
+          @click="run(learnDetailProduct)"
         >
-          学习本商品资料
+          {{ supportsProductPackages ? '商品综合学习…' : '学习本商品资料' }}
         </button>
-        <article v-for="source in sources" :key="source.id">
-          <b
-            >{{ source.label }} · v{{ source.revision
-            }}{{ source.removed ? ' · 已从新资料移除' : '' }}</b
-          >
-          <p>
-            {{ sourceLabel(source.kind) }} · {{ new Date(source.updatedAt).toLocaleString() }} ·
-            {{ sourceLocationLabel(source.locator) }} · {{ sourceOriginLabel(source) }}
-          </p>
-          <pre>{{
-            source.text === '原始文件已登记；尚未解析。'
-              ? '原始文件已保存；解析内容和处理结果请查看对应商品资料。'
-              : source.text
-          }}</pre>
-          <KnowledgeThumbnail
-            v-for="assetId in source.locator.assetId
-              ? source.locator.imageAssetId
-                ? [source.locator.imageAssetId]
-                : []
-              : source.assetIds"
-            :key="assetId"
-            :asset-id="assetId"
-            :load="client().asset"
-          /><KnowledgeSourceImage
-            v-if="source.locator.imageAssetId"
-            :asset-id="source.locator.imageAssetId"
-            :label="source.label"
-            :locator="source.locator"
-            :load="client().asset"
-          /><button
-            @click="
-              run(async () => {
-                sourceVersions = await client().sourceHistory(source.id)
-              })
-            "
-          >
-            查看版本历史
-          </button>
-        </article>
+        <details
+          v-for="group in sourceGroups"
+          :key="group.id"
+          class="knowledge-source-group"
+          :data-source-group="group.id"
+          :open="group.expanded"
+        >
+          <summary>
+            {{ group.title }}（{{ group.rows.length }}）
+            <button
+              class="knowledge-source-export"
+              :disabled="busy"
+              @click.stop.prevent="run(() => exportEntries(group.format))"
+            >
+              导出 JSON
+            </button>
+          </summary>
+          <article v-for="(source, index) in group.rows" :key="source.id">
+            <details :open="group.id === 'current' && index === 0">
+              <summary>
+                <b
+                  >{{ source.label }} · v{{ source.revision
+                  }}{{ source.removed ? ' · 已从新资料移除' : '' }}</b
+                >
+              </summary>
+              <p>
+                {{ sourceLabel(source.kind) }} · {{ new Date(source.updatedAt).toLocaleString() }} ·
+                {{ sourceFileLabel(source.locator) }} · {{ sourceOriginLabel(source) }}
+              </p>
+              <KnowledgeProductRawMetadata
+                v-if="productMaterial(source)"
+                :detail="productMaterial(source)!"
+              />
+              <details>
+                <summary>查看原料 JSON</summary>
+                <pre>{{
+                  source.text === '原始文件已登记；尚未解析。'
+                    ? '原始文件已保存；解析内容和处理结果请查看对应商品资料。'
+                    : source.text
+                }}</pre>
+              </details>
+              <KnowledgeThumbnail
+                v-for="assetId in source.locator.assetId
+                  ? source.locator.imageAssetId
+                    ? [source.locator.imageAssetId]
+                    : []
+                  : source.assetIds"
+                :key="assetId"
+                :asset-id="assetId"
+                :load="client().asset"
+              /><KnowledgeSourceImage
+                v-if="source.locator.imageAssetId"
+                :asset-id="source.locator.imageAssetId"
+                :label="source.label"
+                :locator="source.locator"
+                :load="client().asset"
+              /><button
+                @click="
+                  run(async () => {
+                    sourceVersions = await client().sourceHistory(source.id)
+                  })
+                "
+              >
+                查看版本历史
+              </button>
+              <p v-if="imageLearningInfo(source)" class="knowledge-muted">
+                {{ imageLearningInfo(source)?.group }}第{{ imageLearningInfo(source)?.position }}张
+                <span v-if="imageLearningInfo(source)?.skuId"
+                  >· SKU {{ imageLearningInfo(source)?.skuId }}</span
+                >
+                <span v-if="imageLearningInfo(source)?.imagePath"
+                  >· {{ imageLearningInfo(source)?.imagePath }}</span
+                >
+                · {{ imageLearningInfo(source)?.status }}
+              </p>
+              <p v-if="imageLearningInfo(source)?.status === '已审核'">
+                {{ imageLearningInfo(source)?.description }}
+              </p>
+              <p v-if="imageLearningInfo(source)?.error" class="knowledge-alert error">
+                {{ imageLearningInfo(source)?.error }}
+              </p>
+            </details>
+          </article>
+        </details>
         <p v-if="!sources.length">此商品没有原始资料。手写知识仍需独立审核。</p>
         <details v-if="sourceVersions.length" open>
           <summary>来源版本历史</summary>
@@ -967,6 +1526,41 @@ v{{ source.revision }} · {{ source.hash }}
         </footer>
       </form>
     </div>
+    <div v-if="approveConfirm" class="knowledge-modal-backdrop">
+      <section class="knowledge-modal" data-testid="knowledge-approve-confirm">
+        <h2>通过审核</h2>
+        <p>
+          “{{ approveConfirm.row.binding.title || approveConfirm.row.canonical.title }}”有
+          {{ approveConfirm.count }}
+          条草稿（问答、资料、图片说明）。确认后全部发布为已审核，AI
+          客服即可检索；来源已变化或已过期的条目会失败并保留草稿。
+        </p>
+        <footer>
+          <button @click="approveConfirm = undefined">取消</button
+          ><button
+            class="primary"
+            :disabled="busy"
+            @click="run(() => approveProduct(approveConfirm!.row, true))"
+          >
+            确认通过 {{ approveConfirm.count }} 条
+          </button>
+        </footer>
+      </section>
+    </div>
+    <div v-if="unlinkConfirm" class="knowledge-modal-backdrop">
+      <section class="knowledge-modal">
+        <h2>解除所选商品的本店关联</h2>
+        <p>
+          {{ currentStore?.storeName }} · 已选
+          {{ selection.length }}
+          个商品：将同时解除每个商品的全部SKU关联，使其待发送引用失效；其他店铺共享内容保留。
+        </p>
+        <footer>
+          <button @click="unlinkConfirm = false">取消</button
+          ><button class="danger" @click="confirmUnlink">确认解除所选关联</button>
+        </footer>
+      </section>
+    </div>
     <div v-if="removing && detailBinding" class="knowledge-modal-backdrop">
       <section class="knowledge-modal">
         <h2>解除当前店铺关联</h2>
@@ -1024,8 +1618,33 @@ v{{ source.revision }} · {{ source.hash }}
       v-model:all="catalogAll"
       @close="catalogOpen = false"
       @next="(cursor) => run(() => loadCatalog(cursor))"
+      @search="(value) => run(() => loadCatalog('', value))"
       @collect="run(collectCatalog)"
     />
+    <KnowledgeImageEditorDialog
+      v-if="imageEditor"
+      :title="imageEditor.binding.title || imageEditor.canonical.title"
+      :images="imageEditor.sourceSummary.imageTraining ?? []"
+      :load-asset="client().asset"
+      :save-descriptions="saveImageTraining"
+      :train-image="trainImage"
+      :training-json="imageEditorTrainingJson"
+      :train-product="trainProductKnowledge"
+      :training-review="readTrainingReview"
+      :training-save="saveTrainingReview"
+      :training-approve="approveTrainingReview"
+      :training-withdraw="withdrawTrainingReview"
+      @close="imageEditor = undefined"
+      @changed="refresh"
+    >
+      <template #before-images>
+        <KnowledgeProductRawPanel
+          :items="imageEditorRaw"
+          :loading="imageEditorRawLoading"
+          :error="imageEditorRawError"
+        />
+      </template>
+    </KnowledgeImageEditorDialog>
     <div v-if="estimate" class="knowledge-modal-backdrop">
       <section class="knowledge-modal">
         <h2>确认开始学习</h2>

@@ -16,6 +16,8 @@ export interface ParsedPart {
   text: string
   locator: KnowledgeSourceLocator
   image?: { bytes: Uint8Array; mimeType: string }
+  /** 同一完整区域的辅助朝向，不是新增图片来源或新增模型区域。 */
+  imageViews?: { bytes: Uint8Array; mimeType: string; rotation: 90 | -90 }[]
   product?: { productId: string; title: string }
   intent?: {
     question: string
@@ -55,24 +57,50 @@ export function decodeKnowledgeText(bytes: Uint8Array) {
 export async function imageParts(
   bytes: Uint8Array,
   locator: KnowledgeSourceLocator,
+  options: { upscaleSmallImages?: boolean; rotatedViews?: boolean } = {},
 ): Promise<ParsedPart[]> {
   const lib = canvasLib(),
     image = await lib.loadImage(Buffer.from(bytes))
   if (!image.width || !image.height || image.width * image.height > 100_000_000)
     throw Error('图片尺寸无效或超过1亿像素')
   const parts: ParsedPart[] = []
-  // Preserve every region of long product charts instead of scaling the whole strip into illegibility.
+  // 长图仍按原像素完整分块；可选放大只改变送模PNG，不能裁图、改原定位或增加模型区域数。
   for (let y = 0; y < image.height; y += 1400)
     for (let x = 0; x < image.width; x += 1400) {
       if (parts.length >= 500) throw Error('图片分块超过500，请拆分文件')
       const width = Math.min(1400, image.width - x),
         height = Math.min(1400, image.height - y)
-      const canvas = lib.createCanvas(width, height)
-      canvas.getContext('2d').drawImage(image, x, y, width, height, 0, 0, width, height)
+      const scale = options.upscaleSmallImages ? Math.min(2, 1400 / width, 1400 / height) : 1
+      const targetWidth = Math.min(1400, Math.round(width * scale)),
+        targetHeight = Math.min(1400, Math.round(height * scale))
+      const canvas = lib.createCanvas(targetWidth, targetHeight)
+      const context = canvas.getContext('2d')
+      if (scale > 1) {
+        // 插值不增加原始信息；小字仍须模型逐字核对，不能把放大后的清晰度当作语义通过。
+        context.imageSmoothingEnabled = true
+        context.imageSmoothingQuality = 'high'
+      }
+      context.drawImage(image, x, y, width, height, 0, 0, targetWidth, targetHeight)
       parts.push({
         text: `图片区域 x=${x}, y=${y}, 宽=${width}, 高=${height}`,
         locator: { ...locator, tile: parts.length + 1 },
         image: { bytes: canvas.toBuffer('image/png'), mimeType: 'image/png' },
+        ...(options.rotatedViews
+          ? {
+              imageViews: ([90, -90] as const).map((rotation) => {
+                // 仅旋转已经完整保留的同一tile，宽高交换，不裁切、不重新采样或加入外部信息。
+                const view = lib.createCanvas(targetHeight, targetWidth)
+                const target = view.getContext('2d')
+                target.translate(
+                  rotation === 90 ? targetHeight : 0,
+                  rotation === 90 ? 0 : targetWidth,
+                )
+                target.rotate((rotation * Math.PI) / 180)
+                target.drawImage(canvas, 0, 0)
+                return { bytes: view.toBuffer('image/png'), mimeType: 'image/png', rotation }
+              }),
+            }
+          : {}),
       })
     }
   return parts

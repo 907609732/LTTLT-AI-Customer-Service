@@ -33,5 +33,13 @@ export const knowledgeVisualEvidenceSchema = z.discriminatedUnion('kind', [
       observation: z.string().trim().min(1).max(30000),
     })
     .strict(),
+  z
+    .object({
+      kind: z.literal('pdd-image-description'),
+      ...provenance,
+      imagePath: z.string().regex(/^images\/[a-zA-Z0-9_.-]{1,180}$/),
+      description: z.string().trim().min(1).max(30000),
+    })
+    .strict(),
 ])
 export type KnowledgeVisualEvidence = z.infer<typeof knowledgeVisualEvidenceSchema>

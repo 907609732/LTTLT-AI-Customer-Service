@@ -6,6 +6,8 @@ import { MessageDiagnostics, aiState, type WorkerObservation } from './message-d
 import {
   reviewDecisionSchema,
   compressionInfoSchema,
+  productMaterialsTraceSchema,
+  PRODUCT_MATERIAL_TRACE_LIMIT,
   type LogEntry,
   type ModelTrace,
   type ReplyProduct,
@@ -341,6 +343,60 @@ export class ReviewConsole {
       this.log('上下文压缩失败', text(event.reason), storeId, uid)
       return
     }
+    if (event.type === 'started') {
+      const id = randomUUID()
+      const product = this.product(context)
+      this.traces.push({
+        id,
+        at: Date.now(),
+        startedAt:
+          typeof event.startedAt === 'number' && Number.isFinite(event.startedAt)
+            ? event.startedAt
+            : Date.now(),
+        ...this.identity(storeId, uid),
+        ...(product ? { product } : {}),
+        model: text(event.model),
+        messages: '尚未构造正式模型 messages。',
+        thread: json(event.thread),
+        reply: '',
+        error: '',
+        purpose: 'reply',
+      })
+      this.traces = this.traces.slice(-40)
+      this.traceStarted.set(id, performance.now())
+      this.messageDiagnostics.record(
+        storeId,
+        uid,
+        this.messageDiagnostics.refs(context),
+        aiState(
+          'preparing',
+          'context_preparing',
+          '正在准备上下文，尚未发起正式模型请求。',
+          false,
+          id,
+        ),
+      )
+      this.log('AI 上下文准备', '开始准备本次回复；尚未发起正式模型请求。', storeId, uid)
+      const retained = new Set(this.traces.map((row) => row.id))
+      for (const key of this.traceStarted.keys())
+        if (!retained.has(key)) this.traceStarted.delete(key)
+      return id
+    }
+    if (event.type === 'prepared') {
+      const row = this.traces.find((trace) => trace.id === event.traceId)
+      if (row) {
+        const compression = compressionInfoSchema.safeParse(event.compression)
+        row.messages = json(event.messages)
+        row.thread = json(event.thread)
+        row.model = text(event.model)
+        if (compression.success)
+          row.compression = { ...compression.data, summary: redact(compression.data.summary) }
+        this.log('AI 上下文已准备', '已构造正式模型 messages，尚未发起模型请求。', storeId, uid)
+        this.changed()
+        return row.id
+      }
+      return
+    }
     if (event.type === 'request') {
       const id = randomUUID()
       const compression = compressionInfoSchema.safeParse(event.compression)
@@ -395,7 +451,38 @@ export class ReviewConsole {
     }
     const row = this.traces.find((t) => t.id === event.traceId)
     if (row) {
+      if (
+        event.type === 'product-round' &&
+        typeof event.round === 'number' &&
+        event.round >= 1 &&
+        event.round <= 8
+      ) {
+        const rounds = (row.productRounds ??= [])
+        const round = rounds.find((item) => item.round === event.round)
+        if (event.status === 'prepared' && !round) {
+          const materials = productMaterialsTraceSchema.safeParse(event.productMaterials)
+          rounds.push({
+            round: event.round,
+            wire: json(event.wire),
+            ...(storeId === row.storeId &&
+              materials.success && {
+                // 保留模型请求原样，额外展示的采集文字同样遵守日志脱敏和长度上限。
+                productMaterials: materials.data.map((item) => ({
+                  ...item,
+                  snapshot: item.snapshot && {
+                    ...item.snapshot,
+                    title: redact(item.snapshot.title).slice(0, 500),
+                    body: redact(item.snapshot.body).slice(0, PRODUCT_MATERIAL_TRACE_LIMIT),
+                  },
+                })),
+              }),
+          })
+        }
+        if (event.status === 'failed' && round) round.error = text(event.error)
+      }
       if (event.type === 'submitted') {
+        const round = row.productRounds?.at(-1)
+        if (round) round.submittedAt = Date.now()
         row.submittedAt = Date.now()
         this.messageDiagnostics.byTrace(
           row.id,

@@ -30,17 +30,14 @@ export function estimateKnowledgeTokens(
     const finish = (error?: Error, value?: number) => {
       if (done) return
       done = true
-      clearTimeout(timer)
       signal?.removeEventListener('abort', abort)
       void worker.terminate()
       if (error) reject(error)
       else resolve(value!)
     }
     const abort = () => finish(Error('知识任务已取消'))
-    const timer = setTimeout(
-      () => finish(Error('资料预算计算超时，请缩小资料范围；未调用模型')),
-      60000,
-    )
+    // 资料计量等待真实结果，不用超大毫秒值模拟无限等待（Node溢出后会改成1毫秒）。
+    // 用户取消或运行时关闭仍通过AbortSignal终止worker，计量结果继续供其他入口校验窗口。
     signal?.addEventListener('abort', abort, { once: true })
     worker.once('message', (value: unknown) =>
       typeof value === 'number' && Number.isFinite(value)

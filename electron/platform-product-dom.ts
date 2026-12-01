@@ -1,5 +1,76 @@
 import type { PlatformProductDetail } from '../src/shared/contracts/platform-product'
 
+/** Resolve the seller UI's existing read-only detail link; never synthesize page_num or another route. */
+export function readPddProductDetailsHref(productId: string): string {
+  const url = new URL(location.href)
+  if (url.origin !== 'https://mms.pinduoduo.com' || url.pathname !== '/goods/goods_list')
+    throw Error('商品列表页面来源无效')
+  const root = document.getElementById('pdd-app-skeleton-main-content')
+  const rows = Array.from(root?.querySelectorAll('tbody tr') ?? []).filter((row) =>
+    Array.from(row.querySelectorAll('.goods-id')).some(
+      (node) => node.textContent?.replace(/\s/g, '') === `ID:${productId}`,
+    ),
+  )
+  if (rows.length !== 1) throw Error('商品详情链接所属列表行未唯一核对')
+  const links = Array.from(rows[0]!.querySelectorAll<HTMLAnchorElement>('a[href]')).flatMap(
+    (anchor) => {
+      try {
+        const target = new URL(anchor.href, url)
+        return target.origin === url.origin &&
+          target.pathname === '/goods/goods_detail' &&
+          target.searchParams.get('goods_id') === productId &&
+          !target.username &&
+          !target.password &&
+          !target.hash
+          ? [target.href]
+          : []
+      } catch {
+        return []
+      }
+    },
+  )
+  const unique = [...new Set(links)]
+  if (unique.length > 1) throw Error('商品原生只读详情链接未唯一核对')
+  // 新版列表用 span 的原生点击处理器打开详情，没有 href；交由宿主监听本次点击的导航。
+  return unique[0] ?? ''
+}
+
+/** 仅点击已核对商品行的蓝色标题，禁止改用编辑、下架或预览买家页按钮。 */
+export function clickPddProductDetailsTitle(productId: string): void {
+  if (location.origin !== 'https://mms.pinduoduo.com' || location.pathname !== '/goods/goods_list')
+    throw Error('商品列表页面来源无效')
+  const rows = Array.from(
+    document.querySelectorAll('#pdd-app-skeleton-main-content tbody tr'),
+  ).filter((row) =>
+    Array.from(row.querySelectorAll('.goods-id')).some(
+      (node) => node.textContent?.replace(/\s/g, '') === `ID:${productId}`,
+    ),
+  )
+  const titles =
+    rows.length === 1
+      ? rows[0]!.querySelectorAll('.goods-name[data-tracking-click-viewid="ele_blue_title"]')
+      : []
+  if (titles.length !== 1 || !(titles[0] instanceof HTMLElement))
+    throw Error('商品原生蓝色标题未唯一核对')
+  titles[0].click()
+}
+
+/** Follow only the selected row's native edit entry; never construct an editor URL or save. */
+export function clickPddProductEdit(productId: string): void {
+  const url = new URL(location.href)
+  if (url.origin !== 'https://mms.pinduoduo.com' || url.pathname !== '/goods/goods_list')
+    throw Error('商品列表页面来源无效')
+  const root = document.getElementById('pdd-app-skeleton-main-content')
+  const rows = Array.from(root?.querySelectorAll('tbody tr') ?? []).filter((row) =>
+    Array.from(row.querySelectorAll('.goods-id')).some(
+      (node) => node.textContent?.replace(/\s/g, '') === `ID:${productId}`,
+    ),
+  )
+  const edit = rows.length === 1 && rows[0]!.querySelector('[data-tracking-click-viewid="edit"]')
+  if (!(edit instanceof HTMLElement)) throw Error('商品详情原生入口未识别')
+  edit.click()
+}
+
 /** Advance just the observed native SKU virtual table; never scroll the editor or edit a form. */
 export function advancePddProductSkuViewport(): { advanced: boolean; position: number } {
   const url = new URL(location.href)

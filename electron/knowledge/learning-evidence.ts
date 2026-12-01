@@ -36,8 +36,12 @@ export function validateEvidence(
       JSON.stringify(visualPosition(call.imageLocator))
   )
     throw Error('图片依据没有对应本次允许的图片/页/分块位置')
-  if (candidate.answer !== (evidence.kind === 'image-text' ? evidence.quote : evidence.observation))
-    throw Error('图片答案超出可见文字或直接观察依据')
+  if (
+    (evidence.kind === 'image-text' && candidate.answer !== evidence.quote) ||
+    (evidence.kind === 'visual-relationship' && candidate.answer !== evidence.observation) ||
+    (evidence.kind === 'pdd-image-description' && candidate.answer !== evidence.description)
+  )
+    throw Error('图片答案超出本轮图片描述依据')
 }
 export function learningEvidencePrompt(
   sourceId: string,

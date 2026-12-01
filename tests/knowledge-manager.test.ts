@@ -41,6 +41,7 @@ const fake = vi.hoisted(() => ({
   clear: vi.fn(),
   restore: vi.fn(),
   productProfile: vi.fn(),
+  productPackage: vi.fn(),
   stageProductImages: vi.fn(),
   discardProductImages: vi.fn(),
   saveProductProfile: vi.fn(),
@@ -257,6 +258,42 @@ function productCard(id: string, title: string): KnowledgeProductCard {
     sourceSummary: { count: 0, kinds: [], thumbnailAssetId: null },
   }
 }
+it('同一商品卡可进入两条训练，保留原资料编辑和训练场，打开时只读', async () => {
+  const card = productCard('experiment', '隔离商品')
+  const { wrapper } = await setup(false, true, () => {
+    const original = fake.query.getMockImplementation()!
+    fake.query.mockImplementation(async (input) => {
+      if (input.type === 'products') return { items: [card], total: 1, revision: 1 }
+      if (input.type === 'detail')
+        return { canonical: card.canonical, bindings: [card.binding], entries: [], sources: [] }
+      return original(input)
+    })
+    fake.productPackage.mockReset().mockRejectedValue(new Error('隔离测试尚未训练该商品'))
+  })
+  // 商品卡保留 main 的独立资料编辑和试问训练场，新增入口只打开整理界面。
+  expect(wrapper.find('[data-testid="product-edit"]').exists()).toBe(true)
+  expect(wrapper.get('[data-testid="product-training"]').text()).toBe('AI训练场')
+  const organize = wrapper.findAll('button').find((button) => button.text() === '整理知识库')!
+  await organize.trigger('click')
+  await flushPromises()
+  expect(wrapper.find('[aria-label="编辑图片与AI训练内容"]').exists()).toBe(true)
+  await wrapper.get('[aria-label="关闭编辑弹窗"]').trigger('click')
+  await wrapper.get('[data-testid="product-knowledge"]').trigger('click')
+  await flushPromises()
+  await wrapper.get('[data-testid="knowledge-detail-training"]').trigger('click')
+  await flushPromises()
+  expect(wrapper.find('[aria-label="商品综合知识包"]').exists()).toBe(true)
+  expect(fake.productPackage).toHaveBeenCalledWith({
+    action: 'read',
+    storeId: 'a',
+    bindingId: card.binding.id,
+  })
+  const actions = fake.pipeline.mock.calls.map(([input]) => input.action)
+  expect(actions).not.toContain('train-product-knowledge')
+  expect(actions).not.toContain('product-start')
+  wrapper.unmount()
+})
+
 it('shows batch learning only after a product is selected and keeps every card checkbox', async () => {
   const { wrapper } = await setup(false, false, () => {
     const original = fake.query.getMockImplementation()!

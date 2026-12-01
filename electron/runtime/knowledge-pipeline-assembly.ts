@@ -21,9 +21,12 @@ export interface KnowledgePipelineOwner {
   assertStore(storeId: string): void
   complete: KnowledgeRuntime['complete']
   prepareLearning?: KnowledgeRuntime['prepareLearning']
+  learningPolicy?: KnowledgeRuntime['learningPolicy']
   vision: KnowledgeRuntime['vision']
   modelIdentity(): string
   modelMinimumIntervalMs(): number
+  modelMode?(): 'local' | 'managed'
+  receptionBusy?(): boolean
 }
 export type KnowledgeCollectionProvider = Pick<
   ReturnType<typeof createPddLearningProvider>,
@@ -38,7 +41,14 @@ type KnowledgePipelineCoordinator = ReturnType<typeof createKnowledgePipelineCoo
 export function createKnowledgeSourceModel(
   knowledge: Pick<
     KnowledgePipelineOwner,
-    'complete' | 'prepareLearning' | 'vision' | 'modelIdentity' | 'modelMinimumIntervalMs'
+    | 'complete'
+    | 'prepareLearning'
+    | 'vision'
+    | 'modelIdentity'
+    | 'modelMinimumIntervalMs'
+    | 'learningPolicy'
+    | 'modelMode'
+    | 'receptionBusy'
   >,
 ): KnowledgeModelPort {
   return {
@@ -51,6 +61,9 @@ export function createKnowledgeSourceModel(
     vision: knowledge.vision,
     identity: knowledge.modelIdentity,
     minimumIntervalMs: knowledge.modelMinimumIntervalMs,
+    learningPolicy: knowledge.learningPolicy,
+    modelMode: knowledge.modelMode,
+    receptionBusy: knowledge.receptionBusy,
   }
 }
 
@@ -64,7 +77,7 @@ export function createKnowledgePipelineAssembly(options: {
   knowledge: KnowledgePipelineOwner
   provider: KnowledgeCollectionProvider
   assertActive(): void
-  getStore(storeId: string): { id: string; platform: string } | undefined
+  getStore(storeId: string): { id: string; platform: string; storeName?: string } | undefined
   conversations(): Conversation[]
   dailyAvailable(): boolean
   dailyStores(): string[]
@@ -93,6 +106,7 @@ export function createKnowledgePipelineAssembly(options: {
         recognize: options.recognizeImage,
       }),
       assertStore: options.knowledge.assertStore,
+      getStore: options.getStore,
       model: createKnowledgeSourceModel(options.knowledge),
       assertActive: options.assertActive,
       changed: options.changed,

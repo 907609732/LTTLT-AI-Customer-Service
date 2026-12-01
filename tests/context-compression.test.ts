@@ -154,7 +154,11 @@ describe('16K → 8K 上下文压缩', () => {
       expect(calls).toHaveLength(2)
       expect(calls[0].max_tokens).toBeGreaterThan(512)
       expect(estimateContextTokens(calls[1].messages)).toBeLessThanOrEqual(CONTEXT_TARGET)
-      const final = traces.find((t) => t.type === 'request' && t.purpose !== 'compression')
+      // 正式请求先登记 started，准备完成后在同一条 trace 更新实际 messages。
+      const started = traces.findIndex((event) => event.type === 'started')
+      const final = traces.find((t) => t.type === 'prepared')
+      expect(started).toBeGreaterThanOrEqual(0)
+      expect(final?.traceId).toBe(String(started + 1))
       expect(final?.messages).toEqual(calls[1].messages)
       expect(final?.compression).toMatchObject({ triggered: true })
     } finally {

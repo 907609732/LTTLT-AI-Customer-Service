@@ -68,6 +68,26 @@ export const replyProductSchema = z.object({
   imageUrl: z.string().max(2000).optional(),
 })
 export type ReplyProduct = z.infer<typeof replyProductSchema>
+
+// 商品资料只随现有有界日志传递。快照为空表示本次详情工具未取得可展示的原料。
+export const PRODUCT_MATERIAL_TRACE_LIMIT = 16_000
+export const productMaterialsTraceSchema = z
+  .array(
+    z.object({
+      callId: z.string().min(1).max(200),
+      productId: z.string().min(1).max(200),
+      snapshot: z
+        .object({
+          title: z.string().min(1).max(500),
+          revision: z.number().int().positive(),
+          body: z.string().max(PRODUCT_MATERIAL_TRACE_LIMIT),
+        })
+        .nullable(),
+    }),
+  )
+  .max(2)
+export type ProductMaterialTrace = z.infer<typeof productMaterialsTraceSchema>[number]
+
 export const modelTraceSchema = z.object({
   startedAt: z.number().optional(),
   completedAt: z.number().optional(),
@@ -76,6 +96,18 @@ export const modelTraceSchema = z.object({
   purpose: z.enum(['reply', 'compression']).default('reply'),
   compression: compressionInfoSchema.optional(),
   product: replyProductSchema.optional(),
+  productRounds: z
+    .array(
+      z.object({
+        round: z.number().int(),
+        wire: z.string(),
+        productMaterials: productMaterialsTraceSchema.optional(),
+        submittedAt: z.number().optional(),
+        error: z.string().optional(),
+      }),
+    )
+    .max(8)
+    .optional(),
   id: z.string(),
   at: z.number(),
   storeId: z.string(),

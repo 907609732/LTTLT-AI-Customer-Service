@@ -39,6 +39,8 @@ import type {
 } from '@/shared/contracts/knowledge-pipeline'
 import { createKnowledgeClient } from './manager-service'
 
+const collectionNotice = '正在采集商品资料，完成后可在商品条目开始学习。'
+
 /** Local manager state is independent from reception selection; async results retain account/store leases. */
 export function useKnowledgeManager() {
   const entryHistory = ref<{ version: KnowledgeVersion; reviewed: boolean }[]>([])
@@ -70,7 +72,11 @@ export function useKnowledgeManager() {
     allScope = ref(false)
   const detail = ref<KnowledgeDetail>(),
     detailBinding = ref<ProductBinding>(),
-    detailTab = ref<'qa' | 'sources' | 'trial' | 'bindings'>('qa')
+    detailTab = ref<'qa' | 'sources' | 'package' | 'trial' | 'bindings'>('qa')
+  let packageSaveGuard: (() => Promise<void>) | undefined
+  function setPackageSaveGuard(guard?: () => Promise<void>) {
+    packageSaveGuard = guard
+  }
   const editableBindings = computed(
     () =>
       detail.value?.bindings.filter(
@@ -129,6 +135,10 @@ export function useKnowledgeManager() {
     reset: resetCatalog,
   } = useKnowledgeCatalog({ client, storeId, search })
   const batchResults = ref<BatchReviewResult[]>([])
+  /** 商品卡「通过审核」超过该条数时先二次确认，避免误点一次发布大量草稿。 */
+  const approveConfirmThreshold = 20
+  const approveConfirm = ref<{ row: KnowledgeProductCard; count: number }>(),
+    approvingId = ref('')
   const {
     estimate,
     ocrPreview,
@@ -137,6 +147,8 @@ export function useKnowledgeManager() {
     recognizeProduct,
     startLearn,
     learnStore,
+    saveImageDescriptions,
+    trainImageDescription,
     reset: resetLearning,
   } = useKnowledgeProductLearning({
     client,
@@ -269,6 +281,7 @@ export function useKnowledgeManager() {
     productProfile.reset()
     ingestion.reset()
     batchResults.value = []
+    approveConfirm.value = undefined
   })
   function client() {
     const service = createKnowledgeClient(workspace.value),
@@ -287,6 +300,12 @@ export function useKnowledgeManager() {
     }
     return {
       ...service,
+      productPackage: (input: Parameters<typeof service.productPackage>[0]) =>
+        guard(service.productPackage(input)),
+      productPackageHistory: (shop: string, bindingId: string) =>
+        guard(service.productPackageHistory(shop, bindingId)),
+      productPackageImages: (shop: string, bindingId: string) =>
+        guard(service.productPackageImages(shop, bindingId)),
       query: <T extends KnowledgeQuery>(query: T) => guard(service.query(query)),
       general: (input: Parameters<typeof service.general>[0]) => guard(service.general(input)),
       command: (input: Parameters<typeof service.command>[0]) => guard(service.command(input)),
@@ -299,8 +318,11 @@ export function useKnowledgeManager() {
       recommendations: (id: string) => guard(service.recommendations(id)),
       deleteFamily: (input: Parameters<typeof service.deleteFamily>[0]) =>
         guard(service.deleteFamily(input)),
-      export: (shop: string, format: 'csv' | 'json', canonicalId?: string) =>
-        guard(service.export(shop, format, canonicalId)),
+      export: (
+        shop: string,
+        format: import('@/shared/contracts/knowledge-client').KnowledgeExportFormat,
+        canonicalId?: string,
+      ) => guard(service.export(shop, format, canonicalId)),
       pipeline: <T extends KnowledgePipelineInput>(input: T) => guard(service.pipeline(input)),
       backup: (canonicalId?: string, shop?: string) => guard(service.backup(canonicalId, shop)),
       restorePreview: (shop?: string) => guard(service.restorePreview(shop)),
@@ -426,6 +448,21 @@ export function useKnowledgeManager() {
       )
         notice.value = '通用资料学习已结束，请到“待审核”核对草稿。'
       jobs.value = nextJobs.items
+      // The initial action banner must follow durable job state, including pause/cancel.
+      if (
+        notice.value === collectionNotice &&
+        !jobs.value.some(
+          (job) => job.kind === 'collect' && ['queued', 'running'].includes(job.status),
+        )
+      ) {
+        notice.value = jobs.value.some(
+          (job) =>
+            job.kind === 'collect' &&
+            ['paused', 'needs-confirmation', 'failed'].includes(job.status),
+        )
+          ? '商品采集已暂停或范围不完整，请查看任务原因；已取得的资料已保留。'
+          : '商品采集已结束，已取得的资料已保留。'
+      }
       if (view.value === 'misses') {
         const result = await service.query({
           type: 'misses',
@@ -644,6 +681,8 @@ export function useKnowledgeManager() {
     notice.value = '知识库设置已保存'
   }
   async function closeEditor() {
+    // 包编辑与旧问答共用窗口关闭保护；保存失败不能隐藏仍有人工编辑的窗口。
+    await packageSaveGuard?.()
     maintenance.clearRestorePreview()
     do {
       await saveDraft()
@@ -736,18 +775,31 @@ export function useKnowledgeManager() {
     if (profileInteractionLocked()) return
     await run(() => setView(next))
   }
-  async function openProduct(row: KnowledgeProductCard) {
+  async function openProduct(row: KnowledgeProductCard, tab: 'qa' | 'sources' | 'package' = 'qa') {
+    if (row.binding.storeId !== storeId.value) throw Error('商品不属于当前店铺，请刷新后重试')
     await closeEditor()
     const w = workspace.value,
       s = storeId.value
     const result = await client().query({ type: 'detail', canonicalId: row.canonical.id })
     assertLease(w, s)
+    // 综合学习始终针对本店根商品，不能把 SKU 绑定误作独立训练包。
+    const targetBinding =
+      tab === 'package' && row.binding.skuId
+        ? result.bindings.find(
+            (binding) =>
+              binding.storeId === s &&
+              binding.productId === row.binding.productId &&
+              !binding.skuId &&
+              binding.active,
+          )
+        : row.binding
+    if (!targetBinding) throw Error('当前商品根关联已失效，请刷新后重试')
     detail.value = result
     metadataTitle.value = result.canonical?.title || ''
     metadataCode.value = result.canonical?.code || ''
-    detailBinding.value = row.binding
+    detailBinding.value = targetBinding
     sources.value = projectedSources(result)
-    detailTab.value = 'qa'
+    detailTab.value = tab
     question.value = ''
     trial.value = undefined
     trialSku.value = ''
@@ -1051,6 +1103,59 @@ export function useKnowledgeManager() {
     assertListing(scope)
     await prepareReview([...new Map(values.map((entry) => [entry.id, entry])).values()])
   }
+  /**
+   * 商品卡「通过审核」：等价于只勾选这一件商品后执行“审核所选草稿”并全部确认发布。
+   * 取该商品本店详情里的全部草稿（问答、资料整理、图片说明都是知识条目），逐条走原有
+   * publish 命令（来源/版本/有效期校验不变），AI 只检索 approved 版本，所以发布成功的条目即可被调用。
+   * 不新增接口；失败条目保留草稿并在逐商品结果里给出原因。
+   */
+  async function approveProduct(row: KnowledgeProductCard, confirmed = false) {
+    const revision = leaseRevision,
+      w = workspace.value,
+      shop = storeId.value,
+      service = client()
+    approvingId.value = row.binding.id
+    try {
+      await saveDraft()
+      if (dirty.value) throw Error('草稿在保存期间又有修改，请保存后重新审核')
+      const d = await service.query({
+        type: 'detail',
+        canonicalId: row.canonical.id,
+        storeId: shop,
+      })
+      assertCapturedLease(revision, w, shop)
+      const list = [
+        ...new Map(
+          d.entries
+            .filter((entry) => entry.status === 'draft')
+            .map((entry) => [entry.id, currentEntry(entry)]),
+        ).values(),
+      ].filter((entry) => entry.status === 'draft')
+      if (!list.length) {
+        approveConfirm.value = undefined
+        notice.value = `“${row.binding.title || row.canonical.title}”没有待审核的草稿。`
+        await refresh()
+        return
+      }
+      if (!confirmed && list.length > approveConfirmThreshold) {
+        approveConfirm.value = { row, count: list.length }
+        return
+      }
+      approveConfirm.value = undefined
+      const label = `${row.binding.productId} ${row.binding.title || row.canonical.title}`
+      const results = await publishKnowledgeBatch(list, [], service.publish, async () => label)
+      assertCapturedLease(revision, w, shop)
+      const ok = results.filter((r) => r.status === 'approved').length,
+        failed = results.filter((r) => r.status === 'failed').length
+      notice.value = failed
+        ? `已通过 ${ok} 条，失败 ${failed} 条（草稿保留），失败原因见逐条结果。`
+        : `已通过 ${ok} 条，AI 客服现在可以检索这些知识。`
+      if (failed) batchResults.value = results
+      await refresh()
+    } finally {
+      if (approvingId.value === row.binding.id) approvingId.value = ''
+    }
+  }
   async function selectAll() {
     const scope = listingScope(),
       service = client()
@@ -1107,6 +1212,40 @@ export function useKnowledgeManager() {
       : selection.value.filter((value) => value !== id)
     allScope.value = false
   }
+  async function unlinkSelected() {
+    const scope = listingScope(),
+      service = client()
+    if (scope.view !== 'library' || scope.tab !== 'products')
+      throw Error('仅商品列表支持批量解除关联')
+    const selected = new Set(selection.value)
+    if (!selected.size) throw Error('请先选择要解除关联的商品')
+    const bindings: ProductBinding[] = []
+    let revision: number | undefined
+    for (let offset = 0; offset < scope.total; offset += 100) {
+      const result = await service.query({
+        type: 'products',
+        page: { storeId: scope.shop, search: scope.search, offset, limit: 100 },
+      })
+      assertListing(scope)
+      if (revision !== undefined && revision !== result.revision)
+        throw Error('批量范围已变化，请重新选择')
+      revision = result.revision
+      for (const item of result.items)
+        if ('binding' in item && selected.has(item.binding.id)) bindings.push(item.binding)
+    }
+    assertListing(scope)
+    if (bindings.length !== selected.size) throw Error('部分商品已变化，请重新选择')
+    for (const binding of bindings)
+      await service.command({
+        type: 'unlink',
+        bindingId: binding.id,
+        expectedRevision: binding.revision,
+      })
+    selection.value = []
+    allScope.value = false
+    notice.value = `已解除 ${bindings.length} 个店铺商品及其SKU关联，共享内容仍保留`
+    await refresh()
+  }
   async function doTrial() {
     const w = workspace.value,
       s = storeId.value
@@ -1121,7 +1260,7 @@ export function useKnowledgeManager() {
     trial.value = result
   }
   async function exportEntries(
-    format: 'csv' | 'json' = 'json',
+    format: import('@/shared/contracts/knowledge-client').KnowledgeExportFormat = 'json',
     scope: 'shop' | 'detail' = 'detail',
   ) {
     const w = workspace.value,
@@ -1138,17 +1277,31 @@ export function useKnowledgeManager() {
       const code = character.codePointAt(0)!
       return /[<>:"/\\|?*]/.test(character) || code <= 0x1f || code === 0x7f ? '_' : character
     }).join('')
+    const sourceNames: Partial<
+      Record<import('@/shared/contracts/knowledge-client').KnowledgeExportFormat, string>
+    > = {
+      'source-current-json': '当前商品资料',
+      'source-materials-json': '其他来源资料',
+      'source-history-json': '历史资料',
+    }
+    const sourceName = sourceNames[format]
+    const extension =
+      format === 'image-training-jsonl' ? 'jsonl' : format === 'csv' ? 'csv' : 'json'
     downloadText(
-      `知识库-${safeName}.${format}`,
+      `知识库-${safeName}${sourceName ? `-${sourceName}` : ''}.${extension}`,
       result.text,
-      format === 'json' ? 'application/json' : 'text/csv;charset=utf-8',
+      extension === 'json'
+        ? 'application/json'
+        : format === 'image-training-jsonl'
+          ? 'application/x-ndjson;charset=utf-8'
+          : 'text/csv;charset=utf-8',
     )
     notice.value = `店铺「${name}」已导出${result.count}条。${result.message}`
   }
   async function collectCatalog() {
     // 目录校验与提交由 catalog controller 负责；这里只做采集后的跨视图切换。
     if (!(await collectCatalogSelection())) return
-    notice.value = '正在采集商品资料，完成后可在商品条目开始学习。'
+    notice.value = collectionNotice
     tab.value = 'products'
     view.value = 'library'
     search.value = ''
@@ -1449,6 +1602,7 @@ export function useKnowledgeManager() {
     sourceOriginLabel,
     detailBinding,
     detailTab,
+    setPackageSaveGuard,
     draft,
     autosave,
     reviewEntries,
@@ -1519,10 +1673,14 @@ export function useKnowledgeManager() {
     prepareReview,
     confirmPublish,
     bulkReview,
+    approveProduct,
+    approveConfirm,
+    approvingId,
     selectAll,
     clearSelection,
     learnSelected,
     select,
+    unlinkSelected,
     removeBinding,
     bindShared,
     doTrial,
@@ -1558,6 +1716,8 @@ export function useKnowledgeManager() {
     archiveFrom: ingestion.archiveFrom,
     archiveTo: ingestion.archiveTo,
     learnStore,
+    saveImageDescriptions,
+    trainImageDescription,
     applyImport,
     importPreview,
     batchResults,

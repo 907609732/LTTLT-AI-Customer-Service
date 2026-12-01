@@ -131,6 +131,35 @@ export function useKnowledgeProductLearning(options: {
     })
   }
 
+  /** 把图片训练说明直接写入知识库（已审核），返回写入张数。 */
+  async function saveImageDescriptions(
+    binding: ProductBinding,
+    items: { sourceId: string; description: string }[],
+  ) {
+    const result = await options.client().pipeline({
+      action: 'save-image-descriptions',
+      storeId: binding.storeId,
+      bindingId: binding.id,
+      items,
+    })
+    options.notice.value = `已写入知识库 ${result.saved} 张图片训练说明。`
+    await options.refresh()
+    return result
+  }
+
+  /** 单图只完成图片理解，不把模型生成或付费确认冒充内容审核。 */
+  async function trainImageDescription(binding: ProductBinding, sourceId: string) {
+    const result = await options.client().pipeline({
+      action: 'train-image-description',
+      storeId: binding.storeId,
+      bindingId: binding.id,
+      sourceId,
+    })
+    options.notice.value = `图片理解已保存，尚未发布：${result.imagePath}。请在商品综合知识包中融合并审核。`
+    await options.refresh()
+    return result
+  }
+
   /** 店铺切换或工作区切换时清掉估算、选择与识图预览。 */
   function reset() {
     generation++
@@ -148,6 +177,8 @@ export function useKnowledgeProductLearning(options: {
     recognizeProduct,
     startLearn,
     learnStore,
+    saveImageDescriptions,
+    trainImageDescription,
     reset,
   }
 }

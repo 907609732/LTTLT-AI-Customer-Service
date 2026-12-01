@@ -26,8 +26,14 @@ import type {
   ProductBinding,
 } from '../../src/shared/contracts/knowledge'
 import { knowledgeRequire } from './node-loader'
+import { attachKnowledgeStorage, createKnowledgeSnapshot, knowledgeDatabaseFiles } from './storage'
 import { mergeFamily, familyClosure, familyMergeState } from './backup-scope'
 import { mergeStore, storeClosure } from './backup-store-scope'
+import {
+  validateProductPackageBackup,
+  retainProductPackageAuthority,
+  productPackageBackupVersion,
+} from './product-pack'
 import {
   knowledgeDraftSchema,
   knowledgeSourceInputSchema,
@@ -59,7 +65,7 @@ const scopeSchema = z.union([
 ])
 const manifestSchema = z
   .object({
-    version: z.literal(1),
+    version: z.union([z.literal(1), z.literal(2)]),
     createdAt: z.number().nonnegative(),
     revision: z.number().int().nonnegative(),
     scope: scopeSchema.optional(),
@@ -292,6 +298,9 @@ export function inspectKnowledgeBackup(backupDirectory: string): KnowledgeBackup
           throw Error('当前知识与历史版本不一致')
       }
     }
+    validateProductPackageBackup(probe)
+    if (manifest.version === 1 && productPackageBackupVersion(probe) === 2)
+      throw Error('备份包含商品知识包，必须使用v2格式')
     if (manifest.scope) {
       const scope = manifest.scope
       const equal = (a: string[], b: string[]) =>
@@ -446,6 +455,7 @@ export function knowledgeRestoreImpact(
       (row) => JSON.parse(row.body) as T,
     )
   try {
+    attachKnowledgeStorage(target, currentDirectory)
     const sourceBindings = rows<ProductBinding>(source, 'bindings'),
       currentBindings = rows<ProductBinding>(target, 'bindings')
     const incomingEntries = rows<KnowledgeEntry>(source, 'entries'),
@@ -573,7 +583,8 @@ export function restoreKnowledgeBackup(options: {
       if (existsSync(currentDirectory)) {
         const current = new DatabaseSync(toNamespacedPath(currentDirectory))
         try {
-          current.prepare('VACUUM INTO ?').run(toNamespacedPath(staged))
+          attachKnowledgeStorage(current, options.directory)
+          createKnowledgeSnapshot(current, staged)
         } finally {
           current.close()
         }
@@ -593,6 +604,18 @@ export function restoreKnowledgeBackup(options: {
         }
       } else copyFileSync(join(options.backupDirectory, 'knowledge.sqlite'), staged)
     } else copyFileSync(join(options.backupDirectory, 'knowledge.sqlite'), staged)
+    // 仅修改暂存副本；旧快照没有包数据时保留禁止旧事实兜底的物理商品标记。
+    if (existsSync(currentDirectory)) {
+      const current = new DatabaseSync(toNamespacedPath(currentDirectory), { readOnly: true })
+      const target = new DatabaseSync(toNamespacedPath(staged))
+      try {
+        retainProductPackageAuthority(current, target)
+        validateProductPackageBackup(target)
+      } finally {
+        target.close()
+        current.close()
+      }
+    }
   } catch (cause) {
     if (existsSync(staged)) rmSync(staged)
     throw cause
@@ -624,7 +647,12 @@ export function restoreKnowledgeBackup(options: {
     )
     syncKnowledgeDirectory(options.directory)
     replacementStarted = true
-    for (const name of ['knowledge.sqlite', 'knowledge.sqlite-wal', 'knowledge.sqlite-shm']) {
+    for (const name of knowledgeDatabaseFiles.flatMap((file) => [
+      file,
+      `${file}-wal`,
+      `${file}-shm`,
+      `${file}-journal`,
+    ])) {
       if (existsSync(join(options.directory, name)))
         renameSync(join(options.directory, name), join(archive, name))
     }

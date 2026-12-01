@@ -127,7 +127,10 @@ export function createSizeContextPreparation<T extends { messages: unknown }>(
       ...input,
       messages,
       knowledge: [...knowledge, evidence],
-      protectedMessages: [dataMessage(evidence)],
+      protectedMessages: [
+        ...modelMessagesSchema.parse(input.protectedMessages ?? []),
+        dataMessage(evidence),
+      ],
     })
     options.assertActive()
     if (input.isCurrent && !input.isCurrent()) throw Error('尺码证据请求已失效')

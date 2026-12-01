@@ -2,6 +2,7 @@ import { Tiktoken } from 'js-tiktoken/lite'
 import cl100k from 'js-tiktoken/ranks/cl100k_base'
 import { z } from 'zod'
 import type { CompressionInfo } from '../src/shared/contracts/review'
+import type { ProductPackageReplyContext } from './knowledge/product-package-context'
 
 export const CONTEXT_TRIGGER = 16384
 export const CONTEXT_TARGET = 8192
@@ -32,11 +33,12 @@ export interface CompressionInput {
   messages: unknown
   thread: unknown
   knowledge?: unknown
-  /**
-   * Exact size-rule evidence that must survive compression as complete JSON.
-   * It is measured in the same token budget as system and recent messages.
-   */
+  /** 尺码规则与商品正式资料完整计入同一预算，压缩历史时保留正文。 */
   protectedMessages?: unknown
+  additionalTokens?: number
+  continuationTokens?: number
+  /** 新包路径按完整模型身份明确配置的容量；可来自用户指定，缺失时保留旧16K/8K策略。 */
+  productContext?: ProductPackageReplyContext
   goodsTitle?: string
   orderId?: string
   goodsName?: string
@@ -90,28 +92,55 @@ const canceled = () => Object.assign(new Error('上下文压缩任务已取消')
 export function createContextCompressor(trace: (event: unknown) => string | undefined) {
   return async (
     input: CompressionInput,
-  ): Promise<{ messages: ModelMessages; compression: CompressionInfo }> => {
-    const messages = modelMessagesSchema.parse(input.messages)
-    const protectedMessages = modelMessagesSchema.parse(input.protectedMessages ?? [])
-    const beforeTokens = estimateContextTokens(messages)
+  ): Promise<{ messages: ModelMessages; compression: CompressionInfo; inputLimit?: number }> => {
+    const sourceMessages = modelMessagesSchema.parse(input.messages)
+    const protectedMessages = [
+      ...new Map(
+        modelMessagesSchema
+          .parse(input.protectedMessages ?? [])
+          .map((message) => [JSON.stringify(message), message]),
+      ).values(),
+    ]
+    // 尺码适配器可能已在正文中插入相同证据，两处入口共享一次完整计量。
+    const protectedKeys = new Set(protectedMessages.map((message) => JSON.stringify(message)))
+    const sourceKeys = new Set(sourceMessages.map((message) => JSON.stringify(message)))
+    const messages = [
+      ...sourceMessages,
+      ...protectedMessages.filter((message) => !sourceKeys.has(JSON.stringify(message))),
+    ]
+    const additional = input.additionalTokens ?? 0
+    const windowTokens = input.productContext?.verifiedWindowTokens
+    const inputLimit = windowTokens
+      ? windowTokens - input.productContext!.outputTokens - 256
+      : undefined
+    const continuationTokens = input.continuationTokens ?? 0
+    let target = (inputLimit ?? CONTEXT_TARGET) - continuationTokens
+    const estimate = (rows: ModelMessages) => estimateContextTokens(rows) + additional
+    const beforeTokens = estimate(messages)
     const compression: CompressionInfo = {
-      triggered: beforeTokens >= CONTEXT_TRIGGER,
+      // 正式包按实际窗口触发压缩，8K仅是压缩历史的目标；不能再被旧16K阈值制造额外摘要。
+      triggered:
+        inputLimit === undefined
+          ? beforeTokens >= CONTEXT_TRIGGER
+          : beforeTokens + continuationTokens > inputLimit,
       beforeTokens,
       afterTokens: beforeTokens,
-      triggerTokens: CONTEXT_TRIGGER,
-      targetTokens: CONTEXT_TARGET,
+      triggerTokens: inputLimit === undefined ? CONTEXT_TRIGGER : inputLimit - continuationTokens,
+      targetTokens: inputLimit ?? CONTEXT_TARGET,
       tokenizer: 'cl100k_base（估算；每图预留1536）',
       keptMessages: 0,
       summary: '',
       clipped: false,
     }
-    if (!compression.triggered) return { messages, compression }
+    if (!compression.triggered) return { messages, compression, ...(inputLimit && { inputLimit }) }
     if (input.isCurrent && !input.isCurrent()) throw canceled()
     const thread = threadSchema
       .parse(input.thread)
       .slice()
       .sort((a, b) => (a.ts || 0) - (b.ts || 0))
-    const system = messages.filter((m) => m.role === 'system')
+    const system = sourceMessages.filter(
+      (message) => message.role === 'system' && !protectedKeys.has(JSON.stringify(message)),
+    )
     const images = messages.flatMap((m) =>
       typeof m.content === 'string' ? [] : m.content.filter((p) => p.type === 'image_url'),
     )
@@ -140,16 +169,18 @@ export function createContextCompressor(trace: (event: unknown) => string | unde
         { role: 'user', content: images.length ? [{ type: 'text', text }, ...images] : text },
       ]
     }
-    let baseTokens = estimateContextTokens(build(''))
-    if (baseTokens > CONTEXT_TARGET - 512) {
+    let baseTokens = estimate(build(''))
+    // 容量已明确配置时，8K是较早历史的目标；正式包及系统/图片完整保护并受总容量约束。
+    if (inputLimit !== undefined) target = Math.min(target, baseTokens + CONTEXT_TARGET)
+    if (baseTokens > target - 512) {
       recent = chooseRecent(1)
-      baseTokens = estimateContextTokens(build(''))
+      baseTokens = estimate(build(''))
     }
-    if (baseTokens > CONTEXT_TARGET - 256) {
+    if (baseTokens > target - 256) {
       trace({
         type: 'compression-failed',
         reviewContext: input.reviewContext,
-        reason: '系统规则、最近消息和图片已占满 8K，未删改这些受保护内容。',
+        reason: `系统规则、最近消息、图片及正式知识已占满${inputLimit !== undefined ? '已配置的模型输入预算' : '8K'}，未删改受保护内容。`,
         beforeTokens,
       })
       throw compressionError('受保护上下文超过压缩预算，请缩短系统规则、最近消息或减少图片')
@@ -160,7 +191,7 @@ export function createContextCompressor(trace: (event: unknown) => string | unde
     // 仅资料超限时用明确的空批次，近期消息仍保留在正式回复上下文。
     const summaryHistory =
       input.summarize && (older.length === 0 || older.length > 100) ? [{ messages: older }] : older
-    const budget = Math.min(7000, CONTEXT_TARGET - baseTokens - 128)
+    const budget = Math.min(7000, target - baseTokens - 128)
     const summaryMessages: ModelMessages = [
       {
         role: 'system',
@@ -177,6 +208,8 @@ export function createContextCompressor(trace: (event: unknown) => string | unde
         }),
       },
     ]
+    if (windowTokens && estimateContextTokens(summaryMessages) + budget + 256 > windowTokens)
+      throw compressionError('较早历史超过已配置模型的摘要容量，请缩小当前会话范围；未截断知识包')
     const traceId = trace({
       type: 'request',
       purpose: 'compression',
@@ -224,7 +257,7 @@ export function createContextCompressor(trace: (event: unknown) => string | unde
       const candidate = codec()
         .decode(tokens.slice(0, mid))
         .replace(/\uFFFD+$/u, '')
-      if (estimateContextTokens(build(candidate)) <= CONTEXT_TARGET) low = mid
+      if (estimate(build(candidate)) <= target) low = mid
       else high = mid - 1
     }
     compression.clipped = low < tokens.length
@@ -233,9 +266,9 @@ export function createContextCompressor(trace: (event: unknown) => string | unde
       .replace(/\uFFFD+$/u, '')
     const result = build(summary)
     compression.summary = summary
-    compression.afterTokens = estimateContextTokens(result)
-    if (!summary || compression.afterTokens > CONTEXT_TARGET)
+    compression.afterTokens = estimate(result)
+    if (!summary || compression.afterTokens > target)
       throw compressionError('摘要无法压至目标预算，未发送超限请求')
-    return { messages: result, compression }
+    return { messages: result, compression, ...(inputLimit && { inputLimit }) }
   }
 }

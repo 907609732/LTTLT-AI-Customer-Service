@@ -10,6 +10,12 @@ import type {
   ProductBinding,
 } from '../../src/shared/contracts/knowledge'
 import { clearKnowledgeCopy } from './clear'
+import {
+  productPackageClosure,
+  pruneProductPackages,
+  mergeProductPackages,
+  remapProductImageSourceText,
+} from './product-pack'
 
 type Row = Record<string, string | number | null>
 type StoreScope = Extract<NonNullable<KnowledgeBackupManifest['scope']>, { kind: 'store' }>
@@ -52,6 +58,8 @@ export function storeClosure(db: DatabaseSync, storeId: string) {
       .filter((entry) => owns(entry.draft) || Boolean(entry.approved && owns(entry.approved)))
       .map((entry) => entry.id),
   )
+  const productPackages = productPackageClosure(db, primaryBindings)
+  productPackages.entryIds.forEach((id) => entries.add(id))
   const versions = rows<KnowledgeVersion>(db, 'entry_versions').filter((version) =>
     entries.has(version.id),
   )
@@ -61,6 +69,7 @@ export function storeClosure(db: DatabaseSync, storeId: string) {
     currentSources.filter((source) => source.storeId === storeId).map((s) => s.id),
   )
   for (const version of versions) for (const ref of version.sourceRefs) sources.add(ref.sourceId)
+  productPackages.sourceIds.forEach((id) => sources.add(id))
 
   const metadata = db.prepare('SELECT key,value FROM metadata').all() as {
     key: string
@@ -69,7 +78,7 @@ export function storeClosure(db: DatabaseSync, storeId: string) {
   const originalIds = new Set(
     metadata.filter((m) => m.key.startsWith('original-file:')).map((m) => m.key.slice(14)),
   )
-  const assets = new Set<string>()
+  const assets = new Set<string>(productPackages.assetIds)
   let changed = true
   while (changed) {
     const before = sources.size + assets.size
@@ -109,6 +118,7 @@ export function storeClosure(db: DatabaseSync, storeId: string) {
       .filter(
         (item) =>
           item.key === 'revision' ||
+          productPackages.metadataKeys.has(item.key) ||
           (item.key.startsWith('original-file:') && sources.has(item.key.slice(14))) ||
           (item.key.startsWith('import-item:') && sources.has(item.value)) ||
           (item.key.startsWith('legacy-') &&
@@ -126,6 +136,7 @@ export function storeClosure(db: DatabaseSync, storeId: string) {
     sources,
     assets,
     metadataKeys,
+    productPackages,
   }
 }
 
@@ -154,7 +165,29 @@ function sanitizeStoreEntries(
     const approvedApplies = Boolean(
       entry.approved && appliesToStore(entry.approved, storeId, closure),
     )
-    if (!draftApplies && !approvedApplies) continue
+    if (!draftApplies && !approvedApplies) {
+      if (!closure.productPackages.entryIds.has(entry.id)) continue
+      // 包历史可能引用后来改属他店的人工条目。只保留本店旧版作撤回审计，不能带入他店新正文。
+      const audit = (
+        db
+          .prepare('SELECT body FROM entry_versions WHERE id=? ORDER BY revision DESC')
+          .all(entry.id) as { body: string }[]
+      )
+        .map((row) => JSON.parse(row.body) as KnowledgeVersion)
+        .find((version) => appliesToStore(version, storeId, closure))
+      if (!audit) throw Error('知识包人工历史依据不属于本店，无法安全裁剪备份')
+      db.prepare('UPDATE entries SET body=? WHERE id=?').run(
+        JSON.stringify({
+          id: entry.id,
+          revision: audit.revision,
+          status: 'withdrawn',
+          draft: audit,
+          approved: null,
+        }),
+        entry.id,
+      )
+      continue
+    }
     const draft = draftApplies ? entry.draft : entry.approved!
     const approved = approvedApplies ? entry.approved : null
     const status =
@@ -207,6 +240,7 @@ function sanitizeStoreEntries(
 
 export function pruneToStore(db: DatabaseSync, storeId: string): StoreScope {
   const prune = (closure: ReturnType<typeof storeClosure>) => {
+    pruneProductPackages(db, closure.productPackages)
     for (const [table, ids] of [
       ['canonical', closure.canonicals],
       ['bindings', closure.bindings],
@@ -389,6 +423,7 @@ export function mergeStore(target: DatabaseSync, source: DatabaseSync, storeId: 
     }
     const next = {
       ...rest,
+      text: remapProductImageSourceText(value, maps.assets),
       id: maps.sources.get(value.id)!,
       storeId,
       ...(bindingId && maps.bindings.has(bindingId)
@@ -523,6 +558,13 @@ export function mergeStore(target: DatabaseSync, source: DatabaseSync, storeId: 
           insert('metadata', { key: row.key, value: sourceId })
       }
     }
+    mergeProductPackages(target, source, {
+      storeId,
+      bindings: maps.bindings,
+      sources: maps.sources,
+      entries: maps.entries,
+      assets: maps.assets,
+    })
     target.prepare("UPDATE metadata SET value=CAST(value AS INTEGER)+1 WHERE key='revision'").run()
     if (target.prepare('PRAGMA foreign_key_check').all().length) throw Error('本店恢复关系不完整')
     target.exec('COMMIT; PRAGMA foreign_keys=ON;')

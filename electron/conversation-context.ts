@@ -7,6 +7,44 @@ interface ThreadInput {
   history: unknown[]
 }
 
+interface ConversationIdentityMessage {
+  from: string
+  type?: string
+  content: string
+  msgId?: string | number
+  ts?: number
+}
+
+/** 发送前按本轮已见内容比对归档，迟到的同一条消息不能被误当作新消息。 */
+export function unobservedConversationMessages(
+  archive: ConversationIdentityMessage[],
+  captured: ConversationIdentityMessage[],
+) {
+  const content = (row: ConversationIdentityMessage) =>
+    row.type === 'image' ? '[图片]' : row.content.replace(/\r\n?/g, '\n').normalize('NFC')
+  const used = new Set<number>()
+  const realId = (id?: string | number) => !!id && !/^(dom:|st:|ts:)/.test(String(id))
+  return archive
+    .filter((row) => {
+      const index = captured.findIndex((known, i) => {
+        if (
+          used.has(i) ||
+          known.from !== row.from ||
+          (known.type || 'text') !== (row.type || 'text') ||
+          content(known) !== content(row)
+        )
+          return false
+        if (realId(known.msgId) && realId(row.msgId))
+          return String(known.msgId) === String(row.msgId)
+        return Math.abs((known.ts ?? 0) - (row.ts ?? 0)) < 8000
+      })
+      if (index < 0) return true
+      used.add(index)
+      return false
+    })
+    .map((row) => [row.from, row.type || 'text', content(row)])
+}
+
 /** 归档是平台历史接口不可用时的上下文来源；必须同时匹配店铺和买家，不能只按用户 ID 查找。 */
 export function createConversationThread(read: () => Conversation[]) {
   return ({ storeId, uid, rowMessages, history }: ThreadInput) => {

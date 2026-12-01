@@ -21,7 +21,7 @@ const {createAuxiliaryState}=require('./auxiliary-state.cjs');
 const {createConversationQuality}=require('./conversation-quality.cjs');
 const platforms=[{id:'pdd-web',label:'拼多多'},{id:'doudian-client',label:'抖店'}];
 const Command=z.object({action:z.string().min(1).max(60),screenId:z.string().max(30).optional(),storeId:z.string().max(64).optional(),conversationId:z.string().max(200).optional(),values:z.record(z.string(),z.unknown()).optional()});
-function createBackend({dataDir,onEvent=()=>{},adapterFactory,managerFactory,aiClient,safeStorage,fetchImpl,openExternal,modelMode='local',managedChat,managedReady=()=>{},managedCapabilities=()=>({}),allowExternalClient=true,externalClientReady=()=>{},sourceDiagnostics=false,localVisionSupport,beforeSend,onModelTrace,onRuntimeEvent,prepareModelContext,resolveConversationThread,extraPlatforms,knowledgePorts,knowledgeContext,onKnowledgeModel,resolveManagedRequestId,resolveUidIntervalMs,resolveKeywordSafety}={}){
+function createBackend({dataDir,onEvent=()=>{},adapterFactory,managerFactory,aiClient,safeStorage,fetchImpl,openExternal,modelMode='local',managedChat,managedReady=()=>{},managedCapabilities=()=>({}),allowExternalClient=true,externalClientReady=()=>{},sourceDiagnostics=false,localVisionSupport,beforeSend,onModelTrace,onRuntimeEvent,prepareModelContext,resolveConversationThread,extraPlatforms,knowledgePorts,knowledgeContext,onKnowledgeModel,resolveManagedRequestId,resolveUidIntervalMs,resolveKeywordSafety,resolveProductContext,productReply}={}){
  if(!dataDir)throw Error('data_directory_required');
  // 云朵本地兼容补丁：可选的 extraPlatforms 只追加本机自有的模拟店铺平台 id，供本项目适配器使用；
  // 未注入时平台枚举、校验与上游完全一致，不会放行任意平台。
@@ -159,8 +159,8 @@ function createBackend({dataDir,onEvent=()=>{},adapterFactory,managerFactory,aiC
   changed();
  }
  manager=managerFactory?.({registry,config,adapterFor,logger,onEvent:ingest})||{stateOf:()=>({open:false,online:false}),closeAll(){}};
- const modelClient=aiClient||new AiClient({getConfig:()=>config.all(),logger,onTrace:onModelTrace,prepareContext:prepareModelContext,secretReader:n=>secrets.get(n),fetchImpl,visionProvider:context=>({...visionSupport(),enabled:!!visionSettings.stores[context?.storeId]?.enabled}),completeKnowledge:!!knowledgeContext,contextProvider:({thread,goodsTitle,reviewContext})=>{
-  if(knowledgeContext)return knowledgeContext({thread,goodsTitle,reviewContext});
+ const modelClient=aiClient||new AiClient({getConfig:()=>config.all(),logger,onTrace:onModelTrace,prepareContext:prepareModelContext,secretReader:n=>secrets.get(n),fetchImpl,visionProvider:context=>({...visionSupport(),enabled:!!visionSettings.stores[context?.storeId]?.enabled}),completeKnowledge:!!knowledgeContext,contextProvider:({thread,goodsTitle,reviewContext,productContext})=>{
+  if(knowledgeContext)return knowledgeContext({thread,goodsTitle,reviewContext,productContext});
   const storeId=reviewContext?.storeId;if(!registry.get(storeId))return [];
   const question=[...(thread||[])].reverse().find(m=>m.from==='buyer')?.content||'';
   const addProduct=(list,seen,item)=>{if(!item?.productId||seen.has(item.productId))return;seen.add(item.productId);list.push({...item,source:'product'});};
@@ -212,6 +212,9 @@ function createBackend({dataDir,onEvent=()=>{},adapterFactory,managerFactory,aiC
    managedQueue=operation.catch(()=>{});return operation;
   };
  }
+ // 商品请求范围与工具决策由宿主提供，继续使用同一个模型客户端和确认链。
+ if(!aiClient&&resolveProductContext)modelClient.resolveProductContext=resolveProductContext;
+ if(!aiClient&&productReply)modelClient.productReply=productReply;
  onKnowledgeModel?.({complete:input=>modelClient.complete(input),vision:visionSupport});
  // 观察新会话资格后认领欢迎；claimEntry 额外返回实际欢迎版本，供 TypeScript 延迟核对配置未被改写。
  const claimWelcome=args=>{const times=(args.thread||[]).filter(m=>m.from==='buyer').map(m=>Number(m.ts));welcome.observe({storeId:args.storeId,uid:args.uid,ts:times.length?Math.min(...times):0,existing:conversations.some(c=>c.storeId===args.storeId&&c.uid===args.uid)});return args;};
@@ -302,7 +305,7 @@ function createBackend({dataDir,onEvent=()=>{},adapterFactory,managerFactory,aiC
     const trainingConfig=modelProfiles.resolve(command.storeId,config.all());
     const trainingProduct=input.productId?products.getByProductId(command.storeId,input.productId):null;if(input.productId&&!trainingProduct)throw Error('请选择当前店铺已启用的有效商品');
     const thread=[...input.history.map(m=>({...m,type:'text'})),...(input.images||[]).map(content=>({from:'buyer',type:'image',content})),{from:'buyer',type:'text',content:input.question}];
-    let result;try{result=await modelClient.reply({systemPrompt:trainingConfig.ai.systemPrompt,thread,goodsTitle:trainingProduct?.title,reviewContext:command.storeId?{storeId:command.storeId,productId:trainingProduct?.productId}:undefined,timeoutMs:config.all().ai.timeoutMs})}catch(error){if(['vision_unavailable','vision_invalid_input'].includes(error?.code))throw new ManagedSessionError(error.code);if(modelMode==='managed'&&!disposed&&!modelIssue)modelClient.onGenerationFailure?.(error);const reason=String(error?.message||'');throw Error(error?.code==='context_compression_failed'?reason:modelMode==='managed'?'托管模型请求未完成，请查看界面上的托管 AI 提示。':reason==='ai_base_url_missing'?'请先配置模型接口地址':reason==='ai_api_key_missing'?'请先配置模型 API Key':/^ai_http_40[13]/.test(reason)?'模型密钥无效或没有访问权限':reason.startsWith('ai_http_402')?'模型账户余额不足':reason.startsWith('ai_http_429')?'模型请求受限，请稍后重试':reason==='llm_timeout'?'模型响应超时，请稍后重试':'模型连接失败，请检查模型设置和网络')}
+    let result;try{result=await modelClient.reply({systemPrompt:trainingConfig.ai.systemPrompt,thread,goodsTitle:trainingProduct?.title,reviewContext:command.storeId?{storeId:command.storeId,productId:trainingProduct?.productId,purpose:'training'}:undefined,timeoutMs:config.all().ai.timeoutMs})}catch(error){if(['vision_unavailable','vision_invalid_input'].includes(error?.code))throw new ManagedSessionError(error.code);if(modelMode==='managed'&&!disposed&&!modelIssue)modelClient.onGenerationFailure?.(error);const reason=String(error?.message||'');throw Error(error?.code==='context_compression_failed'?reason:modelMode==='managed'?'托管模型请求未完成，请查看界面上的托管 AI 提示。':reason==='ai_base_url_missing'?'请先配置模型接口地址':reason==='ai_api_key_missing'?'请先配置模型 API Key':/^ai_http_40[13]/.test(reason)?'模型密钥无效或没有访问权限':reason.startsWith('ai_http_402')?'模型账户余额不足':reason.startsWith('ai_http_429')?'模型请求受限，请稍后重试':reason==='llm_timeout'?'模型响应超时，请稍后重试':'模型连接失败，请检查模型设置和网络')}
     const reply=filterBannedWords(String(result.reply||''),bannedWords).trim().slice(0,trainingConfig.reply.maxReplyChars).trim();
     if(!reply)throw Error('回复被禁用词过滤为空，请调整规则后重试');
     data={reply};message='模拟回复已生成。';break;

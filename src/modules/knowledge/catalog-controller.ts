@@ -19,7 +19,7 @@ export function useKnowledgeCatalog(options: {
     catalogSearch = ref('')
 
   async function load(cursor = '', initialSearch = options.search.value) {
-    const filter = cursor ? catalogSearch.value : initialSearch
+    const filter = cursor ? catalogSearch.value : initialSearch.trim()
     const result = await options.client().pipeline({
       action: 'catalog',
       storeId: options.storeId.value,
@@ -84,7 +84,7 @@ export function useKnowledgeCatalog(options: {
     return image
   }
 
-  /** 只由账号/工作区切换清理；切换店铺保留原目录行为。 */
+  /** A catalog and its choices belong to one verified shop and filter. */
   function reset() {
     catalog.value = undefined
     catalogIds.value = []

@@ -4,6 +4,9 @@ import { selectProductSpecContext } from './product-spec-context'
 import { createKnowledgeCompatibilityPorts } from './knowledge-compatibility'
 import { createKnowledgeRepository } from './knowledge'
 import { createKnowledgeRuntime, type KnowledgeModelPort } from './knowledge-runtime'
+import { createProductReply } from './product-reply'
+import { createKnowledgeModelCompletion } from './runtime/knowledge-model-completion'
+import { createKnowledgeModelFetch } from './knowledge/wait-response-fetch'
 import { createManagedLearningPort } from './managed-learning'
 import { createProductCatalog } from './product-catalog'
 import { applyStoreZoom } from './store-zoom'
@@ -71,7 +74,7 @@ import { ReviewConsole, type SendProposal } from './review-console'
 import { configureDomTextAdapter } from './dom-text-adapter'
 import { createAssistedContext } from './generic-phrases'
 import { createManagedContextBridge } from './managed-context'
-import { createConversationThread } from './conversation-context'
+import { createConversationThread, unobservedConversationMessages } from './conversation-context'
 import type { WorkerObservation } from './message-diagnostics'
 import {
   SIM_PLATFORM_ID,
@@ -320,6 +323,45 @@ export function createLocalRuntime(options: {
   // 开关与关键词原文分开保存：关闭匹配不触碰 ConfigStore 中的关键词数组。
   const keywordSettings = new ReceptionKeywordSettingsStore(dataDir)
   const knowledgeRepository = createKnowledgeRepository({ directory: dataDir, workspaceId })
+  const productSku = (storeId: string, productId: string, question: string) => {
+    const detail = platformProducts.get(storeId, productId)
+    if (!detail) return ''
+    const context = selectProductSpecContext({
+      storeId,
+      productId,
+      question,
+      details: [detail],
+      products: [
+        {
+          id: productId,
+          storeId,
+          productId,
+          title: detail.title,
+          description: '',
+          specifications: '',
+          price: '',
+          enabled: true,
+          version: 1,
+          updatedAt: 0,
+        },
+      ],
+    })
+    return context.status === 'selected'
+      ? context.products[0]?.skus[0]?.skuId || '__unresolved__'
+      : '__unresolved__'
+  }
+  // 只有本机拼多多通道装配商品工具，托管训练预检仍由 main 的适配器负责。
+  const productReceptionEnabled = (storeId: string) =>
+    managed.active.mode === 'local' &&
+    read().stores.some((store) => store.id === storeId && store.platform === 'pdd-web')
+  let liveStock: ReturnType<typeof createPddLearningProvider>['readProductStock'] | undefined
+  const productGuards = new Map<string, { stock?: () => string; material?: () => string }>()
+  function captureProductGuard(traceId: string, kind: 'stock' | 'material', guard: () => string) {
+    const previous = productGuards.get(traceId)
+    productGuards.delete(traceId)
+    productGuards.set(traceId, { ...previous, [kind]: guard })
+    if (productGuards.size > 256) productGuards.delete(productGuards.keys().next().value!)
+  }
   const knowledge = createKnowledgeRuntime({
     repository: knowledgeRepository,
     workspaceId,
@@ -328,6 +370,8 @@ export function createLocalRuntime(options: {
         throw Error('当前账号知识库不可用，请切换工作区后重试')
     },
     stores: () => read().stores,
+    modelMode: () => managed.active.mode,
+    packageReceptionEnabled: productReceptionEnabled,
     chooseRestore: async () => {
       const selection = await dialog.showOpenDialog({
         title: '选择知识库备份目录（含manifest.json）',
@@ -373,33 +417,7 @@ export function createLocalRuntime(options: {
           ? `尺码规则不可用：${sizeRulesUnavailable}；未使用未经核对的尺码表，请恢复备份后重试。`
           : '',
     },
-    resolveSku: (storeId, productId, question) => {
-      const detail = platformProducts.get(storeId, productId)
-      if (!detail) return ''
-      const context = selectProductSpecContext({
-        storeId,
-        productId,
-        question,
-        products: [
-          {
-            id: productId,
-            storeId,
-            productId,
-            title: detail.title,
-            description: '',
-            specifications: '',
-            price: '',
-            enabled: true,
-            version: 1,
-            updatedAt: 0,
-          },
-        ],
-        details: [detail],
-      })
-      return context.status === 'selected'
-        ? context.products[0]?.skus[0]?.skuId || '__unresolved__'
-        : '__unresolved__'
-    },
+    resolveSku: productSku,
   })
   suspendKnowledge = () => {
     if (!managed.canAccessWorkspace() || managed.snapshot().restartRequired)
@@ -617,7 +635,7 @@ export function createLocalRuntime(options: {
     const id = review.trace(event)
     if (id && event && typeof event === 'object') {
       const type = Reflect.get(event, 'type')
-      if (type === 'request') {
+      if (type === 'request' || type === 'prepared') {
         knowledge.captureTrace(id, Reflect.get(event, 'knowledge'))
         const context = Reflect.get(event, 'reviewContext')
         if (context && typeof context === 'object' && Reflect.get(context, 'purpose') === 'reply')
@@ -760,11 +778,42 @@ export function createLocalRuntime(options: {
       if (!providerStore(storeId)) throw Error('店铺已移除')
     },
   })
+  const productReply = createProductReply({
+    repository: knowledgeRepository,
+    assertStore: knowledge.assertStore,
+    resolveSku: productSku,
+    packageReceptionEnabled: productReceptionEnabled,
+    mode: () => managed.active.mode,
+    managedSupported: () => false,
+    managed: async () => {
+      throw Error('托管商品工具尚未接通')
+    },
+    bindManagedId: (_messages, id) => id,
+    stockSupported: (storeId) => productReceptionEnabled(storeId) && !!liveStock,
+    readLiveStock: (input) => {
+      if (!liveStock) throw Error('拼多多库存读取尚未就绪')
+      return liveStock(input)
+    },
+    captureStockGuard: (traceId, guard) => captureProductGuard(traceId, 'stock', guard),
+    captureMaterialGuard: (traceId, guard) => captureProductGuard(traceId, 'material', guard),
+    storeLabel: (storeId) =>
+      read().stores.find((store) => store.id === storeId)?.storeName ?? storeId,
+    fingerprint: (storeId, uid, captured) => {
+      const archive =
+        read().conversations.find((row) => row.storeId === storeId && row.uid === uid)?.messages ??
+        []
+      return JSON.stringify(unobservedConversationMessages(archive, captured))
+    },
+    capture: knowledge.captureProductTrace,
+    trace: traceModel,
+    changed: notifyReview,
+  })
   const backend = loadFactory<BackendFactory>(
     'electron/backend.cjs',
     'createBackend',
   ).createBackend({
     dataDir,
+    fetchImpl: createKnowledgeModelFetch(),
     // 项目自有平台 id 由这里注入，拼多多/抖店等真实平台的默认清单不受影响。
     extraPlatforms: [
       { id: SIM_PLATFORM_ID, label: SIM_PLATFORM_LABEL },
@@ -840,9 +889,18 @@ export function createLocalRuntime(options: {
     localVisionSupport: localVisionCapability,
     knowledgePorts: createKnowledgeCompatibilityPorts(knowledgeRepository),
     knowledgeContext: knowledge.context,
+    resolveProductContext: knowledge.resolveProductContext,
+    productReply: (input: Parameters<typeof productReply>[0]) =>
+      input.reviewContext && productReceptionEnabled(input.reviewContext.storeId)
+        ? productReply(input)
+        : Promise.resolve(undefined),
     onKnowledgeModel: (port: KnowledgeModelPort) => {
       const basePort: KnowledgeModelPort = {
-        complete: port.complete,
+        complete: createKnowledgeModelCompletion({
+          complete: port.complete,
+          mode: () => managed.active.mode,
+          snapshot: () => backendRef.current?.snapshot(),
+        }),
         // Keep bulk learning below the managed service's standard five-per-minute ceiling.
         minimumIntervalMs: () => (managed.active.mode === 'managed' ? 13000 : 0),
         identity: () =>
@@ -899,14 +957,20 @@ export function createLocalRuntime(options: {
     ) => resolveReceptionKeywordSafety(safety, customKeywords, keywordSettings.snapshot()),
     prepareModelContext: (input: Parameters<typeof assistedContext>[0]) => {
       // 托管模式把摘要交给服务端免费内部接口；本机 Key 模式仍走当前模型完成器。
+      const prepared = knowledge.preparePackageContext(input)
       return managed.active.mode === 'managed'
-        ? managedContext.prepare(sizeContext, input)
-        : sizeContext(input)
+        ? managedContext.prepare(sizeContext, prepared)
+        : sizeContext(prepared)
     },
     resolveConversationThread: createConversationThread(() => read().conversations),
     beforeSend: (proposal: SendProposal) => {
       knowledge.guardProposal(proposal)
       sizeCandidates.attach(proposal)
+      const guards = proposal.traceId ? productGuards.get(proposal.traceId) : undefined
+      if (guards) {
+        const previous = proposal.invalidReason
+        proposal.invalidReason = () => previous?.() || guards.stock?.() || guards.material?.() || ''
+      }
       const current = read()
       const welcome = current.welcomeByStore[proposal.storeId]
       const greeting =
@@ -1193,6 +1257,7 @@ export function createLocalRuntime(options: {
       ).buildIdentityScript({ timeoutMs: 5000, refresh: true }),
   }
   const learningProvider = createPddLearningProvider(providerOptions)
+  liveStock = learningProvider.readProductStock
   const { daily: knowledgeDaily } = createKnowledgePipelineAssembly({
     workspaceId,
     repository: knowledgeRepository,

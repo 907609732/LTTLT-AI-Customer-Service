@@ -100,23 +100,67 @@
 .knowledge-muted {
   color: var(--km-muted);
 }
+.knowledge-top > div:first-child {
+  min-width: 0;
+}
 .knowledge-top-actions {
   display: flex;
+  flex: none;
+  max-width: 100%;
   align-items: center;
   gap: 6px;
-  -webkit-app-region: no-drag;
 }
 .knowledge-top-actions label {
   display: flex;
   align-items: center;
   gap: 10px;
+  min-width: 0;
 }
-.knowledge-top-actions select {
-  max-width: 240px;
+.knowledge-store-picker-label {
+  flex: none;
+  white-space: nowrap;
 }
-.knowledge-top-actions button {
-  width: 34px;
-  padding: 2px;
+/* 宽度由组件按当前店铺名估算并内联给出；这里只设上下限，超长时省略并由 title 提示全名。 */
+.knowledge-store-select {
+  flex: none;
+  min-width: 150px;
+  max-width: 320px;
+}
+.knowledge-store-select .el-select__selected-item {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.knowledge-store-select:disabled {
+  opacity: 0.6;
+}
+.knowledge-store-icon {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  border-radius: 4px;
+  object-fit: contain;
+}
+.knowledge-store-option {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.knowledge-store-option-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.knowledge-store-option-platform {
+  flex: none;
+  color: var(--km-muted);
+}
+/* 悬层挂在 body 上，不能用 .knowledge-manager 作用域选择器。 */
+.knowledge-store-popper .el-select-dropdown__item {
+  height: auto;
+  padding: 6px 12px;
+  line-height: 1.6;
 }
 .knowledge-manager--embedded .knowledge-top-actions button {
   width: auto;
@@ -212,7 +256,9 @@
 .knowledge-content {
   flex: 1;
   min-height: 0;
-  overflow: auto;
+  /* 内嵌窗口只允许纵向滚动：横向可滚区域会在拖选时被浏览器自动横移，表现为内容被拖偏。 */
+  overflow-x: hidden;
+  overflow-y: auto;
   overscroll-behavior: contain;
   padding-right: 3px;
 }
@@ -349,6 +395,14 @@
   border-bottom: 1px solid var(--km-border);
   flex: none;
 }
+/* 综合页需在固定弹层剩余高度内收缩并滚动，避免长进度和图片结果被父容器裁掉。 */
+.knowledge-workspace > .product-package {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
 .knowledge-review-grid {
   display: grid;
   grid-template-columns: minmax(240px, 0.8fr) minmax(300px, 1.2fr);
@@ -363,7 +417,9 @@
 .knowledge-bindings {
   padding: 18px 20px;
   min-height: 0;
-  overflow: auto;
+  min-width: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
 }
 .knowledge-entry-list {
   border-right: 1px solid var(--km-border);
@@ -429,8 +485,25 @@
   max-height: 340px;
   overflow: auto;
 }
-.knowledge-sources > article {
-  margin-bottom: 20px;
+.knowledge-source-group {
+  margin-top: 16px;
+  padding: 12px;
+  border: 1px solid var(--km-border);
+  border-radius: 8px;
+}
+.knowledge-source-group summary {
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.knowledge-source-export {
+  float: right;
+  margin-top: -5px;
+}
+.knowledge-source-group article {
+  margin-top: 12px;
+}
+.knowledge-source-group article > details > summary {
+  padding: 8px 0;
 }
 .knowledge-sources .knowledge-thumbnail {
   margin: 8px 8px 8px 0;
@@ -546,8 +619,8 @@
   .knowledge-tabs .spacer {
     display: none;
   }
-  .knowledge-top-actions select {
-    max-width: 190px;
+  .knowledge-store-select {
+    max-width: 260px;
   }
   .knowledge-card-body {
     flex-basis: calc(100% - 42px);
@@ -565,8 +638,8 @@
     width: 100%;
     justify-content: flex-end;
   }
-  .knowledge-top-actions select {
-    max-width: 160px;
+  .knowledge-store-select {
+    max-width: 200px;
   }
   .knowledge-tabs button {
     padding: 8px;
@@ -654,6 +727,23 @@
 .knowledge-modal.knowledge-catalog-dialog {
   width: min(1120px, calc(100vw - 48px));
   max-width: none;
+}
+.catalog-search {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-block: 12px;
+}
+.catalog-search input {
+  flex: 1;
+  min-width: min(100%, 190px);
+}
+.catalog-imported {
+  color: #37604a;
+  font-size: 12px;
+  margin-inline-start: 6px;
+  white-space: nowrap;
 }
 .knowledge-catalog-table-scroll {
   overflow: auto;

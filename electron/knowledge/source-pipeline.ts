@@ -1,14 +1,22 @@
 import type { KnowledgeRepository } from './repository'
-import type { KnowledgeModelPort } from '../knowledge-runtime'
+import type { KnowledgeCompletionMetadata, KnowledgeModelPort } from '../knowledge-runtime'
 import type { KnowledgePipelineHandler } from './pipeline'
 import type { Conversation } from '../../src/shared/contracts/backend'
 import { createKnowledgeImporter } from './imports'
 import { createKnowledgeLearner } from './learning'
+import { createKnowledgeImageTraining } from './image-training'
+import { createKnowledgeProductLearning } from './product-learning'
 import type { createKnowledgeImageOcr } from './image-ocr'
+import { productRawView } from '../../src/shared/knowledge/product-raw-material'
+import {
+  buildProductTrainingInput,
+  PRODUCT_TRAINING_PROMPT,
+} from '../../src/shared/knowledge/product-training-input'
 export function createKnowledgeSourcePipeline(options: {
   repository: KnowledgeRepository
   model: KnowledgeModelPort
   assertStore?(storeId: string): void
+  getStore?(storeId: string): { id: string; platform: string; storeName?: string } | undefined
   assertActive(): void
   changed(): void
   chooseFiles(): Promise<{ name: string; bytes: Uint8Array }[]>
@@ -16,7 +24,9 @@ export function createKnowledgeSourcePipeline(options: {
   imageOcr?: ReturnType<typeof createKnowledgeImageOcr>
 }): KnowledgePipelineHandler {
   const importer = createKnowledgeImporter(options),
-    learner = createKnowledgeLearner({ ...options, ocrText: options.imageOcr?.read })
+    learner = createKnowledgeLearner({ ...options, ocrText: options.imageOcr?.read }),
+    productLearning = createKnowledgeProductLearning(options),
+    imageTraining = createKnowledgeImageTraining(options)
   let closed = false
   const active = () => {
     if (closed) throw Error('资料服务已关闭')
@@ -27,10 +37,19 @@ export function createKnowledgeSourcePipeline(options: {
       return (
         [
           'choose-sources',
+          'product-estimate',
+          'product-start',
           'recognize-images',
           'preview-import',
           'archive-chat',
           'store-materials',
+          'save-image-descriptions',
+          'train-image-description',
+          'train-product-knowledge',
+          'product-training-read',
+          'product-training-save',
+          'product-training-approve',
+          'product-training-withdraw',
           'review-targets',
           'estimate',
           'resolve-uncertain',
@@ -48,9 +67,61 @@ export function createKnowledgeSourcePipeline(options: {
     async request(input) {
       active()
       options.assertStore?.(input.storeId)
+      if (input.action === 'product-estimate') return productLearning.estimate(input)
+      if (input.action === 'product-start')
+        return productLearning.start(input.storeId, input.bindingId, input.estimateId)
+      if ('jobId' in input && productLearning.owns(input.jobId)) {
+        if (input.action === 'product-collect-questions')
+          return productLearning.collectQuestions(
+            input.storeId,
+            input.jobId,
+            input.expectedRevision,
+          )
+        if (input.action === 'product-review-read')
+          return productLearning.humanReview.read(input.storeId, input.jobId)
+        if (input.action === 'product-review-save') return productLearning.humanReview.save(input)
+        if (input.action === 'product-review-complete') return productLearning.completeReview(input)
+        if (input.action === 'product-review-auto-fill')
+          return productLearning.autoFillReview(input)
+        if (input.action === 'product-review-organize') return productLearning.organizeReview(input)
+        if (input.action === 'product-review-organize-read')
+          return productLearning.organizeRead(input.storeId, input.jobId)
+        if (input.action === 'product-review-organize-save')
+          return productLearning.organizeSave(input)
+        if (input.action === 'product-review-organize-approve')
+          return productLearning.organizeApprove(input)
+        if (input.action === 'product-review-organize-withdraw')
+          return productLearning.organizeWithdraw(input)
+        if (input.action === 'pause') return productLearning.pause(input.storeId, input.jobId)
+        if (input.action === 'resume') return productLearning.resume(input.storeId, input.jobId)
+        if (input.action === 'cancel') return productLearning.cancel(input.storeId, input.jobId)
+        if (input.action === 'resolve-uncertain')
+          return productLearning.resolveUncertain(input.storeId, input.jobId, input.decision)
+        if (input.action === 'retry-received')
+          return productLearning.retryReceived(input.storeId, input.jobId)
+      }
+      if (input.action === 'product-training-read')
+        return productLearning.trainingRead(input.storeId, input.bindingId)
+      if (input.action === 'product-training-save') return productLearning.trainingSave(input)
+      if (input.action === 'product-training-approve') return productLearning.trainingApprove(input)
+      if (input.action === 'product-training-withdraw')
+        return productLearning.trainingWithdraw(input)
       if (input.action === 'recognize-images') {
         if (!options.imageOcr) throw Error('本机图片文字识别尚未接入')
         return options.imageOcr.recognize(input.storeId, input.bindingIds, input.sourceIds)
+      }
+      if (input.action === 'save-image-descriptions')
+        return imageTraining.save(input.bindingId, input.items)
+      if (input.action === 'train-image-description') {
+        const binding = options.repository.getBinding(input.bindingId)
+        // 首期本机拼多多统一进入持久图片任务；其他已存在的学习路径保持兼容及审核边界。
+        if (
+          binding &&
+          options.model.modelMode?.() === 'local' &&
+          options.getStore?.(binding.storeId)?.platform === 'pdd-web'
+        )
+          return productLearning.trainSingle(input.bindingId, input.sourceId)
+        return imageTraining.train(input.bindingId, input.sourceId)
       }
       if (input.action === 'choose-sources') {
         const files = await options.chooseFiles()
@@ -168,12 +239,87 @@ export function createKnowledgeSourcePipeline(options: {
         return learner.resolveUncertain(input.storeId, input.jobId, input.decision)
       if (input.action === 'retry-received')
         return learner.retryReceived(input.storeId, input.jobId)
+      if (input.action === 'train-product-knowledge') {
+        const binding = options.repository.getBinding(input.bindingId)
+        if (!binding?.active) throw Error('商品绑定不存在或已解除')
+        // 该训练预览只走本机 Key；托管学习仍必须经估算与策略核准的正式流程。
+        if (options.model.modelMode?.() !== 'local') throw Error('该训练预览仅支持本机 Key 模式')
+        const bindingIds = new Set(
+          options.repository
+            .listBindings()
+            .filter((row) => row.storeId === binding.storeId && row.productId === binding.productId)
+            .map((row) => row.id),
+        )
+        const views = options.repository
+          .listSources({ storeId: binding.storeId })
+          .filter((source) => source.bindingId && bindingIds.has(source.bindingId))
+          .flatMap((source) => {
+            const view = productRawView(source)
+            return view
+              ? [{ json: view.json, removed: view.removed, updatedAt: view.updatedAt }]
+              : []
+          })
+        // 图片说明以知识条目形式保存，不写回图片来源；按 imagePath 合并进训练 JSON 的 text。
+        const descriptions: Record<string, string> = {}
+        for (const id of bindingIds)
+          for (const row of options.repository.listImageTrainingDescriptions(id))
+            descriptions[row.imagePath] = row.description
+        const productJson = buildProductTrainingInput(views, descriptions)
+        if (!productJson) throw Error('暂无可用于训练的商品原始资料')
+        let completion: KnowledgeCompletionMetadata = { finishReason: 'unknown' }
+        // 只读取完成原因及字符计数，不把推理正文当作知识，也不自动重发付费请求。
+        const completionError = () => {
+          if (completion.finishReason === 'length')
+            return Error('模型输出达到32768 token上限（含思考与正文），未取得完整知识库，训练稿未保存。')
+          if (completion.finishReason === 'content_filter')
+            return Error('模型服务拦截了本次输出，未返回可用知识库，训练稿未保存。')
+          return Error(
+            completion.response?.reasoningChars
+              ? '模型只返回了思考内容，没有知识库正文，训练稿未保存；请检查当前模型服务的输出预算后重试。'
+              : '模型未返回知识库正文，训练稿未保存；请检查当前模型服务后重试。',
+          )
+        }
+        let content: string
+        try {
+          content = await options.model.complete({
+            messages: [{ role: 'user', content: `${PRODUCT_TRAINING_PROMPT}\n${productJson}` }],
+            // 用户指定32768总输出预算并保留服务商默认思考；不能把思考正文充作知识结果。
+            purpose: 'learning',
+            localLearningThinking: 'provider-default',
+            maxTokens: 32768,
+            // 此入口按用户选择取消本地资料输入预算；不裁剪JSON，容量错误由当前服务商返回。
+            localInputBudget: 'unlimited',
+            // 训练需等待模型完整返回，不设置本地超时。
+            timeoutMs: 0,
+            onCompletionMetadata: (metadata) => {
+              completion = metadata
+            },
+          })
+        } catch (error) {
+          active()
+          if (error instanceof Error && error.message === 'ai_empty_content')
+            throw completionError()
+          throw error
+        }
+        active()
+        // 非空正文也可能被供应商截断或过滤；不能将半份结果保存成成功训练稿。
+        if (
+          !content.trim() ||
+          completion.finishReason === 'length' ||
+          completion.finishReason === 'content_filter'
+        )
+          throw completionError()
+        // 训练稿作为可审核记录保存；保存不等于通过审核或进入正式知识。
+        productLearning.saveTraining(binding.storeId, binding.id, content)
+        return { content }
+      }
       throw Error('资料操作不受支持')
     },
     removeStore(storeId) {
       options.imageOcr?.removeStore(storeId)
       importer.removeStore(storeId)
       learner.removeStore(storeId)
+      productLearning.removeStore(storeId)
     },
     async quiesceStore(storeId) {
       const results = await Promise.allSettled([
@@ -189,6 +335,7 @@ export function createKnowledgeSourcePipeline(options: {
       options.imageOcr?.dispose()
       importer.dispose()
       learner.dispose()
+      productLearning.dispose()
       closed = true
     },
   }

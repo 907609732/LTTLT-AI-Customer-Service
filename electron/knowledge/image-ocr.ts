@@ -76,7 +76,12 @@ export function createKnowledgeImageOcr(options: {
         images = new Set<string>()
       try {
         for (const source of sources) {
-          if (source.kind === 'platform' && source.label !== collectorMaterialLabels.images)
+          // The catalog's verified thumbnail bytes are usable; its raw snapshot text is not.
+          if (
+            source.kind === 'platform' &&
+            source.label !== collectorMaterialLabels.images &&
+            source.label !== collectorMaterialLabels.catalog
+          )
             continue
           const assetIds = source.locator.imageAssetId
             ? [source.locator.imageAssetId]
