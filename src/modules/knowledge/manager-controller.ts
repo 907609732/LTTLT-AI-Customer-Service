@@ -203,8 +203,8 @@ export function useKnowledgeManager() {
     refresh,
     notice,
   })
-  let leaseRevision = 0,
-    editGeneration = 0,
+  const leaseRevision = ref(0)
+  let editGeneration = 0,
     draftSession = 0,
     contextRevision = -1,
     trainingTicket = 0
@@ -219,7 +219,7 @@ export function useKnowledgeManager() {
       notice,
       error,
       refresh,
-      leaseRevision: () => leaseRevision,
+      leaseRevision: () => leaseRevision.value,
       isDisposed: () => disposed,
       runtimeWorkspaceId: () => runtime.snapshot.workspaceId,
     })
@@ -230,11 +230,11 @@ export function useKnowledgeManager() {
     storeId,
     currentStoreName: () => currentStore.value?.storeName,
     captureLease: () => ({
-      revision: leaseRevision,
+      revision: leaseRevision.value,
       workspaceId: workspace.value,
       storeId: storeId.value,
     }),
-    leaseRevision: () => leaseRevision,
+    leaseRevision: () => leaseRevision.value,
     contextRevision: () => contextRevision,
     runtimeWorkspaceId: () => runtime.snapshot.workspaceId,
     isDisposed: () => disposed,
@@ -285,7 +285,7 @@ export function useKnowledgeManager() {
   })
   function client() {
     const service = createKnowledgeClient(workspace.value),
-      revision = leaseRevision,
+      revision = leaseRevision.value,
       w = workspace.value,
       shop = storeId.value
     const guard = async <T>(promise: Promise<T>): Promise<T> => {
@@ -368,7 +368,7 @@ export function useKnowledgeManager() {
   }
   function assertCapturedLease(revision: number, w: string, shop: string) {
     assertLease(w, shop)
-    if (revision !== leaseRevision) throw Error('知识库显示范围已改变，已丢弃旧结果')
+    if (revision !== leaseRevision.value) throw Error('知识库显示范围已改变，已丢弃旧结果')
   }
   function assertLease(w: string, s: string) {
     if (
@@ -603,7 +603,7 @@ export function useKnowledgeManager() {
   }
   function saveOnce() {
     clearTimeout(timer)
-    const revision = leaseRevision,
+    const revision = leaseRevision.value,
       w = workspace.value,
       shop = storeId.value,
       session = draftSession
@@ -630,7 +630,7 @@ export function useKnowledgeManager() {
         }
         autosave.value = dirty.value ? '正在保存较新的编辑…' : '草稿已自动保存 · 尚未发布'
       } catch (cause) {
-        if (revision === leaseRevision && session === draftSession)
+        if (revision === leaseRevision.value && session === draftSession)
           autosave.value = '保存失败，草稿已保留'
         throw cause
       }
@@ -639,7 +639,7 @@ export function useKnowledgeManager() {
     return operation
   }
   async function saveDraft() {
-    const revision = leaseRevision,
+    const revision = leaseRevision.value,
       w = workspace.value,
       shop = storeId.value,
       session = draftSession
@@ -655,12 +655,12 @@ export function useKnowledgeManager() {
     saved.value = undefined
     autosave.value = '未发布草稿'
     clearTimeout(timer)
-    const revision = leaseRevision
+    const revision = leaseRevision.value
     timer = setTimeout(() => {
       void saveDraft().catch((cause) => {
         if (
           !disposed &&
-          revision === leaseRevision &&
+          revision === leaseRevision.value &&
           workspace.value === runtime.snapshot.workspaceId
         )
           error.value = reason(cause)
@@ -712,7 +712,7 @@ export function useKnowledgeManager() {
     if (profileInteractionLocked()) return
     await run(async () => {
       await closeEditor()
-      leaseRevision++
+      leaseRevision.value++
       storeId.value = next
       selection.value = []
       allScope.value = false
@@ -1047,7 +1047,7 @@ export function useKnowledgeManager() {
     })
   function listingScope() {
     return {
-      revision: leaseRevision,
+      revision: leaseRevision.value,
       w: workspace.value,
       shop: storeId.value,
       view: view.value,
@@ -1110,7 +1110,7 @@ export function useKnowledgeManager() {
    * 不新增接口；失败条目保留草稿并在逐商品结果里给出原因。
    */
   async function approveProduct(row: KnowledgeProductCard, confirmed = false) {
-    const revision = leaseRevision,
+    const revision = leaseRevision.value,
       w = workspace.value,
       shop = storeId.value,
       service = client()
@@ -1331,7 +1331,7 @@ export function useKnowledgeManager() {
     await closeEditor()
     if (context.workspaceId !== runtime.snapshot.workspaceId) return
     if (contextAlreadyApplied(context)) return
-    leaseRevision++
+    leaseRevision.value++
     contextRevision = context.revision
     trainingSession.value++
     workspace.value = context.workspaceId
@@ -1436,7 +1436,7 @@ export function useKnowledgeManager() {
     if (disposed) return
     workspace.value = runtime.snapshot.workspaceId
     const service = client()
-    const mountedRevision = leaseRevision
+    const mountedRevision = leaseRevision.value
     offContext = service.onContext?.((context) => {
       void applyContext(context).catch((cause) => {
         if (
@@ -1458,14 +1458,14 @@ export function useKnowledgeManager() {
         await refresh()
       }
     } catch (cause) {
-      if (!disposed && mountedRevision === leaseRevision) error.value = reason(cause)
+      if (!disposed && mountedRevision === leaseRevision.value) error.value = reason(cause)
     }
   })
   watch(
     () => runtime.snapshot.workspaceId,
     (next) => {
       if (workspace.value && next !== workspace.value) {
-        leaseRevision++
+        leaseRevision.value++
         draftSession++
         editGeneration++
         ticket++
