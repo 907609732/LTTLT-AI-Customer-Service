@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { isNavigationFailure, useRoute, useRouter } from 'vue-router'
 import BrandMark from '@/shared/ui/BrandMark.vue'
 import ContactQrDialog from '@/shared/ui/ContactQrDialog.vue'
+import TopComputeCapsule from '@/app/components/TopComputeCapsule.vue'
 import SidebarFooter from '@/app/components/SidebarFooter.vue'
 import IconHomeFilled from '@/UI/icons/IconHomeFilled.vue'
 import IconShop from '@/UI/icons/IconShop.vue'
@@ -272,6 +273,7 @@ async function navigate(path: string) {
           ><span>{{ item.label }}</span>
         </button>
       </nav>
+      <TopComputeCapsule @recharge="navigate('/shop/recharge')" @login="loginVisible = true" />
       <div class="titlebar-drag-region" aria-hidden="true"></div>
       <div class="top-actions">
         <button class="top-pill login-trigger" @click="loginVisible = true">
