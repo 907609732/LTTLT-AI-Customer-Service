@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { platformBrand } from '@/shared/ui/platform-brand'
 import { computed, ref, watch } from 'vue'
 import KnowledgeToolbar from './KnowledgeToolbar.vue'
 import KnowledgeProductRawMetadata from './KnowledgeProductRawMetadata.vue'
@@ -573,6 +574,12 @@ async function confirmUnlink() {
       <div class="knowledge-top-actions" data-window-no-drag>
         <label
           >当前店铺
+          <img
+            v-if="currentStore && platformBrand(currentStore.platform).icon"
+            class="knowledge-store-icon"
+            :src="platformBrand(currentStore.platform).icon"
+            alt=""
+          />
           <select
             data-testid="knowledge-store"
             :value="storeId"
@@ -580,7 +587,7 @@ async function confirmUnlink() {
             @change="changeStore(($event.target as HTMLSelectElement).value)"
           >
             <option v-for="shop in stores" :key="shop.id" :value="shop.id">
-              {{ shop.storeName || shop.id }}
+              {{ shop.storeName || shop.id }} / {{ platformBrand(shop.platform).label }}
             </option>
           </select>
         </label>

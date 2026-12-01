@@ -430,6 +430,8 @@ it('selects and previews products across pages without adding unselected product
 })
 it('has two main tabs and switching knowledge shops never changes reception selection', async () => {
   const { wrapper, runtime } = await setup()
+  expect(wrapper.get('[data-testid="knowledge-store"] option').text()).toContain('/ 拼多多')
+  expect(wrapper.find('.knowledge-store-icon').exists()).toBe(true)
   expect(wrapper.text()).toContain('通用问答')
   expect(wrapper.text()).toContain('商品')
   await wrapper.get('[data-testid="knowledge-store"]').setValue('b')
