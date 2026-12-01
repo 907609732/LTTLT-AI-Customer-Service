@@ -29,6 +29,156 @@ function fixture(): CompressionInput {
   }
 }
 describe('16K → 8K 上下文压缩', () => {
+  it('大知识包和短历史在已核验容量内时无需额外摘要调用', async () => {
+    const complete = vi.fn(async () => '不应调用')
+    const output = await createContextCompressor(() => undefined)({
+      messages: [
+        { role: 'system', content: '规则' },
+        { role: 'user', content: '怎么用？' },
+      ],
+      thread: [{ from: 'buyer', content: '怎么用？' }],
+      complete,
+      productContext: {
+        packages: [],
+        resolvedProductIds: [],
+        outputTokens: 512,
+        verifiedWindowTokens: 65536,
+      },
+      protectedMessages: [{ role: 'user', content: ' value'.repeat(18000) }],
+    })
+    expect(output.compression.beforeTokens).toBeGreaterThan(16384)
+    expect(output.compression.triggered).toBe(false)
+    expect(complete).not.toHaveBeenCalled()
+  })
+  it('已核验窗口的新包路径保护大包，8K只约束历史，不把包送入摘要', async () => {
+    const thread = [
+      { from: 'buyer', content: ' history'.repeat(20000), ts: 1 },
+      ...Array.from({ length: 4 }, (_, index) => ({
+        from: index % 2 ? 'buyer' : 'seller',
+        content: '最近原文',
+        ts: index + 2,
+      })),
+    ]
+    const packet = '正式包不可摘要标识' + ' value'.repeat(20000)
+    const complete = vi.fn(async () => '旧会话订单尚未处理。')
+    const output = await createContextCompressor(() => undefined)({
+      messages: [
+        { role: 'system', content: '规则' },
+        { role: 'user', content: thread.map((row) => row.content).join('\n') },
+      ],
+      thread,
+      complete,
+      productContext: {
+        packages: [],
+        resolvedProductIds: [],
+        outputTokens: 512,
+        verifiedWindowTokens: 32768,
+      },
+      protectedMessages: [{ role: 'user', content: packet }],
+    })
+    expect(output.compression.triggered).toBe(true)
+    expect(output.messages).toContainEqual({ role: 'user', content: packet })
+    expect(output.compression.afterTokens).toBeGreaterThan(8192)
+    expect(output.compression.beforeTokens).toBeGreaterThan(32768)
+    expect(output.compression.afterTokens).toBeLessThan(32768 - 512)
+    expect(JSON.stringify(complete.mock.calls)).not.toContain('正式包不可摘要标识')
+  })
+  it('用户指定256K时完整大包和超过8K的历史可直接使用实际窗口，续轮预留也计入触发', async () => {
+    const complete = vi.fn(async () => '不应制造空摘要')
+    const packet = '完整条件：不含配件。顺序：先连接，再删除。' + ' value'.repeat(20000)
+    const history = ' history'.repeat(9000)
+    const output = await createContextCompressor(() => undefined)({
+      messages: [
+        { role: 'system', content: '原系统规则' },
+        { role: 'user', content: history },
+      ],
+      thread: [{ from: 'buyer', content: history }],
+      protectedMessages: [{ role: 'user', content: packet }],
+      productContext: {
+        packages: [],
+        resolvedProductIds: [],
+        outputTokens: 4096,
+        verifiedWindowTokens: 262144,
+      },
+      continuationTokens: 12000,
+      additionalTokens: 1000,
+      complete,
+    })
+    expect(output.inputLimit).toBe(262144 - 4096 - 256)
+    expect(output.compression.triggerTokens).toBe(output.inputLimit! - 12000)
+    expect(output.compression.beforeTokens).toBeGreaterThan(CONTEXT_TRIGGER)
+    expect(output.compression.triggered).toBe(false)
+    expect(output.messages).toContainEqual({ role: 'user', content: packet })
+    expect(output.messages).toContainEqual({ role: 'user', content: history })
+    expect(complete).not.toHaveBeenCalled()
+  })
+  it('256K总容量包含输出、工具定义和续轮预留，受保护正文超限时零模型请求', async () => {
+    const complete = vi.fn(async () => '不得调用')
+    await expect(
+      createContextCompressor(() => undefined)({
+        messages: [{ role: 'system', content: '原系统规则' }],
+        thread: [],
+        protectedMessages: [{ role: 'user', content: ' value'.repeat(250000) }],
+        productContext: {
+          packages: [],
+          resolvedProductIds: [],
+          outputTokens: 4096,
+          verifiedWindowTokens: 262144,
+        },
+        continuationTokens: 12000,
+        additionalTokens: 1000,
+        complete,
+      }),
+    ).rejects.toMatchObject({ code: 'context_compression_failed' })
+    expect(complete).not.toHaveBeenCalled()
+  })
+  it('保护包超出已核验实际容量时在任何模型调用前拒绝', async () => {
+    const input = fixture(),
+      complete = vi.fn(input.complete)
+    await expect(
+      createContextCompressor(() => undefined)({
+        ...input,
+        complete,
+        productContext: {
+          packages: [],
+          resolvedProductIds: [],
+          outputTokens: 512,
+          verifiedWindowTokens: 8192,
+        },
+        protectedMessages: [{ role: 'user', content: ' value'.repeat(10000) }],
+      }),
+    ).rejects.toMatchObject({ code: 'context_compression_failed' })
+    expect(complete).not.toHaveBeenCalled()
+  })
+  it('摘要原始历史本身超出已核验窗口时不付费提交超限摘要', async () => {
+    const complete = vi.fn(async () => '不得调用')
+    const thread = [
+      { from: 'buyer', content: ' x'.repeat(25000), ts: 1 },
+      ...Array.from({ length: 5 }, (_, index) => ({
+        from: index % 2 ? 'buyer' : 'seller',
+        content: '近期文字',
+        ts: index + 2,
+      })),
+    ]
+    await expect(
+      createContextCompressor(() => undefined)({
+        messages: [
+          { role: 'system', content: '规则' },
+          { role: 'user', content: thread.map((message) => message.content).join('\n') },
+        ],
+        thread,
+        complete,
+        productContext: {
+          packages: [],
+          resolvedProductIds: [],
+          outputTokens: 512,
+          verifiedWindowTokens: 20000,
+        },
+        protectedMessages: [{ role: 'user', content: '完整正式包' }],
+      }),
+    ).rejects.toThrow('摘要容量')
+    expect(complete).not.toHaveBeenCalled()
+  })
   it('阈值以下保持原文且不调用模型，等于 16384 即触发', async () => {
     const compress = createContextCompressor(() => undefined),
       input = fixture()
@@ -100,6 +250,59 @@ describe('16K → 8K 上下文压缩', () => {
     ).rejects.toMatchObject({ code: 'queued_canceled' })
     expect(complete).not.toHaveBeenCalled()
     expect(estimateContextTokens([{ role: 'user', content: '<|endoftext|>' }])).toBeGreaterThan(0)
+  })
+  it('四张训练图片仅作为正式视觉输入，长历史的知识检索、摘要和调试都不含图片地址', async () => {
+    type Client = {
+      reply(options: Record<string, unknown>): Promise<{ reply: string }>
+      complete(input: { messages: ModelMessages }): Promise<string>
+      dispose(): void
+    }
+    const { AiClient } = createRequire(import.meta.url)(
+      path.resolve('vendor/lingtu-runtime/desk-v1/src/main/ai-client.js'),
+    ) as { AiClient: new (options: Record<string, unknown>) => Client }
+    const png =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII='
+    const signed = 'https://images.example.com/item.png?signature=fixture-private'
+    const images = [png, signed, png, signed]
+    const calls: ModelMessages[] = []
+    const trace = vi.fn((_event: unknown) => 'compression-trace')
+    const knowledge = vi.fn((_input: unknown) => [])
+    const client = new AiClient({
+      getConfig: () => ({ ai: { model: 'fixture-model' }, reply: {} }),
+      visionProvider: () => ({ enabled: true, supported: true }),
+      contextProvider: knowledge,
+      prepareContext: createContextCompressor(trace),
+      onTrace: trace,
+    })
+    client.complete = async ({ messages }) => {
+      calls.push(messages)
+      return calls.length === 1 ? '已有对话摘要' : '{"reply":"已收到图片"}'
+    }
+    const thread = [
+      { from: 'buyer', type: 'text', ts: 0, content: '之前已说明商品信息。'.repeat(4000) },
+      { from: 'seller', type: 'text', ts: 1, content: '收到' },
+      ...images.map((content, index) => ({ from: 'buyer', type: 'image', ts: index + 2, content })),
+      { from: 'buyer', type: 'text', ts: 6, content: '请对照这些图片' },
+    ]
+    try {
+      await client.reply({
+        systemPrompt: '规则',
+        thread,
+        reviewContext: { purpose: 'training', storeId: 'shop' },
+      })
+      expect(calls).toHaveLength(2)
+      const parts = calls[1].flatMap((message) =>
+        typeof message.content === 'string' ? [] : message.content,
+      )
+      expect(
+        parts.flatMap((part) => (part.type === 'image_url' ? [part.image_url.url] : [])),
+      ).toEqual(images)
+      const diagnostics = JSON.stringify([knowledge.mock.calls, trace.mock.calls, calls[0]])
+      expect(diagnostics).not.toContain(png)
+      expect(diagnostics).not.toContain(signed)
+    } finally {
+      client.dispose()
+    }
   })
   it('真实 AiClient 先请求摘要，再发送压缩后的最终上下文', async () => {
     interface Client {

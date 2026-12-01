@@ -3,15 +3,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { ElDropdown, ElDropdownItem, ElDropdownMenu } from 'element-plus'
 import type { DropdownInstance } from 'element-plus'
 import type { LocalStore } from '@/shared/contracts/backend'
-import pdd from '@/UI/images/workbench-platform-pdd.png'
-import douyin from '@/UI/images/workbench-platform-doudian.png'
-import dewu from '@/UI/images/workbench-platform-dewu.png'
-import qianniu from '@/UI/images/workbench-platform-qianniu.png'
-import qianfan from '@/UI/images/workbench-platform-qianfan.png'
-import kuaishou from '@/UI/images/workbench-platform-kuaishou.png'
-import jd from '@/UI/images/workbench-platform-jingmai.png'
-import wechat from '@/UI/images/workbench-platform-wechat.png'
-import xianyu from '@/UI/images/workbench-platform-xianyu.png'
+import { platformBrand } from '@/shared/ui/platform-brand'
 
 const props = defineProps<{ shop: LocalStore; selected?: boolean; busy?: boolean }>()
 const emit = defineEmits<{
@@ -25,21 +17,7 @@ const emit = defineEmits<{
   close: []
 }>()
 const dropdown = ref<DropdownInstance>()
-const platforms: Record<string, { label: string; icon?: string }> = {
-  'pdd-web': { label: '拼多多', icon: pdd },
-  'pdd-client': { label: '拼多多客户端', icon: pdd },
-  'doudian-web': { label: '抖店', icon: douyin },
-  'doudian-client': { label: '抖店客户端', icon: douyin },
-  dewu: { label: '得物', icon: dewu },
-  qianniu: { label: '千牛', icon: qianniu },
-  qianfan: { label: '千帆', icon: qianfan },
-  kuaishou: { label: '快手', icon: kuaishou },
-  jd: { label: '京麦', icon: jd },
-  wechat: { label: '微信', icon: wechat },
-  xianyu: { label: '闲鱼', icon: xianyu },
-  'sim-local': { label: '本机模拟' },
-}
-const platform = computed(() => platforms[props.shop.platform] ?? { label: props.shop.platform })
+const platform = computed(() => platformBrand(props.shop.platform))
 const online = computed(() => props.shop.runtime.online)
 const status = computed(() =>
   !props.shop.aiEnabled && props.shop.aiRestore?.desiredEnabled

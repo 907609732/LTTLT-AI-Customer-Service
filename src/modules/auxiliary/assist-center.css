@@ -56,7 +56,6 @@
   gap: 4px;
   border-bottom: 1px solid #dfeaf7;
   background: linear-gradient(100deg, #f4fbffb3, #e6f2ff99);
-  -webkit-app-region: drag;
 }
 .assist-brand {
   display: flex;

@@ -4,15 +4,8 @@ import { useRouter } from 'vue-router'
 import { useRuntimeStore } from '@/shared/state/runtime'
 import { useShopSetupStore } from '../setup-store'
 import { useTask } from '@/shared/ui/use-task'
-import pddWeb from '@/UI/images/workbench-platform-pdd.png'
-import douyinWeb from '@/UI/images/workbench-platform-doudian.png'
-import dewu from '@/UI/images/workbench-platform-dewu.png'
-import qianniu from '@/UI/images/workbench-platform-qianniu.png'
-import qianfan from '@/UI/images/workbench-platform-qianfan.png'
-import kuaishou from '@/UI/images/workbench-platform-kuaishou.png'
-import jd from '@/UI/images/workbench-platform-jingmai.png'
-import wechat from '@/UI/images/workbench-platform-wechat.png'
-import xianyu from '@/UI/images/workbench-platform-xianyu.png'
+import { SIM_PLATFORM_ID } from '@/shared/contracts/simulation'
+import { platformBrand } from '@/shared/ui/platform-brand'
 const props = withDefaults(defineProps<{ modelValue?: boolean }>(), { modelValue: false })
 const emit = defineEmits<{ 'update:modelValue': [visible: boolean] }>()
 const runtime = useRuntimeStore(),
@@ -21,22 +14,29 @@ const runtime = useRuntimeStore(),
 const setup = useShopSetupStore()
 const platform = ref(''),
   createdId = ref('')
+const showOptions = ref(false),
+  storeName = ref('')
+const simulated = computed(() => platform.value === SIM_PLATFORM_ID)
+const simAvailable = computed(() =>
+  runtime.snapshot.capabilities.platforms.some((item) => item.id === SIM_PLATFORM_ID),
+)
 const catalog = [
-  { id: 'pdd-web', label: '多多店铺', mode: '网页', icon: pddWeb },
-  { id: 'pdd-client', label: '多多店铺', mode: '客户端', icon: pddWeb },
-  { id: 'doudian-web', label: '抖店店铺', mode: '网页', icon: douyinWeb },
-  { id: 'doudian-client', label: '抖店店铺', mode: '客户端', icon: douyinWeb },
-  { id: 'kuaishou', label: '快手店铺', mode: '网页', icon: kuaishou },
-  { id: 'jd', label: '京麦店铺', mode: '客户端', icon: jd },
-  { id: 'dewu', label: '得物店铺', mode: '客户端', icon: dewu },
-  { id: 'qianniu', label: '千牛店铺', mode: '客户端', icon: qianniu },
-  { id: 'qianfan', label: '千帆店铺', mode: '客户端', icon: qianfan },
-  { id: 'wechat', label: '微信店铺', mode: '网页', icon: wechat },
-  { id: 'xianyu', label: '闲鱼店铺', mode: '网页', icon: xianyu },
+  { id: 'pdd-web', label: '多多店铺', mode: '网页' },
+  { id: 'pdd-client', label: '多多店铺', mode: '客户端' },
+  { id: 'doudian-web', label: '抖店店铺', mode: '网页' },
+  { id: 'doudian-client', label: '抖店店铺', mode: '客户端' },
+  { id: 'kuaishou', label: '快手店铺', mode: '网页' },
+  { id: 'jd', label: '京麦店铺', mode: '客户端' },
+  { id: 'dewu', label: '得物店铺', mode: '客户端' },
+  { id: 'qianniu', label: '千牛店铺', mode: '客户端' },
+  { id: 'qianfan', label: '千帆店铺', mode: '客户端' },
+  { id: 'wechat', label: '微信店铺', mode: '网页' },
+  { id: 'xianyu', label: '闲鱼店铺', mode: '网页' },
 ]
 const platforms = computed(() =>
   catalog.map((item) => ({
     ...item,
+    icon: platformBrand(item.id).icon,
     available:
       ['pdd-web', 'doudian-client', 'xianyu'].includes(item.id) &&
       runtime.snapshot.capabilities.platforms.some((p) => p.id === item.id),
@@ -47,12 +47,16 @@ const canSubmit = computed(
   () =>
     runtime.available &&
     Boolean(runtime.snapshot.workspaceId) &&
-    Boolean(selected.value?.available),
+    (simulated.value
+      ? simAvailable.value && Boolean(storeName.value.trim())
+      : Boolean(selected.value?.available)),
 )
 let draftVersion = 0
 function reset() {
   draftVersion++
   platform.value = ''
+  showOptions.value = false
+  storeName.value = ''
   createdId.value = ''
   task.error.value = ''
 }
@@ -67,9 +71,12 @@ function choose(id: string) {
   if (
     task.pending.value ||
     createdId.value ||
-    !platforms.value.some((item) => item.id === id && item.available)
+    !(id === SIM_PLATFORM_ID
+      ? simAvailable.value
+      : platforms.value.some((item) => item.id === id && item.available))
   )
     return
+  if (platform.value !== id) storeName.value = ''
   platform.value = id
   task.error.value = ''
 }
@@ -88,7 +95,9 @@ async function save() {
         values: {
           platform: platform.value,
           // 注册表要求闲鱼有非空名称；登录后由身份同步替换该占位名。
-          ...(platform.value === 'xianyu' ? { storeName: '闲鱼店铺' } : {}),
+          ...(simulated.value || platform.value === 'xianyu'
+            ? { storeName: storeName.value.trim() || '闲鱼店铺' }
+            : {}),
         },
       })
       if (!current()) throw new Error('工作区已切换，请重新选择平台')
@@ -98,6 +107,11 @@ async function save() {
       createdId.value = result.data.id
     }
     runtime.selectedStoreId = createdId.value
+    if (simulated.value) {
+      await router.push('/')
+      if (current()) emit('update:modelValue', false)
+      return
+    }
     try {
       await runtime.run({ action: 'open-store', storeId: createdId.value })
     } catch (error) {
@@ -113,7 +127,8 @@ async function save() {
     runtime.platformStoreId = createdId.value
   })
   if (ok && current()) {
-    setup.queueAfterLogin(createdId.value)
+    if (simulated.value) setup.open(createdId.value)
+    else setup.queueAfterLogin(createdId.value)
   }
 }
 </script>
@@ -167,6 +182,38 @@ async function save() {
         <p v-if="platform === 'doudian-client'" class="add-platform-hint">
           将在抖店客户端完成登录；需已安装客户端并连接本机桥接，打开不代表已登录。
         </p>
+        <div v-if="simAvailable || platform === 'xianyu'" class="add-platform-options">
+          <button
+            type="button"
+            :disabled="task.pending.value || Boolean(createdId)"
+            :aria-expanded="showOptions"
+            @click="showOptions = !showOptions"
+          >
+            更多选项
+          </button>
+          <div v-if="showOptions">
+            <button
+              v-if="simAvailable"
+              type="button"
+              aria-label="本机模拟店铺入口"
+              :disabled="task.pending.value || Boolean(createdId)"
+              @click="choose(SIM_PLATFORM_ID)"
+            >
+              本机模拟店铺（仅供演练）
+            </button>
+            <p v-if="simulated">模拟店铺只在本机运行，不连接真实平台或买家。</p>
+            <label v-if="simulated || platform === 'xianyu'">
+              {{ simulated ? '模拟店铺名称' : '店铺名称（可选）' }}
+              <el-input
+                v-model="storeName"
+                aria-label="店铺名称"
+                maxlength="40"
+                :disabled="task.pending.value || Boolean(createdId)"
+                :placeholder="simulated ? '输入模拟店铺名称' : '留空后将从登录账号识别'"
+              />
+            </label>
+          </div>
+        </div>
       </div>
       <div class="add-platform-bottom">
         <el-alert
@@ -177,7 +224,11 @@ async function save() {
         />
         <div class="add-platform-actions">
           <span class="add-platform-selection">{{
-            selected ? `${selected.label} · ${selected.mode}` : '请选择一个平台'
+            simulated
+              ? '本机模拟店铺'
+              : selected
+                ? `${selected.label} · ${selected.mode}`
+                : '请选择一个平台'
           }}</span
           ><span class="add-platform-count">启动数 1</span
           ><el-button aria-label="取消添加店铺" :disabled="task.pending.value" @click="close"

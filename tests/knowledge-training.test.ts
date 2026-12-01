@@ -5,7 +5,9 @@ import ElementPlus from 'element-plus'
 import { emptySnapshot } from '../src/shared/contracts/backend'
 import type { KnowledgeProductCard } from '../src/shared/contracts/knowledge'
 import { useRuntimeStore } from '../src/shared/state/runtime'
+import KnowledgeStoreSelect from '../src/modules/knowledge/components/KnowledgeStoreSelect.vue'
 import KnowledgeManagerView from '../src/modules/knowledge/components/KnowledgeManagerView.vue'
+import * as imageInput from '../src/shared/platform/image-input'
 import ShopTrainingPanel from '../src/modules/knowledge/components/ShopTrainingPanel.vue'
 
 const fake = vi.hoisted(() => ({
@@ -207,7 +209,8 @@ describe('knowledge AI training tab', () => {
     await wrapper.get('[aria-label="模拟买家问题"]').setValue('隐藏前问题')
     await wrapper.get('form.runtime-form').trigger('submit')
     await flushPromises()
-    await wrapper.get('[aria-label="关闭知识库"]').trigger('click')
+    expect(wrapper.find('[aria-label="关闭知识库"]').exists()).toBe(false)
+    fake.onCloseRequest.mock.calls.at(-1)![0]()
     await flushPromises()
     old.resolve({ status: 'ok', message: '', data: { reply: '隐藏后的旧回复' } })
     await flushPromises()
@@ -283,7 +286,7 @@ describe('knowledge AI training tab', () => {
     await wrapper.get('form.runtime-form').trigger('submit')
     await flushPromises()
     expect(backend.execute).toHaveBeenCalledTimes(1)
-    await wrapper.get('[data-testid="knowledge-store"]').setValue('b')
+    wrapper.getComponent(KnowledgeStoreSelect).vm.$emit('change', 'b')
     await flushPromises()
     await flushPromises()
     expect((wrapper.get('[aria-label="训练商品"]').element as HTMLSelectElement).value).toBe('')
@@ -349,7 +352,7 @@ describe('knowledge AI training tab', () => {
     const wrapper = await mountManager()
     await trainingTab(wrapper).trigger('click')
     await flushPromises()
-    await wrapper.get('[data-testid="knowledge-store"]').setValue('b')
+    wrapper.getComponent(KnowledgeStoreSelect).vm.$emit('change', 'b')
     await flushPromises()
     await flushPromises()
     expect(wrapper.get('[aria-label="训练商品"]').text()).toContain('B店商品 · B1')
@@ -363,6 +366,49 @@ describe('knowledge AI training tab', () => {
 
 describe('shop training panel isolation', () => {
   const options = { global: { plugins: [ElementPlus] } }
+
+  it('drops stale image conversions and sends pasted or dropped files with the selected product', async () => {
+    const png = { id: 'first', name: '截图', bytes: 40, url: 'data:image/png;base64,fixture' }
+    const delayed = deferred<typeof png>()
+    const convert = vi
+      .spyOn(imageInput, 'toComposerImage')
+      .mockReturnValueOnce(delayed.promise)
+      .mockResolvedValue(png)
+    const wrapper = mount(ShopTrainingPanel, {
+      ...options,
+      props: {
+        storeId: 'a',
+        products: [productCard('a', 'P1'), productCard('a', 'P2')],
+        productId: 'P1',
+      },
+    })
+    try {
+      const file = new File(['fixture'], '截图.png', { type: 'image/png' })
+      const paste = () => wrapper.get('form').trigger('paste', { clipboardData: { files: [file] } })
+      await paste()
+      await wrapper.setProps({ productId: 'P2' })
+      delayed.resolve(png)
+      await flushPromises()
+      expect(wrapper.find('.training-images__list img').exists()).toBe(false)
+      await paste()
+      await flushPromises()
+      expect(wrapper.get('.training-images__list img').attributes('src')).toBe(png.url)
+      await wrapper.get('[aria-label="移除第 1 张测试图片"]').trigger('click')
+      await wrapper.get('.training-images').trigger('drop', { dataTransfer: { files: [file] } })
+      await flushPromises()
+      await wrapper.get('[aria-label="模拟买家问题"]').setValue('看图')
+      await wrapper.get('[aria-label="测试图片地址"]').setValue('https://img.example/second.png')
+      await wrapper.get('form').trigger('submit')
+      await flushPromises()
+      expect(backend.execute.mock.calls.at(-1)![0]).toMatchObject({
+        storeId: 'a',
+        values: { productId: 'P2', images: [png.url, 'https://img.example/second.png'] },
+      })
+    } finally {
+      wrapper.unmount()
+      convert.mockRestore()
+    }
+  })
 
   it('rejects missing or unvalidated product presets without falling back to generic training', async () => {
     const wrapper = mount(ShopTrainingPanel, {
@@ -515,7 +561,7 @@ describe('shop training panel isolation', () => {
     expect(backend.execute.mock.calls[1]![0].values).toEqual({
       question: '第2轮问题',
       history: [
-        { from: 'buyer', content: '第1轮问题' },
+        { from: 'buyer', content: '[图片] 第1轮问题' },
         { from: 'seller', content: '第1轮回复' },
       ],
       productId: 'P1',
@@ -526,7 +572,7 @@ describe('shop training panel isolation', () => {
     expect(backend.execute.mock.calls[2]![0].values).toEqual({
       question: '第3轮问题',
       history: [
-        { from: 'buyer', content: '第1轮问题' },
+        { from: 'buyer', content: '[图片] 第1轮问题' },
         { from: 'seller', content: '第1轮回复' },
         { from: 'buyer', content: '第2轮问题' },
         { from: 'seller', content: '第2轮回复' },
@@ -536,7 +582,7 @@ describe('shop training panel isolation', () => {
     for (let index = 4; index <= 11; index += 1) await ask(`第${index}轮问题`)
     const last = backend.execute.mock.calls.at(-1)![0].values
     expect(last.history).toHaveLength(20)
-    expect(last.history[0]).toEqual({ from: 'buyer', content: '第1轮问题' })
+    expect(last.history[0]).toEqual({ from: 'buyer', content: '[图片] 第1轮问题' })
     expect(last.history.at(-1)).toEqual({ from: 'seller', content: '第10轮回复' })
     expect(wrapper.text()).not.toContain('第1轮问题')
     expect(wrapper.text()).toContain('第11轮回复')

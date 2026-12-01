@@ -157,7 +157,7 @@ export async function businessChecks(options: {
     })
     await check('business:ui-add-store', '/', async () => {
       await load('/')
-      // 用户要求添加弹窗只保留真实平台选择：不再有本机模拟店铺入口，也不手填店名。
+      // 默认只展示真实平台，模拟店铺和可选名称位于按需展开的更多选项。
       await win.webContents.executeJavaScript(
         `document.querySelector('[aria-label="添加店铺"]').click()`,
       )
@@ -177,9 +177,9 @@ export async function businessChecks(options: {
         submitDisabled: boolean
       }
       assert.equal(dialog.platforms.length, 11)
-      assert.equal(dialog.platforms.includes('sim-local'), false, '添加店铺不能再提供本机模拟入口')
-      assert.equal(dialog.simulatedEntry, false, '已移除的本机模拟店铺入口不能回到产品界面')
-      assert.equal(dialog.nameInput, false, '登录后识别店名，添加弹窗不再手填名称')
+      assert.equal(dialog.platforms.includes('sim-local'), false, '模拟店铺不列入真实平台')
+      assert.equal(dialog.simulatedEntry, false, '未展开更多选项时不显示模拟入口')
+      assert.equal(dialog.nameInput, false, '默认无需输入店名')
       assert.equal(dialog.submitDisabled, true, '未选平台不能提交')
       await win.webContents.executeJavaScript(
         `document.querySelector('[aria-label="取消添加店铺"]').click()`,
@@ -187,7 +187,7 @@ export async function businessChecks(options: {
       await wait(
         `!Array.from(document.querySelectorAll('.add-platform-dialog')).some(el => el.getBoundingClientRect().width && el.getBoundingClientRect().height)`,
       )
-      // 业务用例需要两个互不串店的合成店铺记录；入口已从界面删除，
+      // 业务用例需要两个互不串店的合成店铺记录，
       // 因此只经仅测试的 runtime 命令建立离线记录，不打开平台也不访问平台登录页。
       const s = await snapshot()
       oldWorkspace = s.workspaceId
@@ -1345,12 +1345,16 @@ export async function businessChecks(options: {
         // 用产品自己的店铺下拉切回目标店铺，避免本用例依赖其他用例留下的选择。
         await wait(`Boolean(document.querySelector('[data-testid="knowledge-store"]'))`)
         const selectedStore = (await win.webContents.executeJavaScript(
-          `document.querySelector('[data-testid="knowledge-store"]').value`,
+          `document.querySelector('[data-testid="knowledge-store"]').dataset.storeId`,
         )) as string
-        if (selectedStore !== shop)
+        if (selectedStore !== shop) {
+          const option = JSON.stringify(`.knowledge-store-option[data-store-id="${shop}"]`)
           await win.webContents.executeJavaScript(
-            `(() => {const select = document.querySelector('[data-testid="knowledge-store"]'); select.value = ${JSON.stringify(shop)}; select.dispatchEvent(new Event('change', { bubbles: true }))})()`,
+            `document.querySelector('.knowledge-store-select .el-select__wrapper').click()`,
           )
+          await wait(`Boolean(document.querySelector(${option}))`)
+          await win.webContents.executeJavaScript(`document.querySelector(${option}).click()`)
+        }
         await wait(
           `Array.from(document.querySelectorAll('[data-testid="product-edit"]')).some(button => button.closest('.knowledge-card')?.textContent.includes(${JSON.stringify(productId)}))`,
         )

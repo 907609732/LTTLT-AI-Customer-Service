@@ -175,3 +175,12 @@ it('等待恢复仅显示状态与悬停说明，开关仍为实际关闭且可�
   })
   expect(wrapper.get('.store-error').text()).toBe('身份无法核实')
 })
+
+it('京麦旧标识和当前标识复用同一平台图标与名称', async () => {
+  const wrapper = fixture()
+  await wrapper.setProps({ shop: { ...shop, platform: 'jd' } })
+  const icon = wrapper.get('img').attributes('src')
+  await wrapper.setProps({ shop: { ...shop, platform: 'jingmai' } })
+  expect(wrapper.text()).toContain('京麦')
+  expect(wrapper.get('img').attributes('src')).toBe(icon)
+})

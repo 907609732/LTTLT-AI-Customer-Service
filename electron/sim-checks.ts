@@ -85,8 +85,8 @@ export async function simChecks(options: {
     assert.equal(before.url, '')
   })
 
-  // 用户已从添加弹窗删除本机模拟入口；这里只做“入口仍未回来”的界面回归，
-  // 合成店铺改由仅测试使用的 runtime 命令创建，不恢复被删除的产品界面。
+  // 默认只展示真实平台，模拟店铺入口仅在用户展开更多选项后出现。
+  // 其余用例使用同一运行时命令建立具名合成店铺。
   await check('sim:add-store-runtime-fixture', '/', async () => {
     await load('/')
     await evaluate(`document.querySelector('[aria-label="添加店铺"]').click()`)
@@ -96,7 +96,12 @@ export async function simChecks(options: {
         `Boolean(document.querySelector('.add-platform-dialog [data-platform="sim-local"]')) || Boolean(document.querySelector('[aria-label="本机模拟店铺入口"]'))`,
       ),
       false,
-      '添加店铺弹窗不能再出现本机模拟店铺入口',
+      '默认平台列表不显示模拟店铺入口',
+    )
+    await evaluate(`document.querySelector('.add-platform-options button').click()`)
+    await waitFor(
+      `Boolean(document.querySelector('[aria-label="本机模拟店铺入口"]'))`,
+      '缺少模拟店铺入口',
     )
     await evaluate(`document.querySelector('[aria-label="取消添加店铺"]').click()`)
     const added = await execute({
@@ -255,7 +260,7 @@ export async function simChecks(options: {
       '知识库未选中训练标签或未显示问答表单',
     )
     const selectedStore = (await knowledge.webContents.executeJavaScript(
-      `document.querySelector('[data-testid="knowledge-store"]').value`,
+      `document.querySelector('[data-testid="knowledge-store"]').dataset.storeId`,
     )) as string
     assert.ok((await snapshot()).stores.some((store) => store.id === selectedStore))
     const output = path.resolve('.local/artifacts', 'desktop')

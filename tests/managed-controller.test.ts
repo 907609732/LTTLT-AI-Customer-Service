@@ -56,6 +56,7 @@ function fixture(mode: 'local' | 'managed' = 'managed') {
   let chatError = ''
   let remaining = 19
   let vision = false
+  let productTools = false
   let summaryAborted = false
   let summaryHangs = false
   const expiry = Math.floor(Date.now() / 1000) + 3600
@@ -95,8 +96,15 @@ function fixture(mode: 'local' | 'managed' = 'managed') {
         display_name: '测试账号' + userId,
         status: 'enabled',
         trial: { limit: 20, used: 20 - remaining, reserved: 0, remaining, expires_at: expiry },
-        capabilities: { vision, model: 'managed-1', max_images: 4 },
+        capabilities: {
+          vision,
+          model: 'managed-1',
+          max_images: 4,
+          product_tools_v1: productTools,
+          product_stock_v1: productTools,
+        },
       }
+    else if (endpoint.endsWith('/chat/product-replies')) result = { stage: body?.stage }
     else if (endpoint.endsWith('/chat/completions')) {
       result = chatError
         ? { error: chatError }
@@ -141,6 +149,9 @@ function fixture(mode: 'local' | 'managed' = 'managed') {
     submitted,
     browser,
     stopAi,
+    setProductTools: (enabled: boolean) => {
+      productTools = enabled
+    },
     setVision: (value: boolean) => {
       vision = value
     },
@@ -178,6 +189,58 @@ describe('托管账号和模式隔离', () => {
     f.setVision(false)
     await controller.execute('managed-refresh', {})
     expect(controller.snapshot().session.account?.capabilities?.vision).toBe(false)
+  })
+  it('按服务端授权执行商品工具轮次，余量耗尽后仍能结算原请求', async () => {
+    vi.useFakeTimers()
+    const f = fixture()
+    const login = f.make()
+    await login.execute('managed-login', {})
+    await vi.advanceTimersByTimeAsync(1100)
+    login.dispose()
+    const controller = f.make()
+    await controller.init()
+    const client_request_id = '2aa2389b-4144-429f-833b-976988790aaa'
+    const messages = [{ role: 'user' as const, content: '模拟查询' }]
+    const start = {
+      stage: 'start' as const,
+      client_request_id,
+      messages,
+      product_codes: [],
+      requires_details: false,
+    }
+    const options = { traceId: 'fixture-trace' }
+    await expect(controller.productReply(start, options)).rejects.toMatchObject({
+      code: 'model_not_ready',
+    })
+    expect(f.calls.filter((call) => call.url.endsWith('/chat/product-replies'))).toHaveLength(0)
+    f.setProductTools(true)
+    await controller.execute('managed-refresh', {})
+    expect(controller.snapshot().session.account?.capabilities).toMatchObject({
+      productTools: true,
+      productStock: true,
+    })
+    await expect(controller.productReply(start, options)).resolves.toEqual({ stage: 'start' })
+    f.setRemaining(0)
+    await controller.execute('managed-refresh', {})
+    await expect(controller.productReply(start, options)).rejects.toThrow('次数')
+    await expect(
+      controller.productReply(
+        {
+          stage: 'finish',
+          client_request_id,
+          messages,
+          results: [{ tool_call_id: 'call1', content: '模拟结果' }],
+        },
+        options,
+      ),
+    ).resolves.toEqual({ stage: 'finish' })
+    const requests = f.calls.filter((call) => call.url.endsWith('/chat/product-replies'))
+    expect(requests.map((call) => call.body?.client_request_id)).toEqual([
+      client_request_id,
+      client_request_id,
+    ])
+    expect(requests.every((call) => call.bearer === 'Bearer fixture-access-secret')).toBe(true)
+    expect(f.submitted.mock.calls).toEqual([['fixture-trace'], ['fixture-trace']])
   })
   it('额度耗尽仍能读取充值与团队业务，AI生成继续拒绝', async () => {
     vi.useFakeTimers()

@@ -11,7 +11,7 @@ import {
 import { genericPhrases } from '../src/shared/customer-service/library'
 import { isExternalUrl, isScreenPoint } from './policy'
 import { isTrustedRenderer, isAppWebContents } from './windows'
-import { loadRenderer } from './windows'
+import { hasNativeFrame, loadRenderer } from './windows'
 import type { AssistWindowManager } from './assist-window'
 import type { LocalRuntime } from './local-runtime'
 import { z } from 'zod'
@@ -163,7 +163,7 @@ export function registerDesktopIpc(
     'win:is-maximized': (event: IpcMainInvokeEvent) => sourceWindow(event).isMaximized(),
     'win:begin-move': (event: IpcMainInvokeEvent, point: unknown) => {
       const win = sourceWindow(event)
-      if (!isScreenPoint(point) || win.isMaximized() || win.isFullScreen()) {
+      if (!isScreenPoint(point) || hasNativeFrame(win) || win.isMaximized() || win.isFullScreen()) {
         moves.delete(win.id)
         return false
       }

@@ -16,6 +16,15 @@ import { knowledgeTypingCheck } from './knowledge-typing-check'
 import { knowledgeManagedClearCheck } from './knowledge-managed-clear-check'
 import { createCollectorMaterials } from './knowledge/collector-materials'
 
+import { executePddPageScript } from './pdd-collection-diagnostics'
+import { productCollectionCoverageSchema } from '../src/shared/contracts/platform-product'
+import { knowledgeSourceGroup } from '../src/shared/knowledge/source-group'
+import type { KnowledgeSource } from '../src/shared/contracts/knowledge'
+import { productKnowledgePackageSchema } from '../src/shared/contracts/product-knowledge'
+import type { ProductInputFact } from '../src/shared/contracts/product-knowledge'
+import type { ProductLearningEstimate } from '../src/shared/contracts/knowledge-pipeline'
+import { productKnowledgeHash } from './knowledge/product-pack'
+
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'knowledge-manager-check-'))
 const output = path.resolve('.local/artifacts/knowledge-manager-check/evidence')
 fs.mkdirSync(output, { recursive: true })
@@ -26,6 +35,8 @@ if (fs.existsSync(path.join(output, 'failure.txt')))
   )
 fs.writeFileSync(path.join(output, 'cleanup.json'), JSON.stringify({ directory: root }))
 app.setPath('userData', path.join(root, 'electron'))
+// 隔离验收由末尾显式 exit 决定结果；清理最后窗口不能抢先把失败变成默认 exit 0。
+app.on('window-all-closed', () => {})
 let runtime: ReturnType<typeof createWorkspaceRuntime> | undefined,
   parent: BrowserWindow | undefined,
   win: BrowserWindow | undefined
@@ -35,11 +46,81 @@ const disposals: (() => void)[] = []
 const model = createServer(async (req, res) => {
   let text = ''
   for await (const chunk of req) text += chunk
-  calls.push(JSON.parse(text))
+  const payload = JSON.parse(text) as { messages?: { role: string; content: unknown }[] }
+  calls.push(payload)
+  let content = process.argv.includes('--product-package-only')
+    ? '隔离模型：材质为棉。'
+    : '隔离模型：依据已审核资料，支持七天退换。'
+  // 回环模型只回放协议夹具；它不代表图片语义识别或真实供应商用量。
+  if (process.argv.includes('--product-package-only')) {
+    const prompt = String(payload.messages?.[0]?.content ?? '')
+    if (prompt.includes('电商图片资料读取器'))
+      content = JSON.stringify({
+        facts: [
+          { text: '合成像素观察，仅用于协议验收', kind: 'visible', conditions: [], sequence: null },
+        ],
+        unknowns: [],
+      })
+    else if (prompt.includes('商品资料综合整理器')) {
+      const input = JSON.parse(
+        String(payload.messages?.find((message) => message.role === 'user')?.content),
+      ) as {
+        scopedInputs: {
+          id: string
+          inputFacts: Pick<
+            ProductInputFact,
+            'id' | 'text' | 'protected' | 'steps' | 'conditions' | 'exceptions'
+          >[]
+        }[]
+      }
+      content = JSON.stringify({
+        title: '隔离验收商品',
+        partitions: input.scopedInputs.map((partition) => ({
+          id: partition.id,
+          sections: [
+            {
+              id: 'fixture',
+              title: '合成资料',
+              facts: partition.inputFacts.map((fact, index) => ({
+                id: `fixture-${index}`,
+                text: fact.text,
+                conditions: fact.conditions ?? [],
+                exceptions: fact.exceptions ?? [],
+                steps: fact.steps ?? [],
+                risk: 'normal',
+                protected: fact.protected,
+              })),
+            },
+          ],
+          coverage: partition.inputFacts.map((fact, index) => ({
+            inputFactId: fact.id,
+            disposition: 'used',
+            factIds: [`fixture-${index}`],
+            reason: '',
+          })),
+        })),
+        conflicts: [],
+        unknowns: [],
+      })
+    } else if (prompt.includes('独立商品知识审查员') || prompt.includes('商品知识跨批独立审查员'))
+      content = JSON.stringify({
+        passed: true,
+        issues: [],
+        revisitSourceIds: [],
+        revisitRegions: [],
+      })
+  }
   res.setHeader('content-type', 'application/json')
   res.end(
     JSON.stringify({
-      choices: [{ message: { content: '隔离模型：依据已审核资料，支持七天退换。' } }],
+      choices: [
+        {
+          finish_reason: 'stop',
+          message: {
+            content,
+          },
+        },
+      ],
     }),
   )
 })
@@ -110,7 +191,12 @@ app
       storeId?: string,
     ) => runtime!.execute({ workspaceId: w, action, values, storeId })
     const a = String(
-      (await command('add-store', { platform: 'sim-local', storeName: '隔离验收甲店' })).data.id,
+      (
+        await command('add-store', {
+          platform: process.argv.includes('--product-package-only') ? 'pdd-web' : 'sim-local',
+          storeName: '隔离验收甲店',
+        })
+      ).data.id,
     )
     const b = String(
       (await command('add-store', { platform: 'sim-local', storeName: '隔离验收乙店' })).data.id,
@@ -231,13 +317,502 @@ app
     await until(`document.querySelectorAll('.knowledge-card').length===8`)
     checks.push('real route/preload/trusted IPC/SQLite cards loaded')
 
+    if (process.argv.includes('--product-package-only')) {
+      // 此快速草稿由合成来源及程序校验构造，只验原生界面/桥/发布/请求，不冒充真实模型学习效果。
+      const binding = repo
+        .listBindings()
+        .find((item) => item.storeId === a && item.productId === 'product-1' && !item.skuId)!
+      const source = repo
+        .listSources({ bindingId: binding.id })
+        .find((item) => item.label === '合成验收资料')!
+      const content = productKnowledgePackageSchema.parse({
+        schemaVersion: 1,
+        title: binding.title,
+        coveredSkuIds: ['red'],
+        inputs: [
+          {
+            id: 'material',
+            text: '材质为棉',
+            kind: 'static',
+            skuIds: [],
+            evidence: [
+              {
+                kind: 'source',
+                sourceId: source.id,
+                revision: source.revision,
+                path: [],
+                quote: '材质为棉',
+                fingerprint: productKnowledgeHash('材质为棉'),
+              },
+            ],
+            anchors: ['棉'],
+          },
+        ],
+        sections: [
+          {
+            id: 'material',
+            title: '材质',
+            facts: [{ id: 'cotton', text: '材质为棉', inputFactIds: ['material'] }],
+          },
+        ],
+        coverage: [{ inputFactId: 'material', disposition: 'used', factIds: ['cotton'] }],
+      })
+      repo.productPacks.saveDraft({
+        bindingId: binding.id,
+        expectedRevision: 0,
+        inputFingerprint: productKnowledgeHash(content.inputs),
+        content,
+        validation: {
+          strategy: 'quick',
+          status: 'passed',
+          errors: [],
+          independentChecks: 0,
+          repairs: 0,
+          imageRevisits: 0,
+          checkedInputFingerprint: productKnowledgeHash(content.inputs),
+          checkedContentHash: productKnowledgeHash(content),
+        },
+      })
+      // 商品卡训练入口只打开预算面板，不能隐式调用模型。
+      const beforeOpeningCardTraining = calls.length
+      await evaluate('document.querySelector(\'[data-testid="product-knowledge"]\').click()')
+      await until('Boolean(document.querySelector(\'[data-testid="knowledge-detail-training"]\'))')
+      await evaluate(
+        'document.querySelector(\'[data-testid="knowledge-detail-training"]\').click()',
+      )
+      await until('Boolean(document.querySelector(\'[aria-label="商品综合知识包"]\'))')
+      assert.equal(calls.length, beforeOpeningCardTraining, '商品卡训练入口只能导航，不能调用模型')
+      const beforeOpeningLearning = calls.length
+      await click('原始资料 / 来源版本')
+      await click('商品综合学习…')
+      assert.equal(
+        calls.length,
+        beforeOpeningLearning,
+        '旧商品资料入口只能打开知识包，不能提交重复学习',
+      )
+      await until(
+        "document.querySelector('[data-testid=\"package-preview\"]')?.textContent.includes('材质为棉')",
+      )
+      await screenshot('product-package-draft.png')
+      await click('审核整包…')
+      assert.equal(repo.productPacks.getState(binding.id).publishedVersionId, null)
+      await click('确认人工审核并发布')
+      await until(
+        "document.querySelector('[data-testid=\"package-effective\"]')?.textContent.includes('材质为棉')",
+      )
+      assert(repo.productPacks.getState(binding.id).publishedVersionId)
+      const published = repo.productPacks.read(binding.id)
+      const compactText = repo.productPacks.project(binding.id).compactText
+      await screenshot('product-package-published.png')
+      const setupModelRequests = calls.length
+      const trialStartedAt = performance.now()
+      const cpuBefore = process.cpuUsage()
+      await click('试问')
+      await input('.knowledge-trial>input', '这款什么材质？')
+      await click('试问当前模型')
+      await until("document.querySelector('.knowledge-trial')?.textContent.includes('隔离模型')")
+      const trialElapsedMs = performance.now() - trialStartedAt
+      const cpu = process.cpuUsage(cpuBefore)
+      const resources = app
+        .getAppMetrics()
+        .map((item) => ({ type: item.type, cpu: item.cpu, memory: item.memory }))
+      assert.equal(
+        calls.length - setupModelRequests,
+        1,
+        '静态试问只能发一次回环模型请求；连接测试另外统计',
+      )
+      assert(JSON.stringify(calls.at(-1)).includes('材质为棉'))
+      assert(
+        !JSON.stringify(calls.at(-1)).includes('支持七天退换'),
+        '旧商品问答不能重复注入新包路径',
+      )
+      repo.saveSource({
+        id: source.id,
+        expectedRevision: source.revision,
+        kind: source.kind,
+        storeId: source.storeId,
+        bindingId: source.bindingId,
+        label: source.label,
+        locator: source.locator,
+        assetIds: source.assetIds,
+        text: source.text.replace('材质为棉', '材质为麻'),
+      })
+      assert.equal(repo.productPacks.project(binding.id).status, 'blocked')
+      await evaluate(
+        'document.querySelector(\'[data-testid="knowledge-detail-training"]\').click()',
+      )
+      await until(
+        "document.querySelector('[data-testid=\"package-effective\"]')?.textContent.includes('不会回退旧商品知识')",
+      )
+      await screenshot('product-package-invalidated.png')
+      const trialModelRequests = calls.length - setupModelRequests
+      const learningBefore = calls.length
+      const learningStartedAt = performance.now()
+      const learningCpuBefore = process.cpuUsage()
+      const imageUrl = 'https://img.pddpic.com/isolated-protocol.png'
+      const learnedRoot = createCollectorMaterials(repo).write(
+        a,
+        {
+          productId: 'learning-wire-product',
+          title: '合成学习链路商品',
+          merchantCode: '',
+          description: '合成静态资料，不代表真实商品',
+          attributes: [],
+          images: [imageUrl],
+          skus: [],
+          imageGroups: { carousel: [{ url: imageUrl, position: 1 }], detail: [], sku: [] },
+          sourceUrl: 'https://mms.pinduoduo.com/goods/goods_detail?goods_id=learning-wire-product',
+          capturedAt: Date.now(),
+          detailStatus: 'complete',
+          detailNote: '',
+        },
+        [{ url: imageUrl, assetId: thumbnail.id, mimeType: 'image/png' }],
+      ).binding
+      const learningEstimate = (await runtime.knowledge().request({
+        workspaceId: w,
+        operation: 'pipeline',
+        input: {
+          action: 'product-estimate',
+          storeId: a,
+          bindingId: learnedRoot.id,
+          mode: 'standard',
+          force: false,
+          unlimitedCalls: true,
+          autoRetry: true,
+        },
+      })) as ProductLearningEstimate
+      assert.equal(calls.length, learningBefore, '估算不能调用模型')
+      assert.equal(learningEstimate.expectedCalls, 3)
+      assert.equal(learningEstimate.unlimitedCalls, true)
+      assert.equal(learningEstimate.autoRetry, true)
+      assert.equal(typeof learningEstimate.maxCalls, 'number', '不限次数仍保留数字估算')
+      const started = (await runtime.knowledge().request({
+        workspaceId: w,
+        operation: 'pipeline',
+        input: {
+          action: 'product-start',
+          storeId: a,
+          bindingId: learnedRoot.id,
+          estimateId: learningEstimate.estimateId,
+        },
+      })) as { jobId: string }
+      for (let attempt = 0; attempt < 300; attempt++) {
+        const job = repo.getJob(started.jobId)!
+        if (['succeeded', 'failed', 'needs-confirmation'].includes(job.status)) break
+        await delay(50)
+      }
+      const learningJob = repo.getJob(started.jobId)!
+      assert.equal(learningJob.status, 'succeeded', learningJob.error)
+      assert.equal(learningJob.payload.unlimitedCalls, true)
+      assert.equal(learningJob.progress.total, null, '无限学习不能显示估算硬上限')
+      assert.equal(learningJob.checkpoint.submittedCalls, 3)
+      assert.equal(learningJob.checkpoint.totalRetries, 0)
+      assert.equal(calls.length - learningBefore, 3, '标准学习应恰有视觉、融合、独立校验三次请求')
+      const generatedPackage = repo.productPacks.read(learnedRoot.id)
+      assert(generatedPackage.draft)
+      assert.equal(generatedPackage.published, null, '模型成功不能自动发布')
+      const repeated = (await runtime.knowledge().request({
+        workspaceId: w,
+        operation: 'pipeline',
+        input: {
+          action: 'product-estimate',
+          storeId: a,
+          bindingId: learnedRoot.id,
+          mode: 'standard',
+          force: false,
+          unlimitedCalls: true,
+          autoRetry: true,
+        },
+      })) as ProductLearningEstimate
+      assert.equal(repeated.expectedCalls, 0, '同输入应复用三个阶段结果')
+      const learningElapsedMs = performance.now() - learningStartedAt
+      const learningCpu = process.cpuUsage(learningCpuBefore)
+      fs.writeFileSync(
+        path.join(output, 'product-package-report.json'),
+        JSON.stringify(
+          {
+            completedAt: new Date().toISOString(),
+            fixture: 'synthetic loopback; quick manual publication + standard image/fusion/check',
+            checks: [
+              'native preload/IPC draft preview',
+              'explicit atomic publication',
+              'runtime text matches JSON',
+              'one static model HTTP request',
+              'old product knowledge excluded',
+              'source invalidation keeps immutable history',
+              'standard image/fusion/independent check: three HTTP requests',
+              'unchanged repeat estimate: zero model requests',
+            ],
+            published,
+            compactText,
+            modelRequests: calls.length,
+            setupModelRequests,
+            trialModelRequests,
+            learningModelRequests: calls.length - learningBefore,
+            learningElapsedMs,
+            learningCpu,
+            learningResources: app
+              .getAppMetrics()
+              .map((item) => ({ type: item.type, cpu: item.cpu, memory: item.memory })),
+            generatedPackage,
+            learningJob,
+            repeatedEstimateCalls: repeated.expectedCalls,
+            trialElapsedMs,
+            timingScope: 'UI触发至回环结果显示，包含轮询；不是远程模型性能',
+            cpu,
+            resources,
+            requests: calls,
+            semanticAcceptance: 'not performed; synthetic fixture only',
+          },
+          null,
+          2,
+        ),
+      )
+      manager.dispose()
+      return
+    }
+
+    if (process.argv.includes('--product-metadata-only')) {
+      const fixture = JSON.parse(
+        fs.readFileSync(
+          path.resolve('tests/fixtures/knowledge-ingestion/pdd-product-metadata.json'),
+          'utf8',
+        ),
+      ) as { expected: import('../src/shared/contracts/platform-product').PlatformProductMetadata }
+      const collectionCoverage = productCollectionCoverageSchema.parse(
+        Object.fromEntries(
+          ['basic', 'attributes', 'description', 'services', 'shipping'].map((name) => [
+            name,
+            { status: 'captured', source: 'native+page', reason: '' },
+          ]),
+        ),
+      )
+      createCollectorMaterials(repo).write(a, {
+        ...fixture.expected,
+        productId: 'product-1',
+        merchantCode: '',
+        images: [],
+        skus: [],
+        capturedAt: Date.now(),
+        sourceUrl: 'https://mms.pinduoduo.com/goods/goods_detail?goods_id=product-1',
+        detailStatus: 'complete',
+        detailNote: '隔离采集夹具',
+        collectionCoverage,
+      })
+      const productBinding = repo
+        .listBindings()
+        .find(
+          (binding) => binding.storeId === a && binding.productId === 'product-1' && !binding.skuId,
+        )!
+      repo.saveSource({
+        kind: 'manual',
+        storeId: a,
+        bindingId: productBinding.id,
+        label: '历史导出验收',
+        text: '历史原始正文',
+        removed: true,
+      })
+      await click('商品 8')
+      await evaluate("document.querySelector('.knowledge-card-media button').click()")
+      await until(
+        "Boolean([...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='原始资料 / 来源版本'))",
+      )
+      await click('原始资料 / 来源版本')
+      await until("Boolean(document.querySelector('.product-raw-metadata'))")
+      const content = await evaluate<string>(
+        "document.querySelector('.product-raw-metadata').innerText",
+      )
+      for (const expected of [
+        '商品属性',
+        '开锁方式',
+        '感应锁、IC卡锁、感应卡、指纹锁、密码锁',
+        '服务与承诺',
+        '新疆西藏收费默认模板',
+        '1件内28.00元，每增加1件，加25.00元',
+        '香港、澳门、台湾',
+      ])
+        assert(content.includes(expected), expected)
+      assert(!content.includes('库存'))
+      assert.equal(
+        await evaluate(
+          "[...document.querySelectorAll('.knowledge-sources pre')].every(node => node.closest('details')?.open === false)",
+        ),
+        true,
+        '原料 JSON 应默认折叠',
+      )
+      assert.equal(
+        await evaluate(
+          "[...document.querySelectorAll('.knowledge-source-group')].filter(node => node.dataset.sourceGroup !== 'current').every(node => !node.open)",
+        ),
+        true,
+        '历史及其他来源组应默认折叠',
+      )
+      assert.equal(await evaluate('document.documentElement.scrollWidth>innerWidth'), false)
+      // 三个按钮通过真实桥读取对应物理分组，再验证浏览器实际下载的 JSON。
+      for (const [group, storageGroup] of [
+        ['current', 'current'],
+        ['other', 'materials'],
+        ['history', 'history'],
+      ] as const) {
+        await until(
+          `Boolean(document.querySelector('[data-source-group="${group}"] .knowledge-source-export:not(:disabled)'))`,
+        )
+        const file = path.join(output, `source-group-${group}.json`)
+        const download = new Promise<void>((resolve, reject) => {
+          win!.webContents.session.once('will-download', (_event, item) => {
+            item.setSavePath(file)
+            item.once('done', (_done, state) =>
+              state === 'completed' ? resolve() : reject(Error(`分组下载失败 ${state}`)),
+            )
+          })
+        })
+        await evaluate(
+          `document.querySelector('[data-source-group="${group}"] .knowledge-source-export').click()`,
+        )
+        await download
+        const actual = JSON.parse(fs.readFileSync(file, 'utf8')) as KnowledgeSource[]
+        const bindingIds = new Set(
+          repo
+            .listBindings()
+            .filter(
+              (binding) => binding.storeId === a && binding.productId === productBinding.productId,
+            )
+            .map((binding) => binding.id),
+        )
+        const expected = repo
+          .listSources({ storeId: a })
+          .filter(
+            (source) =>
+              !!source.bindingId &&
+              bindingIds.has(source.bindingId) &&
+              knowledgeSourceGroup(source) === storageGroup,
+          )
+        assert.deepEqual(
+          actual.map((source) => source.id).sort(),
+          expected.map((source) => source.id).sort(),
+        )
+        assert.deepEqual(
+          actual.map((source) => source.text).sort(),
+          expected.map((source) => source.text).sort(),
+        )
+      }
+      // 原生离屏绘制避免隐藏窗口截图仍停留在上一帧；不抢用户焦点或遮挡桌面。
+      win!.setPosition(-16000, -16000)
+      win!.showInactive()
+      await delay(350)
+      assert(
+        await evaluate(
+          "(()=>{const r=document.querySelector('.knowledge-workspace').getBoundingClientRect();return r.width>0&&r.height>0&&r.top<innerHeight})()",
+        ),
+      )
+      await screenshot('product-metadata.png')
+      await evaluate(
+        "[...document.querySelectorAll('.product-raw-metadata h4')].find(n=>n.textContent.includes('配送规则')).scrollIntoView({block:'center'})",
+      )
+      await screenshot('product-metadata-shipping.png')
+      fs.writeFileSync(
+        path.join(output, 'product-metadata-report.json'),
+        JSON.stringify(
+          {
+            passed: true,
+            isolated: true,
+            paidModelCalls: 0,
+            checks: [
+              '真实IPC读取完整商品文字原料',
+              '属性与服务承诺分组展示',
+              '完整收费原文及地区',
+              '不展示库存',
+              '历史和其他来源分组折叠，原料JSON默认隐藏',
+              '三库分组通过真实桥分别下载完整JSON',
+              '无页面横向溢出',
+            ],
+          },
+          null,
+          2,
+        ),
+      )
+      manager.dispose()
+      return
+    }
+
+    if (process.argv.includes('--collection-diagnostics-only')) {
+      const job = repo.createJob({ kind: 'collect', storeId: a, payload: {} })
+      repo.updateJob(job.id, {
+        expectedRevision: job.revision,
+        status: 'paused',
+        progress: { completed: 0, total: 10 },
+        error: '读取详情入口失败：商品原生蓝色标题未唯一核对',
+        checkpoint: {
+          diagnostics: [
+            {
+              at: Date.now(),
+              step: '打开商品详情',
+              status: 'info',
+              path: '/goods/goods_list',
+              message: '标题没有 href；监听原生蓝色标题点击产生的详情链接',
+            },
+            {
+              at: Date.now(),
+              step: '读取详情入口',
+              status: 'failed',
+              path: '/goods/goods_list',
+              message: 'Error: 商品原生蓝色标题未唯一核对',
+            },
+          ],
+        },
+      })
+      await click('商品 8')
+      await until("Boolean(document.querySelector('.collection-diagnostics'))")
+      await evaluate("document.querySelector('.collection-diagnostics').open=true")
+      assert(
+        await evaluate(
+          "document.querySelector('.collection-diagnostics').textContent.includes('读取详情入口 · 失败')",
+        ),
+      )
+      assert(
+        await evaluate(
+          "document.querySelector('.collection-diagnostics').textContent.includes('标题没有 href')",
+        ),
+      )
+      assert.equal(await evaluate('document.documentElement.scrollWidth>innerWidth'), false)
+      // 真正的 Electron 页面异常必须能跨进程带回原始原因，而非笼统 Script failed。
+      await assert.rejects(
+        executePddPageScript(
+          win!.webContents,
+          '读取详情入口',
+          "(()=>{throw Error('商品原生蓝色标题未唯一核对')})()",
+        ),
+        /读取详情入口失败：Error: 商品原生蓝色标题未唯一核对/,
+      )
+      await screenshot('collection-diagnostics.png')
+      fs.writeFileSync(
+        path.join(output, 'collection-diagnostics-report.json'),
+        JSON.stringify(
+          {
+            passed: true,
+            isolated: true,
+            loopbackModelCalls: calls.length,
+            paidModelCalls: 0,
+            checks: [
+              '任务诊断通过真实 IPC 展示',
+              '展开显示步骤和实际错误',
+              'Electron 脚本异常保留原始原因',
+              '无页面横向溢出',
+            ],
+          },
+          null,
+          2,
+        ),
+      )
+      manager.dispose()
+      return
+    }
+
     if (process.argv.includes('--batch-learning-only')) {
       const modelCallsBefore = calls.length
       await until(`Boolean(document.querySelector('.knowledge-card > input[type="checkbox"]'))`)
-      assert.equal(
-        await evaluate<boolean>(`!!document.querySelector('.knowledge-selection')`),
-        false,
-      )
+      const emptySelection = `document.querySelector('.knowledge-selection')?.textContent.includes('已选 0 项') && !document.querySelector('.knowledge-selection .primary')`
+      await until(emptySelection)
       await evaluate(`document.querySelector('.knowledge-card > input[type="checkbox"]').click()`)
       await until(
         `document.querySelector('.knowledge-selection')?.innerText.includes('已选 1 项') === true`,
@@ -249,11 +824,11 @@ app
       await screenshot('batch-learning-preview.png')
       await click('取消')
       await click('全不选')
-      await until(`!document.querySelector('.knowledge-selection')`)
+      await until(emptySelection)
       await screenshot('batch-learning-toolbar.png')
       assert.equal(calls.length, modelCallsBefore)
       checks.push(
-        'select one card reveals toolbar; select all 8, preview, cancel, clear all; no model call',
+        'persistent toolbar; select one card reveals batch learning; select all 8, preview, cancel, clear all; no model call',
       )
       fs.writeFileSync(
         path.join(output, 'batch-learning-report.json'),
@@ -450,7 +1025,7 @@ app
     await screenshot('manager-1280.png')
     await manager.open({ workspaceId: w, storeId: b })
     await until(
-      `document.querySelector('[data-testid="knowledge-store"]').value===${JSON.stringify(b)}`,
+      `document.querySelector('[data-testid="knowledge-store"]').dataset.storeId===${JSON.stringify(b)}`,
     )
     assert.equal(creations, 1)
     assert.equal(runtime.snapshot().selection.storeId, a)
@@ -763,16 +1338,25 @@ app
     console.log(JSON.stringify({ checks, output }, null, 2))
   })
   .then(async () => {
+    // 先终止界面轮询，再拆IPC；避免验收已完成后轮询命中已移除的handler。
+    if (win && !win.isDestroyed()) win.destroy()
+    if (parent && !parent.isDestroyed()) parent.destroy()
+    await delay(50)
     for (const dispose of disposals.reverse()) dispose()
     await runtime?.dispose()
-    parent?.destroy()
     model.close()
     clearTimeout(deadline)
     app.exit(0)
   })
   .catch(async (error) => {
     console.error(error)
-    fs.writeFileSync(path.join(output, 'failure.txt'), String(error))
+    fs.writeFileSync(
+      path.join(output, 'failure.txt'),
+      error instanceof Error ? `${error.stack}\nCause: ${String(error.cause)}` : String(error),
+    )
+    if (win && !win.isDestroyed()) win.destroy()
+    if (parent && !parent.isDestroyed()) parent.destroy()
+    await delay(50)
     for (const dispose of disposals.reverse()) dispose()
     await runtime?.dispose().catch(() => {})
     model.close()

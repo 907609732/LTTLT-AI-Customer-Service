@@ -9,6 +9,7 @@ import {
   type ManagedContextPolicy,
 } from './managed-context-policy'
 import type { ManagedSummaryInput } from './managed-context'
+import { productRequestSchema, type ProductRequest } from './product-reply-protocol'
 import {
   defaultModelSource,
   emptyManagedSession,
@@ -31,6 +32,7 @@ export interface ManagedSession {
   summarize?(payload: ManagedSummaryInput, options: { signal?: AbortSignal }): Promise<unknown>
   /** Fixed authenticated GET /api/client/config; never a caller-selected URL. */
   config(options?: { signal?: AbortSignal }): Promise<unknown>
+  productReply?(payload: ProductRequest, options: { signal?: AbortSignal }): Promise<unknown>
   init(): Promise<unknown>
   snapshot(): unknown
   beginLogin(): Promise<unknown>
@@ -202,9 +204,11 @@ export function createManagedController(options: {
     fetchImpl: (url: string | URL | Request, init?: RequestInit) => {
       // Emit submission evidence only immediately before the real chat fetch, not token refresh.
       if (
-        ['/api/client/chat/completions', '/api/client/chat/summaries'].some(
-          (path) => String(url) === active.apiOrigin + path,
-        ) &&
+        [
+          '/api/client/chat/completions',
+          '/api/client/chat/summaries',
+          '/api/client/chat/product-replies',
+        ].some((path) => String(url) === active.apiOrigin + path) &&
         typeof init?.body === 'string'
       ) {
         const request = JSON.parse(init.body) as {
@@ -418,6 +422,24 @@ export function createManagedController(options: {
       if (requestOptions.traceId) submissions.set(request.client_request_id, requestOptions.traceId)
       try {
         return await session.chat(request, requestOptions)
+      } finally {
+        submissions.delete(request.client_request_id)
+      }
+    },
+    async productReply(
+      payload: ProductRequest,
+      requestOptions: { signal?: AbortSignal; traceId?: string },
+    ) {
+      const request = productRequestSchema.parse(payload)
+      // A finish consumes the existing reservation even if available quota is now zero.
+      if (request.stage === 'start') ready()
+      else requireAccount()
+      if (!session.productReply || !state.account?.capabilities?.productTools)
+        throw new options.factory.ManagedSessionError('model_not_ready')
+      if (requestOptions.traceId && request.stage !== 'cancel')
+        submissions.set(request.client_request_id, requestOptions.traceId)
+      try {
+        return await session.productReply(request, requestOptions)
       } finally {
         submissions.delete(request.client_request_id)
       }

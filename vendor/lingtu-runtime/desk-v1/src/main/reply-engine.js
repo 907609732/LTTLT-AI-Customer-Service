@@ -57,7 +57,13 @@ function safeSendDiagnosticCode(value) {
 }
 
 function buyerTexts(messages) {
-  return (Array.isArray(messages) ? messages : []).filter((m) => m?.from === 'buyer' && m?.content);
+  return (Array.isArray(messages) ? messages : [])
+    .filter((m) => m?.from === 'buyer' && m?.content)
+    .map((message) => {
+      if (message.type !== 'image') return message;
+      const { imageUrl, ...safeMessage } = message;
+      return { ...safeMessage, content: '[图片]' };
+    });
 }
 
 function sellerTexts(messages) {
@@ -519,7 +525,7 @@ class StoreWorker {
         this.stats.failed+=1;
         this.takeOver(uid,'quality');
         // Claim disposition must happen even if storing the review record fails.
-        try{this.aiClient.onDeliveryFailure({reason:sent.reason||'send_unconfirmed',throttled:!!sent.throttled,storeId:this.store.id,uid,buyerName:row.username||row.name||'',buyerMessage:latest.content,reply:text});}
+        try{this.aiClient.onDeliveryFailure({reason:sent.reason||'send_unconfirmed',throttled:!!sent.throttled,storeId:this.store.id,uid,buyerName:row.username||row.name||'',buyerMessage:latest.type==='image'?'[图片]':latest.content,reply:text});}
         finally{await dispose(()=>sent.reason==='send_unconfirmed'?this.adapter.discard(uid):this.adapter.release(uid));}
         this.onEvent?.({type:'reply:failed',storeId:this.store.id,uid,reason:sent.reason,detail:safeSendDiagnosticCode(sent.detail)});
         return;
@@ -537,6 +543,8 @@ class StoreWorker {
         this.stats.replied += 1;
         await dispose(() => this.adapter.discard(uid));
         this.onEvent?.({ type: 'reply:sent', storeId: this.store.id, uid, text, msgId:sent.msgId, ts:this.now() });
+        if(generated.result.productReply&&generated.result.handoff)
+          this.onEvent?.({type:'reply:needs-manual',storeId:this.store.id,uid,reason:'商品信息需人工核实'});
         return;
       }
 
@@ -666,14 +674,20 @@ class StoreWorker {
     // 云朵：统一拦截最终正文（包含欢迎语）；拒绝后暂停本会话，防止队列自动重发。
     let reviewedCurrent=()=>true;
     if(this.aiClient.beforeSend){
-      const proposal={traceId:generation?.traceId,storeId:this.store.id,uid:String(uid),text:String(text),thread:generation?.thread||[],isCurrent:()=>this.#active(generation)&&!this.manualSuppressed.has(String(uid)),getHistory:()=>this.#history(uid),pageReview:generation?.pageReview,getPageReview:this.adapter.reviewHistory?focus=>this.adapter.reviewHistory(String(uid),focus):undefined,...(decorated.welcome?{welcome:decorated.welcome}:{})};
+      const proposal={traceId:generation?.traceId,storeId:this.store.id,uid:String(uid),text:String(text),thread:generation?.thread||[],productReply:generation?.productReply===true,isCurrent:()=>this.#active(generation)&&!this.manualSuppressed.has(String(uid)),getHistory:()=>this.#history(uid),pageReview:generation?.pageReview,getPageReview:this.adapter.reviewHistory?focus=>this.adapter.reviewHistory(String(uid),focus):undefined,...(decorated.welcome?{welcome:decorated.welcome}:{})};
       this.awaitingReview.add(String(uid));
       this.inflight -= 1;
       let approved;
       try { approved=await this.aiClient.beforeSend(proposal); }
       finally { this.awaitingReview.delete(String(uid)); this.inflight += 1; }
       reviewedCurrent=proposal.isCurrent;
-      if(!approved){if(!proposal.retryNewMessage)this.takeOver(uid,'review');return {ok:false,throttled:true,reason:'cancelled'};}
+      if(!approved){
+        if(!proposal.retryNewMessage){
+          this.takeOver(uid,'review');
+          if(generation?.productHandoff)this.onEvent?.({type:'reply:needs-manual',storeId:this.store.id,uid,reason:'商品信息需人工核实'});
+        }
+        return {ok:false,throttled:true,reason:'cancelled'};
+      }
       if(!this.#active(generation)||this.manualSuppressed.has(String(uid))){this.onEvent?.({type:'reply:review-result',storeId:this.store.id,uid,ok:false,reason:'cancelled'});return {ok:false,throttled:true,reason:'cancelled'};}
       const currentGate=this.#sendGate(uid,{bypassUidInterval});if(!currentGate.ok){this.onEvent?.({type:'reply:review-result',storeId:this.store.id,uid,ok:false,reason:currentGate.reason});return {...currentGate,throttled:true};}
       const focus=await this.adapter.focusConversation(uid);if(!focus?.ok){this.onEvent?.({type:'reply:review-result',storeId:this.store.id,uid,ok:false,reason:'focus_failed'});return {ok:false,reason:'focus_failed'};}
@@ -724,20 +738,26 @@ class StoreWorker {
         systemPrompt,
         thread,
         isCurrent:()=>this.#active(generation)&&!this.manualSuppressed.has(String(row.uid)),
-        reviewContext:{purpose:'reply',storeId:this.store.id,uid:row.uid,productId:row.goodsId||row.productId||'',goodsTitle:row.goodsTitle||'',skuId:row.skuId,buyerName:row.username||row.name||'',buyerMessage:latest.content,buyers:buyerTexts(row.messages)},
+        reviewContext:{purpose:'reply',storeId:this.store.id,uid:row.uid,productId:row.goodsId||row.productId||'',goodsTitle:row.goodsTitle||'',skuId:row.skuId,buyerName:row.username||row.name||'',buyerMessage:latest.type==='image'?'[图片]':latest.content,buyers:buyerTexts(row.messages)},
         goodsTitle: row.goodsTitle,
         orderId: row.orderId,
         timeoutMs: this.getConfig()?.ai?.timeoutMs ?? 60000,
       });
       generation.traceId=result?.traceId;
+      generation.productReply=result?.productReply===true;
+      generation.productHandoff=generation.productReply&&result.handoff;
       if (!result || !result.reply) return { ok: false, fatal: false };
       return { ok: true, result, thread, historyKnown:history.known };
     } catch (err) {
       if(err?.code==='queued_canceled')return {ok:false,fatal:false};
       if(/^vision_/.test(err?.code||''))this.takeOver(row.uid,'vision');
+      if(/^ai_product_/.test(err?.code||'')){
+        this.takeOver(row.uid,'quality');
+        this.onEvent?.({type:'reply:needs-manual',storeId:this.store.id,uid:row.uid,reason:String(err.code)});
+      }
       const message = String(err?.message || err);
       this.onEvent?.({type:'reply:decision',storeId:this.store.id,uid:String(row.uid),buyers:buyerTexts(row.messages),stage:'failed',code:String(err?.code||'generation_failed'),reason:'AI 生成未完成，请检查上下文调试中的模型/识图/压缩错误；没有正式请求记录时表示调用前已被拦截。'});
-      this.aiClient.onGenerationFailure?.(err,{storeId:this.store.id,uid:row.uid,productId:row.goodsId||row.productId||'',skuId:row.skuId,buyerName:row.username||row.name||'',buyerMessage:latest.content});
+      this.aiClient.onGenerationFailure?.(err,{storeId:this.store.id,uid:row.uid,productId:row.goodsId||row.productId||'',skuId:row.skuId,buyerName:row.username||row.name||'',buyerMessage:latest.type==='image'?'[图片]':latest.content});
       this.logger?.warn(`AI 生成失败：${message}`);
       this.onEvent?.({ type: 'reply:error', storeId: this.store.id, uid: row.uid, error: message });
       return { ok: false, fatal: FATAL_AI_ERROR.test(message) };

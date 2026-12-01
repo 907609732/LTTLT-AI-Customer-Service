@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import type { BackendSnapshot } from '../src/shared/contracts/backend'
+import { SIM_PLATFORM_ID } from '../src/shared/contracts/simulation'
 import { pageReviewFingerprint, pageReviewSchema } from './conversation-review'
+import { unobservedConversationMessages } from './conversation-context'
 import { MessageDiagnostics, aiState, type WorkerObservation } from './message-diagnostics'
 import {
   reviewDecisionSchema,
@@ -37,6 +39,7 @@ export interface SendProposal {
   pageReview?: unknown
   getPageReview?: (focus?: boolean) => Promise<unknown>
   retryNewMessage?: boolean
+  productReply?: boolean
   /**
    * 厂商在装饰最终正文时确认“欢迎文字确实出现在本次发送开头”才附加；
    * 版本用于延迟期间核对欢迎配置未被改写。普通回复没有该字段。
@@ -181,12 +184,22 @@ export class ReviewConsole {
         '训练/测试',
     }
   }
-  private fingerprint(storeId: string, uid: string) {
+  private isSimulationStore(storeId: string) {
+    return this.read().stores.some(
+      (store) => store.id === storeId && store.platform === SIM_PLATFORM_ID,
+    )
+  }
+  private fingerprint(proposal: SendProposal) {
+    const { storeId, uid } = proposal
+    const archive =
+      this.read().conversations.find((c) => c.storeId === storeId && c.uid === uid)?.messages ?? []
+    // Product generation has already consumed these messages through platform history.
+    // Their later archival must not expire the resulting paid candidate.
+    const captured = proposal.productReply ? threadSchema.safeParse(proposal.thread) : undefined
+    if (captured?.success)
+      return JSON.stringify(unobservedConversationMessages(archive, captured.data))
     return JSON.stringify(
-      (
-        this.read().conversations.find((c) => c.storeId === storeId && c.uid === uid)?.messages ||
-        []
-      ).map((m) => ({
+      archive.map((m) => ({
         from: m.from,
         type: m.type,
         content: m.content.replace(/\r\n?/g, '\n').normalize('NFC'),
@@ -286,9 +299,15 @@ export class ReviewConsole {
       if (row) {
         const success = type === 'reply:sent' || event.ok === true || event.sent === true
         row.status = success ? 'sent' : 'failed'
-        row.reason = success
-          ? '平台已确认发送'
-          : '发送失败、会话已改变或结果不确定，请在平台核对，不自动重发。'
+        // A local simulation can prove only that its own buyer received the reply.
+        if (this.isSimulationStore(storeId))
+          row.reason = success
+            ? '本机模拟已收到回复，未向真实买家发送。'
+            : '模拟发送失败或结果不确定，请核对本机模拟记录，不自动重发。'
+        else
+          row.reason = success
+            ? '平台已确认发送'
+            : '发送失败、会话已改变或结果不确定，请在平台核对，不自动重发。'
         if (row.traceId)
           this.messageDiagnostics.byTrace(
             row.traceId,
@@ -553,7 +572,7 @@ export class ReviewConsole {
       (item.sendMode.mode !== 'auto' ||
         (mode.mode === 'auto' && mode.revision === item.sendMode.revision)) &&
       item.proposal.isCurrent() &&
-      this.fingerprint(item.row.storeId, item.row.uid) === item.baseline &&
+      this.fingerprint(item.proposal) === item.baseline &&
       !!this.read().stores.find((s) => s.id === item.row.storeId && s.runtime.online && s.aiEnabled)
     )
   }
@@ -709,7 +728,7 @@ export class ReviewConsole {
         row,
         resolve,
         proposal,
-        baseline: this.fingerprint(row.storeId, row.uid),
+        baseline: this.fingerprint(proposal),
         timer: setInterval(() => {
           if (!this.current(item) || Date.now() - row.at > 10 * 60 * 1000)
             this.finish(item, 'expired', '候选已过期或会话状态改变，请恢复会话 AI 重新生成。')
@@ -761,7 +780,7 @@ export class ReviewConsole {
         item.proposal.retryNewMessage === true ||
         (!!current?.messages.length &&
           current.messages.at(-1)?.from === 'buyer' &&
-          this.fingerprint(item.row.storeId, item.row.uid) !== item.baseline)
+          this.fingerprint(item.proposal) !== item.baseline)
     }
     clearInterval(item.timer)
     this.pending.delete(item.row.id)

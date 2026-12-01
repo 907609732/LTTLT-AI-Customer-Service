@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { platformBrand } from '@/shared/ui/platform-brand'
+import KnowledgeStoreSelect from './KnowledgeStoreSelect.vue'
 import { computed, ref, watch } from 'vue'
 import KnowledgeToolbar from './KnowledgeToolbar.vue'
 import KnowledgeProductRawMetadata from './KnowledgeProductRawMetadata.vue'
@@ -55,7 +55,6 @@ function productMaterial(source: KnowledgeSource) {
   }
 }
 const {
-  desktop,
   ocrPreview,
   recognizeProduct,
   storeId,
@@ -207,7 +206,6 @@ const {
   applyImport,
   importPreview,
   batchResults,
-  hide,
   prepareLeave,
   approveProduct,
   approveConfirm,
@@ -216,10 +214,6 @@ const {
 } = useKnowledgeManager()
 const router = props.embedded ? useRouter() : undefined
 if (props.embedded) onBeforeRouteLeave(prepareLeave)
-async function closeView() {
-  if (router) await router.push('/')
-  else await hide()
-}
 const packagePanel = ref<{ saveBeforeClose(): Promise<void> }>()
 watch(packagePanel, (panel) =>
   setPackageSaveGuard(panel ? () => panel.saveBeforeClose() : undefined),
@@ -567,35 +561,19 @@ async function confirmUnlink() {
       :results="batchResults"
       @close="batchResults = []"
     />
-    <header class="knowledge-top" :data-window-drag="embedded ? undefined : ''">
+    <header class="knowledge-top">
       <div>
         <h1>知识库</h1>
       </div>
-      <div class="knowledge-top-actions" data-window-no-drag>
-        <label
-          >当前店铺
-          <img
-            v-if="currentStore && platformBrand(currentStore.platform).icon"
-            class="knowledge-store-icon"
-            :src="platformBrand(currentStore.platform).icon"
-            alt=""
-          />
-          <select
-            data-testid="knowledge-store"
-            :value="storeId"
-            :disabled="busy"
-            @change="changeStore(($event.target as HTMLSelectElement).value)"
-          >
-            <option v-for="shop in stores" :key="shop.id" :value="shop.id">
-              {{ shop.storeName || shop.id }} / {{ platformBrand(shop.platform).label }}
-            </option>
-          </select>
-        </label>
-        <template v-if="!embedded"
-          ><button aria-label="最小化" @click="desktop.minimize()">—</button
-          ><button aria-label="最大化" @click="desktop.toggleMaximize()">□</button></template
-        ><button :aria-label="embedded ? '返回工作台' : '关闭知识库'" @click="closeView">
-          {{ embedded ? '返回工作台' : '×' }}
+      <div class="knowledge-top-actions">
+        <KnowledgeStoreSelect
+          :stores="stores"
+          :value="storeId"
+          :disabled="busy"
+          @change="changeStore"
+        />
+        <button v-if="embedded" aria-label="返回工作台" @click="router?.push('/')">
+          返回工作台
         </button>
       </div>
     </header>
@@ -678,9 +656,7 @@ async function confirmUnlink() {
       </button>
     </div>
     <div
-      v-if="
-        ((view === 'library' && tab !== 'training') || view === 'review') && selection.length > 0
-      "
+      v-if="(view === 'library' && tab !== 'training') || view === 'review'"
       class="knowledge-selection"
     >
       <label
@@ -697,7 +673,7 @@ async function confirmUnlink() {
       ><button :disabled="busy || !selection.length" @click="clearSelection">全不选</button
       ><span>已选 {{ selection.length }} 项{{ allScope ? '（跨页）' : '' }}</span
       ><button
-        v-if="view === 'library' && tab === 'products'"
+        v-if="view === 'library' && tab === 'products' && selection.length"
         class="primary"
         :disabled="
           busy || loading || !selection.length || summary?.readOnly || !capabilities?.learn
