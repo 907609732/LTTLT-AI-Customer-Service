@@ -374,7 +374,7 @@ describe('catalog-first durable collection', () => {
     expect(completed.status).toBe('succeeded')
     expect(completed.checkpoint.completedIds).toEqual(['12345678'])
     expect(completed.checkpoint.diagnostics).toHaveLength(80)
-  })
+  }, 30000)
   it('saves verified list codes and picture bytes when detail fields are unavailable', async () => {
     let fail = false
     let thumbnailUrl = 'https://img.pddpic.com/list.png'

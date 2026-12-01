@@ -61,6 +61,8 @@ const createKnowledgeProductLearning = (
 
 const cleanup: (() => void)[] = []
 const retainedUnknown = (text: string) => /^(?:图片|人工)待核实限制：/u.test(text)
+// These integration cases run real SQLite and image workers on the Windows runner.
+vi.setConfig({ testTimeout: 30000 })
 afterEach(() => {
   cleanup
     .splice(0)
