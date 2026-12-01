@@ -1718,7 +1718,6 @@ it('退避期间暂停不算一次付费重试，恢复后继续同一逻辑调�
 }, 20_000)
 
 it('模型耗时只累计每次complete到settle，不计退避，未知失败保存一次', async () => {
-  vi.useFakeTimers()
   let modelClock = 0
   const clock = vi.spyOn(performance, 'now').mockImplementation(() => modelClock)
   try {
@@ -1742,8 +1741,7 @@ it('模型耗时只累计每次complete到settle，不计退避，未知失败�
       autoRetry: true,
     })
     const started = await f.learner.start('s', f.binding.id, preview.estimateId)
-    await vi.advanceTimersByTimeAsync(1200)
-    expect(f.repo.getJob(started.jobId)).toMatchObject({
+    expect(await settled(f, started.jobId)).toMatchObject({
       status: 'succeeded',
       checkpoint: { modelElapsedMs: 200, submittedCalls: 2, totalRetries: 1 },
     })
@@ -1759,8 +1757,7 @@ it('模型耗时只累计每次complete到settle，不计退避，未知失败�
       autoRetry: true,
     })
     const nextJob = await uncertain.learner.start('s', uncertain.binding.id, next.estimateId)
-    await vi.advanceTimersByTimeAsync(0)
-    expect(uncertain.repo.getJob(nextJob.jobId)).toMatchObject({
+    expect(await settled(uncertain, nextJob.jobId)).toMatchObject({
       status: 'needs-confirmation',
       checkpoint: { modelElapsedMs: 75, submittedCalls: 1 },
     })
@@ -1770,7 +1767,6 @@ it('模型耗时只累计每次complete到settle，不计退避，未知失败�
     uncertain.learner.dispose()
   } finally {
     clock.mockRestore()
-    vi.useRealTimers()
   }
 })
 
