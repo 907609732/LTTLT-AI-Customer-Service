@@ -24,7 +24,9 @@ import { fileURLToPath } from 'node:url'
 const clientRoot = fileURLToPath(new URL('..', import.meta.url))
 const manifestPath = path.join(clientRoot, 'config/private-deps.json')
 const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
-const addonsDir = path.join(clientRoot, 'message-addons')
+const addonsDir = process.env.LINGTU_ADDONS_DIR
+  ? path.resolve(process.env.LINGTU_ADDONS_DIR)
+  : path.join(clientRoot, 'message-addons')
 
 const args = new Set(process.argv.slice(2))
 const allowPartial = process.env.LINGTU_PRIVATE_DEPS_ALLOW_PARTIAL === '1'
@@ -166,6 +168,20 @@ function restoreSource(sourceDir, { force = false } = {}) {
   return summary
 }
 
+/**
+ * 显式要求某些平台必须入包时的统一判定。
+ *
+ * 任何提前返回的分支（工作树没有加载项、私有依赖仓库缺失）都必须经过这里：
+ * 标称"必须含千牛"的交付任务不能带着空清单成功退出。
+ */
+function failOnUnmetRequired(available = {}) {
+  if (warnOnly || !requiredPlatforms.length) return
+  const unmet = requiredPlatforms.filter((id) => available[id] !== true)
+  if (!unmet.length) return
+  console.error(`✗ 要求入包的平台缺件：${unmet.join(', ')}`)
+  process.exit(1)
+}
+
 function writeEmptyStage() {
   const stageDir = path.join(clientRoot, manifest.stageDir)
   fs.rmSync(stageDir, { recursive: true, force: true })
@@ -218,19 +234,20 @@ function main() {
       '· 本工作树未启用平台消息加载项（无 message-addons/，私有仓库也没有源码），跳过校验。',
     )
     if (stage) writeEmptyStage()
+    failOnUnmetRequired({})
     return
   }
 
   if (typeof root === 'object' && root.missing) {
     console.warn(`⚠ LINGTU_PRIVATE_DEPS_DIR 指向的目录不存在：${root.missing}`)
     if (stage) writeEmptyStage()
-    if (!warnOnly && requiredPlatforms.length) process.exit(1)
+    failOnUnmetRequired({})
     return
   }
   if (!root) {
     console.warn(`⚠ 找不到私有依赖仓库（期望：${expectedRoot()}）`)
     if (stage) writeEmptyStage()
-    if (!warnOnly && requiredPlatforms.length) process.exit(1)
+    failOnUnmetRequired({})
     return
   }
 
@@ -258,11 +275,9 @@ function main() {
   }
 
   if (!stage) {
-    const unmet = requiredPlatforms.filter((id) => platforms[id]?.missing.length)
-    if (unmet.length && !warnOnly) {
-      console.error(`✗ 要求入包的平台缺件：${unmet.join(', ')}`)
-      process.exit(1)
-    }
+    failOnUnmetRequired(
+      Object.fromEntries(platformIds.map((id) => [id, platforms[id].missing.length === 0])),
+    )
     return
   }
 
@@ -304,11 +319,9 @@ function main() {
       : `✓ 已暂存到 ${path.relative(clientRoot, stageDir)}：本次不含任何加载项（${manifestOut.items.length} 项）`,
   )
 
-  const unmet = requiredPlatforms.filter((id) => platforms[id]?.missing.length)
-  if (unmet.length && !warnOnly) {
-    console.error(`✗ 要求入包的平台缺件：${unmet.join(', ')}`)
-    process.exit(1)
-  }
+  failOnUnmetRequired(
+    Object.fromEntries(platformIds.map((id) => [id, platforms[id].missing.length === 0])),
+  )
 }
 
 main()
