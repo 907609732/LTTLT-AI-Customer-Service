@@ -52,7 +52,7 @@ export const navGroups: { label: string; items: NavItem[] }[] = [
   },
   {
     label: '教AI回答',
-    items: [item('intent', ['intent-doc', 'intent-chat']), item('kb'), item('banned')],
+    items: [item('intent', ['intent-doc', 'intent-chat']), item('kb')],
   },
   { label: '接待质量', items: [item('qc')] },
 ]

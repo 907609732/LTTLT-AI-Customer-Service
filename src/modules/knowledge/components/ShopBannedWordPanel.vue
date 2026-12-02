@@ -26,7 +26,7 @@ async function save() {
 <template>
   <RuntimePanel
     title="AI 禁用词"
-    description="全局规则在发送前按长词优先替换。替换后为空的回复会交由人工处理。"
+    description="适用于所有店铺。AI 回复发送前会优先替换较长的禁用词。替换后为空的回复会交由人工处理。"
     :error="task.error.value"
     :message="task.message.value"
   >
