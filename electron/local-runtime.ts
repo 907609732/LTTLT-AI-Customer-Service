@@ -93,6 +93,7 @@ import { SimHub } from './sim-hub'
 import { emptyReview } from '../src/shared/contracts/review'
 import { createSimAdapter } from './sim-adapter'
 import { createSimManagerFactory } from './sim-manager'
+import { withXianyuInitialViewport, type PlatformViewLayout } from './xianyu/initial-viewport'
 import {
   createXianyuPlatformAdapter,
   XIANYU_PLATFORM_ID,
@@ -201,8 +202,9 @@ interface PlatformHost {
     layout?: 'default' | 'onboarding-login'
   }): void
 }
-/** 厂商店铺窗口管理器的只读用法：闲鱼适配器需要拿同一店铺的 WebContents。 */
+/** 厂商店铺窗口管理器提供平台布局回调和当前店铺的 WebContents。 */
 interface VendorShopManager {
+  layoutViews?: PlatformViewLayout
   webContentsOf?(storeId: string): WebContents | null
   stateOf?(storeId: string): Record<string, unknown> | undefined
   open?(storeId: string): Promise<unknown> | unknown
@@ -846,6 +848,7 @@ export function createLocalRuntime(options: {
   const platformAdapters = new Map<string, unknown>()
   const xianyuAdapters = new Map<string, XianyuAdapter>()
   let vendorManager: VendorShopManager | undefined
+  let platformLayout: 'default' | 'onboarding-login' = 'default'
   const createVendorManager = host.managerFactory as (
     deps: Record<string, unknown>,
   ) => VendorShopManager
@@ -973,6 +976,13 @@ export function createLocalRuntime(options: {
       (deps) => {
         vendorManager = createVendorManager(deps)
         const delegate = vendorManager
+        if (delegate.layoutViews) {
+          delegate.layoutViews = withXianyuInitialViewport(
+            delegate.layoutViews,
+            options.getWindow,
+            () => platformLayout,
+          )
+        }
         const registry = deps.registry as {
           get(id: string): { id: string; platform: string } | null
           list(): { id: string; platform: string }[]
@@ -2228,7 +2238,8 @@ export function createLocalRuntime(options: {
           .stores.some((s) => s.id === storeId)
       )
         throw new Error('店铺不存在')
-      host.setPresentation({ storeId, visible, layout: layout ?? 'default' })
+      platformLayout = layout ?? 'default'
+      host.setPresentation({ storeId, visible, layout: platformLayout })
     },
     async dispose() {
       closed = true
