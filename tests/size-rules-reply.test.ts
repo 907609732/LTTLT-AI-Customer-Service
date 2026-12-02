@@ -1,4 +1,3 @@
-import { createRequire } from 'node:module'
 import { describe, expect, it, vi } from 'vitest'
 import {
   installSizeReplyGuard,
@@ -15,12 +14,6 @@ import { applySizeTrainingOutput } from '../electron/size-rules/training-output'
 import { sizeFinalTextReason } from '../electron/size-rules/final-text'
 import type { CompressionInput } from '../electron/context-compression'
 import type { SizeRuleContext } from '../src/shared/contracts/size-rules'
-
-const { filterBannedWords } = createRequire(import.meta.url)(
-  '../vendor/lingtu-runtime/desk-v1/src/main/reply-engine.js',
-) as {
-  filterBannedWords(text: string, rules: { word: string; replacement: string }[]): string
-}
 
 const evidence: SizeRuleContext = {
   source: 'size-rule',
@@ -150,54 +143,25 @@ describe('final size recommendation guard', () => {
     expect(() =>
       applySizeTrainingOutput(evidence, { reply: '推荐M码' }, '尺码规则已更新，旧候选失效'),
     ).toThrow(/已更新/)
-    const rules = [{ word: 'M', replacement: 'L' }]
-    const filtered = filterBannedWords(canonical, rules)
-    expect(() =>
-      applySizeTrainingOutput(evidence, { reply: filtered }, '', {
-        canonical,
-        bannedWords: rules,
-      }),
-    ).toThrow(/不一致/)
   })
 
-  it('compares every vendor label rewrite against the protected canonical text', () => {
+  it('rejects altered size labels and accepts the trusted welcome and length-limited text', () => {
     const canonical = enforceSizeReply(evidence, { reply: 'XL 最合适' }).reply
-    for (const replacement of ['2XL', '3XL', '加大码', '大号', 'L', 'XXXL', '自定义码']) {
-      const rules = [{ word: 'M', replacement }]
-      const filtered = filterBannedWords(canonical, rules)
-      expect(sizeFinalTextReason(evidence, filtered, { canonical, bannedWords: rules })).toMatch(
-        /不一致/,
-      )
+    for (const label of ['2XL', '3XL', '加大码', '大号', 'L', 'XXXL', '自定义码']) {
+      const changed = canonical.replaceAll('M', label)
       expect(() =>
-        applySizeTrainingOutput(evidence, { reply: filtered }, '', {
-          canonical,
-          bannedWords: rules,
-        }),
+        applySizeTrainingOutput(evidence, { reply: changed }, '', { canonical }),
       ).toThrow(/不一致/)
     }
-    const deletion = [{ word: '优先', replacement: '' }]
-    const deleted = filterBannedWords(canonical, deletion)
-    expect(sizeFinalTextReason(evidence, deleted, { canonical, bannedWords: deletion })).toBe('')
+    expect(sizeFinalTextReason(evidence, canonical.slice(0, 5) + 'X', { canonical })).toMatch(
+      /不一致/,
+    )
     expect(
-      sizeFinalTextReason(evidence, canonical.slice(0, 5), { canonical, bannedWords: [] }),
+      sizeFinalTextReason(evidence, `欢迎提问\n${canonical}`, { canonical, greeting: '欢迎提问' }),
     ).toBe('')
     expect(
-      sizeFinalTextReason(evidence, canonical.slice(0, 5) + 'X', {
+      sizeFinalTextReason(evidence, `欢迎提问\n${canonical.replaceAll('M', '2XL')}`, {
         canonical,
-        bannedWords: [],
-      }),
-    ).toMatch(/不一致/)
-    expect(
-      sizeFinalTextReason(evidence, `欢迎提问\n${canonical}`, {
-        canonical,
-        greeting: '欢迎提问',
-      }),
-    ).toBe('')
-    const welcomeRewrite = [{ word: 'M', replacement: '2XL' }]
-    expect(
-      sizeFinalTextReason(evidence, `欢迎提问\n${filterBannedWords(canonical, welcomeRewrite)}`, {
-        canonical,
-        bannedWords: welcomeRewrite,
         greeting: '欢迎提问',
       }),
     ).toMatch(/不一致/)

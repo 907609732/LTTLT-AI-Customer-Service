@@ -265,6 +265,13 @@ app
           `document.querySelector('[data-action="basic-settings"]').click()`,
         )
         for (let i = 0; i < 80; i++) {
+          const started = await win.webContents.executeJavaScript(
+            `(() => { const start = document.querySelector('[data-start]:not([disabled])'); start?.click(); return Boolean(start) })()`,
+          )
+          if (started) break
+          await new Promise((resolve) => setTimeout(resolve, 50))
+        }
+        for (let i = 0; i < 80; i++) {
           if (
             await win.webContents.executeJavaScript(
               `Boolean(document.querySelector('textarea[aria-label="客服回复要求"]'))`,
@@ -280,7 +287,7 @@ app
         )
         assert.ok(
           await win.webContents.executeJavaScript(
-            `Boolean(document.querySelector('[aria-label="回复字数上限"]'))`,
+            `document.querySelectorAll('[data-style]').length === 4 && !document.querySelector('[aria-label="回复字数上限"]')`,
           ),
         )
         assert.ok(runtime.snapshot().stores.every((store) => !store.aiEnabled))
@@ -343,12 +350,12 @@ app
           `(() => {
             const dialog = document.querySelector('.add-platform-dialog');
             const card = id => dialog?.querySelector('[data-platform="' + id + '"]');
-            return dialog && dialog.querySelectorAll('[data-platform]').length === 11
+            return dialog && dialog.querySelectorAll('[data-platform]').length === 9
               && card('pdd-web').textContent.includes('已开通') && !card('pdd-web').disabled
-              && card('doudian-client').textContent.includes('已开通') && !card('doudian-client').disabled
+              && !card('doudian-client') && !card('pdd-client')
               && card('xianyu').textContent.includes('已开通') && !card('xianyu').disabled
-              && card('qianniu').textContent.includes('开发中') && card('qianniu').disabled
-              && card('doudian-web').textContent.includes('未开通') && card('doudian-web').disabled
+              && card('qianniu').textContent.includes('千牛客户端') && card('qianniu').disabled
+              && card('doudian-web').textContent.includes('网页后台') && !card('doudian-web').disabled
               && dialog.querySelector('button[type="submit"]').disabled
               && !dialog.querySelector('[aria-pressed="true"]')
               && !dialog.querySelector('input[aria-label="店铺名称"]');

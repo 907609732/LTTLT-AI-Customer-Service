@@ -10,13 +10,19 @@ import {
   hasVisiblePddCaptcha,
 } from './assist-platform-pdd'
 
-export type AssistPlatform = 'pdd-web' | 'doudian-client'
-const roots: Record<AssistPlatform, string> = {
+import {
+  merchantWebPlatforms,
+  isMerchantWebPlatform,
+  type MerchantWebPlatform,
+} from '../src/shared/contracts/merchant-web'
+
+export type AssistPlatform = 'pdd-web' | 'doudian-client' | MerchantWebPlatform
+const roots: Record<string, string> = {
   'pdd-web': 'https://mms.pinduoduo.com/',
   'doudian-client': 'https://fxg.jinritemai.com/',
 }
 export function assistBackendUrl(platform: AssistPlatform): string {
-  return roots[platform]
+  return isMerchantWebPlatform(platform) ? merchantWebPlatforms[platform].url : roots[platform]!
 }
 /** 路径由本项目已登录后台导航实页核对，不依据主页摘要或猜测的私有接口。 */
 export function assistCollectionUrl(
@@ -40,7 +46,12 @@ export function isAllowedAssistUrl(platform: AssistPlatform, input: string): boo
       url.protocol === 'https:' &&
       !url.username &&
       !url.password &&
-      url.origin === new URL(roots[platform]).origin
+      (url.origin === new URL(assistBackendUrl(platform)).origin ||
+        (isMerchantWebPlatform(platform) &&
+          !url.port &&
+          (url.hostname.endsWith('.' + merchantWebPlatforms[platform].domain) ||
+            (platform === 'kuaishou' && url.hostname === 'id.kuaishou.com') ||
+            (platform === 'wechat' && url.hostname === 'open.weixin.qq.com'))))
     )
   } catch {
     return false
@@ -51,6 +62,7 @@ export function isAllowedAssistUrl(platform: AssistPlatform, input: string): boo
 export function createAssistPlatformHost(options: {
   namespace: string
   createWindow(partition: string): BrowserWindow
+  onManualClosed?(): void
   getParent?(): BrowserWindow | undefined
 }) {
   const pages = new Map<
@@ -125,7 +137,15 @@ export function createAssistPlatformHost(options: {
             (from.pathname === '/aftersales/aftersale_list' &&
               Boolean(pddDetailId('aftersale', destination.href))))
       }
-      if ((verified || observedDetail) && !closed && !win.isDestroyed()) {
+      if (
+        (verified ||
+          observedDetail ||
+          (page.manual &&
+            isMerchantWebPlatform(store.platform) &&
+            isAllowedAssistUrl(store.platform, url))) &&
+        !closed &&
+        !win.isDestroyed()
+      ) {
         // 已核对的后台导航原本 target=_blank；留在受限后台页，不开放任意弹窗。
         void win.loadURL(url).catch(() => {})
       }
@@ -143,7 +163,10 @@ export function createAssistPlatformHost(options: {
         win.hide()
       }
     })
-    win.once('closed', () => pages.delete(key))
+    win.once('closed', () => {
+      pages.delete(key)
+      if (isMerchantWebPlatform(store.platform) && !closed) options.onManualClosed?.()
+    })
     return page
   }
   async function observeDetail(
@@ -227,7 +250,7 @@ export function createAssistPlatformHost(options: {
       verificationKind?: PlatformItemKind,
     ): Promise<void> {
       if (closed) throw new Error('后台采集已关闭')
-      const target = detailUrl ?? roots[store.platform]
+      const target = detailUrl ?? assistBackendUrl(store.platform)
       if (!isAllowedAssistUrl(store.platform, target)) throw new Error('后台页面来源无效')
       // Only a paused login/verification flow shares the collection page. Normal manual
       // processing keeps its own window so polling never takes a refund/detail form away.

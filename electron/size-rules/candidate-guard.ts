@@ -1,6 +1,6 @@
 import type { SizeRuleContext } from '../../src/shared/contracts/size-rules'
 import { sizeEvidenceFromMessages } from './inject'
-import { sizeFinalTextReason, type BannedRule } from './final-text'
+import { sizeFinalTextReason } from './final-text'
 
 export interface SizeCandidateProposal {
   traceId?: string
@@ -12,11 +12,7 @@ export interface SizeCandidateGuard {
   capture(traceId: string, messages: unknown): void
   captureReply(traceId: string, reply: string): void
   attach(proposal: SizeCandidateProposal): void
-  finalTextReason(
-    proposal: { traceId?: string; text: string },
-    bannedWords?: BannedRule[],
-    greeting?: string,
-  ): string
+  finalTextReason(proposal: { traceId?: string; text: string }, greeting?: string): string
 }
 
 const CAPTURED_LIMIT = 1000
@@ -73,14 +69,13 @@ export function createSizeCandidateGuard(options: {
       proposal.invalidReason = reason
       proposal.isCurrent = () => previousCurrent() && !reason()
     },
-    finalTextReason(proposal, bannedWords = [], greeting = '') {
+    finalTextReason(proposal, greeting = '') {
       if (!proposal.traceId) return ''
       if (!captured.has(proposal.traceId)) return EXPIRED
       const evidence = captured.get(proposal.traceId)
       return evidence
         ? sizeFinalTextReason(evidence, proposal.text, {
             canonical: canonical.get(proposal.traceId),
-            bannedWords,
             greeting,
           })
         : ''

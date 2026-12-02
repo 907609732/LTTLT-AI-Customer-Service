@@ -18,7 +18,12 @@ async function fixture() {
   const runtime = useRuntimeStore()
   runtime.snapshot.workspaceId = 'keyword-races'
   runtime.available = true
-  runtime.snapshot.config.safety.manualReplyKeywords = ['A']
+  runtime.snapshot.receptionKeywordsByStore['test-store'] = {
+    keywords: [],
+    manualKeywords: ['A'],
+    manualEnabled: true,
+    handoffEnabled: true,
+  }
   const wrapper = mount(ShopOpsPanel, {
     props: { storeId: 'test-store', viewKey: 'transfer', embedded: true },
     global: { plugins: [ElementPlus] },
@@ -26,26 +31,55 @@ async function fixture() {
   wrappers.push(wrapper)
   await flushPromises()
   const resolvers: ((result: BackendResult) => void)[] = []
-  const run = vi
-    .spyOn(runtime, 'run')
-    .mockImplementation(() => new Promise((resolve) => resolvers.push(resolve)))
-  return { wrapper, run, resolvers }
+  const run = vi.spyOn(runtime, 'run').mockImplementation(
+    (command) =>
+      new Promise((resolve) =>
+        resolvers.push((result) => {
+          if (result.status === 'ok')
+            runtime.snapshot.receptionKeywordsByStore[command.storeId!] = command.values!
+              .next as (typeof runtime.snapshot.receptionKeywordsByStore)[string]
+          resolve(result)
+        }),
+      ),
+  )
+  return { wrapper, run, resolvers, runtime }
 }
 const ok = (): BackendResult => ({ status: 'ok', message: '保存成功', data: {} })
-it('saving B then blurring reverted A persists the latest A after B completes', async () => {
+it('选择推荐词后取消不会写入，重新打开后可明确保存', async () => {
   const { wrapper, run, resolvers } = await fixture()
-  const input = wrapper.get('textarea[aria-label="客服接管关键词"]')
-  await input.setValue('B')
-  await input.trigger('blur')
-  await input.setValue('A')
-  await input.trigger('blur')
+  await wrapper.get('.library-entry').trigger('click')
+  await flushPromises()
+  const dialog = wrapper.getComponent({ name: 'HandoffKeywordDialog' })
+  const selectRecommendation = () => {
+    const button = document.querySelector<HTMLButtonElement>('.manual-suggestions button')!
+    expect(button.disabled).toBe(false)
+    const phrase = button.textContent!.replace(/^＋/, '').trim()
+    button.click()
+    return phrase
+  }
+  const clickFooter = (text: string) => {
+    const button = Array.from(
+      document.querySelectorAll<HTMLButtonElement>('.library-footer button'),
+    ).find((el) => el.textContent?.trim() === text)!
+    button.click()
+  }
+  selectRecommendation()
+  clickFooter('取消')
+  await flushPromises()
+  expect(run).not.toHaveBeenCalled()
+  await wrapper.get('.library-entry').trigger('click')
+  expect(dialog.props('manualKeywords')).toEqual(['A'])
+  const phrase = selectRecommendation()
+  clickFooter('保存')
+  await flushPromises()
   expect(run).toHaveBeenCalledTimes(1)
+  expect(run.mock.calls[0]![0].values).toMatchObject({
+    next: { manualKeywords: ['A', phrase] },
+    expected: { manualKeywords: ['A'] },
+  })
   resolvers.shift()!(ok())
   await flushPromises()
-  expect(run).toHaveBeenCalledTimes(2)
-  expect(run.mock.calls[1]![0].values).toMatchObject({ keywords: ['A'], expectedKeywords: ['B'] })
-  resolvers.shift()!(ok())
-  await flushPromises()
+  expect(dialog.props('modelValue')).toBe(false)
 })
 it('rapid off then on persists the final on after the off request completes', async () => {
   const { wrapper, run, resolvers } = await fixture()
@@ -62,26 +96,32 @@ it('rapid off then on persists the final on after the off request completes', as
   resolvers.shift()!(ok())
   await flushPromises()
   expect(run).toHaveBeenCalledTimes(2)
-  expect(run.mock.calls[1]![0].values).toMatchObject({ enabled: true, expectedEnabled: false })
+  expect(run.mock.calls[1]![0].values).toMatchObject({
+    next: { handoffEnabled: true },
+    expected: { handoffEnabled: false },
+  })
   resolvers.shift()!(ok())
   await flushPromises()
 })
-it('rapid custom then inherit saves the final inherit choice', async () => {
-  const { wrapper, run, resolvers } = await fixture()
-  const control = wrapper
-    .findAllComponents({ name: 'ElSwitch' })
-    .find((item) => item.classes().includes('store-inherit-switch'))!
-  control.vm.$emit('update:modelValue', false)
-  control.vm.$emit('change', false)
+it('late result after store change cannot replace the next shop or hold its busy flag', async () => {
+  const { wrapper, runtime, run, resolvers } = await fixture()
+  runtime.snapshot.receptionKeywordsByStore['second'] = {
+    keywords: [],
+    manualKeywords: ['B'],
+    handoffEnabled: true,
+    manualEnabled: true,
+  }
+  await wrapper.get('.library-entry').trigger('click')
+  const dialog = wrapper.getComponent({ name: 'HandoffKeywordDialog' })
+  dialog.vm.$emit('apply', dialog.props('groups'), ['first only'], true)
   await flushPromises()
-  control.vm.$emit('update:modelValue', true)
-  control.vm.$emit('change', true)
-  await flushPromises()
-  expect(run).toHaveBeenCalledTimes(1)
+  await wrapper.setProps({ storeId: 'second' })
   resolvers.shift()!(ok())
   await flushPromises()
-  expect(run).toHaveBeenCalledTimes(2)
-  expect(run.mock.calls[1]![0].values).toEqual({ mode: 'inherit' })
-  resolvers.shift()!(ok())
-  await flushPromises()
+  expect(run.mock.calls[0]![0].storeId).toBe('test-store')
+  expect(runtime.snapshot.receptionKeywordsByStore.second.manualKeywords).toEqual(['B'])
+  expect(wrapper.getComponent({ name: 'HandoffKeywordDialog' }).props('manualKeywords')).toEqual([
+    'B',
+  ])
+  expect(wrapper.emitted('busy')?.at(-1)).toEqual([false])
 })

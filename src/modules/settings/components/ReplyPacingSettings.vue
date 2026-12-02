@@ -1,90 +1,152 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { ElMessage } from 'element-plus'
 import { useRuntimeStore } from '@/shared/state/runtime'
-import { useTask } from '@/shared/ui/use-task'
+import { describeReplyPacing, sameReplyPacing, REPLY_PACING_OPTIONS } from '@/shared/reply-pacing'
 import {
-  describeReplyPacing,
-  REPLY_PACING_LIMITS,
-  REPLY_PACING_OPTIONS,
-} from '@/shared/reply-pacing'
-import type { ReplyPacing, ReplyPacingMode } from '@/shared/contracts/backend'
+  defaultReplyPacing,
+  replyPacingSchema,
+  type ReplyPacing,
+  type ReplyPacingMode,
+} from '@/shared/contracts/backend'
 
+const props = defineProps<{
+  compact?: boolean
+  storeId?: string
+  deferred?: ReplyPacing
+  deferredBaseline?: ReplyPacing
+}>()
+const emit = defineEmits<{
+  confirmed: [pacing: ReplyPacing, written: boolean]
+  busy: [value: boolean]
+}>()
 const runtime = useRuntimeStore()
-const pacingTask = useTask()
-// 下拉模式与自定义起止是本地草稿；普通快照刷新不覆盖，只有保存或显式重新载入才同步。
-const pacingMode = ref<ReplyPacingMode>('random-1-3'),
-  pacingMin = ref<number | null>(1),
-  pacingMax = ref<number | null>(3),
-  pacingDirty = ref(false),
-  // 载入时的完整节奏用于 CAS 并发检查；其他窗口保存后拒绝覆盖并保留草稿。
-  pacingLoaded = ref<ReplyPacing>({
-    mode: 'random-1-3',
-    customMinSeconds: 1,
-    customMaxSeconds: 3,
-  })
+const pacingMode = ref<ReplyPacingMode>(defaultReplyPacing.mode)
+const pacingMin = ref<number | null>(),
+  pacingMax = ref<number | null>()
+const busy = ref(false),
+  dirty = ref(false),
+  error = ref('')
+const actualPacing = computed(
+  () => (props.storeId && runtime.snapshot.pacingByStore[props.storeId]) || defaultReplyPacing,
+)
 const pacingCustom = computed(() => pacingMode.value === 'custom')
-const pacingRangeInvalid = computed(() => {
-  if (!pacingCustom.value) return false
-  const min = pacingMin.value,
-    max = pacingMax.value
-  const valid = (value: number | null): value is number =>
-    value !== null &&
-    Number.isInteger(value) &&
-    value >= REPLY_PACING_LIMITS.minSeconds &&
-    value <= REPLY_PACING_LIMITS.maxSeconds
-  return !(valid(min) && valid(max) && min <= max)
-})
-const pacingCurrent = computed(() => describeReplyPacing(runtime.snapshot.config.reply.pacing))
-const pacingConflict = computed(() => pacingTask.error.value.includes('已更新'))
-function reloadPacing() {
-  const saved = runtime.snapshot.config.reply.pacing
-  pacingLoaded.value = { ...saved }
-  pacingMode.value = saved.mode
-  pacingMin.value = saved.customMinSeconds
-  pacingMax.value = saved.customMaxSeconds
-  pacingDirty.value = false
-  pacingTask.error.value = ''
-}
-watch(
-  () =>
-    [
-      runtime.snapshot.config.reply.pacing.mode,
-      runtime.snapshot.config.reply.pacing.customMinSeconds,
-      runtime.snapshot.config.reply.pacing.customMaxSeconds,
-    ].join('|'),
-  () => {
-    if (!pacingDirty.value && !pacingTask.pending.value) reloadPacing()
-  },
-  { immediate: true },
-)
-async function savePacing() {
-  // Enter/程序触发表单也必须经过同一校验，不能仅依赖禁用保存按钮。
-  if (pacingRangeInvalid.value) return
-  const minSeconds = pacingCustom.value ? pacingMin.value : pacingLoaded.value.customMinSeconds
-  const maxSeconds = pacingCustom.value ? pacingMax.value : pacingLoaded.value.customMaxSeconds
-  if (minSeconds === null || maxSeconds === null) return
-  await pacingTask.run(async () => {
-    const result = await runtime.run({
-      action: 'save-config',
-      screenId: 'REPLY_PACING',
-      values: {
-        mode: pacingMode.value,
-        customMinSeconds: minSeconds,
-        customMaxSeconds: maxSeconds,
-        expected: { ...pacingLoaded.value },
-      },
-    })
-    reloadPacing()
-    pacingTask.message.value = result.message
+const baseline = ref<ReplyPacing>({ ...defaultReplyPacing })
+const desired = computed(() => {
+  const result = replyPacingSchema.safeParse({
+    mode: pacingMode.value,
+    customMinSeconds: pacingCustom.value
+      ? (pacingMin.value ?? null)
+      : baseline.value.customMinSeconds,
+    customMaxSeconds: pacingCustom.value
+      ? (pacingMax.value ?? null)
+      : baseline.value.customMaxSeconds,
   })
+  return result.success ? result.data : undefined
+})
+const pacingRangeInvalid = computed(() => pacingCustom.value && !desired.value)
+interface PacingQueue {
+  workspace: string
+  storeId: string
+  expected: ReplyPacing
+  latest?: ReplyPacing
 }
-watch(
-  () => runtime.snapshot.workspaceId,
-  () => {
-    reloadPacing()
-    pacingTask.message.value = ''
-  },
-)
+let active: PacingQueue | undefined
+function display(pacing: ReplyPacing) {
+  pacingMode.value = pacing.mode
+  pacingMin.value = pacing.customMinSeconds
+  pacingMax.value = pacing.customMaxSeconds
+}
+function load() {
+  baseline.value = { ...(props.deferredBaseline ?? actualPacing.value) }
+  display(props.deferred ?? actualPacing.value)
+  dirty.value = false
+  error.value = ''
+}
+function reset() {
+  active = undefined
+  busy.value = false
+  emit('busy', false)
+  load()
+}
+watch([() => runtime.snapshot.workspaceId, () => props.storeId], reset, {
+  immediate: true,
+  flush: 'sync',
+})
+watch([actualPacing, () => props.deferred, () => props.deferredBaseline], () => {
+  if (!dirty.value && !busy.value) load()
+})
+onBeforeUnmount(() => {
+  active = undefined
+  emit('busy', false)
+})
+function reloadPacing() {
+  baseline.value = { ...actualPacing.value }
+  display(actualPacing.value)
+  dirty.value = false
+  error.value = ''
+  emit('confirmed', { ...actualPacing.value }, false)
+}
+async function savePacing() {
+  if (!props.storeId || !runtime.available) return
+  dirty.value = true
+  if (active) {
+    active.latest = desired.value
+    return
+  }
+  if (!desired.value) return
+  const queue: PacingQueue = {
+    workspace: runtime.snapshot.workspaceId,
+    storeId: props.storeId,
+    expected: { ...baseline.value },
+    latest: desired.value,
+  }
+  active = queue
+  busy.value = true
+  emit('busy', true)
+  try {
+    await nextTick()
+    let wrote = false
+    while (queue.latest && queue.workspace === runtime.snapshot.workspaceId) {
+      const next = queue.latest
+      queue.latest = undefined
+      const storePacing = runtime.snapshot.pacingByStore[queue.storeId] ?? defaultReplyPacing
+      if (
+        !sameReplyPacing(next, queue.expected) ||
+        (!wrote && !sameReplyPacing(next, storePacing))
+      ) {
+        const result = await runtime.run({
+          action: 'save-config',
+          screenId: 'REPLY_PACING',
+          storeId: queue.storeId,
+          values: { ...next, expected: queue.expected },
+        })
+        const written = replyPacingSchema.safeParse(result.data.pacing)
+        if (result.status !== 'ok' || !written.success || !sameReplyPacing(written.data, next))
+          throw Error('未能确认本店回复间隔，请重新载入已保存设置')
+        wrote = true
+      }
+      queue.expected = next
+      if (active === queue) {
+        baseline.value = next
+        emit('confirmed', { ...next }, wrote)
+      }
+    }
+    if (active === queue && desired.value && sameReplyPacing(desired.value, queue.expected)) {
+      dirty.value = false
+      error.value = ''
+      if (wrote) ElMessage.success('回复间隔已保存')
+    }
+  } catch (cause) {
+    if (active === queue) error.value = cause instanceof Error ? cause.message : '回复间隔保存失败'
+  } finally {
+    if (active === queue) {
+      active = undefined
+      busy.value = false
+      emit('busy', false)
+    }
+  }
+}
 </script>
 <template>
   <section class="reply-pacing-settings" aria-label="AI 回复间隔">
@@ -92,11 +154,17 @@ watch(
       <label class="pacing-label" for="reply-pacing-mode">回复间隔</label>
       <el-select
         id="reply-pacing-mode"
-        v-model="pacingMode"
+        :teleported="false"
+        :model-value="pacingMode"
         aria-label="回复间隔模式"
         size="small"
-        :disabled="pacingTask.pending.value"
-        @update:model-value="pacingDirty = true"
+        :disabled="!runtime.available || !storeId"
+        @update:model-value="
+          (value: ReplyPacingMode) => {
+            pacingMode = value
+            savePacing()
+          }
+        "
       >
         <el-option
           v-for="option in REPLY_PACING_OPTIONS"
@@ -107,61 +175,64 @@ watch(
       </el-select>
       <span v-if="pacingCustom" class="pacing-range">
         <el-input-number
-          v-model="pacingMin"
+          :model-value="pacingMin"
           aria-label="随机间隔下限（秒）"
           size="small"
           :min="1"
           :max="3600"
           :step="1"
           :precision="0"
-          :disabled="pacingTask.pending.value"
-          @update:model-value="pacingDirty = true"
+          :disabled="!runtime.available || !storeId"
+          @update:model-value="
+            (value: number | undefined) => {
+              pacingMin = value
+              savePacing()
+            }
+          "
         /><span class="pacing-sep">～</span
         ><el-input-number
-          v-model="pacingMax"
+          :model-value="pacingMax"
           aria-label="随机间隔上限（秒）"
           size="small"
           :min="1"
           :max="3600"
           :step="1"
           :precision="0"
-          :disabled="pacingTask.pending.value"
-          @update:model-value="pacingDirty = true"
+          :disabled="!runtime.available || !storeId"
+          @update:model-value="
+            (value: number | undefined) => {
+              pacingMax = value
+              savePacing()
+            }
+          "
         /><span class="pacing-unit">秒</span>
       </span>
-      <div class="runtime-actions">
-        <el-button
-          type="primary"
-          native-type="submit"
-          :loading="pacingTask.pending.value"
-          :disabled="!runtime.available || pacingRangeInvalid"
-          size="small"
-          aria-label="保存回复间隔"
-          >保存</el-button
-        >
-      </div>
-      <span v-if="pacingDirty" class="pacing-dirty">未保存</span>
-      <p
-        class="pacing-current"
-        title="同一买家两次回复之间等待的秒数；至少 1 秒、最多 3600 秒，下限不能大于上限。全局生效（所有店铺）。"
-      >
-        当前：{{ pacingCurrent }} · 全局生效
+      <p class="pacing-current" :title="'当前已保存：' + describeReplyPacing(actualPacing)">
+        {{
+          busy
+            ? '保存中…'
+            : deferred && !sameReplyPacing(deferred, actualPacing)
+              ? '复用的间隔将在最后一步保存'
+              : storeId
+                ? '仅当前店铺生效'
+                : '请先选择店铺'
+        }}
       </p>
     </form>
-    <p class="pacing-hint">同一买家的连续回复按所选间隔调度；模型生成和审核耗时另计。</p>
-    <p v-if="pacingTask.error.value || pacingRangeInvalid" class="pacing-error" role="alert">
-      {{ pacingTask.error.value || '请输入 1～3600 的整数秒，且下限不能大于上限' }}
+    <p v-if="!compact" class="pacing-hint">
+      同一买家的连续回复按所选间隔调度；模型生成和审核耗时另计。
+    </p>
+    <p v-if="error || pacingRangeInvalid" class="pacing-error" role="alert">
+      {{ pacingRangeInvalid ? '请输入 1～3600 的整数秒，且下限不能大于上限' : error }}
       <el-button
-        v-if="pacingConflict"
+        v-if="error"
         size="small"
         text
+        :disabled="busy"
         aria-label="重新载入已保存设置"
         @click="reloadPacing"
         >重新载入已保存设置</el-button
       >
-    </p>
-    <p v-if="pacingTask.message.value" class="pacing-message" role="status">
-      {{ pacingTask.message.value }}
     </p>
   </section>
 </template>
@@ -198,14 +269,6 @@ watch(
   gap: 6px;
   white-space: nowrap;
 }
-.reply-pacing .runtime-actions {
-  gap: 0;
-}
-.pacing-dirty {
-  font-size: 12px;
-  color: #b26a00;
-  white-space: nowrap;
-}
 .pacing-current {
   margin: 0;
   font-size: 12px;
@@ -219,8 +282,7 @@ watch(
   color: #71819a;
   line-height: 1.5;
 }
-.reply-pacing-settings > p.pacing-error,
-.reply-pacing-settings > p.pacing-message {
+.reply-pacing-settings > p.pacing-error {
   margin: 6px 0 0;
   font-size: 12px;
 }

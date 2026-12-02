@@ -1,3 +1,4 @@
+import { replyStylePrompts, withReplyStylePrompt } from './reply-style-prompts'
 import { z } from 'zod'
 import { profilesSchema, profileSchema, type CommandInput } from '@/shared/contracts/backend'
 
@@ -14,14 +15,13 @@ const draftSchema = z
       'humorous',
       'gentle',
     ]),
-    length: z.enum(['short', 'balanced', 'detailed']),
+    length: z.enum(['short', 'balanced', 'detailed']).default('balanced'),
     customPrompt: z.string().max(8000).optional(),
     maxReplyChars: z.number().int().min(1).max(2000).optional(),
     origins: z.array(z.string().min(1).max(200)).max(30),
     carriers: z.array(z.string().min(1).max(200)).max(30),
     designatedCourier: z.boolean().nullable(),
     dispatchTime: text,
-    cutoffTime: text,
     shippingNotes: text,
     freightInsurance: z.boolean().nullable(),
     insuranceExcessPayer: z.enum(['', 'merchant', 'buyer', 'negotiate']),
@@ -41,23 +41,45 @@ const draftSchema = z
   .strict()
 
 export type SetupDraft = z.infer<typeof draftSchema>
+const styleAliases = {
+  soft: 'soft',
+  gentle: 'soft',
+  humorous: 'soft',
+  professional: 'professional',
+  practical: 'practical',
+  cool: 'practical',
+  warm: 'warm',
+  cute: 'warm',
+} as const
+export function currentReplyStyle(style: SetupDraft['style']) {
+  return styleAliases[style]
+}
+function stylePrompt(text: string, style: SetupDraft['style']): string {
+  const canonical = currentReplyStyle(style)
+  const existing = text.trim()
+  if (!existing) return replyStylePrompts[canonical]
+  const first = existing.split(/\r?\n/, 1)[0]
+  return Object.values(replyStylePrompts).some((prompt) => prompt === first)
+    ? withReplyStylePrompt(existing, canonical)
+    : existing
+}
 export interface SetupSource {
   /** 来源是否存在指向本店的向导区块；false 表示从未通过向导保存。 */
   configured: boolean
+  styleOnly?: boolean
   draft: SetupDraft
 }
 type Profiles = z.infer<typeof profilesSchema>
 export function createBlankSetupDraft(): SetupDraft {
   return {
-    style: 'practical',
+    style: 'soft',
     length: 'balanced',
-    customPrompt: '',
+    customPrompt: replyStylePrompts.soft,
     maxReplyChars: 200,
     origins: [],
     carriers: [],
     designatedCourier: null,
     dispatchTime: '',
-    cutoffTime: '',
     shippingNotes: '',
     freightInsurance: null,
     insuranceExcessPayer: '',
@@ -78,10 +100,21 @@ export function createBlankSetupDraft(): SetupDraft {
 
 const start = '<!-- lingtu-shop-setup:v1 -->'
 const end = '<!-- /lingtu-shop-setup:v1 -->'
-const instruction =
+const legacyInstruction =
   '以下是本店商家确认的客服设置；空值和null表示未知，不得推断商业承诺。style风格：soft柔和、cute可爱、practical务实、professional专业、warm热情、cool简洁克制、humorous幽默、gentle温柔。length详略：short简短、balanced适中、detailed充分；不改变既有回复字数上限。返现和补偿仅说明政策，不代表已付款或已批准操作，禁止自动支付。\n'
+const instruction =
+  '以下是本店商家确认的客服设置；空值和null表示未知，不得推断商业承诺。style风格：soft自然友好，像日常聊天；professional专业严谨，先给结论再说明依据；practical高效简洁，直接回答重点；warm热情活泼，语气轻快。回复详略遵循商家填写的客服回复要求。返现和补偿仅说明政策，不代表已付款或已批准操作，禁止自动支付。\n'
 const blockSchema = z
-  .object({ version: z.literal(1), storeId: z.string().min(1).max(64), draft: draftSchema })
+  .object({
+    version: z.literal(1),
+    storeId: z.string().min(1).max(64),
+    draft: z.union([
+      draftSchema
+        .extend({ cutoffTime: text.optional() })
+        .transform(({ cutoffTime: _legacyCutoff, ...draft }) => draft),
+      draftSchema.pick({ style: true }),
+    ]),
+  })
   .strict()
 
 function readBlock(prompt: string): { base: string; block: z.infer<typeof blockSchema> | null } {
@@ -99,10 +132,13 @@ function readBlock(prompt: string): { base: string; block: z.infer<typeof blockS
     throw Error('店铺向导规则格式损坏，请在模型规则中核对后重试')
   }
   const content = prompt.slice(begin + start.length, finish).trim()
-  if (!content.startsWith(instruction.trim())) throw Error('店铺向导规则格式损坏')
+  const prefix = [instruction, legacyInstruction]
+    .map((item) => item.trim())
+    .find((item) => content.startsWith(item))
+  if (!prefix) throw Error('店铺向导规则格式损坏')
   let value: unknown
   try {
-    value = JSON.parse(content.slice(instruction.trim().length).trim())
+    value = JSON.parse(content.slice(prefix.length).trim())
   } catch {
     throw Error('店铺向导规则格式损坏')
   }
@@ -156,14 +192,18 @@ export function createSetupRules(options: {
     loaded = null
     const state = await list()
     if (token !== generation) throw Error('设置载入已过期')
+    const source = readSetupSource(state, storeId)
+    loaded = { storeId, state }
+    return source.draft
+  }
+  function readSetupSource(state: Profiles, storeId: string): SetupSource {
     const source = effective(state, storeId)
     const { base, block } = readBlock(source.prompt)
-    loaded = { storeId, state }
-    return {
-      ...(block?.storeId === storeId ? structuredClone(block.draft) : createBlankSetupDraft()),
-      customPrompt: base.trim(),
-      maxReplyChars: source.maxReplyChars,
-    }
+    const own = block?.storeId === storeId ? block.draft : null
+    const draft = { ...createBlankSetupDraft(), ...own }
+    draft.customPrompt = stylePrompt(base, draft.style)
+    draft.maxReplyChars = source.maxReplyChars
+    return { configured: !!own && 'origins' in own, styleOnly: !!own && !('origins' in own), draft }
   }
   /**
    * 只读另一个店铺的规则，供向导“复用其他店铺配置”使用。
@@ -175,23 +215,9 @@ export function createSetupRules(options: {
     z.string().min(1).max(64).parse(storeId)
     const state = await list()
     options.assertCurrent()
-    const source = effective(state, storeId)
-    const { base, block } = readBlock(source.prompt)
-    const configured = block?.storeId === storeId
-    return {
-      configured,
-      draft: {
-        ...(configured && block ? structuredClone(block.draft) : createBlankSetupDraft()),
-        customPrompt: base.trim(),
-        maxReplyChars: source.maxReplyChars,
-      },
-    }
+    return readSetupSource(state, storeId)
   }
   async function save(storeId: string, input: SetupDraft): Promise<void> {
-    options.assertCurrent()
-    if (saving) throw Error('设置正在保存，请勿重复提交')
-    if (!loaded || loaded.storeId !== storeId) throw Error('请先载入当前店铺设置')
-    const baseline = loaded.state
     const draft = draftSchema.parse(input)
     if (
       !draft.origins.some((v) => v.trim()) ||
@@ -242,33 +268,75 @@ export function createSetupRules(options: {
     ) {
       throw Error('补偿限额必须为非负金额，最多两位小数')
     }
+    const { customPrompt, maxReplyChars, ...policy } = draft
+    await persist(storeId, policy, customPrompt, maxReplyChars)
+  }
+  async function saveReplyStyle(storeId: string, style: SetupDraft['style'], prompt?: string) {
+    const choice = draftSchema
+      .pick({ style: true, customPrompt: true })
+      .parse({ style, customPrompt: prompt })
+    await persist(storeId, { style: choice.style }, choice.customPrompt)
+  }
+  async function persist(
+    storeId: string,
+    change: Pick<SetupDraft, 'style'> | SetupDraft,
+    customPrompt?: string,
+    requestedLimit?: number,
+  ) {
+    options.assertCurrent()
+    if (saving) throw Error('设置正在保存，请勿重复提交')
+    if (!loaded || loaded.storeId !== storeId) throw Error('请先载入当前店铺设置')
+    const baseline = loaded.state
     const source = effective(baseline, storeId)
     const original = readBlock(source.prompt)
     // 一个方案只保留一个受本适配器管理的区块；不能误删未知店铺的政策。
     if (original.block && original.block.storeId !== storeId)
       throw Error('当前方案包含其他店铺向导政策，请先核对本店模型规则')
-    const { customPrompt, maxReplyChars: requestedLimit, ...policyDraft } = draft
+    const full = 'origins' in change
+    const policyDraft = full ? change : { ...original.block?.draft, style: change.style }
+    const canonical = currentReplyStyle(change.style)
+    const body = stylePrompt(customPrompt ?? original.base, canonical)
     if (customPrompt?.includes(start) || customPrompt?.includes(end))
       throw Error('客服回复要求中无需粘贴向导自动生成的政策区块，请只填写补充规则')
     const maxReplyChars = requestedLimit ?? source.maxReplyChars
     // 提示词本身保存在既有方案正文，避免在政策JSON再复制一份，兼容旧v1向导区块。
-    const payload = JSON.stringify({ version: 1, storeId, draft: policyDraft }).replaceAll(
-      '<',
-      '\\u003c',
-    )
-    const prompt =
-      `${(customPrompt ?? original.base).trimEnd()}\n\n${start}\n${instruction}${payload}\n${end}`.trim()
+    const payload = JSON.stringify({
+      version: 1,
+      storeId,
+      draft: {
+        ...policyDraft,
+        style: canonical,
+        ...(full ? { length: undefined } : {}),
+        customPrompt: undefined,
+        maxReplyChars: undefined,
+      },
+    }).replaceAll('<', '\\u003c')
+    const prompt = `${body}\n\n${start}\n${instruction}${payload}\n${end}`.trim()
     if (prompt.length > 8000) throw Error('现有模型规则与向导设置合计超过8000字符，请精简后重试')
     saving = true
     try {
       const current = await list()
       if (!same(current, baseline)) conflict()
       // 克隆使共享方案与全局规则完全不动。中途失败最多留下未绑定方案，绝不强行覆盖绑定。
+      const name = `店铺助手-${storeId}`.slice(0, 100)
+      const existing = baseline.profiles.find((p) => p.id === baseline.bindings[storeId])
+      const owned =
+        existing &&
+        existing.name === name &&
+        original.block?.storeId === storeId &&
+        Object.values(baseline.bindings).filter((id) => id === existing.id).length === 1
+          ? existing
+          : null
+      if (owned && owned.prompt === prompt && owned.maxReplyChars === maxReplyChars) return
       const saved = profileSchema.parse(
         await request({
           action: 'save-model-profile',
+          ...(owned ? { storeId } : {}),
           values: {
-            name: `店铺助手-${storeId}`.slice(0, 100),
+            name,
+            ...(owned
+              ? { id: owned.id, version: owned.version, bindingRevision: baseline.revision }
+              : {}),
             prompt,
             maxReplyChars,
           },
@@ -278,17 +346,25 @@ export function createSetupRules(options: {
       if (
         saved.prompt !== prompt ||
         saved.maxReplyChars !== maxReplyChars ||
-        baseline.profiles.some((p) => p.id === saved.id)
+        (owned
+          ? saved.id !== owned.id || saved.version !== owned.version + 1
+          : baseline.profiles.some((p) => p.id === saved.id))
       )
         conflict()
       if (
         !same(afterSave, {
           ...baseline,
           revision: baseline.revision + 1,
-          profiles: [...baseline.profiles, saved],
+          profiles: owned
+            ? baseline.profiles.map((p) => (p.id === owned.id ? saved : p))
+            : [...baseline.profiles, saved],
         })
       )
         conflict()
+      if (owned) {
+        loaded = { storeId, state: afterSave }
+        return
+      }
       await request({
         action: 'bind-model-profile',
         storeId,
@@ -308,5 +384,5 @@ export function createSetupRules(options: {
       saving = false
     }
   }
-  return { load, save, readSource }
+  return { load, save, saveReplyStyle, readSource }
 }

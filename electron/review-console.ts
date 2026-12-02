@@ -42,7 +42,7 @@ export interface SendProposal {
   productReply?: boolean
   /**
    * 厂商在装饰最终正文时确认“欢迎文字确实出现在本次发送开头”才附加；
-   * 版本用于延迟期间核对欢迎配置未被改写。普通回复没有该字段。
+   * 版本用于实际发送前核对欢迎配置未被改写。普通回复没有该字段。
    */
   welcome?: { version: number }
 }
@@ -884,7 +884,7 @@ export class ReviewConsole {
   rejectFinalText(storeId: string, uid: string, reason: string) {
     this.log('候选未放行', reason, storeId, uid)
   }
-  /** 批准后的欢迎延迟被取消时结束“正在发送”显示；不产生发送结果，也不重发。 */
+  /** 已批准候选失效时结束“正在发送”显示；不产生发送结果，也不重发。 */
   cancelSending(storeId: string, uid: string, reason: string) {
     for (const row of this.replies)
       if (row.storeId === storeId && row.uid === uid && row.status === 'sending') {
@@ -895,7 +895,7 @@ export class ReviewConsole {
             row.traceId,
             aiState('canceled', 'welcome_delay_cancelled', reason, null, row.traceId),
           )
-        this.log('欢迎延迟取消', reason, storeId, uid)
+        this.log('发送前复核取消', reason, storeId, uid)
       }
     this.changed()
   }

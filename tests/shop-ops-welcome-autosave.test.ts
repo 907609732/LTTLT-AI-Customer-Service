@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import ElementPlus, { ElInputNumber, ElMessage } from 'element-plus'
+import ElementPlus, { ElMessage } from 'element-plus'
 import ShopOpsPanel from '../src/modules/reception/components/ShopOpsPanel.vue'
 import { useRuntimeStore } from '../src/shared/state/runtime'
 import type { BackendResult } from '../src/shared/contracts/backend'
@@ -133,7 +133,7 @@ it('启用开关变化立即自动保存，权威回执后才提示成功', asyn
   expect(run.mock.calls[0]![0]).toMatchObject({
     action: 'save-welcome',
     storeId: 'store-a',
-    values: { text: 'A', enabled: false, delayMinSeconds: 1, delayMaxSeconds: 3, version: 0 },
+    values: { text: 'A', enabled: false, version: 0 },
   })
   expect(ElMessage.success).not.toHaveBeenCalled()
   resolvers.shift()!(ok(receipt('A', false, 1)))
@@ -141,21 +141,16 @@ it('启用开关变化立即自动保存，权威回执后才提示成功', asyn
   expect(ElMessage.success).toHaveBeenCalledTimes(1)
 })
 
-it('有效延迟 change/blur 立即保存；回执后重复 blur 为静默 no-op', async () => {
+it('文字自动保存后再次失焦不会重复提交', async () => {
   const { wrapper, run, resolvers } = await fixture()
-  const max = wrapper.findAllComponents(ElInputNumber)[1]!
-  max.vm.$emit('update:modelValue', 9)
-  max.vm.$emit('change', 9)
+  const text = wrapper.get('textarea')
+  await text.setValue('欢迎新客')
+  await text.trigger('blur')
   await flushPromises()
   expect(run).toHaveBeenCalledTimes(1)
-  expect(run.mock.calls[0]![0].values).toMatchObject({
-    delayMinSeconds: 1,
-    delayMaxSeconds: 9,
-    version: 0,
-  })
-  resolvers.shift()!(ok(receipt('A', true, 1, 1, 9)))
+  resolvers.shift()!(ok(receipt('欢迎新客', true, 1)))
   await flushPromises()
-  max.vm.$emit('blur', new FocusEvent('blur'))
+  await text.trigger('blur')
   await flushPromises()
   expect(run).toHaveBeenCalledTimes(1)
   expect(ElMessage.success).toHaveBeenCalledTimes(1)

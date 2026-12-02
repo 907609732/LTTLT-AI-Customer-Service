@@ -4,6 +4,7 @@ import type { ReplyPacing, ReplyPacingMode } from './contracts/backend'
 export const REPLY_PACING_OPTIONS: { value: ReplyPacingMode; label: string }[] = [
   { value: 'random-1-3', label: '1～3 秒随机（默认）' },
   { value: 'random-2-3', label: '2～3 秒随机' },
+  { value: 'random-3-6', label: '3～6 秒随机' },
   { value: 'custom', label: '自定义随机范围' },
   { value: 'fixed-1', label: '固定 1 秒' },
 ]
@@ -16,11 +17,21 @@ export interface ReplyPacingRange {
   maxSeconds: number
 }
 
+export function sameReplyPacing(a: ReplyPacing, b: ReplyPacing): boolean {
+  return (
+    a.mode === b.mode &&
+    a.customMinSeconds === b.customMinSeconds &&
+    a.customMaxSeconds === b.customMaxSeconds
+  )
+}
+
 /** 模式对应的实际随机范围；自定义范围已由保存边界校验过 min<=max。 */
 export function replyPacingRange(pacing: ReplyPacing): ReplyPacingRange {
   switch (pacing.mode) {
     case 'random-2-3':
       return { minSeconds: 2, maxSeconds: 3 }
+    case 'random-3-6':
+      return { minSeconds: 3, maxSeconds: 6 }
     case 'custom':
       return { minSeconds: pacing.customMinSeconds, maxSeconds: pacing.customMaxSeconds }
     case 'fixed-1':

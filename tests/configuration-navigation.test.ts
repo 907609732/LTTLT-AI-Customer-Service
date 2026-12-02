@@ -21,7 +21,7 @@ it('旧模拟客服台与训练场地址回配置中心兼容入口，旧模型�
 })
 
 it('旧接待页面不再注册，旧地址回到店铺入口', () => {
-  for (const key of ['transfer', 'welcome']) {
+  for (const key of ['transfer', 'welcome', 'banned']) {
     expect(Object.keys(panelRegistry)).not.toContain(key)
     expect(resolvePanelKey(key)).toBe('shops')
   }

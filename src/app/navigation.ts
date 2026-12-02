@@ -6,7 +6,6 @@ import {
   ShopKbPanel,
   ShopIntentPanel,
   ShopIntentLearnPanel,
-  ShopBannedWordPanel,
 } from '@/modules/knowledge'
 import { QcReplyPanel } from '@/modules/quality'
 
@@ -23,7 +22,6 @@ export const panelRegistry = {
   'intent-doc': { title: '文档转意图', component: ShopIntentLearnPanel },
   'intent-chat': { title: '聊天转意图', component: ShopIntentLearnPanel },
   kb: { title: '尺码规格', component: ShopKbPanel },
-  banned: { title: 'AI禁用词', component: ShopBannedWordPanel },
   qc: { title: '对话质检', component: QcReplyPanel },
 } satisfies Record<string, { title: string; component: Component }>
 

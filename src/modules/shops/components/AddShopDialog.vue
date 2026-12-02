@@ -5,6 +5,7 @@ import { useRuntimeStore } from '@/shared/state/runtime'
 import { useShopSetupStore } from '../setup-store'
 import { useTask } from '@/shared/ui/use-task'
 import { SIM_PLATFORM_ID } from '@/shared/contracts/simulation'
+import { isMerchantWebPlatform, merchantWebEntries } from '@/shared/contracts/merchant-web'
 import { platformBrand } from '@/shared/ui/platform-brand'
 import { getDesktop } from '@/shared/platform/desktop'
 async function openGuide(id: string, event: MouseEvent) {
@@ -36,40 +37,32 @@ const simAvailable = computed(() =>
 )
 const catalog = [
   { id: 'pdd-web', label: '多多店铺', mode: '网页' },
-  { id: 'pdd-client', label: '多多店铺', mode: '客户端' },
-  { id: 'doudian-web', label: '抖店店铺', mode: '网页' },
-  { id: 'doudian-client', label: '抖店店铺', mode: '客户端' },
-  { id: 'kuaishou', label: '快手店铺', mode: '网页' },
-  { id: 'jd', label: '京麦店铺', mode: '客户端', addon: 'jingmai' },
-  { id: 'dewu', label: '得物店铺', mode: '客户端' },
-  { id: 'qianniu', label: '千牛店铺', mode: '客户端', addon: 'qianniu' },
-  { id: 'qianfan', label: '千帆店铺', mode: '客户端' },
-  { id: 'wechat', label: '微信店铺', mode: '网页' },
+  ...merchantWebEntries.map((entry) => ({ ...entry, mode: '网页', addon: '' })),
+  { id: 'qianniu', label: '淘宝店铺', mode: '千牛客户端', addon: 'qianniu' },
   { id: 'xianyu', label: '闲鱼店铺', mode: '网页' },
 ]
-/** 菜单上的平台 id 与加载项平台 id 不是一套命名，这里显式对应。 */
-const BUILTIN_READY = ['pdd-web', 'doudian-client', 'xianyu']
 const platforms = computed(() =>
   catalog.map((item) => {
-    const addon = item.addon
-      ? runtime.snapshot.capabilities.platforms.find((entry) => entry.id === item.addon)
-      : undefined
-    const availability = addon?.availability ?? (item.addon ? 'addon-missing' : undefined)
-    const available = addon
-      ? availability === 'ready'
-      : BUILTIN_READY.includes(item.id) &&
-        runtime.snapshot.capabilities.platforms.some((entry) => entry.id === item.id)
+    const capability = runtime.snapshot.capabilities.platforms.find(
+      (entry) => entry.id === (item.addon || item.id),
+    )
+    const availability =
+      capability?.availability ?? (item.addon ? 'addon-missing' : capability ? 'ready' : 'disabled')
+    const available = availability === 'ready'
     return {
       ...item,
       icon: platformBrand(item.id).icon,
       available,
-      availability: available ? 'ready' : (availability ?? 'disabled'),
-      reason: addon?.reason ?? '',
+      selectable: available || runtime.snapshot.capabilities.sourcePlatformDevelopment === true,
+      fullyIntegrated: available && !isMerchantWebPlatform(item.id),
+      availability,
+      reason: capability?.reason ?? '',
     }
   }),
 )
-function statusText(item: { available: boolean; availability?: string }): string {
-  if (item.available) return '已开通'
+function statusText(item: (typeof platforms.value)[number]): string {
+  if (item.fullyIntegrated) return '已开通'
+  if (item.available) return '网页后台'
   if (item.availability === 'addon-missing') return '缺少加载项'
   if (item.availability === 'not-ready') return '待就绪'
   return '未开通'
@@ -81,7 +74,7 @@ const canSubmit = computed(
     Boolean(runtime.snapshot.workspaceId) &&
     (simulated.value
       ? simAvailable.value && Boolean(storeName.value.trim())
-      : Boolean(selected.value?.available)),
+      : Boolean(selected.value?.selectable)),
 )
 let draftVersion = 0
 function reset() {
@@ -105,7 +98,7 @@ function choose(id: string) {
     createdId.value ||
     !(id === SIM_PLATFORM_ID
       ? simAvailable.value
-      : platforms.value.some((item) => item.id === id && item.available))
+      : platforms.value.some((item) => item.id === id && item.selectable))
   )
     return
   if (platform.value !== id) storeName.value = ''
@@ -127,8 +120,10 @@ async function save() {
         values: {
           platform: platform.value,
           // 注册表要求闲鱼有非空名称；登录后由身份同步替换该占位名。
-          ...(simulated.value || platform.value === 'xianyu'
-            ? { storeName: storeName.value.trim() || '闲鱼店铺' }
+          ...(simulated.value ||
+          platform.value === 'xianyu' ||
+          isMerchantWebPlatform(platform.value)
+            ? { storeName: storeName.value.trim() || selected.value?.label }
             : {}),
         },
       })
@@ -156,11 +151,11 @@ async function save() {
     if (!current()) return
     // 先收起弹窗，再让主布局的呈现监听器显示平台，避免登录页覆盖弹窗。
     emit('update:modelValue', false)
-    runtime.platformStoreId = createdId.value
+    if (!isMerchantWebPlatform(platform.value)) runtime.platformStoreId = createdId.value
   })
   if (ok && current()) {
     if (simulated.value) setup.open(createdId.value)
-    else setup.queueAfterLogin(createdId.value)
+    else if (!isMerchantWebPlatform(platform.value)) setup.queueAfterLogin(createdId.value)
   }
 }
 </script>
@@ -195,23 +190,23 @@ async function save() {
               :class="['add-platform-card', { selected: platform === item.id }]"
               :aria-pressed="platform === item.id"
               :title="item.reason || undefined"
-              :disabled="!item.available || task.pending.value || Boolean(createdId)"
+              :disabled="!item.selectable || task.pending.value || Boolean(createdId)"
               @click="choose(item.id)"
             >
               <img :src="item.icon" alt="" /><span class="add-platform-name">{{ item.label }}</span>
-              <span :class="['add-platform-mode', { client: item.mode === '客户端' }]">{{
+              <span :class="['add-platform-mode', { client: item.id === 'qianniu' }]">{{
                 item.mode
               }}</span>
               <span
                 :class="[
                   'add-platform-status',
-                  { available: item.available, developing: item.availability === 'not-ready' },
+                  { available: item.fullyIntegrated, developing: item.availability === 'not-ready' },
                 ]"
                 >{{ statusText(item) }}</span
               >
             </button>
             <a
-              v-if="item.id === 'qianniu' || item.id === 'jd'"
+              v-if="item.id === 'qianniu'"
               :href="guideUrl(item.id)"
               target="_blank"
               rel="noopener noreferrer"
@@ -224,10 +219,13 @@ async function save() {
         <p v-if="selected?.reason" class="add-platform-hint">
           {{ selected.reason }}
         </p>
-        <p v-if="platform === 'doudian-client'" class="add-platform-hint">
-          将在抖店客户端完成登录；需已安装客户端并连接本机桥接，打开不代表已登录。
+        <p v-if="isMerchantWebPlatform(platform)" class="add-platform-hint">
+          使用独立网页后台登录，目前支持手动接待。
         </p>
-        <div v-if="simAvailable || platform === 'xianyu'" class="add-platform-options">
+        <div
+          v-if="simAvailable || platform === 'xianyu' || isMerchantWebPlatform(platform)"
+          class="add-platform-options"
+        >
           <button
             type="button"
             :disabled="task.pending.value || Boolean(createdId)"
@@ -247,14 +245,20 @@ async function save() {
               本机模拟店铺（仅供演练）
             </button>
             <p v-if="simulated">模拟店铺只在本机运行，不连接真实平台或买家。</p>
-            <label v-if="simulated || platform === 'xianyu'">
+            <label v-if="simulated || platform === 'xianyu' || isMerchantWebPlatform(platform)">
               {{ simulated ? '模拟店铺名称' : '店铺名称（可选）' }}
               <el-input
                 v-model="storeName"
                 aria-label="店铺名称"
                 maxlength="40"
                 :disabled="task.pending.value || Boolean(createdId)"
-                :placeholder="simulated ? '输入模拟店铺名称' : '留空后将从登录账号识别'"
+                :placeholder="
+                  simulated
+                    ? '输入模拟店铺名称'
+                    : platform === 'xianyu'
+                      ? '留空后将从登录账号识别'
+                      : '输入店铺简称'
+                "
               />
             </label>
           </div>

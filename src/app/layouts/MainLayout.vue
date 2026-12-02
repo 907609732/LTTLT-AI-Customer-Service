@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isMerchantWebPlatform } from '@/shared/contracts/merchant-web'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { isNavigationFailure, useRoute, useRouter } from 'vue-router'
 import BrandMark from '@/shared/ui/BrandMark.vue'
@@ -59,7 +60,9 @@ async function changeZoom(event: Event) {
     })
   })
 }
-const showShopSidebar = computed(() => route.name !== 'shop-manage' && route.name !== 'shop-recharge')
+const showShopSidebar = computed(
+  () => route.name !== 'shop-manage' && route.name !== 'shop-recharge',
+)
 const navigation = [
   { label: '店铺首页', path: '/', icon: IconHomeFilled },
   { label: '配置中心', path: '/shop/manage', icon: IconShop },
@@ -75,6 +78,19 @@ const sidebarCollapsed = ref(false),
   quickReplyVisible = ref(false),
   loginVisible = ref(false),
   contactVisible = ref(false)
+// 只跟随当前打开的店铺；其他店铺的心跳不应切换用户正在浏览的分组。
+const onlinePlatformStore = computed(() => {
+  const id = runtime.platformStoreId || runtime.selectedStoreId
+  const shop = runtime.snapshot.stores.find((item) => item.id === id)
+  return shop?.runtime.online ? shop.id : ''
+})
+watch(
+  onlinePlatformStore,
+  (id) => {
+    if (id) shopStatus.value = 'online'
+  },
+  { immediate: true },
+)
 const shops = computed(() =>
   runtime.snapshot.stores.filter(
     (shop) =>
@@ -140,6 +156,7 @@ async function openShop(shop: LocalStore) {
     if (route.path !== '/' || workspace !== runtime.snapshot.workspaceId) return
     runtime.selectedStoreId = shop.id
     await runtime.run({ action: 'open-store', storeId: shop.id })
+    if (isMerchantWebPlatform(shop.platform)) return
     if (
       workspace !== runtime.snapshot.workspaceId ||
       runtime.selectedStoreId !== shop.id ||

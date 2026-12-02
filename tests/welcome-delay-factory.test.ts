@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createWelcomeDelayGate } from '../electron/welcome-delay'
+import { createReplyValidityGate } from '../electron/welcome-delay'
 import { normalizeWelcomeSetting } from '../src/shared/contracts/welcome'
 import type { SendProposal } from '../electron/review-console'
 
@@ -44,7 +44,9 @@ afterEach(() => {
   for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true })
 })
 
-async function fixture(options: { hook?: boolean; approve?: boolean; onSleep?: () => void } = {}) {
+async function fixture(
+  options: { hook?: boolean; approve?: boolean; onApproved?: () => void } = {},
+) {
   const directory = mkdtempSync(path.join(tmpdir(), 'welcome-delay-'))
   directories.push(directory)
   const clock = { now: 1_700_000_000_000 }
@@ -64,12 +66,11 @@ async function fixture(options: { hook?: boolean; approve?: boolean; onSleep?: (
     messages: { msgId: string; from: 'buyer'; type: 'text'; content: string; ts: number }[]
   }[] = []
   const sent: { uid: string; text: string }[] = []
-  const sleeps: number[] = []
   const proposals: SendProposal[] = []
   const cancelled: string[] = []
   const released: string[] = []
   const random = vi.fn(() => 0)
-  const gate = createWelcomeDelayGate({
+  const gate = createReplyValidityGate({
     readWelcome: (storeId) => {
       const setting = welcome.snapshot()[storeId]
       return setting ? normalizeWelcomeSetting(setting) : undefined
@@ -81,13 +82,6 @@ async function fixture(options: { hook?: boolean; approve?: boolean; onSleep?: (
     }),
     cancel: (_proposal, reason) => cancelled.push(reason),
     releaseSendAuthorization: (storeId, uid) => released.push(`${storeId}:${uid}`),
-    random,
-    now: () => clock.now,
-    sleep: async (milliseconds) => {
-      sleeps.push(milliseconds)
-      options.onSleep?.()
-      clock.now += milliseconds
-    },
   })
   const adapter = {
     id: 'welcome-fixture',
@@ -146,7 +140,9 @@ async function fixture(options: { hook?: boolean; approve?: boolean; onSleep?: (
         proposals.push(proposal)
         const approved = options.approve === false ? false : true
         if (!approved) return false
-        return gate(proposal, true)
+        const allowed = await gate(proposal, true)
+        options.onApproved?.()
+        return allowed && proposal.isCurrent()
       },
     },
     welcomePolicy: policy,
@@ -188,7 +184,6 @@ async function fixture(options: { hook?: boolean; approve?: boolean; onSleep?: (
     worker,
     clock,
     sent,
-    sleeps,
     proposals,
     cancelled,
     released,
@@ -198,16 +193,15 @@ async function fixture(options: { hook?: boolean; approve?: boolean; onSleep?: (
   }
 }
 
-describe('真实厂商欢迎装饰与 TypeScript 延迟门', () => {
-  it('欢迎版本随实际附加正文进入候选，批准后等待一次 1～3 秒随机再发送', async () => {
+describe('真实厂商欢迎装饰与发送前核对', () => {
+  it('欢迎版本随实际附加正文进入候选，批准后按同一回复节奏发送', async () => {
     const f = await fixture()
     f.enqueue('buyer', 'welcome-1')
     await f.drain()
     expect(f.proposals).toHaveLength(1)
     expect(f.proposals[0]!.welcome).toEqual({ version: 1 })
     expect(f.sent).toEqual([{ uid: 'buyer', text: '欢迎光临\n您好' }])
-    expect(f.random).toHaveBeenCalledTimes(1)
-    expect(f.sleeps.reduce((sum, value) => sum + value, 0)).toBe(1000)
+    expect(f.random).not.toHaveBeenCalled()
     // 后续同一买家回复没有再次附加欢迎，不进入延迟等待。
     f.enqueue('buyer', 'welcome-2')
     await f.drain()
@@ -215,8 +209,7 @@ describe('真实厂商欢迎装饰与 TypeScript 延迟门', () => {
     expect(f.proposals[1]!.welcome).toBeUndefined()
     expect(f.sent).toHaveLength(2)
     expect(f.sent[1]!.text).toBe('您好')
-    expect(f.random).toHaveBeenCalledTimes(1)
-    expect(f.sleeps.reduce((sum, value) => sum + value, 0)).toBe(1000)
+    expect(f.random).not.toHaveBeenCalled()
   })
   it('未经 claimEntry 注入的上游路径不产生欢迎元数据也不延迟', async () => {
     const f = await fixture({ hook: false })
@@ -226,7 +219,6 @@ describe('真实厂商欢迎装饰与 TypeScript 延迟门', () => {
     expect(f.proposals[0]!.welcome).toBeUndefined()
     expect(f.sent[0]!.text).toBe('欢迎光临\n您好')
     expect(f.random).not.toHaveBeenCalled()
-    expect(f.sleeps).toEqual([])
   })
   it('候选被拒绝时不等待抽样也不发送', async () => {
     const f = await fixture({ approve: false })
@@ -234,7 +226,6 @@ describe('真实厂商欢迎装饰与 TypeScript 延迟门', () => {
     await f.drain()
     expect(f.proposals).toHaveLength(1)
     expect(f.random).not.toHaveBeenCalled()
-    expect(f.sleeps).toEqual([])
     expect(f.sent).toEqual([])
   })
   it('两次连续无欢迎回复各自开启基线同步读取，不复用上一条缓存', async () => {
@@ -243,7 +234,7 @@ describe('真实厂商欢迎装饰与 TypeScript 延迟门', () => {
     let cached: string | undefined
     const readWelcome = vi.fn(() => undefined)
     const cancelled: string[] = []
-    const gate = createWelcomeDelayGate({
+    const gate = createReplyValidityGate({
       beginRead: () => {
         cached = live
       },
@@ -272,11 +263,11 @@ describe('真实厂商欢迎装饰与 TypeScript 延迟门', () => {
     expect(readWelcome).not.toHaveBeenCalled()
   })
 
-  it('延迟期间停店或人工接管会取消，不发送已批准的欢迎候选', async () => {
+  it('实际发送前停店或人工接管会取消，不发送已批准的欢迎候选', async () => {
     for (const reason of ['stop', 'takeover'] as const) {
       let triggered = false
       const f = await fixture({
-        onSleep: () => {
+        onApproved: () => {
           if (triggered) return
           triggered = true
           if (reason === 'stop') f.engine.stopAll()
@@ -289,7 +280,6 @@ describe('真实厂商欢迎装饰与 TypeScript 延迟门', () => {
       expect(f.sent).toEqual([])
       expect(f.cancelled).toHaveLength(1)
       expect(f.released).toEqual(['welcome-store:buyer'])
-      expect(f.sleeps.length).toBeGreaterThan(0)
     }
   })
 })

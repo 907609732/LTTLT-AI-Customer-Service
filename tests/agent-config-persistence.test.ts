@@ -39,7 +39,8 @@ it('persists all three AI config groups through real native stores and reloads a
       ...(backend.snapshot() as Record<string, unknown>),
       workspaceId,
     })
-    state.config.reply.pacing = pacing.snapshot()
+    pacing.initializeStores(state.stores.map((store) => store.id))
+    state.pacingByStore = pacing.byStore()
     return state
   }
   const execute = async (command: BackendCommand) => {
@@ -49,7 +50,7 @@ it('persists all three AI config groups through real native stores and reloads a
       await action()
     }
     if (command.action === 'save-config' && command.screenId === 'REPLY_PACING') {
-      const saved = pacing.save(command.values)
+      const saved = pacing.save(command.values, command.storeId)
       return { status: 'ok' as const, message: 'saved', data: { pacing: saved } }
     }
     return resultSchema.parse(await backend.execute(command))
@@ -76,7 +77,7 @@ it('persists all three AI config groups through real native stores and reloads a
       configResult.parse(
         await service.call({
           tool: 'lingtu_get_config',
-          args: { workspaceId, group, ...(group === 'reply-pacing' ? {} : { storeId }) },
+          args: { workspaceId, group, storeId },
         }),
       )
     const apply = async (group: string, patch: Record<string, unknown>, requestId: string) => {
@@ -87,7 +88,7 @@ it('persists all three AI config groups through real native stores and reloads a
           args: {
             workspaceId,
             group,
-            ...(group === 'reply-pacing' ? {} : { storeId }),
+            storeId,
             patch,
             requestId,
             expectedVersion: before.version,
@@ -97,13 +98,13 @@ it('persists all three AI config groups through real native stores and reloads a
     }
     const welcome = await apply(
       'welcome',
-      { text: '本机隔离测试', enabled: true, delayMinSeconds: 2, delayMaxSeconds: 4 },
+      { text: '本机隔离测试', enabled: true },
       'native-welcome',
     )
     const vision = await apply('vision', { enabled: true }, 'native-vision')
     const interval = await apply(
       'reply-pacing',
-      { mode: 'custom', customMinSeconds: 5, customMaxSeconds: 6 },
+      { mode: 'random-3-6' },
       'native-pacing',
     )
     expect(snapshot().stores[0]!.aiEnabled).toBe(false)
@@ -143,7 +144,10 @@ it('persists all three AI config groups through real native stores and reloads a
     await expect(apply('vision', { enabled: false }, 'native-vision-race')).rejects.toThrow(/更新/)
     expect((await get('vision')).settings.enabled).toBe(false)
     race = async () => {
-      pacing.save({ ...pacing.snapshot(), mode: 'fixed-1', expected: pacing.snapshot() })
+      pacing.save(
+        { ...pacing.snapshot(storeId), mode: 'fixed-1', expected: pacing.snapshot(storeId) },
+        storeId,
+      )
     }
     await expect(
       apply('reply-pacing', { mode: 'random-2-3' }, 'native-pacing-race'),

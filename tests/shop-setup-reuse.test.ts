@@ -1,3 +1,4 @@
+import { replyStylePrompts } from '../src/modules/shops/reply-style-prompts'
 import { describe, expect, it } from 'vitest'
 import { createBlankSetupDraft, type SetupDraft } from '../src/modules/shops/setup-rules'
 import {
@@ -19,7 +20,6 @@ function targetDraft(): SetupDraft {
     carriers: [],
     designatedCourier: null,
     dispatchTime: '24小时内',
-    cutoffTime: '',
     shippingNotes: '',
     freightInsurance: null,
     insuranceExcessPayer: '',
@@ -47,7 +47,6 @@ function sourceDraft(): SetupDraft {
     carriers: ['顺丰速运'],
     designatedCourier: false,
     dispatchTime: '',
-    cutoffTime: '18点',
     shippingNotes: '',
     freightInsurance: true,
     insuranceExcessPayer: 'buyer',
@@ -98,14 +97,13 @@ describe('复用其他店铺配置的四类选择', () => {
     })
     expect(result.draft).toMatchObject({
       style: 'cool',
-      length: 'short',
-      customPrompt: '本店要求先确认型号',
-      maxReplyChars: 321,
+      length: 'balanced',
+      customPrompt: replyStylePrompts.practical + '\n\n本店要求先确认型号',
+      maxReplyChars: 180,
       origins: ['浙江'],
       carriers: ['顺丰速运'],
       designatedCourier: false,
       dispatchTime: '24小时内',
-      cutoffTime: '18点',
       shippingNotes: '',
       freightInsurance: true,
       insuranceExcessPayer: 'buyer',
@@ -126,6 +124,17 @@ describe('复用其他店铺配置的四类选择', () => {
     expect(result.hints.join('；')).toContain('客服回复要求')
     expect(result.hints.join('；')).toContain('已保留本店内容')
     expect(result.missing).toEqual([])
+  })
+
+  it('只保存过风格的来源店铺可复用风格并保留两店补充，商家政策继续用目标草稿', () => {
+    const target = targetDraft()
+    const source = { ...sourceDraft(), customPrompt: '来源需核对规格' }
+    const merged = mergePolicyReuse({
+      target, source, sourceConfigured: false, sourceStyleOnly: true, selection: defaultReuseSelection(),
+    })
+    expect(merged.missing).toEqual(['logistics', 'afterSales'])
+    expect(merged.draft).toEqual({ ...target, style: source.style,
+      customPrompt: [replyStylePrompts.practical, '来源需核对规格', '本店要求先确认型号'].join('\n\n') })
   })
 
   it('只应用勾选类别，未勾选类别的目标值完全不变', () => {

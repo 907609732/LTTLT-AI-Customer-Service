@@ -178,6 +178,9 @@ it('模式范围与界面说明一致', () => {
     minSeconds: 2,
     maxSeconds: 3,
   })
+  const preset = { ...defaultReplyPacing, mode: 'random-3-6' as const }
+  expect(replyPacingRange(preset)).toEqual({ minSeconds: 3, maxSeconds: 6 })
+  expect(describeReplyPacing(preset)).toBe('3～6 秒随机')
   expect(replyPacingRange({ mode: 'custom', customMinSeconds: 7, customMaxSeconds: 12 })).toEqual({
     minSeconds: 7,
     maxSeconds: 12,
@@ -188,4 +191,30 @@ it('模式范围与界面说明一致', () => {
   expect(
     describeReplyPacing({ mode: 'random-1-3', customMinSeconds: 1, customMaxSeconds: 3 }),
   ).toBe('1～3 秒随机')
+})
+
+it('升级冻结已有店铺旧间隔，新店独立默认；调度读取对应店铺且重启后保留', () => {
+  const dir = tempDir()
+  const old = {
+    ...defaultReplyPacing,
+    mode: 'custom' as const,
+    customMinSeconds: 9,
+    customMaxSeconds: 9,
+  }
+  fs.writeFileSync(path.join(dir, 'reply-pacing.json'), JSON.stringify({ version: 1, ...old }))
+  const store = new ReplyPacingStore(dir, 60000)
+  store.initializeStores(['a', 'b'])
+  store.initializeStores(['a', 'b', 'c'])
+  expect(store.snapshot('c')).toEqual(defaultReplyPacing)
+  const resolve = createUidIntervalResolver((id) => store.snapshot(id))
+  expect(resolve({ storeId: 'a', uid: 'buyer' })).toBe(9000)
+  store.save({ ...old, mode: 'fixed-1', expected: old }, 'a')
+  expect(resolve({ storeId: 'a', uid: 'buyer' })).toBe(1000)
+  expect(resolve({ storeId: 'b', uid: 'buyer' })).toBe(9000)
+  expect(() => store.save({ ...old, expected: old }, 'a')).toThrow('已更新')
+  const reopened = new ReplyPacingStore(dir, 60000)
+  expect(reopened.snapshot('a').mode).toBe('fixed-1')
+  reopened.removeStore('a')
+  expect(reopened.byStore()).not.toHaveProperty('a')
+  expect(reopened.snapshot('b')).toEqual(old)
 })

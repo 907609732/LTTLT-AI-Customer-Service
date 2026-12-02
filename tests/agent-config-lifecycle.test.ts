@@ -24,7 +24,7 @@ it('does not return a successful first-write result after account identity becom
     const current = z.object({ version: z.string() }).parse(
       await service.call({
         tool: 'lingtu_get_config',
-        args: { workspaceId: 'w', group: 'reply-pacing' },
+        args: { workspaceId: 'w', group: 'reply-pacing', storeId: 'a' },
       }),
     )
     await expect(
@@ -33,6 +33,7 @@ it('does not return a successful first-write result after account identity becom
         args: {
           workspaceId: 'w',
           group: 'reply-pacing',
+          storeId: 'a',
           requestId: 'late-auth',
           expectedVersion: current.version,
           patch: { mode: 'fixed-1' },

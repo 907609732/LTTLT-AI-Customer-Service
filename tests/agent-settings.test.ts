@@ -79,17 +79,18 @@ describe('configuration discovery', () => {
       args: {},
     })) as SchemaResult
     expect(schema.groups.map((group) => group.group)).toEqual(['reply-pacing', 'welcome', 'vision'])
-    expect(schema.groups.map((group) => group.scope)).toEqual(['global', 'store', 'store'])
+    expect(schema.groups.map((group) => group.scope)).toEqual(['store', 'store', 'store'])
     expect(schema.groups[0]!.fields).toMatchObject({
-      mode: { type: 'enum', values: ['random-1-3', 'random-2-3', 'custom', 'fixed-1'] },
+      mode: {
+        type: 'enum',
+        values: ['random-1-3', 'random-2-3', 'random-3-6', 'custom', 'fixed-1'],
+      },
       customMinSeconds: { type: 'integer', min: 1, max: 3600 },
       customMaxSeconds: { type: 'integer', min: 1, max: 3600 },
     })
     expect(schema.groups[1]!.fields).toMatchObject({
       text: { type: 'string', maxLength: 200 },
       enabled: { type: 'boolean' },
-      delayMinSeconds: { type: 'integer', min: 1, max: 3600, default: 1 },
-      delayMaxSeconds: { type: 'integer', min: 1, max: 3600, default: 3 },
     })
     expect(schema.groups[2]!.fields).toEqual({
       enabled: { type: 'boolean', default: false },
@@ -99,12 +100,12 @@ describe('configuration discovery', () => {
     )
   })
 
-  it('reads global pacing and store welcome/vision with stable content versions', async () => {
+  it('reads store pacing and store welcome/vision with stable content versions', async () => {
     const f = fixture()
-    const pacing = await get(f, 'reply-pacing')
+    const pacing = await get(f, 'reply-pacing', 'a')
     expect(pacing).toMatchObject({
       group: 'reply-pacing',
-      scope: 'global',
+      scope: 'store',
       workspaceId: 'w',
       settings: { mode: 'random-1-3', customMinSeconds: 1, customMaxSeconds: 3 },
     })
@@ -114,14 +115,12 @@ describe('configuration discovery', () => {
       group: 'welcome',
       scope: 'store',
       storeId: 'a',
-      settings: { text: '旧欢迎', enabled: true, delayMinSeconds: 2, delayMaxSeconds: 5 },
+      settings: { text: '旧欢迎', enabled: true },
     })
     const absent = await get(f, 'welcome', 'b')
     expect(absent.settings).toEqual({
       text: '',
       enabled: false,
-      delayMinSeconds: 1,
-      delayMaxSeconds: 3,
     })
     const vision = await get(f, 'vision', 'a')
     expect(vision).toMatchObject({ storeId: 'a', settings: { enabled: false } })
@@ -129,7 +128,7 @@ describe('configuration discovery', () => {
       settings: { enabled: false },
     })
     expect((await get(f, 'welcome', 'a')).version).toBe(welcome.version)
-    expect((await get(f, 'reply-pacing')).version).toBe(pacing.version)
+    expect((await get(f, 'reply-pacing', 'a')).version).toBe(pacing.version)
   })
 
   it('rejects unknown groups, missing or extra store scope, and unknown/empty patches', async () => {
@@ -139,7 +138,7 @@ describe('configuration discovery', () => {
       { tool: 'lingtu_get_config', args: { workspaceId: 'w', group: 'welcome' } },
       {
         tool: 'lingtu_get_config',
-        args: { workspaceId: 'w', group: 'reply-pacing', storeId: 'a' },
+        args: { workspaceId: 'w', group: 'reply-pacing' },
       },
       {
         tool: 'lingtu_preview_config',
@@ -181,16 +180,15 @@ describe('preview', () => {
   it('shows field changes without executing or mutating any stored setting', async () => {
     const f = fixture()
     const before = structuredClone(f.state)
-    const result = await preview(f, 'welcome', { text: ' 新欢迎 ', delayMaxSeconds: 8 }, 'a')
+    const result = await preview(f, 'welcome', { text: ' 新欢迎 ' }, 'a')
     expect(result).toMatchObject({
       group: 'welcome',
       scope: 'store',
       storeId: 'a',
-      settings: { text: '旧欢迎', enabled: true, delayMinSeconds: 2, delayMaxSeconds: 5 },
-      effective: { text: '新欢迎', enabled: true, delayMinSeconds: 2, delayMaxSeconds: 8 },
+      settings: { text: '旧欢迎', enabled: true },
+      effective: { text: '新欢迎', enabled: true },
       changes: {
         text: { from: '旧欢迎', to: '新欢迎' },
-        delayMaxSeconds: { from: 5, to: 8 },
       },
     })
     expect(f.writes).toHaveLength(0)
@@ -200,7 +198,7 @@ describe('preview', () => {
   it('validates the merged range, not just individual fields', async () => {
     const f = fixture()
     await expect(
-      preview(f, 'reply-pacing', { mode: 'custom', customMinSeconds: 9, customMaxSeconds: 4 }),
+      preview(f, 'reply-pacing', { mode: 'custom', customMinSeconds: 9, customMaxSeconds: 4 }, 'a'),
     ).rejects.toThrow(/下限不能大于上限/)
     await expect(preview(f, 'welcome', { enabled: true, text: '' }, 'a')).rejects.toThrow(/欢迎/)
     expect(f.writes).toHaveLength(0)
@@ -210,9 +208,10 @@ describe('preview', () => {
 describe('apply', () => {
   it('saves reply pacing through save-config with the native full expected value and reads back', async () => {
     const f = fixture()
-    const before = await get(f, 'reply-pacing')
+    const before = await get(f, 'reply-pacing', 'a')
     const result = await apply(f, {
       group: 'reply-pacing',
+      storeId: 'a',
       requestId: 'pacing-1',
       expectedVersion: before.version,
       patch: { mode: 'custom', customMinSeconds: 5, customMaxSeconds: 9 },
@@ -226,6 +225,7 @@ describe('apply', () => {
     expect(f.writes).toHaveLength(1)
     expect(f.writes[0]).toMatchObject({
       workspaceId: 'w',
+      storeId: 'a',
       action: 'save-config',
       screenId: 'REPLY_PACING',
       values: {
@@ -235,11 +235,12 @@ describe('apply', () => {
         expected: { mode: 'random-1-3', customMinSeconds: 1, customMaxSeconds: 3 },
       },
     })
-    expect((await get(f, 'reply-pacing')).settings).toEqual(result.settings)
+    expect((await get(f, 'reply-pacing', 'a')).settings).toEqual(result.settings)
   })
 
   it('saves welcome on an absent record without replacing other fields or neighboring stores', async () => {
     const f = fixture()
+    await expect(preview(f, 'welcome', { delayMinSeconds: 2 }, 'b')).rejects.toThrow()
     const other = structuredClone(f.state.welcomeByStore.a)
     const before = await get(f, 'welcome', 'b')
     const result = await apply(f, {
@@ -252,8 +253,6 @@ describe('apply', () => {
     expect(result.settings).toEqual({
       text: '欢迎光临',
       enabled: false,
-      delayMinSeconds: 1,
-      delayMaxSeconds: 3,
     })
     expect(f.writes[0]).toMatchObject({
       action: 'save-welcome',
@@ -262,8 +261,6 @@ describe('apply', () => {
         text: '欢迎光临',
         enabled: false,
         version: 0,
-        delayMinSeconds: 1,
-        delayMaxSeconds: 3,
       },
     })
     expect(f.state.welcomeByStore.a).toEqual(other)
@@ -282,8 +279,6 @@ describe('apply', () => {
     expect(result.settings).toEqual({
       text: '旧欢迎',
       enabled: false,
-      delayMinSeconds: 2,
-      delayMaxSeconds: 5,
     })
     expect(f.writes[0]).toMatchObject({ values: { version: 4, text: '旧欢迎' } })
   })
@@ -369,9 +364,10 @@ describe('apply', () => {
 
   it('deduplicates request IDs and refuses reusing one for different content', async () => {
     const f = fixture()
-    const before = await get(f, 'reply-pacing')
+    const before = await get(f, 'reply-pacing', 'a')
     const input = {
       group: 'reply-pacing',
+      storeId: 'a',
       requestId: 'repeat',
       expectedVersion: before.version,
       patch: { mode: 'fixed-1' },

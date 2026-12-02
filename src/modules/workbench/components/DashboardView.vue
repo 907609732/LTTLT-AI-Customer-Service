@@ -5,8 +5,6 @@ import { AddShopDialog } from '@/modules/shops'
 import { notifyUnavailable } from '@/shared/ui/feedback'
 import { useRouter } from 'vue-router'
 import IconPlus from '@/UI/icons/IconPlus.vue'
-import IconMonitor from '@/UI/icons/IconMonitor.vue'
-import IconShop from '@/UI/icons/IconShop.vue'
 import IconService from '@/UI/icons/IconService.vue'
 import IconChatDotRound from '@/UI/icons/IconChatDotRound.vue'
 import IconCopyDocument from '@/UI/icons/IconCopyDocument.vue'
@@ -150,7 +148,7 @@ const homeBizWechat = ref(demo.homeBizWechat)
               { name: '京东', icon: asset_platform_jd_DgPnlapk },
               { name: '快手', icon: asset_platform_kuaishou_CVcuqyaE },
               { name: '微信', icon: asset_platform_wechat_DKPVTB1A },
-              { name: '千帆', icon: asset_platform_qianfan_Nuo9E5_N },
+              { name: '小红书', icon: asset_platform_qianfan_Nuo9E5_N },
               { name: '闲鱼', icon: asset_platform_xianyu_CkI7OnrT },
             ]"
             ><span class="home-platform-pill" :title="item?.['name']" data-v-8cdf7e6d=""

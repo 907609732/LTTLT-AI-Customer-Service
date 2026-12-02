@@ -18,23 +18,23 @@ const snapshot = (): ReceptionSnapshot => ({
   handoffByStore: {},
 })
 
-it('welcome reuse keeps a saved custom delay and normalizes legacy bounds', () => {
+it('旧快照带欢迎延迟时仅复用文本和开关', () => {
   const state = snapshot()
   const target = readReceptionSetup(state, 'target')
-  expect(target.welcome).toMatchObject({ delayMinSeconds: 1, delayMaxSeconds: 3 })
+  expect(target.welcome).toEqual({ text: '原文', enabled: false, version: 2 })
   const copied = readReceptionSetupSource(state, 'source', target)
-  expect(copied.draft.welcome).toMatchObject({ delayMinSeconds: 5, delayMaxSeconds: 9 })
+  expect(copied.draft.welcome).toEqual({ text: '欢迎', enabled: true })
 })
 
-it('unified save sends the copied bounds with the target CAS and verifies persisted bounds', async () => {
+it('统一保存只提交欢迎文本、开关和目标版本，旧字段不参与回读校验', async () => {
   const state = snapshot()
   const execute = vi.fn(async (command: CommandInput) => {
     state.welcomeByStore.target = {
       text: String(command.values?.text ?? ''),
       enabled: command.values?.enabled === true,
       version: 3,
-      delayMinSeconds: Number(command.values?.delayMinSeconds),
-      delayMaxSeconds: Number(command.values?.delayMaxSeconds),
+      delayMinSeconds: 1,
+      delayMaxSeconds: 3,
     }
   })
   const saver = createReceptionSetupSaver({ execute, snapshot: () => state, assertCurrent() {} })
@@ -44,47 +44,12 @@ it('unified save sends the copied bounds with the target CAS and verifies persis
     saved: ['welcome'],
     failed: [],
   })
-  expect(execute.mock.calls[0][0].values).toMatchObject({
-    delayMinSeconds: 5,
-    delayMaxSeconds: 9,
-    version: 2,
-  })
-  state.welcomeByStore.target = { ...state.welcomeByStore.target, version: 4 }
-  const mismatch = createReceptionSetupSaver({
-    execute: async () => {
-      state.welcomeByStore.target = {
-        ...state.welcomeByStore.target,
-        version: 5,
-        delayMaxSeconds: 8,
-      }
-    },
-    snapshot: () => state,
-    assertCurrent() {},
-  })
-  expect(
-    (await mismatch.save('target', values, mismatch.read('target'), ['welcome'])).failed[0].message,
-  ).toContain('回读不一致')
+  expect(execute.mock.calls[0][0].values).toEqual({ text: '欢迎', enabled: true, version: 2 })
+  expect(() => saver.precheck('target', target, ['welcome'])).toThrow('已被其他操作更新')
+  expect(execute).toHaveBeenCalledTimes(1)
 })
 
-it('invalid delay cannot be persisted by unified welcome save', async () => {
-  const state = snapshot()
-  const execute = vi.fn()
-  const saver = createReceptionSetupSaver({ execute, snapshot: () => state, assertCurrent() {} })
-  const target = saver.read('target')
-  const values = readReceptionSetupSource(state, 'source', target).draft
-  values.welcome = { ...values.welcome, delayMinSeconds: 9, delayMaxSeconds: 2 }
-  expect((await saver.save('target', values, target, ['welcome'])).failed[0].message).toContain(
-    '下限',
-  )
-  expect(execute).not.toHaveBeenCalled()
-  values.welcome = { ...values.welcome, delayMinSeconds: undefined, delayMaxSeconds: 3 }
-  expect((await saver.save('target', values, target, ['welcome'])).failed[0].message).toContain(
-    '整数',
-  )
-  expect(execute).not.toHaveBeenCalled()
-})
-
-it('delay-only deferred edits remain dirty and invalid bounds block policy writes too', async () => {
+it('旧稿中的无效延迟不产生待保存标记，编辑文字后只更新文字和开关', async () => {
   setActivePinia(createPinia())
   const runtime = useRuntimeStore()
   runtime.snapshot.workspaceId = 'welcome-reuse'
@@ -99,7 +64,7 @@ it('delay-only deferred edits remain dirty and invalid bounds block policy write
     },
   ]
   Object.assign(runtime.snapshot, snapshot())
-  const run = vi.spyOn(runtime, 'run').mockResolvedValue({
+  vi.spyOn(runtime, 'run').mockResolvedValue({
     status: 'ok',
     message: '',
     data: {
@@ -126,32 +91,13 @@ it('delay-only deferred edits remain dirty and invalid bounds block policy write
     before: { draft: { ...setup.draft }, reception: baseline },
     parts: { welcome: 'saved', handoff: 'saved', policy: 'pending' },
   }
-  setup.updateReceptionPart('welcome', {
-    ...reception.welcome,
-    delayMinSeconds: 6,
-    delayMaxSeconds: 10,
-  })
-  expect(setup.reuseApplied?.reception.welcome).toMatchObject({
-    delayMinSeconds: 6,
-    delayMaxSeconds: 10,
-  })
-  expect(setup.reuseApplied?.parts.welcome).toBe('pending')
-  setup.updateReceptionPart('welcome', {
-    ...reception.welcome,
-    delayMinSeconds: 9,
-    delayMaxSeconds: 2,
-  })
-  run.mockClear()
-  expect(await setup.saveRules()).toBe(false)
-  expect(setup.error).toContain('下限')
-  expect(run).not.toHaveBeenCalled()
-  setup.updateReceptionPart('welcome', {
-    ...reception.welcome,
-    delayMinSeconds: undefined,
-    delayMaxSeconds: 3,
-  })
-  expect(setup.reuseApplied?.reception.welcome.delayMinSeconds).toBeUndefined()
-  expect(await setup.saveRules()).toBe(false)
-  expect(setup.error).toContain('整数')
-  expect(run).not.toHaveBeenCalled()
+  const legacyDraft = { ...reception.welcome, delayMinSeconds: 9, delayMaxSeconds: 2 }
+  setup.updateReceptionPart('welcome', legacyDraft)
+  expect(setup.reuseApplied.parts.welcome).toBe('saved')
+  expect(setup.reuseApplied.reception.welcome).toEqual({ text: '欢迎', enabled: true })
+
+  const edited = { ...legacyDraft, text: '本店欢迎' }
+  setup.updateReceptionPart('welcome', edited)
+  expect(setup.reuseApplied.parts.welcome).toBe('pending')
+  expect(setup.reuseApplied.reception.welcome).toEqual({ text: '本店欢迎', enabled: true })
 })

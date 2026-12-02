@@ -195,21 +195,20 @@ test('每店回复引擎使用自己的实时关键词，配置更新不需要�
   } finally { engine.stopAll(); }
 });
 
-test('AI 禁用词按长词优先单次替换，空回复不发送并交给人工', async () => {
-  const config=baseConfig({safety:{bannedWords:[{word:'微信',replacement:''},{word:'微信客服',replacement:'人工客服'}]}});
-  const ai=makeAi({reply:'请联系微信客服，微信123'});
-  const first=workerFor({rows:[buyerRow('u1','m1')],ai,config});
-  await first.worker.tick();await first.worker.settle();
-  assert.deepEqual(first.state.sent,[{uid:'u1',text:'请联系人工客服，123'}]);
-  const second=workerFor({rows:[buyerRow('u2','m2')],ai:makeAi({reply:'微信'}),config});
-  await second.worker.tick();await second.worker.settle();
-  assert.deepEqual(second.state.sent,[]);
-  assert.deepEqual(second.state.discarded,['u2']);
-  assert.ok(second.events.some(e=>e.type==='reply:failed'&&e.reason==='banned_empty'));
-  assert.ok(second.events.some(e=>e.type==='reply:needs-manual'&&e.reason==='banned_empty'));
-  const expanded=workerFor({rows:[buyerRow('u3','m3')],ai:makeAi({reply:'x'}),config:baseConfig({reply:{maxReplyChars:5},safety:{bannedWords:[{word:'x',replacement:'123456789'}]}})});
-  await expanded.worker.tick();await expanded.worker.settle();
-  assert.equal(expanded.state.sent[0].text,'12345');
+test('保留模型正文和欢迎语，正文继续遵守店铺字数上限', async () => {
+  const config = baseConfig({
+    reply: {maxReplyChars: 5},
+    safety: {bannedWords: [{word: '颜色', replacement: '其他'}]},
+  });
+  const {worker, state} = workerFor({
+    rows: [buyerRow('buyer', 'm1')],
+    ai: makeAi({reply: '颜色选择很多'}),
+    config,
+  });
+  worker.welcomePolicy = {claim: () => '欢迎咨询颜色'};
+  await worker.tick();
+  await worker.settle();
+  assert.deepEqual(state.sent, [{uid: 'buyer', text: '欢迎咨询颜色\n颜色选择很'}]);
 });
 
 test('未接入平台转接时旧默认话术不承诺已在转接，用户自定义话术保留',async()=>{
@@ -218,6 +217,17 @@ test('未接入平台转接时旧默认话术不承诺已在转接，用户自�
  assert.equal(legacy.state.sent[0].text,'已收到您的问题，客服会尽快为您处理，请稍候。');
  const custom=workerFor({rows:[buyerRow('u2','m2','投诉')],config:baseConfig({reply:{handoffText:'客服稍后跟进'}})});
  await custom.worker.tick();await custom.worker.settle();assert.equal(custom.state.sent[0].text,'客服稍后跟进');
+});
+
+test('命中本店启用组的词时使用该组话术', async () => {
+  const hit = workerFor({
+    rows: [buyerRow('buyer', 'msg', '我要退款')],
+    config: baseConfig({safety: {handoffKeywords: ['退款'], handoffGroups: [{words: ['退款'], reply: ''}, {words: ['退款'], reply: '客服将核对您的订单'}]}}),
+  });
+  await hit.worker.tick();
+  await hit.worker.settle();
+  assert.deepEqual(hit.state.sent, [{uid: 'buyer', text: '客服将核对您的订单'}]);
+  assert.equal(hit.ai.calls, 0);
 });
 
 test('正常链路：消费 pending → AI → 发送 → discard，并写入自发送台账', async () => {

@@ -9,11 +9,11 @@ import { openKnowledgeManager } from '@/modules/knowledge'
 import { RECEPTION_KEYWORDS_SCREEN, type ReceptionKeywordKind } from '@/shared/contracts/backend'
 import { useReceptionOperations } from '../services/operations'
 import OperationApprovalPanel from './OperationApprovalPanel.vue'
+import StoreKeywordFields from './StoreKeywordFields.vue'
 import ReceptionRulesPanel from './ReceptionRulesPanel.vue'
 import { useReceptionDraftCache, type ReceptionSettingsDraft } from '../draft-cache'
 import {
   normalizeWelcomeSetting,
-  welcomeDelayIssue,
   welcomeSettingSchema,
   type NormalizedWelcomeSetting,
 } from '@/shared/contracts/welcome'
@@ -56,9 +56,11 @@ const title = computed(() => titles[props.viewKey] || '接待配置')
 const operations = useReceptionOperations(() => runtime.snapshot.workspaceId)
 // 自动保存不冻结欢迎输入，但仍允许父级向导在保存期间锁定离开步骤。
 const welcomeSaving = ref(false)
+const keywordSaving = ref(false)
 watch(
-  [() => task.pending.value, () => operations.busy.value, welcomeSaving],
-  ([pending, busy, saving]) => emit('busy', pending || busy || saving),
+  [() => task.pending.value, () => operations.busy.value, welcomeSaving, keywordSaving],
+  ([pending, busy, saving, keywordsBusy]) =>
+    emit('busy', pending || busy || saving || keywordsBusy),
   { immediate: true },
 )
 const ruleTrigger = computed(() =>
@@ -148,7 +150,7 @@ interface HandoffQueue {
   queued: HandoffSave | null
 }
 /** 欢迎自动保存只排队最新一份有效意图；版本在真正发送时读取，避免回执后仍用旧 CAS。 */
-type WelcomeIntent = Omit<NormalizedWelcomeSetting, 'version'>
+type WelcomeIntent = Pick<NormalizedWelcomeSetting, 'text' | 'enabled'>
 interface WelcomeQueue {
   generation: number
   running: boolean
@@ -453,17 +455,10 @@ function welcomeIntent(): WelcomeIntent {
   return {
     text: welcome.value.text,
     enabled: welcome.value.enabled,
-    delayMinSeconds: welcome.value.delayMinSeconds,
-    delayMaxSeconds: welcome.value.delayMaxSeconds,
   }
 }
 function sameWelcomeIntent(left: WelcomeIntent, right: WelcomeIntent) {
-  return (
-    left.text === right.text &&
-    left.enabled === right.enabled &&
-    left.delayMinSeconds === right.delayMinSeconds &&
-    left.delayMaxSeconds === right.delayMaxSeconds
-  )
+  return left.text === right.text && left.enabled === right.enabled
 }
 function resetWelcomeAutosave(confirmed: NormalizedWelcomeSetting) {
   welcomeConfirmed = { ...confirmed }
@@ -482,11 +477,6 @@ async function pumpWelcome() {
       const submitted = welcomeQueue.queued
       welcomeQueue.queued = null
       if (sameWelcomeIntent(submitted, welcomeConfirmed)) continue
-      const issue = welcomeDelayIssue(submitted.delayMinSeconds, submitted.delayMaxSeconds)
-      if (issue) {
-        if (keywordLeaseCurrent(keywordLease())) task.error.value = issue
-        return
-      }
       if (welcomeConflict.value) {
         if (keywordLeaseCurrent(keywordLease()))
           task.error.value = '配置已更新，当前草稿仍保留；请重新载入后再保存。'
@@ -551,10 +541,6 @@ function requestWelcomeSave() {
   // Element Plus 在测试环境会同时从 wrapper/focus controller 触发 blur；
   // 同一份在途意图不得重复提交，但 A->B->A 的最终 A 仍会在 B 完成后重存。
   if (welcomeQueue.inFlight && sameWelcomeIntent(intent, welcomeQueue.inFlight)) return
-  if (welcomeDelayInvalid.value) {
-    task.error.value = welcomeDelayInvalid.value
-    return
-  }
   if (welcomeConflict.value) {
     task.error.value = '配置已更新，当前草稿仍保留；请重新载入后再保存。'
     return
@@ -692,10 +678,6 @@ const welcomeConflict = computed(() => {
   // stale; a truly higher snapshot is another edit and must block this draft.
   return snapshotVersion > welcome.value.version
 })
-// 回车提交也必须先通过范围校验；不能依赖保存按钮的 disabled。
-const welcomeDelayInvalid = computed(() =>
-  welcomeDelayIssue(welcome.value.delayMinSeconds, welcome.value.delayMaxSeconds),
-)
 function reloadWelcome() {
   cached.delete(cacheKey(runtime.snapshot.workspaceId, selectedStoreId.value))
   load()
@@ -768,26 +750,11 @@ watch(
   () => {
     if (!deferred.value || !props.setupDraft) return
     if (props.viewKey === 'welcome') {
-      const value = {
-        text: welcome.value.text,
-        enabled: welcome.value.enabled,
-        delayMinSeconds: welcome.value.delayMinSeconds,
-        delayMaxSeconds: welcome.value.delayMaxSeconds,
-      }
-      const previous = {
-        ...normalizeWelcomeSetting(props.setupDraft.welcome),
-        ...props.setupDraft.welcome,
-      }
-      if (
-        value.text !== previous.text ||
-        value.enabled !== previous.enabled ||
-        value.delayMinSeconds !== previous.delayMinSeconds ||
-        value.delayMaxSeconds !== previous.delayMaxSeconds
-      )
-        emit('update:welcome', value)
+      const value = welcomeIntent()
+      if (!sameWelcomeIntent(value, props.setupDraft.welcome)) emit('update:welcome', value)
       return
     }
-    if (props.viewKey !== 'transfer') return
+    if (props.embedded || props.viewKey !== 'transfer') return
     const value = { inherited: inherited.value, keywords: lines(keywords.value) }
     if (
       value.inherited !== props.setupDraft.handoff.inherited ||
@@ -841,7 +808,7 @@ async function save() {
 </script>
 <template>
   <RuntimePanel
-    :title="viewKey === 'transfer' ? '' : title"
+    :title="viewKey === 'transfer' ? (embedded ? '转人工设置' : '') : title"
     :aria-label="title"
     :class="{ 'embedded-reception': embedded, 'welcome-panel': viewKey === 'welcome' }"
     :description="
@@ -892,51 +859,33 @@ async function save() {
       <p v-if="deferred" class="reception-deferred" role="status">
         导入内容将在最后统一保存；这里仍可修改，不会单独写入本店配置。
       </p>
-      <div class="welcome-lower">
-        <div class="welcome-delay welcome-delay-card">
-          <span class="welcome-delay-label">欢迎延迟</span>
-          <span class="welcome-range">
-            <el-input-number
-              v-model="welcome.delayMinSeconds"
-              aria-label="欢迎延迟下限（秒）"
-              :min="1"
-              :max="3600"
-              :step="1"
-              :precision="0"
-              @change="requestWelcomeSave"
-              @blur="requestWelcomeSave"
-            /><span class="welcome-sep">～</span
-            ><el-input-number
-              v-model="welcome.delayMaxSeconds"
-              aria-label="欢迎延迟上限（秒）"
-              :min="1"
-              :max="3600"
-              :step="1"
-              :precision="0"
-              @change="requestWelcomeSave"
-              @blur="requestWelcomeSave"
-            /><span class="welcome-unit">秒随机</span>
-          </span>
-        </div>
-        <section class="reception-advanced welcome-media">
-          <ReceptionRulesPanel
-            :workspace-id="runtime.snapshot.workspaceId"
-            :store-id="selectedStoreId"
-            trigger="visitor"
-            :preserve-draft="embedded"
-            media-only
-            :media-autosave="Boolean(operations.service.value)"
-            :save-media-rule="saveWelcomeMedia"
-            :snapshot="operations.snapshot.value"
-            :busy="operations.busy.value"
-            @command="operations.execute"
-            @refresh="
-              operations.execute({ type: 'refresh', workspaceId: runtime.snapshot.workspaceId })
-            "
-          />
-        </section>
-      </div>
+      <details class="reception-disclosure welcome-media">
+        <summary>欢迎图片与视频</summary>
+        <ReceptionRulesPanel
+          :workspace-id="runtime.snapshot.workspaceId"
+          :store-id="selectedStoreId"
+          trigger="visitor"
+          :preserve-draft="embedded"
+          media-only
+          :media-autosave="Boolean(operations.service.value)"
+          :save-media-rule="saveWelcomeMedia"
+          :snapshot="operations.snapshot.value"
+          :busy="operations.busy.value"
+          @command="operations.execute"
+          @refresh="
+            operations.execute({ type: 'refresh', workspaceId: runtime.snapshot.workspaceId })
+          "
+        />
+      </details>
     </div>
+    <StoreKeywordFields
+      v-else-if="viewKey === 'transfer' && selectedStoreId && embedded"
+      :key="JSON.stringify([runtime.snapshot.workspaceId, selectedStoreId])"
+      :store-id="selectedStoreId"
+      :deferred="deferred ? setupDraft?.handoff : null"
+      @update="emit('update:handoff', $event)"
+      @busy="keywordSaving = $event"
+    />
     <form
       v-else-if="selectedStoreId || viewKey === 'auto'"
       class="runtime-form"
@@ -1021,7 +970,7 @@ async function save() {
         导入内容将在最后统一保存；这里仍可修改，不会单独写入本店配置。
       </p>
     </form>
-    <section v-if="viewKey === 'transfer'" class="reception-keyword-settings">
+    <section v-if="viewKey === 'transfer' && !embedded" class="reception-keyword-settings">
       <form
         class="runtime-form keyword-setting-card"
         @submit.prevent="requestKeywordTextSave('handoff')"
@@ -1092,20 +1041,13 @@ async function save() {
     <p v-if="embedded && operationError" class="reception-visible-error" role="alert">
       {{ operationError }}
     </p>
-    <p
-      v-if="embedded && viewKey !== 'image' && !operations.snapshot.value"
-      class="reception-empty"
-      role="status"
-    >
-      平台接待服务尚未接入，当前不能保存平台规则或执行平台操作。
-    </p>
-    <section
+    <component
+      :is="embedded ? 'details' : 'section'"
       v-if="viewKey !== 'image' && viewKey !== 'welcome' && selectedStoreId"
       class="reception-advanced"
+      :class="{ 'reception-disclosure': embedded }"
     >
-      <h3 v-if="embedded" class="reception-section-title">
-        平台接待规则与能力 <span>高级设置 · 逐项批准</span>
-      </h3>
+      <summary v-if="embedded">平台转接规则</summary>
       <ReceptionRulesPanel
         :workspace-id="runtime.snapshot.workspaceId"
         :store-id="selectedStoreId"
@@ -1118,7 +1060,7 @@ async function save() {
           operations.execute({ type: 'refresh', workspaceId: runtime.snapshot.workspaceId })
         "
       />
-    </section>
+    </component>
     <p v-if="!embedded && operations.error.value" role="alert">{{ operations.error.value }}</p>
     <OperationApprovalPanel
       v-if="viewKey !== 'image' && operations.snapshot.value && (!embedded || activeRuns.length)"
@@ -1143,12 +1085,6 @@ async function save() {
         @command="operations.execute"
       />
     </details>
-    <p
-      v-if="embedded && viewKey !== 'image' && viewKey !== 'welcome' && !selectedRuns.length"
-      class="reception-empty"
-    >
-      暂无平台操作事项
-    </p>
   </RuntimePanel>
 </template>
 
@@ -1181,76 +1117,23 @@ async function save() {
   gap: 10px;
   min-width: 0;
 }
-/* 文字欢迎语独占整行；下方延迟与媒体共用一行，媒体占剩余宽度。 */
 .welcome-text-form {
   max-width: none;
   margin: 0;
 }
-.welcome-lower {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  gap: 10px;
-  align-items: stretch;
-  min-width: 0;
+.reception-disclosure {
+  border-top: 1px solid #e6ebf2;
+  padding-top: 10px;
 }
-.welcome-delay {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px 8px;
-  font-size: 14px;
-}
-.welcome-delay-card {
-  flex-direction: row;
-  align-items: center;
-  justify-content: center;
-  min-width: 0;
-  padding: 10px 12px;
-  border: 1px solid #e8edf4;
-  border-radius: 6px;
-  background: #fbfcfe;
-}
-.welcome-media,
-.embedded-reception .welcome-media {
-  display: flex;
-  min-width: 0;
-  height: 100%;
-  margin-top: 0;
-  padding-top: 0;
-  border-top: 0;
-}
-.welcome-media :deep(.reception-rules) {
-  width: 100%;
-  min-width: 0;
-}
-@media (max-width: 1100px) {
-  .welcome-lower {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .welcome-delay-card {
-    flex-direction: row;
-    align-items: center;
-    justify-content: flex-start;
-  }
-}
-.welcome-delay-label {
-  white-space: nowrap;
-}
-/* 起止输入、波浪号与“秒随机”整体换行，窄容器里不拆散范围组。 */
-.welcome-range {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  white-space: nowrap;
-  flex-wrap: nowrap;
-}
-.welcome-range :deep(.el-input-number) {
-  width: 100px;
-  flex: 0 0 100px;
-}
-.welcome-sep,
-.welcome-unit {
+.reception-disclosure > summary {
+  cursor: pointer;
+  color: #445775;
   font-size: 13px;
+  font-weight: 600;
+  padding: 6px 0;
+}
+.reception-disclosure[open] > summary {
+  margin-bottom: 8px;
 }
 .embedded-reception :deep(.runtime-page__head h1) {
   margin: 0;
@@ -1371,19 +1254,6 @@ async function save() {
   outline: 2px solid #3779ed;
   outline-offset: 2px;
 }
-.embedded-reception .reception-section-title {
-  margin: 10px 0 6px;
-  color: #4a5d76;
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.5;
-}
-.embedded-reception .reception-section-title span {
-  margin-left: 8px;
-  color: #94a0b1;
-  font-size: 12px;
-  font-weight: 400;
-}
 .embedded-reception :deep(.reception-rules:not(.media-only)) {
   margin-top: 0;
   padding-top: 8px;
@@ -1392,11 +1262,6 @@ async function save() {
 .embedded-reception :deep(.reception-rules h2),
 .embedded-reception :deep(.approval-head h2) {
   font-size: 16px;
-}
-.embedded-reception .reception-empty {
-  margin: 8px 0 0;
-  font-size: 12px;
-  color: #98a3b2;
 }
 .embedded-reception .reception-deferred {
   margin: 0;

@@ -1,12 +1,7 @@
 import type { SizeRuleContext } from '../../src/shared/contracts/size-rules'
 import { sizeFinalTextReason, type FinalOptions } from './final-text'
 
-/**
- * The vendor has already applied store/model-profile banned words and max length.
- * Never rebuild the deterministic reply here: doing so could reintroduce a banned
- * label or exceed the shop's limit. Preserve the final text unless it violates the
- * generated evidence, in which case fail the command with an explicit error.
- */
+/** Verify the returned training text against the captured recommendation after the shop length limit. */
 export function applySizeTrainingOutput(
   evidence: SizeRuleContext,
   data: Record<string, unknown>,

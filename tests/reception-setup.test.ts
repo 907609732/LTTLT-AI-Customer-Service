@@ -11,7 +11,13 @@ function snapshot(): ReceptionSnapshot {
   return {
     welcomeByStore: {
       target: { text: '本店欢迎', enabled: false, version: 3 },
-      source: { text: '来源欢迎', enabled: true, version: 9 },
+      source: {
+        text: '来源欢迎',
+        enabled: true,
+        version: 9,
+        delayMinSeconds: 30,
+        delayMaxSeconds: 60,
+      },
     },
     handoffByStore: {
       target: { keywords: ['本店人工'] },
@@ -98,13 +104,11 @@ describe('接待设置复用草稿', () => {
         text: '本店欢迎',
         enabled: false,
         version: 3,
-        delayMinSeconds: 1,
-        delayMaxSeconds: 3,
       },
       handoff: { inherited: false, keywords: ['本店人工'] },
     })
     expect(readReceptionSetup(snapshot(), 'missing')).toEqual({
-      welcome: { text: '', enabled: false, version: 0, delayMinSeconds: 1, delayMaxSeconds: 3 },
+      welcome: { text: '', enabled: false, version: 0 },
       handoff: { inherited: true, keywords: [] },
     })
   })
@@ -120,8 +124,6 @@ describe('接待设置复用草稿', () => {
     expect(missing.draft.welcome).toEqual({
       text: '',
       enabled: false,
-      delayMinSeconds: 1,
-      delayMaxSeconds: 3,
     })
     expect(missing.draft.handoff).toEqual({ inherited: true, keywords: [] })
     expect(missing.missing).toEqual(['welcome'])
@@ -135,8 +137,6 @@ describe('接待设置复用草稿', () => {
     expect(off.draft.welcome).toEqual({
       text: '',
       enabled: false,
-      delayMinSeconds: 1,
-      delayMaxSeconds: 3,
     })
     // 有保存记录即视为已配置，不能误判为缺项。
     expect(off.missing).toEqual([])
@@ -149,6 +149,7 @@ describe('接待设置复用草稿', () => {
     expect(merged.draft.handoff).toEqual({ inherited: true, keywords: [] })
     expect(merged.missing).not.toContain('handoff')
     const custom = readReceptionSetupSource(snapshot(), 'source', target)
+    expect(custom.draft.welcome).toEqual({ text: '来源欢迎', enabled: true })
     expect(custom.draft.handoff).toEqual({ inherited: false, keywords: ['退款', '转人工'] })
   })
 
@@ -197,8 +198,6 @@ describe('接待设置复用草稿', () => {
         text: '导入欢迎',
         enabled: true,
         version: 3,
-        delayMinSeconds: 1,
-        delayMaxSeconds: 3,
       },
     })
     expect(f.commands[1]).toEqual({
@@ -211,11 +210,7 @@ describe('接待设置复用草稿', () => {
       enabled: true,
       version: 4,
     })
-    expect(f.state().welcomeByStore.source).toEqual({
-      text: '来源欢迎',
-      enabled: true,
-      version: 9,
-    })
+    expect(f.state().welcomeByStore.source).toEqual(snapshot().welcomeByStore.source)
   })
 
   it('继承模式保存为删除本店记录，并回读确认', async () => {

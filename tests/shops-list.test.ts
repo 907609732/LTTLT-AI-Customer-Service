@@ -70,14 +70,14 @@ it.each(['transfer', 'welcome'])(
     wrapper.unmount()
   },
 )
-it('店铺基础设置直接进入该店客服风格，不触发保存或开启AI', async () => {
+it('店铺基础设置从引导首页选择手动设置或复用，不触发保存或开启AI', async () => {
   const { wrapper, runtime } = await fixture()
   runtime.snapshot.workspaceId = 'config-workspace'
   const run = vi.spyOn(runtime, 'run')
   await wrapper.get('[data-store="s1"] [data-action="basic-settings"]').trigger('click')
   const setup = useShopSetupStore()
   expect(setup.storeId).toBe('s1')
-  expect(setup.step).toBe(1)
+  expect(setup.step).toBe(0)
   expect(setup.visible).toBe(true)
   expect(run).not.toHaveBeenCalled()
   expect(runtime.snapshot.stores[1]!.aiEnabled).toBe(false)

@@ -33,7 +33,7 @@
 node dist-electron/lingtu-cli.cjs status
 node dist-electron/lingtu-cli.cjs stores --json '{"workspaceId":"..."}'
 node dist-electron/lingtu-cli.cjs config schema
-node dist-electron/lingtu-cli.cjs config get --json '{"workspaceId":"...","group":"reply-pacing"}'
+node dist-electron/lingtu-cli.cjs config get --json '{"workspaceId":"...","group":"reply-pacing","storeId":"..."}'
 node dist-electron/lingtu-cli.cjs config preview --json '{"workspaceId":"...","group":"welcome","storeId":"...","patch":{"text":"欢迎光临"}}'
 node dist-electron/lingtu-cli.cjs config apply --json '{"workspaceId":"...","group":"welcome","storeId":"...","requestId":"once-1","expectedVersion":"<get或preview返回值>","patch":{"text":"欢迎光临"}}'
 ```
@@ -67,7 +67,7 @@ node dist-electron/lingtu-cli.cjs config apply --json '{"workspaceId":"...","gro
 
 | 分组           | 作用域 | 字段                                                    | 默认/约束                                                               |
 | -------------- | ------ | ------------------------------------------------------- | ----------------------------------------------------------------------- |
-| `reply-pacing` | 全局   | `mode`、`customMinSeconds`、`customMaxSeconds`          | 模式四选一；自定义为1～3600整数秒且下限不大于上限；默认1～3秒随机       |
+| `reply-pacing` | 店铺   | `mode`、`customMinSeconds`、`customMaxSeconds`          | 模式四选一；自定义为1～3600整数秒且下限不大于上限；默认1～3秒随机       |
 | `welcome`      | 店铺   | `text`、`enabled`、`delayMinSeconds`、`delayMaxSeconds` | 文字最多200字；延迟1～3600整数秒；缺失记录按空文字、关闭、1～3秒读取    |
 | `vision`       | 店铺   | `enabled`                                               | 只开放识图开关；当前模型不支持图片时preview/apply均明确拒绝，不假装成功 |
 

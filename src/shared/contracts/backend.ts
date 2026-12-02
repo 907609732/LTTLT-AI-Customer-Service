@@ -1,3 +1,4 @@
+import { merchantWebEntries } from './merchant-web'
 import { qcEvidenceSchema } from './qc-evidence'
 import { z } from 'zod'
 import { reviewSnapshotSchema, emptyReview } from './review'
@@ -64,7 +65,6 @@ export const actions = [
   'bind-model-profile',
   'remove-model-profile',
   'start-training',
-  'save-banned-words',
   'save-store-handoff',
   'save-automation-fallback',
   'save-welcome',
@@ -109,7 +109,7 @@ export type BackendCommand = z.infer<typeof commandSchema>
  * 不是模型生成耗时保证；旧版固定秒数（config.reply.perUidMinIntervalMs）
  * 继续保留在配置文件中用于审计与回退，但不再决定新的等待时长。
  */
-export const replyPacingModeSchema = z.enum(['random-1-3', 'random-2-3', 'custom', 'fixed-1'])
+export const replyPacingModeSchema = z.enum(['random-1-3', 'random-2-3', 'random-3-6', 'custom', 'fixed-1'])
 export type ReplyPacingMode = z.infer<typeof replyPacingModeSchema>
 export const replyPacingSchema = z
   .object({
@@ -230,7 +230,7 @@ export const messageSchema = z.object({
   msgId: z.string().optional(),
 })
 export const conversationSchema = z.object({
-  handoffAcceptedAt:z.number().optional(),
+  handoffAcceptedAt: z.number().optional(),
   storeId: z.string(),
   uid: z.string(),
   name: z.string(),
@@ -251,9 +251,11 @@ export const qualitySchema = z.object({
   version: z.number(),
   updatedAt: z.number(),
   reviewedAt: z.number(),
-  riskSignals: z.array(z.object({ kind:z.enum(['transfer','missed','holding']), ts:z.number() })).optional(),
+  riskSignals: z
+    .array(z.object({ kind: z.enum(['transfer', 'missed', 'holding']), ts: z.number() }))
+    .optional(),
   markedReviewed: z.boolean().optional(),
-  turnState: z.enum(['saved','edited']).optional(),
+  turnState: z.enum(['saved', 'edited']).optional(),
   events: z.array(
     z.object({
       code: z.string(),
@@ -281,6 +283,20 @@ export const workOrderSchema = z.object({
 })
 export type WorkOrder = z.infer<typeof workOrderSchema>
 export const RECEPTION_KEYWORDS_SCREEN = 'RECEPTION_KEYWORDS'
+export const SHOP_RECEPTION_KEYWORDS_SCREEN = 'SHOP_RECEPTION_KEYWORDS'
+export const shopReceptionKeywordsSchema = z.object({
+  keywordGroups: z.array(z.object({
+    name: z.string().trim().min(1).max(60),
+    enabled: z.boolean(),
+    words: z.array(z.string().trim().min(1).max(30)).max(100),
+    reply: z.string().trim().max(2000),
+  })).max(100).optional(),
+  handoffEnabled: z.boolean(),
+  keywords: z.array(z.string()),
+  manualEnabled: z.boolean(),
+  manualKeywords: z.array(z.string()),
+}).strict()
+export type ShopReceptionKeywords = z.infer<typeof shopReceptionKeywordsSchema>
 export type ReceptionKeywordKind = 'handoff' | 'manual'
 
 /**
@@ -294,7 +310,9 @@ const firstResponseSchema = z.object({
 })
 export type FirstResponseSample = z.infer<typeof firstResponseSchema>
 export const snapshotSchema = z.object({
-  handoffTimes:z.array(z.object({storeId:z.string(),entered:z.number(),accepted:z.number().nullable()})).default([]),
+  handoffTimes: z
+    .array(z.object({ storeId: z.string(), entered: z.number(), accepted: z.number().nullable() }))
+    .default([]),
   firstResponses: z.array(firstResponseSchema).default([]),
   reporting: reportingSnapshotSchema.nullable().default(null),
   managed: managedStateSchema.default(emptyManagedState),
@@ -340,6 +358,7 @@ export const snapshotSchema = z.object({
     }),
   }),
   capabilities: z.object({
+    sourcePlatformDevelopment: z.boolean().optional(),
     apiKeyConfigured: z.boolean(),
     modelMode: z.enum(['local', 'managed']),
     platforms: z.array(
@@ -372,7 +391,8 @@ export const snapshotSchema = z.object({
       failed: z.number().optional(),
     }),
   ),
-  bannedWords: z.array(z.object({ word: z.string(), replacement: z.string() })),
+  receptionKeywordsByStore: z.record(z.string(), shopReceptionKeywordsSchema).default({}),
+  pacingByStore: z.record(z.string(), replyPacingSchema).default({}),
   handoffByStore: z.record(z.string(), z.object({ keywords: z.array(z.string()) })),
   welcomeByStore: z.record(z.string(), welcomeSettingSchema),
   visionByStore: z.record(z.string(), z.object({ enabled: z.boolean(), version: z.number() })),
@@ -453,10 +473,7 @@ export function emptySnapshot(): BackendSnapshot {
     capabilities: {
       apiKeyConfigured: false,
       modelMode: 'local',
-      platforms: [
-        { id: 'pdd-web', label: '拼多多' },
-        { id: 'doudian-client', label: '抖店客户端' },
-      ],
+      platforms: [{ id: 'pdd-web', label: '拼多多' }, ...merchantWebEntries],
       vision: {
         supported: false,
         model: '',
@@ -465,7 +482,8 @@ export function emptySnapshot(): BackendSnapshot {
       },
       visionModel: defaultVisionModelSnapshot(),
     },
-    bannedWords: [],
+    receptionKeywordsByStore: {},
+    pacingByStore: {},
     handoffByStore: {},
     welcomeByStore: {},
     visionByStore: {},

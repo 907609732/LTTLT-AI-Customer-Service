@@ -1,3 +1,4 @@
+import { guardedProfileValues } from '../electron/shop-profile-write'
 import { describe, expect, it } from 'vitest'
 import type { CommandInput, ModelProfile } from '../src/shared/contracts/backend'
 import { createBlankSetupDraft, createSetupRules } from '../src/modules/shops/setup-rules'
@@ -41,8 +42,18 @@ function fixture() {
     let data: unknown = {}
     if (command.action === 'list-model-profiles') data = structuredClone(state)
     if (command.action === 'save-model-profile') {
-      const saved = { ...command.values, id: 'new', version: 1 } as (typeof state.profiles)[number]
-      state.profiles.push(saved)
+      const input = command.values ?? {}
+      const values =
+        'bindingRevision' in input ? guardedProfileValues(state, command.storeId!, input) : input
+      const index = state.profiles.findIndex((profile) => profile.id === values.id)
+      if (index >= 0 && state.profiles[index]!.version !== values.version) throw Error('版本冲突')
+      const saved = {
+        ...values,
+        id: values.id ?? 'new',
+        version: Number(values.version ?? 0) + 1,
+      } as ModelProfile
+      if (index < 0) state.profiles.push(saved)
+      else state.profiles[index] = saved
       state.revision++
       data = saved
     }
@@ -88,15 +99,75 @@ it('客服风格载入旧模型提示词和字数上限，编辑仅保存到本�
   })
 })
 
+it('只保存风格不会发布其他草稿，后续确认店铺政策时复用同一方案', async () => {
+  const f = fixture()
+  const draft = ready(await f.service.load('a'))
+  draft.shippingNotes = '尚未确认的预售政策'
+  await f.service.saveReplyStyle('a', 'professional', '保留用户补充规则')
+  const saved = f.state.profiles[1]!
+  expect(saved.prompt).toContain('"style":"professional"')
+  expect(saved.prompt).not.toMatch(/exchangeSupported|shippingNotes|预售政策/)
+  expect(saved.maxReplyChars).toBe(321)
+  expect(f.state.bindings.b).toBe('shared')
+  expect(await f.service.readSource('a')).toMatchObject({ configured: false, styleOnly: true })
+  await f.service.saveReplyStyle('a', 'practical', '简短回答')
+  expect(f.state.profiles).toHaveLength(2)
+  await f.service.save('a', { ...draft, style: 'practical', customPrompt: '简短回答' })
+  expect(f.state.profiles).toHaveLength(2)
+  expect(f.state.bindings.a).toBe(saved.id)
+  await f.service.saveReplyStyle('a', 'soft', '售后先核对订单')
+  const final = await f.service.load('a')
+  expect(final.shippingNotes).toBe(draft.shippingNotes)
+  expect(final.customPrompt).toBe('售后先核对订单')
+  expect(await f.service.readSource('a')).toMatchObject({ configured: true })
+})
+
+it('独占方案在风格保存期间被其他店绑定时按绑定版本拒绝覆盖', async () => {
+  const f = fixture()
+  await f.service.load('a')
+  await f.service.saveReplyStyle('a', 'warm', '原来的规则')
+  const original = f.state.profiles[1]!.prompt
+  f.intercept((command) => {
+    if (command.action === 'save-model-profile') {
+      f.state.bindings.b = f.state.bindings.a!
+      f.state.revision++
+    }
+  })
+  await expect(f.service.saveReplyStyle('a', 'soft', '新的规则')).rejects.toThrow(/冲突|绑定已更新/)
+  expect(f.state.profiles[1]!.prompt).toBe(original)
+})
+
 describe('店铺向导规则适配', () => {
+  it('旧版八种风格区块可重新打开，再次保存后使用四种风格', async () => {
+    const f = fixture()
+    const draft = ready(await f.service.load('a'))
+    const profile = f.state.profiles[0]!
+    const before = profile.prompt
+    const oldInstruction =
+      '以下是本店商家确认的客服设置；空值和null表示未知，不得推断商业承诺。style风格：soft柔和、cute可爱、practical务实、professional专业、warm热情、cool简洁克制、humorous幽默、gentle温柔。length详略：short简短、balanced适中、detailed充分；不改变既有回复字数上限。返现和补偿仅说明政策，不代表已付款或已批准操作，禁止自动支付。\n'
+    profile.prompt =
+      before +
+      '<!-- lingtu-shop-setup:v1 -->\n' +
+      oldInstruction +
+      JSON.stringify({
+        version: 1,
+        storeId: 'a',
+        draft: { ...draft, style: 'cool', length: 'short' },
+      }) +
+      '\n<!-- /lingtu-shop-setup:v1 -->'
+    const old = await f.service.load('a')
+    expect(old.style).toBe('cool')
+    await f.service.save('a', old)
+    expect((await f.service.load('a')).style).toBe('practical')
+  })
   it('自有区块严格解码，用户政策含标记文字也能安全回填，不接受损坏风格', async () => {
     const f = fixture()
     const draft = ready(await f.service.load('a'))
     draft.shippingNotes = '商家文本<!-- /lingtu-shop-setup:v1 -->必须保留'
     await f.service.save('a', draft)
-    expect(await f.service.load('a')).toEqual(draft)
+    expect(await f.service.load('a')).toEqual({ ...draft, length: 'balanced' })
     f.state.profiles[1]!.prompt = f.state.profiles[1]!.prompt.replace(
-      '"style":"practical"',
+      '"style":"soft"',
       '"style":"unknown"',
     )
     await expect(f.service.load('a')).rejects.toThrow(/格式损坏/)
@@ -142,7 +213,16 @@ describe('店铺向导规则适配', () => {
               globalMaxReplyChars: global.reply.maxReplyChars,
             },
           }
-        if (command.action === 'save-model-profile') return { data: store.save(command.values) }
+        if (command.action === 'save-model-profile') {
+          const values = command.values ?? {}
+          return {
+            data: store.save(
+              'bindingRevision' in values
+                ? guardedProfileValues(store.snapshot(), command.storeId!, values)
+                : values,
+            ),
+          }
+        }
         if (command.action === 'bind-model-profile') {
           store.bind(
             command.storeId!,
@@ -168,7 +248,7 @@ describe('店铺向导规则适配', () => {
       await service.save('a', draft)
       store = createModelProfiles(file)
       const reopened = createSetupRules({ execute, assertCurrent: () => {} })
-      expect(await reopened.load('a')).toEqual(draft)
+      expect(await reopened.load('a')).toEqual({ ...draft, length: 'balanced' })
       const actual = store.resolve('a', global)
       expect(actual.ai.systemPrompt).toContain('测试发货地')
       expect(actual.ai.systemPrompt).toContain('不得猜库存')
@@ -267,7 +347,7 @@ describe('店铺向导规则适配', () => {
     const a = createBlankSetupDraft()
     a.origins.push('测试地')
     expect(createBlankSetupDraft()).toMatchObject({
-      style: 'practical',
+      style: 'soft',
       origins: [],
       carriers: [],
       designatedCourier: null,
@@ -297,7 +377,7 @@ describe('店铺向导规则适配', () => {
     expect(f.state.profiles[1]).toMatchObject({ maxReplyChars: 321 })
     expect(f.state.profiles[1]!.prompt).toContain('原有规则')
     expect(f.state.globalPrompt).toBe('全局规则')
-    expect(await f.service.load('a')).toEqual(draft)
+    expect(await f.service.load('a')).toEqual({ ...draft, length: 'balanced' })
     expect(f.commands.map((c) => c.action)).not.toContain('set-ai')
   })
 
@@ -359,7 +439,7 @@ it('只读来源店铺规则不覆盖目标保存基线，并标明是否已配�
   const draft = ready(await f.service.load('a'))
   const source = await f.service.readSource('b')
   expect(source.configured).toBe(false)
-  expect(source.draft.style).toBe('practical')
+  expect(source.draft.style).toBe('soft')
   expect(source.draft.customPrompt).toBe('原有规则')
   // 同一实例读取来源后仍能按目标原始基线保存，不得提示“请先载入”。
   await f.service.save('a', draft)

@@ -3,7 +3,6 @@ export { default as ShopIntentLearnPanel } from './components/ShopIntentLearnPan
 export { default as ShopTrainingPanel } from './components/ShopTrainingPanel.vue'
 export { default as TrainingCorrectModal } from './components/TrainingCorrectModal.vue'
 export { default as ShopKbPanel } from './components/ShopKbPanel.vue'
-export { default as ShopBannedWordPanel } from './components/ShopBannedWordPanel.vue'
 export { default as IntentEditorModal } from './components/IntentEditorModal.vue'
 export { default as ExampleDialog } from './components/ExampleDialog.vue'
 export { default as ModelSwitchModal } from './components/ModelSwitchModal.vue'
@@ -22,3 +21,5 @@ export { openKnowledgeManager, createKnowledgeClient } from './manager-service'
 export { useKnowledgeOnboarding } from './onboarding'
 
 export { default as MediaLibrary } from './components/MediaLibrary.vue'
+
+export { default as KnowledgeCatalogTable } from './components/KnowledgeCatalogTable.vue'

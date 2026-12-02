@@ -21,6 +21,10 @@ describe('本地业务契约', () => {
     expect(
       commandSchema.safeParse({ workspaceId, action: 'probe-vision-model', values: {} }).success,
     ).toBe(true)
+    expect(
+      commandSchema.safeParse({ workspaceId, action: 'save-banned-words', values: { rules: [] } })
+        .success,
+    ).toBe(false)
     expect(commandSchema.safeParse({ workspaceId, action: 'exec-shell', values: {} }).success).toBe(
       false,
     )

@@ -67,22 +67,7 @@ export function useKnowledgeCatalog(options: {
     return true
   }
 
-  async function thumbnail(productId: string): Promise<string> {
-    const selected = catalog.value,
-      service = options.client()
-    if (!selected) throw Error('商品目录已关闭')
-    const result = await service.pipeline({
-      action: 'catalog-thumbnail',
-      storeId: options.storeId.value,
-      scopeToken: selected.scopeToken,
-      identityVersion: selected.identityVersion,
-      productId,
-    })
-    if (catalog.value?.scopeToken !== selected.scopeToken) throw Error('商品目录已改变')
-    const image = await service.asset(result.assetId)
-    if (catalog.value?.scopeToken !== selected.scopeToken) throw Error('商品目录已改变')
-    return image
-  }
+  const thumbnail = createCatalogThumbnailLoader(catalog, options.storeId, options.client)
 
   /** A catalog and its choices belong to one verified shop and filter. */
   function reset() {
@@ -103,5 +88,28 @@ export function useKnowledgeCatalog(options: {
     collect,
     thumbnail,
     reset,
+  }
+}
+
+export function createCatalogThumbnailLoader(
+  catalog: Ref<KnowledgeCatalogPage | undefined>,
+  storeId: Ref<string>,
+  client: () => Pick<ReturnType<typeof createKnowledgeClient>, 'pipeline' | 'asset'>,
+) {
+  return async function thumbnail(productId: string): Promise<string> {
+    const selected = catalog.value,
+      service = client()
+    if (!selected) throw Error('商品目录已关闭')
+    const result = await service.pipeline({
+      action: 'catalog-thumbnail',
+      storeId: storeId.value,
+      scopeToken: selected.scopeToken,
+      identityVersion: selected.identityVersion,
+      productId,
+    })
+    if (catalog.value !== selected) throw Error('商品目录已改变')
+    const image = await service.asset(result.assetId)
+    if (catalog.value !== selected) throw Error('商品目录已改变')
+    return image
   }
 }

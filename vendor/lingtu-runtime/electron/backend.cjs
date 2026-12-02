@@ -9,7 +9,7 @@ const {SecretStore}=require('../desk-v1/src/main/secrets');
 const {Logger}=require('../desk-v1/src/main/logger');
 const {createSourceDiagnostics}=require('./source-diagnostics.cjs');
 const {AiClient,completionMetadata}=require('../desk-v1/src/main/ai-client');
-const {ReplyEngine,filterBannedWords}=require('../desk-v1/src/main/reply-engine');
+const {ReplyEngine}=require('../desk-v1/src/main/reply-engine');
 const {MessageMonitor}=require('../desk-v1/src/main/message-monitor');
 const {readJson,writeJson}=require('../desk-v1/src/main/json-store');
 const {createWorkOrders}=require('./work-orders.cjs');
@@ -39,11 +39,6 @@ function createBackend({dataDir,onEvent=()=>{},adapterFactory,managerFactory,aiC
  if(fs.existsSync(handoffFile)){
   try{handoff=handoffSchema.parse(JSON.parse(fs.readFileSync(handoffFile,'utf8')))}catch{throw Error('店铺转人工配置损坏，请恢复备份后重试；原文件未改动')}
  }
- const bannedFile=path.join(dataDir,'ai-banned-words.json');
- const bannedRulesSchema=z.array(z.object({word:z.string().trim().min(1).max(100),replacement:z.string().max(200)}).strict()).max(500).superRefine((rules,ctx)=>{const seen=new Set();for(const rule of rules){if(seen.has(rule.word))ctx.addIssue({code:'custom',message:'禁用词不能重复'});seen.add(rule.word)}for(const rule of rules)if(rules.some(other=>rule.replacement.includes(other.word)))ctx.addIssue({code:'custom',message:'替换内容不能包含禁用词'})});
- const bannedFileSchema=z.object({version:z.literal(1),rules:bannedRulesSchema}).strict();
- let bannedWords=[];
- if(fs.existsSync(bannedFile)){try{bannedWords=bannedFileSchema.parse(JSON.parse(fs.readFileSync(bannedFile,'utf8'))).rules}catch{throw Error('AI 禁用词配置损坏，请恢复备份后重试；原文件未改动')}}
  const workOrders=createWorkOrders(path.join(dataDir,'work-orders.json'));
  const products=knowledgePorts?.products||createProductKnowledge(path.join(dataDir,'product-knowledge.json'));
  const intents=knowledgePorts?.intents||createIntentKnowledge(path.join(dataDir,'intent-knowledge.json'));
@@ -111,7 +106,7 @@ function createBackend({dataDir,onEvent=()=>{},adapterFactory,managerFactory,aiC
   catch{modelIssue.message+=' 本机未能保存暂停提示，请在重启前核对原请求。';}
  }
  const adapterFor=store=>{if(!adapters.has(store.id)){if(!adapterFactory)throw Error('平台服务尚未就绪');adapters.set(store.id,adapterFactory(store,{config:config.all(),logger}));}return adapters.get(store.id)};
- const snapshot=()=>structuredClone({revision,visionByStore:visionSettings.stores,welcomeByStore:welcome.snapshot(),products:products.summary(),modelIssue,quality:quality.list(),auxiliary:auxiliary.snapshot(),stores:registry.list().map(s=>({...s,runtime:{...(manager?.stateOf?.(s.id)||{open:false,online:false}),collectionError:collectionErrors.get(s.id)||''}})),config:config.all(),bannedWords,workOrders:workOrders.list(),handoffByStore:Object.fromEntries(Object.entries(handoff.stores).filter(([id])=>registry.get(id))),engine:engine?.status()||{},conversations,selection,capabilities:{vision:visionSupport(),platforms:allPlatforms,externalClientAllowed:allowExternalClient,modelMode,apiKeyConfigured:secrets.has('ai.apiKey'),supportedScreens:['UX08','UX16','UX17','UX19','UX20']}});
+ const snapshot=()=>structuredClone({revision,visionByStore:visionSettings.stores,welcomeByStore:welcome.snapshot(),products:products.summary(),modelIssue,quality:quality.list(),auxiliary:auxiliary.snapshot(),stores:registry.list().map(s=>({...s,runtime:{...(manager?.stateOf?.(s.id)||{open:false,online:false}),collectionError:collectionErrors.get(s.id)||''}})),config:config.all(),workOrders:workOrders.list(),handoffByStore:Object.fromEntries(Object.entries(handoff.stores).filter(([id])=>registry.get(id))),engine:engine?.status()||{},conversations,selection,capabilities:{vision:visionSupport(),platforms:allPlatforms,externalClientAllowed:allowExternalClient,modelMode,apiKeyConfigured:secrets.has('ai.apiKey'),supportedScreens:['UX08','UX16','UX17','UX19','UX20']}});
  function changed(){if(disposed)return;logger.setMaskPii(config.all().privacy?.maskPii);revision++;onEvent({type:'backend:changed',revision});diagnostics?.status();}
  async function startCollection(id){
   const state=manager.stateOf(id);
@@ -224,7 +219,7 @@ function createBackend({dataDir,onEvent=()=>{},adapterFactory,managerFactory,aiC
  onKnowledgeModel?.({complete:input=>modelClient.complete(input),vision:visionSupport});
  // 观察新会话资格后认领欢迎；claimEntry 额外返回实际欢迎版本，供 TypeScript 延迟核对配置未被改写。
  const claimWelcome=args=>{const times=(args.thread||[]).filter(m=>m.from==='buyer').map(m=>Number(m.ts));welcome.observe({storeId:args.storeId,uid:args.uid,ts:times.length?Math.min(...times):0,existing:conversations.some(c=>c.storeId===args.storeId&&c.uid===args.uid)});return args;};
- engine=new ReplyEngine({registry,adapterFactory:adapterFor,aiClient:modelClient,welcomePolicy:{noteOutbound:args=>welcome.noteOutbound(args),claim:args=>welcome.claim(claimWelcome(args)),claimEntry:args=>welcome.claimEntry(claimWelcome(args))},getConfig:(storeId)=>{const current=modelProfiles.resolve(storeId,config.all()),entry=handoff.stores[storeId],customKeywords=entry?entry.keywords:undefined,keywordSafety=resolveKeywordSafety?.(current.safety,customKeywords)||{},configuredHandoff=customKeywords===undefined?current.safety.handoffKeywords:customKeywords,handoffKeywords=keywordSafety.handoffKeywords===undefined?configuredHandoff:keywordSafety.handoffKeywords,manualReplyKeywords=keywordSafety.manualReplyKeywords===undefined?current.safety.manualReplyKeywords:keywordSafety.manualReplyKeywords;return {...current,...(modelMode==='managed'?{reply:{...current.reply,maxInflight:1}}:{}),safety:{...current.safety,bannedWords,handoffKeywords,manualReplyKeywords}};},logger,onEvent:ingest,resolveUidIntervalMs});
+ engine=new ReplyEngine({registry,adapterFactory:adapterFor,aiClient:modelClient,welcomePolicy:{noteOutbound:args=>welcome.noteOutbound(args),claim:args=>welcome.claim(claimWelcome(args)),claimEntry:args=>welcome.claimEntry(claimWelcome(args))},getConfig:(storeId)=>{const current=modelProfiles.resolve(storeId,config.all()),entry=handoff.stores[storeId],customKeywords=entry?entry.keywords:undefined,keywordSafety=resolveKeywordSafety?.(current.safety,customKeywords,storeId)||{},configuredHandoff=customKeywords===undefined?current.safety.handoffKeywords:customKeywords,handoffKeywords=keywordSafety.handoffKeywords===undefined?configuredHandoff:keywordSafety.handoffKeywords,manualReplyKeywords=keywordSafety.manualReplyKeywords===undefined?current.safety.manualReplyKeywords:keywordSafety.manualReplyKeywords;return {...current,...(modelMode==='managed'?{reply:{...current.reply,maxInflight:1}}:{}),safety:{...current.safety,handoffKeywords,manualReplyKeywords,handoffGroups:keywordSafety.handoffGroups}};},logger,onEvent:ingest,resolveUidIntervalMs});
  monitor=new MessageMonitor({registry,adapterFactory:adapterFor,getConfig:()=>config.all(),logger,onEvent:ingest});
  diagnostics=createSourceDiagnostics({enabled:sourceDiagnostics,write:text=>logger.info(text),getState:()=>{const workers=engine.status();return {mode:modelMode,issue:modelIssue?.code||'',stores:registry.list().map(s=>({name:s.storeName,online:!!manager.stateOf(s.id)?.online,ai:s.aiEnabled,inflight:workers[s.id]?.inflight,replied:workers[s.id]?.replied,failed:workers[s.id]?.failed,throttled:workers[s.id]?.throttled,suppressed:workers[s.id]?.manualSuppressed,collectionError:collectionErrors.has(s.id)}))}}});
 
@@ -266,7 +261,6 @@ function createBackend({dataDir,onEvent=()=>{},adapterFactory,managerFactory,aiC
     const next=handoffSchema.parse({version:1,stores});writeJson(handoffFile,next);handoff=next;
     message=values.mode==='inherit'?'已恢复使用全局关键词。':'本店关键词已保存。';break;
    }
-   case 'save-banned-words':{const rules=bannedRulesSchema.parse(v.rules);writeJson(bannedFile,{version:1,rules});bannedWords=rules;message='AI 禁用词已保存，应用于全部店铺。';break;}
    case 'save-automation-fallback':{
     if(modelMode!=='local')throw Error('托管模型模式不支持超时兜底，避免请求状态未确认时重复发送。');
     const input=z.object({enabled:z.boolean(),seconds:z.number().int().min(1).max(120),text:z.string().trim().max(500)}).strict().parse(v);
@@ -313,8 +307,8 @@ function createBackend({dataDir,onEvent=()=>{},adapterFactory,managerFactory,aiC
     const trainingProduct=input.productId?products.getByProductId(command.storeId,input.productId):null;if(input.productId&&!trainingProduct)throw Error('请选择当前店铺已启用的有效商品');
     const thread=[...input.history.map(m=>({...m,type:'text'})),...(input.images||[]).map(content=>({from:'buyer',type:'image',content})),{from:'buyer',type:'text',content:input.question}];
     let result;try{result=await modelClient.reply({systemPrompt:trainingConfig.ai.systemPrompt,thread,goodsTitle:trainingProduct?.title,reviewContext:command.storeId?{storeId:command.storeId,productId:trainingProduct?.productId,purpose:'training'}:undefined,timeoutMs:config.all().ai.timeoutMs})}catch(error){if(['vision_unavailable','vision_invalid_input'].includes(error?.code))throw new ManagedSessionError(error.code);if(modelMode==='managed'&&!disposed&&!modelIssue)modelClient.onGenerationFailure?.(error);const reason=String(error?.message||'');throw Error(error?.code==='context_compression_failed'?reason:modelMode==='managed'?'托管模型请求未完成，请查看界面上的托管 AI 提示。':reason==='ai_base_url_missing'?'请先配置模型接口地址':reason==='ai_api_key_missing'?'请先配置模型 API Key':/^ai_http_40[13]/.test(reason)?'模型密钥无效或没有访问权限':reason.startsWith('ai_http_402')?'模型账户余额不足':reason.startsWith('ai_http_429')?'模型请求受限，请稍后重试':reason==='llm_timeout'?'模型响应超时，请稍后重试':'模型连接失败，请检查模型设置和网络')}
-    const reply=filterBannedWords(String(result.reply||''),bannedWords).trim().slice(0,trainingConfig.reply.maxReplyChars).trim();
-    if(!reply)throw Error('回复被禁用词过滤为空，请调整规则后重试');
+    const reply=String(result.reply||'').trim().slice(0,trainingConfig.reply.maxReplyChars).trim();
+    if(!reply)throw Error('模型返回的回复为空，请重试');
     data={reply};message='模拟回复已生成。';break;
    }
    case 'review-conversation':quality.review(v);message='质检结果已保存，不会发送消息或自动恢复 AI。';break;

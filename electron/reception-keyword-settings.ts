@@ -51,8 +51,11 @@ const labels: Record<ReceptionKeywordKind, string> = {
   manual: '客服接管关键词',
 }
 
-export function normalizeReceptionKeywords(input: unknown, kind: ReceptionKeywordKind): string[] {
-  const label = labels[kind]
+export function normalizeReceptionKeywords(
+  input: unknown,
+  kind: ReceptionKeywordKind,
+  label = labels[kind],
+): string[] {
   if (!Array.isArray(input)) throw new Error(`${label}格式无效`)
   const keywords: string[] = []
   for (const value of input) {

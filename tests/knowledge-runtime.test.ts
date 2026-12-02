@@ -927,11 +927,13 @@ it('accepts one root plus all 1000 verified SKU identities in a family mapping p
 })
 
 it('素材库列出已有本地附件，同一内容只出现一次，并校验工作区', async () => {
-  const {runtime,repository} = fixture()
+  const { runtime, repository } = fixture()
   const bytes = Buffer.from('existing material')
-  const asset = repository.addAsset(bytes,{name:'产品资料.txt',mimeType:'text/plain'})
-  repository.addAsset(bytes,{name:'重复文件.txt',mimeType:'text/plain'})
-  const request = { workspaceId:'workspace', operation:'library-list' }
-  expect(await runtime.request(request)).toEqual([{id:asset.id,name:asset.name,size:bytes.length,mimeType:asset.mimeType,uses:[]}])
-  await expect(runtime.request({...request,workspaceId:'other'})).rejects.toThrow()
+  const asset = repository.addAsset(bytes, { name: '产品资料.txt', mimeType: 'text/plain' })
+  repository.addAsset(bytes, { name: '重复文件.txt', mimeType: 'text/plain' })
+  const request = { workspaceId: 'workspace', operation: 'library-list' }
+  expect(await runtime.request(request)).toEqual([
+    { id: asset.id, name: asset.name, size: bytes.length, mimeType: asset.mimeType, uses: [] },
+  ])
+  await expect(runtime.request({ ...request, workspaceId: 'other' })).rejects.toThrow()
 })

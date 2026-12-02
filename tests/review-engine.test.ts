@@ -11,7 +11,7 @@ import { createConversationThread } from '../electron/conversation-context'
 import { configureDomTextAdapter } from '../electron/dom-text-adapter'
 import { PlatformWriteCoordinator } from '../electron/platform-write-coordinator'
 import { SendModeAuthorizations } from '../electron/send-mode-authorizations'
-import { createWelcomeDelayGate } from '../electron/welcome-delay'
+import { createReplyValidityGate } from '../electron/welcome-delay'
 
 interface Worker {
   start(): void
@@ -94,7 +94,7 @@ function harness(question = '你好', goods: { goodsId?: string; goodsTitle?: st
       perStorePerMinuteMax: 100,
       fallbackAfterMs: 0,
     },
-    safety: { handoffKeywords: ['投诉'], bannedWords: [] },
+    safety: { handoffKeywords: ['投诉'] },
   }
   const aiClient = {
     reply: vi.fn(async (_input: unknown) => ({ reply: '生成的回复' })),
@@ -215,7 +215,7 @@ function approvalHarness(
     },
   }
   const authorizations = new SendModeAuthorizations(() => ({ mode: 'review', revision: 0 }))
-  const gate = createWelcomeDelayGate({
+  const gate = createReplyValidityGate({
     readWelcome: () => ({
       text: '',
       enabled: true,
@@ -259,7 +259,7 @@ function approvalHarness(
       perStorePerMinuteMax: 100,
       fallbackAfterMs: 0,
     },
-    safety: { handoffKeywords: ['投诉'], bannedWords: [] },
+    safety: { handoffKeywords: ['投诉'] },
   }
   const aiClient = {
     reply: vi.fn(async (_input: unknown) => ({ reply: '生成的回复' })),

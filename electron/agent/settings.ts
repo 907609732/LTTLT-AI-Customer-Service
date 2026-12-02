@@ -5,7 +5,7 @@ import type {
   BackendSnapshot,
   ReplyPacing,
 } from '../../src/shared/contracts/backend'
-import { replyPacingSchema } from '../../src/shared/contracts/backend'
+import { defaultReplyPacing, replyPacingSchema } from '../../src/shared/contracts/backend'
 import { normalizeWelcomeSetting } from '../../src/shared/contracts/welcome'
 import {
   agentConfigDescription,
@@ -19,8 +19,6 @@ export type ReplyPacingSettings = ReplyPacing
 export interface WelcomeSettings {
   text: string
   enabled: boolean
-  delayMinSeconds: number
-  delayMaxSeconds: number
 }
 export interface VisionSettings {
   enabled: boolean
@@ -28,7 +26,7 @@ export interface VisionSettings {
 export type AgentConfigSettings = ReplyPacingSettings | WelcomeSettings | VisionSettings
 
 export type AgentConfigTarget =
-  | { workspaceId: string; group: 'reply-pacing' }
+  | { workspaceId: string; group: 'reply-pacing'; storeId: string }
   | { workspaceId: string; group: 'welcome'; storeId: string }
   | { workspaceId: string; group: 'vision'; storeId: string }
 
@@ -65,17 +63,16 @@ function readState(snapshot: BackendSnapshot, target: AgentConfigTarget): AgentC
   if (snapshot.workspaceId !== target.workspaceId) throw Error('账号工作区已改变，请重新获取状态')
   if (target.group === 'reply-pacing') {
     const settings: ReplyPacingSettings = {
-      mode: snapshot.config.reply.pacing.mode,
-      customMinSeconds: snapshot.config.reply.pacing.customMinSeconds,
-      customMaxSeconds: snapshot.config.reply.pacing.customMaxSeconds,
+      ...(snapshot.pacingByStore[target.storeId] ?? defaultReplyPacing),
     }
     const recordVersion = 0
     return {
       view: {
         group: target.group,
-        scope: 'global',
+        scope: 'store',
+        storeId: target.storeId,
         workspaceId: target.workspaceId,
-        version: versionOf(target.group, undefined, recordVersion, settings),
+        version: versionOf(target.group, target.storeId, recordVersion, settings),
         settings,
       },
       recordVersion,
@@ -87,8 +84,6 @@ function readState(snapshot: BackendSnapshot, target: AgentConfigTarget): AgentC
     const settings: WelcomeSettings = {
       text: raw.text,
       enabled: raw.enabled,
-      delayMinSeconds: raw.delayMinSeconds,
-      delayMaxSeconds: raw.delayMaxSeconds,
     }
     return {
       view: {
@@ -146,18 +141,8 @@ function mergeConfig(
     const merged: WelcomeSettings = {
       text: String(patch.text ?? current.text ?? '').trim(),
       enabled: patch.enabled ?? Boolean(current.enabled),
-      delayMinSeconds: Number(patch.delayMinSeconds ?? current.delayMinSeconds),
-      delayMaxSeconds: Number(patch.delayMaxSeconds ?? current.delayMaxSeconds),
     }
     if (merged.text.length > 200) throw Error('欢迎文字最多200字')
-    if (
-      !Number.isInteger(merged.delayMinSeconds) ||
-      !Number.isInteger(merged.delayMaxSeconds) ||
-      merged.delayMinSeconds < 1 ||
-      merged.delayMaxSeconds > 3600
-    )
-      throw Error('欢迎延迟请填写1～3600的整数秒')
-    if (merged.delayMinSeconds > merged.delayMaxSeconds) throw Error('欢迎延迟下限不能大于上限')
     if (merged.enabled && !merged.text) throw Error('启用欢迎语前请先填写欢迎文字')
     return { ...merged }
   }
@@ -230,6 +215,7 @@ export async function applyAgentConfig(
       workspaceId: target.workspaceId,
       action: 'save-config',
       screenId: 'REPLY_PACING',
+      storeId: target.storeId,
       values: { ...effective, expected: before.settings },
     })
   } else if (target.group === 'welcome') {

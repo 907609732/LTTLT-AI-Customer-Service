@@ -147,36 +147,44 @@ it('forwards the TypeScript resolver through ReplyEngine and removes legacy 60-s
   expect(f.random).toHaveBeenCalledTimes(1)
 })
 
-it('keeps one sampled deadline across polls and send rechecks, independently for each buyer', async () => {
-  const settings: ReplyPacing = { mode: 'random-1-3', customMinSeconds: 1, customMaxSeconds: 3 }
-  const f = await fixture({ readPacing: () => settings, random: () => 1 })
-  const started = f.clock.now
-  f.worker.lastSentAt.set('buyer-a', started)
-  f.worker.lastSentAt.set('buyer-b', started)
-  f.clock.now = started + 1500
-  f.enqueue('buyer-a', 'waiting-1')
-  await f.drain()
-  expect(f.sent).toEqual([])
-  expect(f.worker.pacingIntervalMs('buyer-a')).toBe(3000)
-  expect(f.worker.pacingIntervalMs('buyer-a')).toBe(3000)
-  expect(f.random).toHaveBeenCalledTimes(1)
-  expect(f.worker.pacingIntervalMs('buyer-b')).toBe(3000)
-  expect(f.random).toHaveBeenCalledTimes(2)
-  f.clock.now = started + 2999
-  f.enqueue('buyer-a', 'waiting-2')
-  await f.drain()
-  expect(f.sent).toEqual([])
-  expect(f.random).toHaveBeenCalledTimes(2)
-  f.clock.now = started + 3000
-  f.enqueue('buyer-a', 'ready-at-deadline')
-  await f.drain()
-  expect(f.sent).toHaveLength(1)
-  expect(f.random).toHaveBeenCalledTimes(2)
-  expect(f.sleeps).toEqual([])
-  // A successful send starts a new interval, rather than reusing the previous one.
-  expect(f.worker.pacingIntervalMs('buyer-a')).toBe(3000)
-  expect(f.random).toHaveBeenCalledTimes(3)
-})
+it.each([
+  { mode: 'random-1-3' as const, sample: 1, interval: 3000 },
+  { mode: 'random-3-6' as const, sample: 0, interval: 3000 },
+  { mode: 'random-3-6' as const, sample: 0.5, interval: 4500 },
+  { mode: 'random-3-6' as const, sample: 1, interval: 6000 },
+])(
+  'uses the $mode deadline of $interval ms across polls and send rechecks for each buyer',
+  async ({ mode, sample, interval }) => {
+    const settings: ReplyPacing = { mode, customMinSeconds: 1, customMaxSeconds: 3 }
+    const f = await fixture({ readPacing: () => settings, random: () => sample })
+    const started = f.clock.now
+    f.worker.lastSentAt.set('buyer-a', started)
+    f.worker.lastSentAt.set('buyer-b', started)
+    f.clock.now = started + 1500
+    f.enqueue('buyer-a', 'waiting-1')
+    await f.drain()
+    expect(f.sent).toEqual([])
+    expect(f.worker.pacingIntervalMs('buyer-a')).toBe(interval)
+    expect(f.worker.pacingIntervalMs('buyer-a')).toBe(interval)
+    expect(f.random).toHaveBeenCalledTimes(1)
+    expect(f.worker.pacingIntervalMs('buyer-b')).toBe(interval)
+    expect(f.random).toHaveBeenCalledTimes(2)
+    f.clock.now = started + interval - 1
+    f.enqueue('buyer-a', 'waiting-2')
+    await f.drain()
+    expect(f.sent).toEqual([])
+    expect(f.random).toHaveBeenCalledTimes(2)
+    f.clock.now = started + interval
+    f.enqueue('buyer-a', 'ready-at-deadline')
+    await f.drain()
+    expect(f.sent).toHaveLength(1)
+    expect(f.random).toHaveBeenCalledTimes(2)
+    expect(f.sleeps).toEqual([])
+    // A successful send starts a new interval, rather than reusing the previous one.
+    expect(f.worker.pacingIntervalMs('buyer-a')).toBe(interval)
+    expect(f.random).toHaveBeenCalledTimes(3)
+  },
+)
 
 it('uses a newly saved setting in the current waiting cycle without restarting the store', async () => {
   let settings: ReplyPacing = { mode: 'custom', customMinSeconds: 100, customMaxSeconds: 100 }

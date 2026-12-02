@@ -308,3 +308,23 @@ it('侧栏批量开启只操作已登录的在线店铺，批量关闭仍覆盖�
   await flushPromises()
   expect(run).toHaveBeenLastCalledWith({ action: 'batch', values: { operation: 'disable' } })
 })
+
+it('当前店铺登录后自动显示在线店名，后续快照保留手动分组', async () => {
+  const { runtime, wrapper } = await fixture()
+  const shop = runtime.snapshot.stores[0]!
+  shop.runtime.online = false
+  shop.storeName = ''
+  await flushPromises()
+  const tabs = wrapper.findAll('[role="tab"]')
+  await tabs[1]!.trigger('click')
+  expect(wrapper.get('.store-name').text()).toContain('待识别')
+  shop.storeName = '识别后的店铺'
+  shop.runtime.online = true
+  await flushPromises()
+  expect(wrapper.get('.store-name').text()).toBe('识别后的店铺')
+  expect(tabs[0]!.attributes('aria-selected')).toBe('true')
+  await tabs[1]!.trigger('click')
+  runtime.snapshot.stores = [...runtime.snapshot.stores]
+  await flushPromises()
+  expect(tabs[1]!.attributes('aria-selected')).toBe('true')
+})

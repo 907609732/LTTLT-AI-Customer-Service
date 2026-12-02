@@ -167,7 +167,7 @@ describe('lingtu-cli', () => {
     })
     const stdin = await run(
       ['config', 'get', ...connection(gateway)],
-      JSON.stringify({ workspaceId: 'w', group: 'reply-pacing' }),
+      JSON.stringify({ workspaceId: 'w', group: 'reply-pacing', storeId: 'a' }),
     )
     expect(stdin.status).toBe(0)
     expect(stdin.json.data).toMatchObject({

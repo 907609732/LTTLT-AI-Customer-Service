@@ -11,7 +11,7 @@
     {
       "from": ".local/private-deps",
       "to": "private-deps",
-      "filter": ["**/*", "!**/source/**", "!**/*.ts"]
+      "filter": ["**/*", "!**/source/**", "!**/*.ts", "!jingmai/**"]
     },
     {
       "from": ".local/build/dist-electron/lingtu-mcp.cjs",

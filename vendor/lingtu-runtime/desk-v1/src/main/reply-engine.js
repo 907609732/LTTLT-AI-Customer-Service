@@ -94,15 +94,6 @@ function matchKeyword(text, keywords) {
   return (Array.isArray(keywords) ? keywords : []).find((k) => k && content.includes(k)) || null;
 }
 
-function filterBannedWords(text, rules) {
-  const input=String(text || '');
-  const sorted=(Array.isArray(rules)?rules:[]).filter(r=>typeof r?.word==='string'&&r.word).slice().sort((a,b)=>b.word.length-a.word.length);
-  if(!sorted.length)return input;
-  let output='';
-  for(let i=0;i<input.length;){const match=sorted.find(r=>input.startsWith(r.word,i));if(match){output+=String(match.replacement||'');i+=match.word.length}else{output+=input[i];i++}}
-  return sorted.some(r=>output.includes(r.word))?'':output;
-}
-
 class StoreWorker {
   constructor({
     store,
@@ -497,17 +488,15 @@ class StoreWorker {
         return;
       }
 
-      const originalText = String(generated.result.reply || '').trim();
-      let text = filterBannedWords(originalText, this.safety.bannedWords).trim().slice(0,this.cfg.maxReplyChars ?? 200).trim();
+      let text = String(generated.result.reply || '').trim().slice(0,this.cfg.maxReplyChars ?? 200).trim();
       if (!text) {
-        if(originalText){this.stats.failed+=1;await dispose(()=>this.adapter.discard(uid));this.onEvent?.({type:'reply:failed',storeId:this.store.id,uid,reason:'banned_empty'});this.onEvent?.({type:'reply:needs-manual',storeId:this.store.id,uid,reason:'banned_empty'});return;}
         await dispose(() => this.adapter.release(uid));
         return;
       }
       this.logger?.debug(`会话 ${uid} [回复阶段] 生成完成，准备发送`);
       let sent;
       try{sent=await this.#sendText(uid,text,{generation,decorate:(body,meta)=>{
-        try{const claimed=generated.historyKnown?(this.welcomePolicy?.claimEntry?this.welcomePolicy.claimEntry({storeId:this.store.id,uid,thread:generated.thread})||{text:'',version:0}:{text:this.welcomePolicy?.claim({storeId:this.store.id,uid,thread:generated.thread})||'',version:0}):{text:'',version:0};const greeting=filterBannedWords(claimed.text||'',this.safety.bannedWords).trim();text=greeting&&!body.startsWith(greeting)?`${greeting}\n${body}`.slice(0,2000):body;
+        try{const claimed=generated.historyKnown?(this.welcomePolicy?.claimEntry?this.welcomePolicy.claimEntry({storeId:this.store.id,uid,thread:generated.thread})||{text:'',version:0}:{text:this.welcomePolicy?.claim({storeId:this.store.id,uid,thread:generated.thread})||'',version:0}):{text:'',version:0};const greeting=String(claimed.text||'').trim();text=greeting&&!body.startsWith(greeting)?`${greeting}\n${body}`.slice(0,2000):body;
           // 仅当欢迎文字确实位于本次正文开头时才附带版本元数据（正文原本已含同一欢迎也如实计入），
           // 不按任意前缀猜测；版本只用于 TypeScript 延迟期间核对配置是否被改写。
           if(meta&&greeting&&Number.isInteger(claimed.version)&&claimed.version>0&&text.startsWith(greeting))meta.welcome={version:claimed.version};
@@ -768,8 +757,9 @@ class StoreWorker {
 
   async #handoff(uid, keyword, generation) {
     if(this.adapter.reviewHistory&&!generation.pageReview)generation.pageReview=await this.adapter.reviewHistory(String(uid),true);
-    const configured=this.cfg.handoffText;
-    const text = !configured || configured==='已收到您的问题，正在为您转接人工客服，请稍候。' ? '已收到您的问题，客服会尽快为您处理，请稍候。' : configured;
+    const group = this.safety.handoffGroups?.find(entry => entry.words.includes(keyword) && entry.reply);
+    const configured = this.cfg.handoffText;
+    const text = group?.reply || (!configured || configured==='已收到您的问题，正在为您转接人工客服，请稍候。' ? '已收到您的问题，客服会尽快为您处理，请稍候。' : configured);
     const sent = await this.#sendText(uid, text, {generation}).catch(() => null);
     this.stats.transferred += 1;
     this.logger?.info(`会话 ${uid} 命中转人工关键词「${keyword}」`);
@@ -906,7 +896,6 @@ module.exports = {
   mergeThread,
   messageKey,
   matchKeyword,
-  filterBannedWords,
   MAX_ATTEMPTS,
   SEND_DIAGNOSTIC_CODES,
   safeSendDiagnosticCode,

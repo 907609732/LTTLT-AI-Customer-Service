@@ -1,4 +1,5 @@
-import { createBlankSetupDraft, type SetupDraft } from './setup-rules'
+import { replyStylePrompts, withReplyStylePrompt } from './reply-style-prompts'
+import { createBlankSetupDraft, currentReplyStyle, type SetupDraft } from './setup-rules'
 
 /**
  * 店铺配置复用的纯逻辑：四类选择、字段映射和“来源缺项保留目标值”。
@@ -33,7 +34,6 @@ const fieldNames: Record<Field, string> = {
   carriers: '常用快递',
   designatedCourier: '指定快递政策',
   dispatchTime: '发货时效',
-  cutoffTime: '截单时间',
   shippingNotes: '其他发货说明',
   freightInsurance: '运费险',
   insuranceExcessPayer: '运费险承担方',
@@ -96,6 +96,7 @@ export interface PolicyReuseResult {
 export function mergePolicyReuse(options: {
   target: SetupDraft
   source: SetupDraft
+  sourceStyleOnly?: boolean
   sourceConfigured: boolean
   selection: ReuseSelection
 }): PolicyReuseResult {
@@ -103,8 +104,20 @@ export function mergePolicyReuse(options: {
   const draft = cloneSetupDraft(target)
   const missing: PolicyReuseSection[] = []
   const hints: string[] = []
+  if (selection.style && (sourceConfigured || options.sourceStyleOnly)) {
+    copyIfPresent(draft, source, 'style', hints)
+    if (!source.customPrompt?.trim()) hints.push('来源店铺未填写客服回复要求，已保留本店内容')
+    const style = currentReplyStyle(draft.style)
+    const template = replyStylePrompts[style]
+    const supplements = [source.customPrompt, target.customPrompt].flatMap((prompt) =>
+      withReplyStylePrompt(prompt ?? '', style).slice(template.length).trim().split(/\n\s*\n/),
+    )
+    draft.customPrompt = [template, ...new Set(supplements.filter(Boolean))].join('\n\n')
+  }
   if (!sourceConfigured) {
-    const selected = policySections.filter((section) => selection[section])
+    const selected = policySections.filter(
+      (section) => selection[section] && !(section === 'style' && options.sourceStyleOnly),
+    )
     if (selected.length) {
       missing.push(...selected)
       hints.push(
@@ -113,19 +126,12 @@ export function mergePolicyReuse(options: {
     }
     return { draft, missing, hints }
   }
-  if (selection.style) {
-    copyIfPresent(draft, source, 'style', hints)
-    copyIfPresent(draft, source, 'length', hints)
-    copyIfPresent(draft, source, 'customPrompt', hints)
-    copyIfPresent(draft, source, 'maxReplyChars', hints)
-  }
   if (selection.logistics) {
     for (const key of [
       'origins',
       'carriers',
       'designatedCourier',
       'dispatchTime',
-      'cutoffTime',
       'shippingNotes',
     ] as const)
       copyIfPresent(draft, source, key, hints)

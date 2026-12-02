@@ -194,3 +194,9 @@ reply-engine 与 backend.cjs 新增可选 resolveUidIntervalMs：ReplyEngine 保
 # 2026-11-19：新店引导登录区固定留顶
 
 `electron/platform-host.cjs` 的既有 layoutViews 仅按可信呈现参数 `layout=onboarding-login` 将顶边从72调整到216，为八步条和登录确认预留144逻辑像素；其他布局及隐藏逻辑不变。渲染调用经原 business:present-store 主frame校验和枚举白名单，不接受任意坐标。source-files.json 保留 upstreamGitBlob、此前实际 previousSha256，并更新实际sha256及补丁原因。真实模块的布局回归及242项上游测试通过；不把隔离前端预览当作原生新主进程已生效。
+
+2026-12-02 单店接待关键词：已有 resolveKeywordSafety 回调追加当前 storeId 入参，由宿主解析该店的转人工和接管关键词，原有无回调路径保持兼容。
+
+2026-12-02：移除 AI 禁用词。运行时和训练场直接使用模型正文，继续按店铺字数上限处理；欢迎语保留原文。启动时忽略旧规则文件，退役保存命令。对应回归覆盖正常与损坏的旧文件、实际回复及训练文本，清单保留固定上游来源。
+
+2026-12-02 单店转人工词库：宿主返回启用分组，回复引擎在原转人工发送与审批路径中选取命中关键词所属组的话术；无自定义话术沿用原处理。
