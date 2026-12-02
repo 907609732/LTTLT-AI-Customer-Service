@@ -226,7 +226,7 @@ async function resume(storeId: string, uid: string) {
           </p>
           <p>
             这里显示实际发给模型的
-            messages：系统规则、输出协议、检索到的知识、时间排序的最近对话和图片输入。未记录请求头和密钥。候选区展示经禁用词过滤及欢迎语处理后的最终正文。
+            messages：系统规则、输出协议、检索到的知识、时间排序的最近对话和图片输入。未记录请求头和密钥。候选区展示待审核的回复正文。
           </p>
           <p v-if="!traces.length">暂无 AI 上下文调试记录。</p>
           <article

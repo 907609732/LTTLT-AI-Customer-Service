@@ -7,7 +7,9 @@ import type {
 } from '@/shared/contracts/knowledge-pipeline'
 import { createKnowledgeClient } from './manager-service'
 
-type Client = Pick<ReturnType<typeof createKnowledgeClient>, 'pipeline' | 'query'>
+import { createCatalogThumbnailLoader } from './catalog-controller'
+
+type Client = Pick<ReturnType<typeof createKnowledgeClient>, 'pipeline' | 'query' | 'asset'>
 /** Own only this onboarding's jobs. Never resume or replay unrelated historical requests. */
 export function useKnowledgeOnboarding(options: {
   storeId: Ref<string>
@@ -27,6 +29,7 @@ export function useKnowledgeOnboarding(options: {
   const sourceIds = ref<string[]>([]),
     bindingIds = ref<string[]>([])
   const submissionUnknown = ref(false)
+  const readProgress = ref<{ count: number; total: number | null }>()
   let generation = 0
   const client = () => (options.client ?? createKnowledgeClient)(options.workspaceId.value)
   const activeJob = computed(
@@ -42,6 +45,7 @@ export function useKnowledgeOnboarding(options: {
     generation++
     busy.value = false
     error.value = notice.value = jobId.value = ''
+    readProgress.value = undefined
     catalog.value = undefined
     preview.value = undefined
     estimate.value = undefined
@@ -86,10 +90,16 @@ export function useKnowledgeOnboarding(options: {
   async function loadCatalog() {
     await run(async (service, store, current) => {
       if (jobId.value) throw Error('本次已有导入任务，请查看其结果')
+      catalog.value = undefined
+      selected.value = []
+      notice.value = ''
+      readProgress.value = { count: 0, total: null }
       const page = await service.pipeline({ action: 'catalog', storeId: store })
       current()
       // Keep the server's scope token. allMatching is not used: the exact previewed IDs are submitted.
       const items = [...page.items]
+      readProgress.value = { count: items.length, total: page.total }
+      let lastPage = page
       let cursor = page.nextCursor
       for (let pages = 1; cursor; pages++) {
         if (pages >= 1000 || items.length >= 10000) throw Error('商品范围过大，请在知识库分批导入')
@@ -98,9 +108,11 @@ export function useKnowledgeOnboarding(options: {
         if (next.scopeToken !== page.scopeToken || next.identityVersion !== page.identityVersion)
           throw Error('商品范围已变化，请重新读取')
         items.push(...next.items)
+        readProgress.value = { count: items.length, total: next.total ?? page.total }
+        lastPage = next
         cursor = next.nextCursor
       }
-      catalog.value = { ...page, items, nextCursor: null }
+      catalog.value = { ...lastPage, items, nextCursor: null }
       selected.value = items.map((item) => item.productId)
       notice.value = items.length
         ? `读取到 ${items.length} 件在售商品`
@@ -312,6 +324,8 @@ export function useKnowledgeOnboarding(options: {
     error,
     notice,
     catalog,
+    readProgress,
+    thumbnail: createCatalogThumbnailLoader(catalog, options.storeId, client),
     selected,
     preview,
     estimate,

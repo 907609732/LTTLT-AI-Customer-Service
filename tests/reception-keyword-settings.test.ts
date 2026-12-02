@@ -11,6 +11,9 @@ import {
   resolveReceptionKeywordSafety,
 } from '../electron/reception-keyword-settings'
 
+import { StoreReceptionKeywords } from '../electron/store-reception-keywords'
+import { emptySnapshot } from '../src/shared/contracts/backend'
+
 const require = createRequire(import.meta.url)
 const { createBackend } = require('../vendor/lingtu-runtime/electron/backend.cjs') as {
   createBackend: (options: Record<string, unknown>) => Backend
@@ -120,10 +123,54 @@ describe('reception keyword settings persistence', () => {
   })
 })
 
+it('freezes effective per-shop words and switch states; new stores use defaults and saved copies are independent', () => {
+  const dir = tempDirectory('keywords-upgrade-')
+  const snap = emptySnapshot()
+  const store = (id: string) => ({
+    id,
+    platform: 'sim',
+    storeName: id,
+    group: '',
+    aiEnabled: false,
+    runtime: { open: false, online: false },
+  })
+  snap.stores = [store('a'), store('b')]
+  Object.assign(snap.config.safety, {
+    handoffKeywords: ['旧'],
+    handoffKeywordsEnabled: false,
+    manualReplyKeywords: ['接管'],
+    manualReplyKeywordsEnabled: false,
+  })
+  snap.handoffByStore.a = { keywords: ['专属'] }
+  const service = new StoreReceptionKeywords(dir)
+  service.migrate(snap)
+  expect(service.read('a')).toMatchObject({
+    keywords: ['专属'],
+    handoffEnabled: true,
+    manualKeywords: ['接管'],
+    manualEnabled: false,
+  })
+  expect(service.read('b')).toMatchObject({ keywords: ['旧'], handoffEnabled: false })
+  const before = service.read('a')
+  service.save('a', { expected: before, next: { ...service.read('b'), manualEnabled: true } })
+  expect(service.effective('a')).toEqual({ handoffKeywords: [], manualReplyKeywords: ['接管'] })
+  expect(service.effective('b')).toEqual({ handoffKeywords: [], manualReplyKeywords: [] })
+  expect(() => service.save('a', { expected: before, next: before })).toThrow(/更新/)
+  const restarted = new StoreReceptionKeywords(dir)
+  snap.config.safety.handoffKeywords = ['全局新词']
+  restarted.migrate(snap)
+  expect(restarted.read('b').keywords).toEqual(['旧'])
+  expect(restarted.read('c').keywords).toContain('投诉')
+  expect(restarted.read('c').manualKeywords).toEqual([])
+  restarted.remove('a')
+  expect(restarted.read('a')).toEqual(restarted.read('c'))
+})
+
 describe('runtime keyword matching hook', () => {
   it('applies the app-owned switches through the real engine config without clearing config', async () => {
     const directory = tempDirectory('lingtu-keyword-engine-')
     const settings = { handoffEnabled: true, manualReplyEnabled: true }
+    const readIds: string[] = []
     const adapter = {
       id: 'keyword-fixture',
       accessMode: 'webview',
@@ -152,7 +199,11 @@ describe('runtime keyword matching hook', () => {
       resolveKeywordSafety: (
         safety: { handoffKeywords: string[]; manualReplyKeywords: string[] },
         customKeywords: string[] | undefined,
-      ) => resolveReceptionKeywordSafety(safety, customKeywords, settings),
+        storeId: string,
+      ) => {
+        readIds.push(storeId)
+        return resolveReceptionKeywordSafety(safety, customKeywords, settings)
+      },
     })
     backends.push(backend)
     const added = await backend.execute({
@@ -175,6 +226,7 @@ describe('runtime keyword matching hook', () => {
     expect(worker.safety.handoffKeywords).toEqual(['投诉'])
     expect(worker.safety.manualReplyKeywords).toEqual(['我来接待'])
 
+    expect(readIds).toContain(storeId)
     settings.handoffEnabled = false
     settings.manualReplyEnabled = false
     expect(worker.safety.handoffKeywords).toEqual([])

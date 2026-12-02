@@ -22,7 +22,7 @@ const brands: Record<string, PlatformBrand> = {
   'doudian-client': { label: '抖店客户端', icon: doudian },
   dewu: { label: '得物', icon: dewu },
   qianniu: { label: '千牛', icon: qianniu },
-  qianfan: { label: '千帆', icon: qianfan },
+  qianfan: { label: '小红书', icon: qianfan },
   kuaishou: { label: '快手', icon: kuaishou },
   jd: { label: '京麦', icon: jd },
   jingmai: { label: '京麦', icon: jd },

@@ -1,10 +1,15 @@
-import type { BackendSnapshot, CommandInput } from '@/shared/contracts/backend'
+import {
+  SHOP_RECEPTION_KEYWORDS_SCREEN,
+  type ShopReceptionKeywords,
+  type BackendSnapshot,
+  type CommandInput,
+} from '@/shared/contracts/backend'
 import { normalizeWelcomeSetting, welcomeDelayIssue } from '@/shared/contracts/welcome'
 
 /**
  * 接待设置的复用与统一保存契约。
  *
- * 只处理文字欢迎（含启用状态）和本店转人工关键词/继承状态：平台人工账号、
+ * 复制文字欢迎及本店转人工、客服接管的关键词和开关。平台人工账号、
  * 媒体、平台规则与全局关键词由各自原有入口维护，复用时不得顺带复制或执行。
  */
 export interface ReceptionWelcome {
@@ -14,6 +19,7 @@ export interface ReceptionWelcome {
   delayMaxSeconds?: number
 }
 export interface ReceptionHandoff {
+  local?: ShopReceptionKeywords
   inherited: boolean
   keywords: string[]
 }
@@ -27,7 +33,8 @@ export interface ReceptionSetupTarget {
   handoff: ReceptionHandoff
 }
 export type ReceptionSetupPart = 'welcome' | 'handoff'
-export type ReceptionSnapshot = Pick<BackendSnapshot, 'welcomeByStore' | 'handoffByStore'>
+export type ReceptionSnapshot = Pick<BackendSnapshot, 'welcomeByStore' | 'handoffByStore'> &
+  Partial<Pick<BackendSnapshot, 'receptionKeywordsByStore'>>
 
 function copyWelcome(value: ReceptionWelcome): ReceptionWelcome {
   const normalized = normalizeWelcomeSetting(value)
@@ -38,25 +45,41 @@ function copyWelcome(value: ReceptionWelcome): ReceptionWelcome {
     delayMaxSeconds: normalized.delayMaxSeconds,
   }
 }
-function copyHandoff(value: ReceptionHandoff): ReceptionHandoff {
-  return { inherited: value.inherited, keywords: [...value.keywords] }
+export function copyHandoff(value: ReceptionHandoff): ReceptionHandoff {
+  const local = value.local
+  return {
+    inherited: value.inherited,
+    keywords: [...value.keywords],
+    ...(local
+      ? {
+          local: {
+            ...local,
+            keywords: [...local.keywords],
+            manualKeywords: [...local.manualKeywords],
+          },
+        }
+      : {}),
+  }
 }
 
-/** 目标店铺当前接待配置；沿用后端“无记录=继承全局”的既有语义。 */
+/** 优先读取迁移后的单店记录；旧快照在适配层仍可读取原继承状态。 */
 export function readReceptionSetup(
   snapshot: ReceptionSnapshot,
   storeId: string,
 ): ReceptionSetupTarget {
   const welcome = snapshot.welcomeByStore[storeId]
   const handoff = snapshot.handoffByStore[storeId]
+  const local = snapshot.receptionKeywordsByStore?.[storeId]
   return {
     welcome: normalizeWelcomeSetting(welcome),
-    handoff: handoff
-      ? { inherited: false, keywords: [...handoff.keywords] }
-      : {
-          inherited: true,
-          keywords: [],
-        },
+    handoff: local
+      ? copyHandoff({ inherited: false, keywords: local.keywords, local })
+      : handoff
+        ? { inherited: false, keywords: [...handoff.keywords] }
+        : {
+            inherited: true,
+            keywords: [],
+          },
   }
 }
 
@@ -120,6 +143,9 @@ function failure(cause: unknown): string {
 }
 function sameHandoff(left: ReceptionHandoff, right: ReceptionHandoff): boolean {
   return (
+    left.local?.handoffEnabled === right.local?.handoffEnabled &&
+    left.local?.manualEnabled === right.local?.manualEnabled &&
+    JSON.stringify(left.local?.manualKeywords) === JSON.stringify(right.local?.manualKeywords) &&
     left.inherited === right.inherited &&
     left.keywords.length === right.keywords.length &&
     left.keywords.every((word, index) => word === right.keywords[index])
@@ -202,6 +228,31 @@ export function createReceptionSetupSaver(options: ReceptionSetupSaveOptions): R
     const current = read(storeId)
     if (!sameHandoff(current.handoff, expected.handoff))
       throw Error('本店转人工设置已被其他操作更新，请重新载入后再保存')
+    if (expected.handoff.local) {
+      const value = values.handoff.local
+      if (!value) throw Error('店铺关键词草稿已过期，请重新载入')
+      const next = {
+        ...value,
+        keywords: normalizeKeywords(value.keywords),
+        manualKeywords: normalizeKeywords(value.manualKeywords),
+      }
+      await options.execute({
+        action: 'save-config',
+        screenId: SHOP_RECEPTION_KEYWORDS_SCREEN,
+        storeId,
+        values: { next, expected: copyHandoff(expected.handoff).local },
+      })
+      options.assertCurrent()
+      if (
+        !sameHandoff(read(storeId).handoff, {
+          inherited: false,
+          keywords: next.keywords,
+          local: next,
+        })
+      )
+        throw Error('本店关键词保存后回读不一致，请重新载入确认')
+      return
+    }
     const keywords = values.handoff.inherited ? [] : normalizeKeywords(values.handoff.keywords)
     await options.execute({
       action: 'save-store-handoff',

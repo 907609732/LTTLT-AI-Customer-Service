@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { ElMessageBox } from 'element-plus'
+import { KnowledgeCatalogTable } from '@/modules/knowledge'
 import { useRouter } from 'vue-router'
 import { useRuntimeStore } from '@/shared/state/runtime'
 import { useShopSetupStore } from '../setup-store'
@@ -19,6 +20,49 @@ const steps = [
 ]
 const showing = computed(() => Boolean(setup.onboardingPhase && !setup.returnAvailable))
 const importing = computed(() => setup.onboarding)
+const catalogStage = computed(
+  () =>
+    setup.shop?.platform === 'pdd-web' &&
+    !importing.value.jobId &&
+    !importing.value.submissionUnknown,
+)
+const readPercent = computed(() => {
+  const progress = importing.value.readProgress
+  if (!importing.value.busy) return 0
+  if (!progress?.total) return null
+  return Math.min(100, Math.floor((progress.count * 100) / progress.total))
+})
+const search = ref('')
+const page = ref(1)
+const pageSize = 30
+const matches = computed(() => {
+  const term = search.value.trim().toLowerCase()
+  return (
+    importing.value.catalog?.items.filter(
+      (item) =>
+        !term ||
+        [item.title, item.productId, item.merchantCode].some((value) =>
+          value?.toLowerCase().includes(term),
+        ),
+    ) ?? []
+  )
+})
+const pageCount = computed(() => Math.max(1, Math.ceil(matches.value.length / pageSize)))
+const visibleCatalog = computed(() => {
+  const catalog = importing.value.catalog
+  const start = (page.value - 1) * pageSize
+  return catalog && { ...catalog, items: matches.value.slice(start, start + pageSize) }
+})
+watch(
+  () => importing.value.catalog,
+  () => {
+    search.value = ''
+    page.value = 1
+  },
+)
+watch(search, () => {
+  page.value = 1
+})
 let timer: ReturnType<typeof setTimeout> | undefined
 let generation = 0
 watch(
@@ -73,7 +117,18 @@ async function finish() {
       <strong
         >{{ setup.shop?.storeName || '添加店铺' }}
         <small>{{ setup.onboardingImportNote }}</small></strong
-      ><button :disabled="setup.pending || importing.busy || setup.saving" @click="leave">
+      ><button
+        v-if="
+          !(
+            setup.onboardingPhase === 'import' &&
+            catalogStage &&
+            !importing.catalog &&
+            !importing.error
+          )
+        "
+        :disabled="setup.pending || importing.busy || setup.saving"
+        @click="leave"
+      >
         稍后继续
       </button>
     </div>
@@ -106,7 +161,16 @@ async function finish() {
     class="new-store-content"
     aria-label="导入商品与学习"
   >
-    <h1>导入商品与学习</h1>
+    <div v-if="setup.reuseSources.length" class="onboarding-reuse">
+      <span v-if="setup.reuseSummary">已选用「{{ setup.reuseSummary.storeName }}」的配置</span>
+      <el-button
+        :disabled="setup.loading || importing.busy || setup.saving"
+        data-reuse-open
+        @click="setup.openReuse()"
+        >{{ setup.reuseSummary ? '重新选择' : '复用其他店铺配置' }}</el-button
+      >
+    </div>
+    <h1 v-if="!catalogStage">导入商品与学习</h1>
     <p v-if="setup.shop?.platform !== 'pdd-web'">
       此平台暂不支持自动导入，可选择资料文件或稍后导入。
     </p>
@@ -117,28 +181,73 @@ async function finish() {
       :closable="false"
     />
     <template v-if="!importing.jobId && !importing.submissionUnknown">
-      <el-button
-        v-if="setup.shop?.platform === 'pdd-web'"
-        :loading="importing.busy"
-        @click="importing.loadCatalog"
-        >读取在售商品</el-button
-      >
-      <el-button :disabled="importing.busy" @click="importing.chooseFiles">选择资料文件</el-button>
-      <div v-if="importing.catalog" class="import-selection">
-        <p>{{ importing.catalog.range }} · 已选择 {{ importing.selected.length }} 件</p>
-        <el-checkbox-group v-model="importing.selected"
-          ><el-checkbox
-            v-for="item in importing.catalog.items"
-            :key="item.productId"
-            :value="item.productId"
-            >{{ item.title }}</el-checkbox
-          ></el-checkbox-group
-        ><el-button
-          type="primary"
-          :disabled="!importing.selected.length || importing.busy"
-          @click="importing.startImport('collect')"
-          >确认导入商品</el-button
+      <div v-if="catalogStage && !importing.catalog" class="catalog-start">
+        <div
+          class="catalog-ring"
+          :class="{ spinning: importing.busy && readPercent === null }"
+          role="progressbar"
+          aria-label="读取在售商品"
+          :aria-valuenow="readPercent ?? undefined"
         >
+          <svg viewBox="0 0 100 100" aria-hidden="true">
+            <circle cx="50" cy="50" r="44" />
+            <circle
+              class="arc"
+              cx="50"
+              cy="50"
+              r="44"
+              pathLength="100"
+              :stroke-dasharray="(readPercent ?? 24) + ' 100'"
+            />
+          </svg>
+          <b>{{
+            readPercent === null
+              ? importing.readProgress?.count
+                ? importing.readProgress.count + ' 件'
+                : '读取中'
+              : readPercent + '%'
+          }}</b>
+        </div>
+        <el-button type="primary" :disabled="importing.busy" @click="importing.loadCatalog">{{
+          importing.busy ? '正在读取…' : '读取在售商品'
+        }}</el-button>
+        <span v-if="importing.error" role="alert">{{ importing.error }}</span>
+      </div>
+      <el-button v-if="!catalogStage" :disabled="importing.busy" @click="importing.chooseFiles"
+        >选择资料文件</el-button
+      >
+      <div v-if="visibleCatalog" class="import-selection catalog-picker">
+        <h2>选择在售商品</h2>
+        <p>{{ setup.shop?.storeName }} · 已读取 {{ importing.catalog?.items.length }} 件</p>
+        <p v-if="!visibleCatalog.complete">商品范围尚未核全，可导入已读取的商品。</p>
+        <input
+          v-model="search"
+          type="search"
+          aria-label="搜索已读取商品"
+          placeholder="搜索商品名称、ID 或编码"
+        />
+        <KnowledgeCatalogTable
+          v-model:selected="importing.selected"
+          :catalog="visibleCatalog"
+          :busy="importing.busy"
+          :load-thumbnail="importing.thumbnail"
+        />
+        <p v-if="!matches.length">{{ search ? '没有匹配的商品' : '本次未读取到商品' }}</p>
+        <div class="catalog-actions">
+          <span>已选 {{ importing.selected.length }} 件</span>
+          <el-button :disabled="importing.busy" @click="importing.loadCatalog">重新读取</el-button>
+          <template v-if="pageCount > 1">
+            <el-button :disabled="page === 1" @click="page--">上一页</el-button>
+            <span>{{ page }} / {{ pageCount }}</span>
+            <el-button :disabled="page >= pageCount" @click="page++">下一页</el-button>
+          </template>
+          <el-button
+            type="primary"
+            :disabled="!importing.selected.length || importing.busy"
+            @click="importing.startImport('collect')"
+            >确认导入商品</el-button
+          >
+        </div>
       </div>
       <div v-if="importing.preview" class="import-selection">
         <p>
@@ -177,8 +286,13 @@ async function finish() {
         >取消任务</el-button
       >
     </div>
-    <p v-if="importing.notice" role="status">{{ importing.notice }}</p>
-    <el-alert v-if="importing.error" :title="importing.error" type="error" :closable="false" />
+    <p v-if="importing.notice && !catalogStage" role="status">{{ importing.notice }}</p>
+    <el-alert
+      v-if="importing.error && (!catalogStage || importing.catalog)"
+      :title="importing.error"
+      type="error"
+      :closable="false"
+    />
     <el-button
       v-if="importing.imported && importing.job?.kind !== 'learn' && !importing.estimate"
       :disabled="importing.busy"
@@ -200,7 +314,7 @@ async function finish() {
         >确认开始学习</el-button
       >
     </div>
-    <footer>
+    <footer v-if="!catalogStage || importing.catalog">
       <el-button
         :disabled="importing.busy"
         type="primary"
@@ -303,6 +417,13 @@ async function finish() {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.onboarding-reuse {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: flex-end;
+  margin-bottom: 12px;
+}
 .new-store-content {
   position: absolute;
   inset: 216px 0 0 300px;
@@ -337,5 +458,85 @@ async function finish() {
 .complete {
   text-align: center;
   padding-top: 100px;
+}
+.catalog-start {
+  min-height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 18px;
+}
+.catalog-start .el-button {
+  min-width: 152px;
+  height: 42px;
+  border-radius: 9px;
+}
+.catalog-ring {
+  width: 108px;
+  height: 108px;
+  display: grid;
+  place-items: center;
+  position: relative;
+  color: #253a62;
+  font-size: 21px;
+  font-variant-numeric: tabular-nums;
+}
+.catalog-ring svg {
+  position: absolute;
+  inset: 0;
+  transform: rotate(-90deg);
+}
+.catalog-ring circle {
+  fill: none;
+  stroke: #dfe6f4;
+  stroke-width: 6;
+}
+.catalog-ring .arc {
+  stroke: #486cf0;
+  stroke-linecap: round;
+  transition: stroke-dasharray 0.4s ease;
+}
+.spinning svg {
+  animation: catalog-turn 1.15s linear infinite;
+}
+@keyframes catalog-turn {
+  to {
+    transform: rotate(270deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spinning svg {
+    animation: none;
+  }
+}
+.catalog-picker {
+  --km-border: #e0e6ef;
+  max-width: 1040px;
+  margin: auto;
+  font-size: 14px;
+}
+.catalog-picker h2 {
+  font-size: 21px;
+  margin: 0;
+}
+.catalog-picker p,
+.catalog-actions span {
+  color: #61728a;
+}
+.catalog-picker input[type='search'] {
+  width: min(360px, 100%);
+  padding: 9px 12px;
+  border: 1px solid #d4dcea;
+  border-radius: 7px;
+  font: inherit;
+}
+.catalog-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.catalog-actions span:first-child {
+  margin-right: auto;
 }
 </style>

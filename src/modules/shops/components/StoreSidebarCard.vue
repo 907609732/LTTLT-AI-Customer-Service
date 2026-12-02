@@ -19,6 +19,9 @@ const emit = defineEmits<{
 const dropdown = ref<DropdownInstance>()
 const menuOpen = ref(false)
 const platform = computed(() => platformBrand(props.shop.platform))
+const displayName = computed(
+  () => props.shop.storeName.trim() || platform.value.label + '店铺（待识别）',
+)
 const online = computed(() => props.shop.runtime.online)
 const status = computed(() =>
   !props.shop.aiEnabled && props.shop.aiRestore?.desiredEnabled
@@ -30,7 +33,9 @@ const status = computed(() =>
     : online.value
       ? '在线'
       : props.shop.runtime.open
-        ? '等待登录'
+        ? props.shop.runtime.authenticated === true
+          ? '已登录，连接中'
+          : '等待登录'
         : '未打开',
 )
 const error = computed(
@@ -127,7 +132,7 @@ onBeforeUnmount(closeMenu)
         :data-store="shop.id"
         role="button"
         tabindex="0"
-        :aria-label="`打开${shop.storeName}工作台`"
+        :aria-label="`打开${displayName}工作台`"
         :aria-pressed="Boolean(selected)"
         :aria-disabled="Boolean(busy)"
         @click="openShop"
@@ -142,19 +147,21 @@ onBeforeUnmount(closeMenu)
         <span v-else class="platform-placeholder" aria-hidden="true">店</span>
         <div class="store-information">
           <div class="store-title-row">
-            <span class="store-name" :title="shop.storeName">{{ shop.storeName }}</span>
+            <span class="store-name" :title="displayName">{{ displayName }}</span>
             <button
               type="button"
               class="store-more"
               title="更多操作，也可右键店铺卡片"
-              :aria-label="shop.storeName + '的更多操作'"
+              :aria-label="displayName + '的更多操作'"
               aria-haspopup="menu"
               :aria-expanded="menuOpen"
               :disabled="busy"
               @click.stop="menuOpen ? closeMenu() : dropdown?.handleOpen()"
               @keydown.enter.stop
               @keydown.space.stop
-            >⋯</button>
+            >
+              ⋯
+            </button>
             <button
               type="button"
               class="store-ai-switch"
@@ -162,7 +169,7 @@ onBeforeUnmount(closeMenu)
               role="switch"
               :aria-checked="shop.aiEnabled"
               :title="shop.aiRestore?.message"
-              :aria-label="`${shop.aiEnabled ? '关闭' : shop.aiRestore?.desiredEnabled && ['waiting', 'restoring'].includes(shop.aiRestore.status) ? '取消恢复' : '开启'}${shop.storeName} AI`"
+              :aria-label="`${shop.aiEnabled ? '关闭' : shop.aiRestore?.desiredEnabled && ['waiting', 'restoring'].includes(shop.aiRestore.status) ? '取消恢复' : '开启'}${displayName} AI`"
               :disabled="busy"
               @click.stop="!busy && emit('toggleAi')"
               @keydown.stop

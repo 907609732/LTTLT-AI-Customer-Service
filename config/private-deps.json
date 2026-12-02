@@ -5,8 +5,7 @@
   "rootCandidates": ["AI客服软件依赖", "LTTLT-AI-Customer-Service-Private-Deps", "private-deps"],
   "stageDir": ".local/private-deps",
   "platforms": {
-    "qianniu": { "label": "千牛消息加载项" },
-    "jingmai": { "label": "京麦消息加载项" }
+    "qianniu": { "label": "千牛消息加载项" }
   },
   "entries": [
     {
@@ -40,22 +39,6 @@
       "label": "千牛消息加载项 · 边车 SDK src/sidecar.js",
       "path": "qianniu/sdk/src/sidecar.js",
       "kind": "file"
-    },
-    {
-      "id": "jingmai-injector",
-      "platform": "jingmai",
-      "label": "京麦消息加载项 · Inject.exe",
-      "path": "jingmai/Inject.exe",
-      "kind": "file",
-      "sha256": "bfa7f72dd0e5f95d0dc46a4a344c241846ab6b6290acee7d1956deb62fdc8599"
-    },
-    {
-      "id": "jingmai-dll",
-      "platform": "jingmai",
-      "label": "京麦消息加载项 · JmMsg.dll",
-      "path": "jingmai/JmMsg.dll",
-      "kind": "file",
-      "sha256": "0805ca1015f4da74d5c9ca58bbe367011dcbcc1e14067deec3b013e577a15424"
     },
     {
       "id": "message-addons-source",

@@ -25,7 +25,10 @@ import IconShop from '@/UI/icons/IconShop.vue'
 import IconCopyDocument from '@/UI/icons/IconCopyDocument.vue'
 import IconChatDotRound from '@/UI/icons/IconChatDotRound.vue'
 const navIcons: Partial<Record<PanelKey, typeof IconShop>> = {
-  home: IconDataLine, shops: IconShop, media: IconCopyDocument, qc: IconChatDotRound,
+  home: IconDataLine,
+  shops: IconShop,
+  media: IconCopyDocument,
+  qc: IconChatDotRound,
 }
 const router = useRouter(),
   route = useRoute()
@@ -128,7 +131,9 @@ async function openMonitor() {
                       @click="select(item.key)"
                       data-v-105c9fec=""
                     >
-                      <span class="nav-icon" aria-hidden="true"><component :is="navIcons[item.key]" /></span>
+                      <span class="nav-icon" aria-hidden="true"
+                        ><component :is="navIcons[item.key]"
+                      /></span>
                       {{ item.title }}
                     </button>
                     <span
@@ -165,7 +170,9 @@ async function openMonitor() {
                   @click="select(item.key)"
                   data-v-105c9fec=""
                 >
-                  <span class="nav-icon" aria-hidden="true"><component :is="navIcons[item.key]" /></span>
+                  <span class="nav-icon" aria-hidden="true"
+                    ><component :is="navIcons[item.key]"
+                  /></span>
                   {{ item.title }}
                 </button>
               </template>
@@ -181,7 +188,14 @@ async function openMonitor() {
           />
         </aside>
 
-        <main :class="{ 'dashboard-main': activeKey === 'home', 'analysis-main': activeKey === 'home' || activeKey === 'qc' }" class="main" data-v-105c9fec="">
+        <main
+          :class="{
+            'dashboard-main': activeKey === 'home',
+            'analysis-main': activeKey === 'home' || activeKey === 'qc',
+          }"
+          class="main"
+          data-v-105c9fec=""
+        >
           <div v-if="activeKey === 'goods' || activeKey === 'desk'" class="return-actions">
             <button
               class="btn-site goods-back"
@@ -265,7 +279,11 @@ async function openMonitor() {
   background: #f4f3f0;
   color: #606772;
 }
-.nav-icon :deep(svg) { width: 15px; height: 15px; fill: currentColor; }
+.nav-icon :deep(svg) {
+  width: 15px;
+  height: 15px;
+  fill: currentColor;
+}
 .shop-manage .sider .sider__nav button.is-on,
 .shop-manage .sider .sider-fold__row.is-on {
   background: #f0f4fc;
@@ -273,12 +291,17 @@ async function openMonitor() {
   box-shadow: none;
   font-weight: 600;
 }
-.shop-manage .sider .sider-fold__row.is-on :is(.sider-fold__main,.sider-fold__caret) {
+.shop-manage .sider .sider-fold__row.is-on :is(.sider-fold__main, .sider-fold__caret) {
   color: #34568b;
   background: transparent;
 }
-.shop-manage .sider .is-on .nav-icon { background: #e5ecfa; color: #476ba0; }
-.shop-manage .sider .sider-fold__kids { border-color: #e5e7eb; }
+.shop-manage .sider .is-on .nav-icon {
+  background: #e5ecfa;
+  color: #476ba0;
+}
+.shop-manage .sider .sider-fold__kids {
+  border-color: #e5e7eb;
+}
 
 .shop-manage[data-v-105c9fec] {
   --config-canvas: #f5f4f1;
@@ -303,11 +326,16 @@ async function openMonitor() {
   box-shadow: none;
   backdrop-filter: none;
 }
-.shop-manage .main > .shop-main-panel-host { padding: 0; }
+.shop-manage .main > .shop-main-panel-host {
+  padding: 0;
+}
 .shop-manage .main.dashboard-main > .shop-main-panel-host.is-active {
   padding-block: 0;
 }
-.shop-manage .main > .return-actions { padding: 8px 16px 0; text-align: right; }
+.shop-manage .main > .return-actions {
+  padding: 8px 16px 0;
+  text-align: right;
+}
 
 /* Typography shared by configuration pages, scoped away from the workbench and dialogs. */
 .shop-manage .main > .shop-main-panel-host {
@@ -332,10 +360,18 @@ async function openMonitor() {
   font-weight: 600;
   color: #2c343e;
 }
-.shop-manage .main .shop-main-panel-host :deep(:is(.el-button, .el-input__inner, .el-select__selected-item, .el-table, .runtime-form label)) {
+.shop-manage
+  .main
+  .shop-main-panel-host
+  :deep(
+    :is(.el-button, .el-input__inner, .el-select__selected-item, .el-table, .runtime-form label)
+  ) {
   font-size: var(--config-body);
 }
-.shop-manage .main .shop-main-panel-host :deep(:is(.page-head p, .runtime-page__head p, .library header > span, small)) {
+.shop-manage
+  .main
+  .shop-main-panel-host
+  :deep(:is(.page-head p, .runtime-page__head p, .library header > span, small)) {
   font-size: var(--config-caption);
   line-height: 1.6;
   font-weight: 400;

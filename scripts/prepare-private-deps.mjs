@@ -2,7 +2,7 @@
 /**
  * 私有依赖预检（构建期）。
  *
- * 千牛与京麦是**按平台独立判断的可选加载项**：
+ * 客户端加载项按 config/private-deps.json 声明的平台独立校验：
  *   - 某平台组件齐全且校验通过 -> 整组入包，manifest 记录 platforms[<id>] = true
  *   - 某平台缺件/不完整 -> 该平台整组不入包，其余平台照常入包，出包不中断
  *   - 两者都缺也可以出包；只有显式要求（--require-platforms / 环境变量）时才失败
@@ -11,7 +11,7 @@
  *   node scripts/prepare-private-deps.mjs                    # 校验并汇总平台状态
  *   node scripts/prepare-private-deps.mjs --warn              # 同上，永远 exit 0
  *   node scripts/prepare-private-deps.mjs --stage             # 校验 + 恢复源码 + 暂存整组的平台组件
- *   node scripts/prepare-private-deps.mjs --stage --require-platforms=jingmai
+ *   node scripts/prepare-private-deps.mjs --stage --require-platforms=qianniu
  *   node scripts/prepare-private-deps.mjs --save-source       # 本地加载项写回私有仓库
  *
  * 查找顺序：LINGTU_PRIVATE_DEPS_DIR → <client>/../<候选> → <client>/../../<候选>

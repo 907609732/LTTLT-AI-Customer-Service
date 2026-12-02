@@ -1,3 +1,4 @@
+import { isMerchantWebPlatform } from '../../src/shared/contracts/merchant-web'
 import type { BrowserWindow } from 'electron'
 import {
   openAssistPlatformItemSchema,
@@ -6,7 +7,6 @@ import {
   type RefreshAssistPlatformInput,
 } from '../../src/shared/contracts/platform-items'
 import {
-  assistBackendUrl,
   assistCollectionUrl,
   createAssistPlatformHost,
   isAllowedAssistUrl,
@@ -37,6 +37,7 @@ export function createAssistRuntime(options: {
   const host = createAssistPlatformHost({
     namespace: options.namespace,
     getParent: options.getParent,
+    onManualClosed: options.changed,
     createWindow: options.createWindow,
   })
   const collector = createAssistPlatformCollector({
@@ -118,9 +119,11 @@ export function createAssistRuntime(options: {
     closeStore(storeId: string) {
       host.closeStore(storeId)
     },
+    isBackendOpen: (id: string) => Boolean(host.page(id)),
     async openBackend(store: { id: string; platform: string }) {
-      if (!isAssistPlatform(store.platform)) throw new Error('此平台尚未接入平台后台')
-      await host.open({ id: store.id, platform: store.platform }, assistBackendUrl(store.platform))
+      if (!isAssistPlatform(store.platform) && !isMerchantWebPlatform(store.platform))
+        throw new Error('此平台尚未接入平台后台')
+      await host.open({ id: store.id, platform: store.platform })
     },
     disposeCollection() {
       collector.dispose()

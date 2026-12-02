@@ -49,6 +49,7 @@ export type VisionConfigPatch = z.infer<typeof visionConfigPatchSchema>
 const replyPacingScope = {
   workspaceId: id,
   group: z.literal('reply-pacing'),
+  storeId: id,
 }
 const welcomeScope = {
   workspaceId: id,
@@ -113,7 +114,7 @@ export const agentConfigDescription = {
   groups: [
     {
       group: 'reply-pacing',
-      scope: 'global',
+      scope: 'store',
       fields: {
         mode: {
           type: 'enum',

@@ -9,6 +9,7 @@ import { openKnowledgeManager } from '@/modules/knowledge'
 import { RECEPTION_KEYWORDS_SCREEN, type ReceptionKeywordKind } from '@/shared/contracts/backend'
 import { useReceptionOperations } from '../services/operations'
 import OperationApprovalPanel from './OperationApprovalPanel.vue'
+import StoreKeywordFields from './StoreKeywordFields.vue'
 import ReceptionRulesPanel from './ReceptionRulesPanel.vue'
 import { useReceptionDraftCache, type ReceptionSettingsDraft } from '../draft-cache'
 import {
@@ -56,9 +57,11 @@ const title = computed(() => titles[props.viewKey] || '接待配置')
 const operations = useReceptionOperations(() => runtime.snapshot.workspaceId)
 // 自动保存不冻结欢迎输入，但仍允许父级向导在保存期间锁定离开步骤。
 const welcomeSaving = ref(false)
+const keywordSaving = ref(false)
 watch(
-  [() => task.pending.value, () => operations.busy.value, welcomeSaving],
-  ([pending, busy, saving]) => emit('busy', pending || busy || saving),
+  [() => task.pending.value, () => operations.busy.value, welcomeSaving, keywordSaving],
+  ([pending, busy, saving, keywordsBusy]) =>
+    emit('busy', pending || busy || saving || keywordsBusy),
   { immediate: true },
 )
 const ruleTrigger = computed(() =>
@@ -787,7 +790,7 @@ watch(
         emit('update:welcome', value)
       return
     }
-    if (props.viewKey !== 'transfer') return
+    if (props.embedded || props.viewKey !== 'transfer') return
     const value = { inherited: inherited.value, keywords: lines(keywords.value) }
     if (
       value.inherited !== props.setupDraft.handoff.inherited ||
@@ -937,6 +940,14 @@ async function save() {
         </section>
       </div>
     </div>
+    <StoreKeywordFields
+      v-else-if="viewKey === 'transfer' && selectedStoreId && embedded"
+      :key="JSON.stringify([runtime.snapshot.workspaceId, selectedStoreId])"
+      :store-id="selectedStoreId"
+      :deferred="deferred ? setupDraft?.handoff : null"
+      @update="emit('update:handoff', $event)"
+      @busy="keywordSaving = $event"
+    />
     <form
       v-else-if="selectedStoreId || viewKey === 'auto'"
       class="runtime-form"
@@ -1021,7 +1032,7 @@ async function save() {
         导入内容将在最后统一保存；这里仍可修改，不会单独写入本店配置。
       </p>
     </form>
-    <section v-if="viewKey === 'transfer'" class="reception-keyword-settings">
+    <section v-if="viewKey === 'transfer' && !embedded" class="reception-keyword-settings">
       <form
         class="runtime-form keyword-setting-card"
         @submit.prevent="requestKeywordTextSave('handoff')"

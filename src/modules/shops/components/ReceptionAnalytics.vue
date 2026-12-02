@@ -88,17 +88,25 @@ const data = computed(() => {
 })
 const popularProducts = computed(() => {
   const [start, end] = periodBounds(props.period, props.now)
-  const ids = new Set(data.value.rows.map(s => s.id))
+  const ids = new Set(data.value.rows.map((s) => s.id))
   const products = new Map<string, { key: string; title: string; buyers: Set<string> }>()
   for (const t of props.snapshot.review.traces) {
-    if (!ids.has(t.storeId) || t.purpose !== 'reply' || !t.uid || !t.product?.title ||
-        t.at < start || t.at >= end || t.at > props.now) continue
+    if (
+      !ids.has(t.storeId) ||
+      t.purpose !== 'reply' ||
+      !t.uid ||
+      !t.product?.title ||
+      t.at < start ||
+      t.at >= end ||
+      t.at > props.now
+    )
+      continue
     const key = JSON.stringify([t.storeId, t.product.productId || t.product.title])
     const row = products.get(key) ?? { key, title: t.product.title, buyers: new Set<string>() }
     row.buyers.add(t.uid)
     products.set(key, row)
   }
-  return [...products.values()].sort((a,b) => b.buyers.size-a.buyers.size).slice(0,10)
+  return [...products.values()].sort((a, b) => b.buyers.size - a.buyers.size).slice(0, 10)
 })
 const handoff = computed(() => {
   const [start, end] = periodBounds(props.period, props.now)
@@ -365,26 +373,68 @@ const slices = computed(() => {
       </article>
     </div>
     <div class="usage-grid">
-      <DailyComputeChart :session="snapshot.managed.session" :workspace="snapshot.workspaceId" :period="period" :now="now" :refresh-key="refreshKey" />
-      <article><h3>图片消息占比</h3>
-        <b>{{ ready && data.buyer ? Math.round(data.imageMessages * 100 / data.buyer) + '%' : '—' }}</b>
-        <div v-if="ready && data.buyer" class="image-share"><i :style="{width: 100 * data.imageMessages / data.buyer + '%'}"/></div>
-        <small>图片 {{ value(data.imageMessages) }} 条 · 其他买家消息 {{ value(data.buyer-data.imageMessages) }} 条</small>
+      <DailyComputeChart
+        :session="snapshot.managed.session"
+        :workspace="snapshot.workspaceId"
+        :period="period"
+        :now="now"
+        :refresh-key="refreshKey"
+      />
+      <article>
+        <h3>图片消息占比</h3>
+        <b>{{
+          ready && data.buyer ? Math.round((data.imageMessages * 100) / data.buyer) + '%' : '—'
+        }}</b>
+        <div v-if="ready && data.buyer" class="image-share">
+          <i :style="{ width: (100 * data.imageMessages) / data.buyer + '%' }" />
+        </div>
+        <small
+          >图片 {{ value(data.imageMessages) }} 条 · 其他买家消息
+          {{ value(data.buyer - data.imageMessages) }} 条</small
+        >
       </article>
     </div>
     <div class="ranking-grid">
-      <article><h3>按店铺</h3>
-        <div v-for="(s,i) in ready ? data.rows : []" :key="s.id" class="rank-line">
-          <span>{{ s.name }}<small>{{ platformBrand(s.platform).label }} · 回复 {{ s.seller }} 条 · {{ s.buyers.size }} 买家</small></span>
-          <div><i :style="{width: 100*s.buyer/Math.max(1,data.rows[0].buyer)+'%', background:colors[i%colors.length]}"/></div><strong>{{ s.buyer }} 条</strong>
+      <article>
+        <h3>按店铺</h3>
+        <div v-for="(s, i) in ready ? data.rows : []" :key="s.id" class="rank-line">
+          <span
+            >{{ s.name
+            }}<small
+              >{{ platformBrand(s.platform).label }} · 回复 {{ s.seller }} 条 ·
+              {{ s.buyers.size }} 买家</small
+            ></span
+          >
+          <div>
+            <i
+              :style="{
+                width: (100 * s.buyer) / Math.max(1, data.rows[0].buyer) + '%',
+                background: colors[i % colors.length],
+              }"
+            />
+          </div>
+          <strong>{{ s.buyer }} 条</strong>
         </div>
         <p v-if="!ready || !data.rows.length">{{ ready ? '暂无店铺' : '等待本机数据' }}</p>
       </article>
-      <article><h3>热门商品</h3><small>按咨询买家数排名</small>
-        <div v-for="(p,i) in ready ? popularProducts : []" :key="p.key" class="rank-line">
-          <span :title="p.title">{{ p.title }}</span><div><i :style="{width:100*p.buyers.size/popularProducts[0].buyers.size+'%',background:colors[i%colors.length]}"/></div><strong>{{p.buyers.size}} 人</strong>
+      <article>
+        <h3>热门商品</h3>
+        <small>按咨询买家数排名</small>
+        <div v-for="(p, i) in ready ? popularProducts : []" :key="p.key" class="rank-line">
+          <span :title="p.title">{{ p.title }}</span>
+          <div>
+            <i
+              :style="{
+                width: (100 * p.buyers.size) / popularProducts[0].buyers.size + '%',
+                background: colors[i % colors.length],
+              }"
+            />
+          </div>
+          <strong>{{ p.buyers.size }} 人</strong>
         </div>
-        <p v-if="!ready || !popularProducts.length">{{ ready ? '本期暂无已识别商品的咨询' : '等待本机数据' }}</p>
+        <p v-if="!ready || !popularProducts.length">
+          {{ ready ? '本期暂无已识别商品的咨询' : '等待本机数据' }}
+        </p>
       </article>
     </div>
   </section>
@@ -726,13 +776,53 @@ const slices = computed(() => {
   font-size: clamp(15px, 1.2cqw, 23px);
 }
 
-.analytics .usage-grid,.analytics .ranking-grid { display:grid;gap:12px;grid-template-columns:2fr 1fr }
-.analytics .ranking-grid {grid-template-columns:1fr 1fr}
-.rank-line {display:grid;grid-template-columns:minmax(0,1.2fr) minmax(35px,1fr) auto;gap:10px;align-items:center;margin:12px 0}
-.rank-line span {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.rank-line small {display:block}
-.rank-line div,.image-share {height:8px;background:#efede8;border-radius:8px;overflow:hidden}
-.rank-line i,.image-share i {display:block;height:100%}
-.image-share {background:#3975dc;margin:12px 0}.image-share i {background:#e9a132}
-@media(max-width:900px){.analytics .usage-grid,.analytics .ranking-grid{grid-template-columns:1fr}}
+.analytics .usage-grid,
+.analytics .ranking-grid {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: 2fr 1fr;
+}
+.analytics .ranking-grid {
+  grid-template-columns: 1fr 1fr;
+}
+.rank-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(35px, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  margin: 12px 0;
+}
+.rank-line span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rank-line small {
+  display: block;
+}
+.rank-line div,
+.image-share {
+  height: 8px;
+  background: #efede8;
+  border-radius: 8px;
+  overflow: hidden;
+}
+.rank-line i,
+.image-share i {
+  display: block;
+  height: 100%;
+}
+.image-share {
+  background: #3975dc;
+  margin: 12px 0;
+}
+.image-share i {
+  background: #e9a132;
+}
+@media (max-width: 900px) {
+  .analytics .usage-grid,
+  .analytics .ranking-grid {
+    grid-template-columns: 1fr;
+  }
+}
 </style>

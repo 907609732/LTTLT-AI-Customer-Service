@@ -81,7 +81,6 @@ function navigate(shop: LocalStore, panel: string) {
 function configureBasics(shop: LocalStore) {
   runtime.selectedStoreId = shop.id
   setup.open(shop.id)
-  setup.step = 1
 }
 async function refresh() {
   await task.run(async () => {

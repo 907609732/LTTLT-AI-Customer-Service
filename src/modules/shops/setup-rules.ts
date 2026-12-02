@@ -14,14 +14,13 @@ const draftSchema = z
       'humorous',
       'gentle',
     ]),
-    length: z.enum(['short', 'balanced', 'detailed']),
+    length: z.enum(['short', 'balanced', 'detailed']).default('balanced'),
     customPrompt: z.string().max(8000).optional(),
     maxReplyChars: z.number().int().min(1).max(2000).optional(),
     origins: z.array(z.string().min(1).max(200)).max(30),
     carriers: z.array(z.string().min(1).max(200)).max(30),
     designatedCourier: z.boolean().nullable(),
     dispatchTime: text,
-    cutoffTime: text,
     shippingNotes: text,
     freightInsurance: z.boolean().nullable(),
     insuranceExcessPayer: z.enum(['', 'merchant', 'buyer', 'negotiate']),
@@ -41,6 +40,19 @@ const draftSchema = z
   .strict()
 
 export type SetupDraft = z.infer<typeof draftSchema>
+const styleAliases = {
+  soft: 'soft',
+  gentle: 'soft',
+  humorous: 'soft',
+  professional: 'professional',
+  practical: 'practical',
+  cool: 'practical',
+  warm: 'warm',
+  cute: 'warm',
+} as const
+export function currentReplyStyle(style: SetupDraft['style']) {
+  return styleAliases[style]
+}
 export interface SetupSource {
   /** 来源是否存在指向本店的向导区块；false 表示从未通过向导保存。 */
   configured: boolean
@@ -49,7 +61,7 @@ export interface SetupSource {
 type Profiles = z.infer<typeof profilesSchema>
 export function createBlankSetupDraft(): SetupDraft {
   return {
-    style: 'practical',
+    style: 'soft',
     length: 'balanced',
     customPrompt: '',
     maxReplyChars: 200,
@@ -57,7 +69,6 @@ export function createBlankSetupDraft(): SetupDraft {
     carriers: [],
     designatedCourier: null,
     dispatchTime: '',
-    cutoffTime: '',
     shippingNotes: '',
     freightInsurance: null,
     insuranceExcessPayer: '',
@@ -78,10 +89,18 @@ export function createBlankSetupDraft(): SetupDraft {
 
 const start = '<!-- lingtu-shop-setup:v1 -->'
 const end = '<!-- /lingtu-shop-setup:v1 -->'
-const instruction =
+const legacyInstruction =
   '以下是本店商家确认的客服设置；空值和null表示未知，不得推断商业承诺。style风格：soft柔和、cute可爱、practical务实、professional专业、warm热情、cool简洁克制、humorous幽默、gentle温柔。length详略：short简短、balanced适中、detailed充分；不改变既有回复字数上限。返现和补偿仅说明政策，不代表已付款或已批准操作，禁止自动支付。\n'
+const instruction =
+  '以下是本店商家确认的客服设置；空值和null表示未知，不得推断商业承诺。style风格：soft自然友好，像日常聊天；professional专业严谨，先给结论再说明依据；practical高效简洁，直接回答重点；warm热情活泼，语气轻快。回复详略遵循商家填写的客服回复要求。返现和补偿仅说明政策，不代表已付款或已批准操作，禁止自动支付。\n'
 const blockSchema = z
-  .object({ version: z.literal(1), storeId: z.string().min(1).max(64), draft: draftSchema })
+  .object({
+    version: z.literal(1),
+    storeId: z.string().min(1).max(64),
+    draft: draftSchema
+      .extend({ cutoffTime: text.optional() })
+      .transform(({ cutoffTime: _legacyCutoff, ...draft }) => draft),
+  })
   .strict()
 
 function readBlock(prompt: string): { base: string; block: z.infer<typeof blockSchema> | null } {
@@ -99,10 +118,13 @@ function readBlock(prompt: string): { base: string; block: z.infer<typeof blockS
     throw Error('店铺向导规则格式损坏，请在模型规则中核对后重试')
   }
   const content = prompt.slice(begin + start.length, finish).trim()
-  if (!content.startsWith(instruction.trim())) throw Error('店铺向导规则格式损坏')
+  const prefix = [instruction, legacyInstruction]
+    .map((item) => item.trim())
+    .find((item) => content.startsWith(item))
+  if (!prefix) throw Error('店铺向导规则格式损坏')
   let value: unknown
   try {
-    value = JSON.parse(content.slice(instruction.trim().length).trim())
+    value = JSON.parse(content.slice(prefix.length).trim())
   } catch {
     throw Error('店铺向导规则格式损坏')
   }
@@ -252,10 +274,11 @@ export function createSetupRules(options: {
       throw Error('客服回复要求中无需粘贴向导自动生成的政策区块，请只填写补充规则')
     const maxReplyChars = requestedLimit ?? source.maxReplyChars
     // 提示词本身保存在既有方案正文，避免在政策JSON再复制一份，兼容旧v1向导区块。
-    const payload = JSON.stringify({ version: 1, storeId, draft: policyDraft }).replaceAll(
-      '<',
-      '\\u003c',
-    )
+    const payload = JSON.stringify({
+      version: 1,
+      storeId,
+      draft: { ...policyDraft, style: currentReplyStyle(policyDraft.style), length: undefined },
+    }).replaceAll('<', '\\u003c')
     const prompt =
       `${(customPrompt ?? original.base).trimEnd()}\n\n${start}\n${instruction}${payload}\n${end}`.trim()
     if (prompt.length > 8000) throw Error('现有模型规则与向导设置合计超过8000字符，请精简后重试')

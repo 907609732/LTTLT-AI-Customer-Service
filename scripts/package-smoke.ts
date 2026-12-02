@@ -307,7 +307,10 @@ try {
   await evaluate("location.hash = '/shop/manage?panel=qc'")
   let qcReady = false
   for (let attempt = 0; attempt < 80; attempt++) {
-    qcReady = (await evaluate("document.body.innerText.includes('还没有店铺') && document.body.innerText.includes('添加店铺')")) === true
+    qcReady =
+      (await evaluate(
+        "document.body.innerText.includes('还没有店铺') && document.body.innerText.includes('添加店铺')",
+      )) === true
     if (qcReady) break
     await delay(250)
   }
@@ -366,16 +369,19 @@ try {
   await evaluate(`document.querySelector('button[aria-label="添加店铺"]').click()`)
   const guideIds = ['jd', 'qianniu']
   for (const id of guideIds) {
-    await evaluate(`document.querySelector('[data-platform="${id}"]').parentElement.querySelector('a').click()`)
+    await evaluate(
+      `document.querySelector('[data-platform="${id}"]').parentElement.querySelector('a').click()`,
+    )
   }
-  const expectedUrls = guideIds.map(id => 'https://lttlt.top/guides/store/' + id + '/')
+  const expectedUrls = guideIds.map((id) => 'https://lttlt.top/guides/store/' + id + '/')
   let received: unknown
   for (let attempt = 0; attempt < 30; attempt++) {
     received = await mainEvaluate('globalThis.__lingtuGuideUrls')
     if (JSON.stringify(received) === JSON.stringify(expectedUrls)) break
     await delay(100)
   }
-  if (JSON.stringify(received) !== JSON.stringify(expectedUrls)) throw new Error('平台教程外链不匹配: ' + JSON.stringify(received))
+  if (JSON.stringify(received) !== JSON.stringify(expectedUrls))
+    throw new Error('平台教程外链不匹配: ' + JSON.stringify(received))
   await evaluate(`document.querySelector('.add-platform-dialog .el-dialog__headerbtn').click()`)
   const captureHidden = () =>
     mainEvaluate(`(async () => {

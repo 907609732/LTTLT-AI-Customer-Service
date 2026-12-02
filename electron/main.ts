@@ -1,3 +1,4 @@
+import './direct-network'
 import { app, BrowserWindow, dialog, screen, ipcMain } from 'electron'
 import { createAgentGateway } from './agent/gateway'
 import { createAgentService } from './agent/service'

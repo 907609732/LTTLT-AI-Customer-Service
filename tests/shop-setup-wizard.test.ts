@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { createPinia, setActivePinia } from 'pinia'
-import ElementPlus, { ElMessage } from 'element-plus'
+import ElementPlus from 'element-plus'
 import ShopSetupGuide from '../src/modules/shops/components/ShopSetupGuide.vue'
 import ShopOpsPanel from '../src/modules/reception/components/ShopOpsPanel.vue'
 import { useRuntimeStore } from '../src/shared/state/runtime'
@@ -32,9 +32,11 @@ it('新店售后下一步仅进入确认页，明确确认前不保存政策或�
 it('客服风格提供四种回复间隔，默认随机且保存携带已载入版本', async () => {
   const { wrapper, runtime } = await fixture()
   runtime.available = true
-  const run = vi
-    .spyOn(runtime, 'run')
-    .mockResolvedValue({ status: 'ok', message: '已保存', data: {} })
+  const run = vi.spyOn(runtime, 'run').mockImplementation(async (command) => {
+    const value = { ...runtime.snapshot.config.reply.pacing, mode: 'random-2-3' as const }
+    runtime.snapshot.pacingByStore[command.storeId!] = value
+    return { status: 'ok', message: '已保存', data: { pacing: value } }
+  })
   await wrapper.find('[data-start]').trigger('click')
   const pacing = wrapper.find('.reply-pacing')
   expect(pacing.exists()).toBe(true)
@@ -52,15 +54,16 @@ it('客服风格提供四种回复间隔，默认随机且保存携带已载入�
   select.vm.$emit('update:modelValue', 'random-2-3')
   await flushPromises()
   expect(pacing.find('.pacing-dirty').text()).toBe('未保存')
-  expect(pacing.find('.pacing-current').text()).toContain('1～3 秒随机')
+  expect(pacing.find('.pacing-current').attributes('title')).toContain('1～3 秒随机')
   await pacing.trigger('submit')
   await flushPromises()
   expect(run).toHaveBeenCalledWith({
     action: 'save-config',
     screenId: 'REPLY_PACING',
+    storeId: useShopSetupStore().storeId,
     values: { mode: 'random-2-3', customMinSeconds: 1, customMaxSeconds: 3, expected },
   })
-  expect(wrapper.text()).toContain('全局生效')
+  expect(wrapper.text()).toContain('仅当前店铺生效')
 })
 it('自定义随机间隔才显示起止输入，保存后显示实际新值', async () => {
   const { wrapper, runtime } = await fixture()
@@ -73,12 +76,16 @@ it('自定义随机间隔才显示起止输入，保存后显示实际新值', a
       customMaxSeconds: 6,
       expected,
     })
-    runtime.snapshot.config.reply.pacing = {
+    runtime.snapshot.pacingByStore[useShopSetupStore().storeId] = {
       mode: 'custom',
       customMinSeconds: 2,
       customMaxSeconds: 6,
     }
-    return { status: 'ok', message: '已保存', data: {} }
+    return {
+      status: 'ok',
+      message: '已保存',
+      data: { pacing: runtime.snapshot.pacingByStore[useShopSetupStore().storeId] },
+    }
   })
   await wrapper.find('[data-start]').trigger('click')
   const pacing = wrapper.find('.reply-pacing')
@@ -91,11 +98,11 @@ it('自定义随机间隔才显示起止输入，保存后显示实际新值', a
   inputs[0]!.vm.$emit('update:modelValue', 2)
   inputs[1]!.vm.$emit('update:modelValue', 6)
   await flushPromises()
-  expect(pacing.find('.pacing-current').text()).toContain('1～3 秒随机')
+  expect(pacing.find('.pacing-current').attributes('title')).toContain('1～3 秒随机')
   await pacing.trigger('submit')
   await flushPromises()
   expect(run).toHaveBeenCalledOnce()
-  expect(pacing.find('.pacing-current').text()).toContain('2～6 秒随机')
+  expect(pacing.find('.pacing-current').attributes('title')).toContain('2～6 秒随机')
   expect(pacing.find('.pacing-dirty').exists()).toBe(false)
 })
 
@@ -135,7 +142,7 @@ it('并发更新保留间隔草稿，明确重新载入才替换', async () => {
   await flushPromises()
   await pacing.trigger('submit')
   await flushPromises()
-  runtime.snapshot.config.reply.pacing = {
+  runtime.snapshot.pacingByStore[useShopSetupStore().storeId] = {
     mode: 'fixed-1',
     customMinSeconds: 8,
     customMaxSeconds: 9,
@@ -145,7 +152,7 @@ it('并发更新保留间隔草稿，明确重新载入才替换', async () => {
   expect(
     inputs.map((input: { props(name: string): unknown }) => input.props('modelValue')),
   ).toEqual([2, 5])
-  expect(pacing.find('.pacing-current').text()).toContain('固定 1 秒')
+  expect(pacing.find('.pacing-current').attributes('title')).toContain('固定 1 秒')
   await wrapper.get('button[aria-label="重新载入已保存设置"]').trigger('click')
   await flushPromises()
   expect(select.props('modelValue')).toBe('fixed-1')
@@ -153,13 +160,13 @@ it('并发更新保留间隔草稿，明确重新载入才替换', async () => {
   expect(wrapper.find('.pacing-error').exists()).toBe(false)
 })
 
-it('客服风格统一编辑自定义回复要求和字数上限，不触发真实请求', async () => {
+it('客服风格通过自定义回复要求控制长度，不触发真实请求', async () => {
   const { wrapper, setup, runtime } = await fixture()
   const run = vi.spyOn(runtime, 'run')
   await wrapper.find('[data-start]').trigger('click')
   await wrapper.get('textarea[aria-label="客服回复要求"]').setValue('请简洁回答，先说明兼容型号')
   expect(setup.draft.customPrompt).toBe('请简洁回答，先说明兼容型号')
-  expect(wrapper.find('[aria-label="回复字数上限"]').exists()).toBe(true)
+  expect(wrapper.find('[aria-label="回复字数上限"]').exists()).toBe(false)
   expect(run).not.toHaveBeenCalled()
 })
 
@@ -210,6 +217,12 @@ async function fixture() {
       runtime: { open: true, online: true },
     },
   ]
+  runtime.snapshot.receptionKeywordsByStore['shop-a'] = {
+    handoffEnabled: true,
+    manualEnabled: true,
+    keywords: [],
+    manualKeywords: [],
+  }
   runtime.snapshot.products.byStore['shop-a'] = 3
   const setup = useShopSetupStore()
   const router = createRouter({
@@ -234,9 +247,10 @@ it('按参考图展示整页六步引导和真实商品数量，不伪造学习�
   expect(wrapper.find('[data-product-count]').text()).toBe('3')
   expect(wrapper.text()).not.toContain('正在后台学习')
   await wrapper.find('[data-start]').trigger('click')
-  expect(wrapper.find('[data-style="practical"]').attributes('aria-checked')).toBe('true')
+  expect(wrapper.find('[data-style="soft"]').attributes('aria-pressed')).toBe('true')
   await wrapper.find('[data-style="professional"]').trigger('click')
-  expect(wrapper.find('.conversation-preview').text()).toContain('示例')
+  expect(wrapper.findAll('[data-style]')).toHaveLength(4)
+  expect(wrapper.find('.conversation-preview').text()).toContain('可选尺寸因款式而异')
   expect(run).not.toHaveBeenCalled()
 })
 it('物流至少填发货地、快递和指定快递选择；前后步骤保留填写值', async () => {
@@ -392,7 +406,7 @@ it('恢复草稿后保存成功，再次打开以已保存规则为准', async (
   setup.dismiss()
   setup.open('shop-a')
   await setup.loadRules()
-  expect(setup.draft.style).toBe('cool')
+  expect(setup.draft.style).toBe('practical')
   expect(setup.step).toBe(0)
 })
 
@@ -411,9 +425,11 @@ it('恢复步骤点击和固定1秒选项，保存时锁定跳转', async () => 
   expect(select.props('modelValue')).toBe('random-1-3')
   const expected = { ...runtime.snapshot.config.reply.pacing }
   runtime.available = true
-  const run = vi
-    .spyOn(runtime, 'run')
-    .mockResolvedValue({ status: 'ok', message: '已保存', data: {} })
+  const run = vi.spyOn(runtime, 'run').mockImplementation(async (command) => {
+    const value = { ...expected, mode: 'fixed-1' as const }
+    runtime.snapshot.pacingByStore[command.storeId!] = value
+    return { status: 'ok', message: '已保存', data: { pacing: value } }
+  })
   select.vm.$emit('update:modelValue', 'fixed-1')
   await flushPromises()
   await pacing.trigger('submit')
@@ -421,6 +437,7 @@ it('恢复步骤点击和固定1秒选项，保存时锁定跳转', async () => 
   expect(run).toHaveBeenCalledWith({
     action: 'save-config',
     screenId: 'REPLY_PACING',
+    storeId: setup.storeId,
     values: { mode: 'fixed-1', customMinSeconds: 1, customMaxSeconds: 3, expected },
   })
   setup.saving = true
@@ -433,6 +450,8 @@ it('物流与发货政策同页填写，下一步进入接待设置', async () =
   const { wrapper, setup } = await fixture()
   await wrapper.findAll('.wizard-step')[2]!.trigger('click')
   expect(wrapper.findAll('.wizard-step')[2]!.text()).toContain('物流与发货政策')
+  expect(wrapper.find('[aria-label="截单时间"]').exists()).toBe(false)
+  expect(wrapper.text()).toContain('14点前下单 当天发货')
   for (const label of [
     '发货地',
     '常用快递',
@@ -442,7 +461,9 @@ it('物流与发货政策同页填写，下一步进入接待设置', async () =
     '其他发货说明',
   ])
     expect(wrapper.find(`[aria-label="${label}"]`).exists()).toBe(true)
-  expect(wrapper.text()).toContain('填写进度 40%')
+  expect(wrapper.find('.wizard-header').exists()).toBe(false)
+  expect(wrapper.get('.wizard-step[aria-current="step"]').text()).toContain('物流与发货政策')
+  expect(wrapper.find('[aria-label="关闭引导"]').exists()).toBe(true)
   Object.assign(setup.draft, {
     origins: ['浙江'],
     carriers: ['圆通快递'],
@@ -474,16 +495,18 @@ it('接待设置始终保存向导店铺，移除配置中心两个菜单入口'
     .mockResolvedValue({ status: 'ok', message: '已保存', data: {} })
   const panels = wrapper.findAllComponents({ name: 'ShopOpsPanel' })
   expect(wrapper.find('.runtime-store-select').exists()).toBe(false)
-  const inherit = panels[0]!
-    .findAllComponents({ name: 'ElSwitch' })
-    .find((control) => control.classes().includes('store-inherit-switch'))!
-  inherit.vm.$emit('update:modelValue', false)
-  inherit.vm.$emit('change', false)
+  const words = panels[0]!.get('textarea[aria-label="转人工关键词"]')
+  await words.setValue('本店转人工')
+  await words.trigger('blur')
   await panels[1]!.get('textarea[aria-label="文字欢迎语"]').setValue('欢迎光临')
   await panels[1]!.find('form').trigger('submit')
   await flushPromises()
   expect(run).toHaveBeenCalledWith(
-    expect.objectContaining({ action: 'save-store-handoff', storeId: 'shop-a' }),
+    expect.objectContaining({
+      action: 'save-config',
+      screenId: 'SHOP_RECEPTION_KEYWORDS',
+      storeId: 'shop-a',
+    }),
   )
   expect(run).toHaveBeenCalledWith(
     expect.objectContaining({
@@ -493,12 +516,16 @@ it('接待设置始终保存向导店铺，移除配置中心两个菜单入口'
     }),
   )
   const { navGroups } = await import('../src/app/navigation')
-  const children = navGroups.flatMap((g) => g.items).find((i) => i.key === 'shops')!.children!
-  expect(children.map((i) => i.key)).toEqual(['auto', 'image'])
+  const children = navGroups.flatMap((g) =>
+    g.items.flatMap((item) => [item.key, ...(item.children ?? []).map((child) => child.key)]),
+  )
+  expect(children).not.toContain('transfer')
+  expect(children).not.toContain('welcome')
 }, 15_000)
 
 it('接待草稿在前后步骤及关闭重开后保留，换工作区后清除', async () => {
   const { wrapper, setup, runtime } = await fixture()
+  runtime.available = true
   await wrapper.findAll('.wizard-step')[3]!.trigger('click')
   await wrapper.get('textarea[aria-label="文字欢迎语"]').setValue('未保存的欢迎语')
   await wrapper
@@ -508,7 +535,7 @@ it('接待草稿在前后步骤及关闭重开后保留，换工作区后清除'
   await wrapper
     .get('.reception-rules input[type="url"]')
     .setValue('https://example.com/welcome.png')
-  await wrapper.get('textarea[aria-label="全局人工处理关键词"]').setValue('未保存的关键词')
+  await wrapper.get('textarea[aria-label="转人工关键词"]').setValue('未保存的关键词')
   await wrapper.find('[data-next]').trigger('click')
   await wrapper.find('[data-back]').trigger('click')
   expect(
@@ -517,12 +544,13 @@ it('接待草稿在前后步骤及关闭重开后保留，换工作区后清除'
   expect(
     (wrapper.get('.reception-rules input[type="url"]').element as HTMLInputElement).value,
   ).toBe('https://example.com/welcome.png')
+  runtime.available = false // reopen this browser fixture without a desktop backend
   setup.dismiss()
   await flushPromises()
   setup.open('shop-a')
   await flushPromises()
   expect(
-    (wrapper.get('textarea[aria-label="全局人工处理关键词"]').element as HTMLTextAreaElement).value,
+    (wrapper.get('textarea[aria-label="转人工关键词"]').element as HTMLTextAreaElement).value,
   ).toBe('未保存的关键词')
   expect(
     (wrapper.get('textarea[aria-label="文字欢迎语"]').element as HTMLTextAreaElement).value,
@@ -575,14 +603,14 @@ it('接待保存期间禁止离开步骤，完成后恢复最新版本', async (
     (wrapper.get('textarea[aria-label="文字欢迎语"]').element as HTMLTextAreaElement).value,
   ).toBe('保存中的欢迎语')
 })
-it('未编辑的全局关键词不作为旧草稿恢复', async () => {
+it('未编辑的本店关键词从本店记录刷新', async () => {
   const { wrapper, runtime } = await fixture()
   await wrapper.findAll('.wizard-step')[3]!.trigger('click')
   await wrapper.get('[data-next]').trigger('click')
-  runtime.snapshot.config.safety.handoffKeywords = ['最新关键词']
+  runtime.snapshot.receptionKeywordsByStore['shop-a']!.keywords = ['最新关键词']
   await wrapper.get('[data-back]').trigger('click')
   expect(
-    (wrapper.get('textarea[aria-label="全局人工处理关键词"]').element as HTMLTextAreaElement).value,
+    (wrapper.get('textarea[aria-label="转人工关键词"]').element as HTMLTextAreaElement).value,
   ).toBe('最新关键词')
 })
 
@@ -601,482 +629,55 @@ it('保存期间工作区失效后，新向导不会保留旧的忙碌锁', asyn
   expect(wrapper.get('[data-next]').attributes('disabled')).toBeUndefined()
 })
 
-it('全局与客服接管关键词并排等宽、等高的紧凑输入区，不再提供转接保存按钮', async () => {
+it('基础设置仅编辑本店两类关键词；提交使用本店快照的基线', async () => {
   const { wrapper, setup, runtime } = await fixture()
   runtime.available = true
   setup.step = 3
   await flushPromises()
-  const grid = wrapper.get('.reception-keyword-settings')
-  expect(grid.findAll('.keyword-setting-card')).toHaveLength(2)
-  expect(grid.findAll('.keyword-setting-card .el-textarea__inner')).toHaveLength(2)
-  expect(
-    grid.findAll('.keyword-setting-card textarea').map((input) => input.attributes('rows')),
-  ).toEqual(['3', '3'])
-  const buttonTexts = wrapper
-    .findAllComponents({ name: 'ShopOpsPanel' })[0]!
-    .findAll('button')
-    .map((button) => button.text())
-  expect(buttonTexts).not.toContain('保存配置')
-  expect(buttonTexts).not.toContain('保存全局关键词')
-  expect(buttonTexts).not.toContain('保存客服接管关键词')
-  expect(wrapper.find('.keyword-switch-handoff').exists()).toBe(true)
-  expect(wrapper.find('.keyword-switch-manual').exists()).toBe(true)
-})
-
-it('非延后保存的继承开关和本店关键词也即时自动保存', async () => {
-  const { wrapper, runtime } = await fixture()
-  runtime.available = true
-  await wrapper.findAll('.wizard-step')[3]!.trigger('click')
-  const run = vi
-    .spyOn(runtime, 'run')
-    .mockResolvedValue({ status: 'ok', message: '已保存', data: {} })
-  const inherit = wrapper
-    .findAllComponents({ name: 'ElSwitch' })
-    .find((control) => control.classes().includes('store-inherit-switch'))!
-  inherit.vm.$emit('update:modelValue', false)
-  inherit.vm.$emit('change', false)
-  await flushPromises()
-  expect(run).toHaveBeenCalledWith({
-    action: 'save-store-handoff',
-    storeId: 'shop-a',
-    values: { mode: 'custom', keywords: [] },
-  })
-  const input = wrapper.get('textarea[aria-label="本店关键词"]')
-  await input.setValue('本店转人工')
-  await input.trigger('blur')
-  await flushPromises()
-  expect(run).toHaveBeenCalledWith({
-    action: 'save-store-handoff',
-    storeId: 'shop-a',
-    values: { mode: 'custom', keywords: ['本店转人工'] },
-  })
-  inherit.vm.$emit('update:modelValue', true)
-  inherit.vm.$emit('change', true)
-  await flushPromises()
-  expect(run).toHaveBeenCalledWith({
-    action: 'save-store-handoff',
-    storeId: 'shop-a',
-    values: { mode: 'inherit' },
-  })
-})
-
-it('客服接管关键词在失焦后自动保存，成功才显示保存成功，未修改的失焦不请求', async () => {
-  const { wrapper, runtime } = await fixture()
-  runtime.available = true
-  await wrapper.findAll('.wizard-step')[3]!.trigger('click')
-  const area = wrapper.get('.reception-manual')
-  expect(area.text()).toContain('客服接管关键词')
-  expect(area.text()).toContain('全局')
-  expect(area.text()).toContain('客服发出后暂停当前会话 AI')
-  const input = area.get('textarea[aria-label="客服接管关键词"]')
-  expect((input.element as HTMLTextAreaElement).value).toBe('')
-  const run = vi.spyOn(runtime, 'run').mockResolvedValue({
-    status: 'ok',
-    message: '客服接管关键词已保存',
-    data: {},
-  })
-  const success = vi.spyOn(ElMessage, 'success')
-  await input.trigger('blur')
-  expect(run).not.toHaveBeenCalled()
-  await input.setValue(' 我来接待 \n\n转人工 \n我来接待')
-  await input.trigger('blur')
-  await flushPromises()
-  expect(run).toHaveBeenCalledWith({
-    action: 'save-config',
-    screenId: 'RECEPTION_KEYWORDS',
-    values: {
-      kind: 'manual',
-      mode: 'keywords',
-      keywords: ['我来接待', '转人工'],
-      expectedKeywords: [],
-    },
-  })
-  expect(run).not.toHaveBeenCalledWith(expect.objectContaining({ action: 'save-store-handoff' }))
-  expect(success).toHaveBeenCalledWith('保存成功')
-})
-
-it('关键词开关即时保存且保留原文，运行时快照仍保存原始关键词', async () => {
-  const { wrapper, runtime } = await fixture()
-  runtime.available = true
-  await wrapper.findAll('.wizard-step')[3]!.trigger('click')
+  const inputs = wrapper.findAll('.shop-keyword-fields textarea')
+  expect(inputs.map((input) => input.attributes('rows'))).toEqual(['3', '3'])
+  expect(wrapper.find('.store-inherit-switch').exists()).toBe(false)
+  expect(wrapper.get('.shop-keyword-fields').text()).not.toContain('全局')
+  const expected = { ...runtime.snapshot.receptionKeywordsByStore['shop-a']! }
   const run = vi.spyOn(runtime, 'run').mockImplementation(async (command) => {
-    const values = command.values ?? {}
-    if (values.mode === 'keywords') {
-      runtime.snapshot.config.safety.handoffKeywords = [...(values.keywords as string[])]
-      return { status: 'ok', message: '已保存', data: {} }
-    }
-    runtime.snapshot.config.safety.handoffKeywordsEnabled = Boolean(values.enabled)
+    runtime.snapshot.receptionKeywordsByStore['shop-a'] = { ...expected, manualKeywords: ['接管'] }
     return { status: 'ok', message: '已保存', data: {} }
   })
-  const success = vi.spyOn(ElMessage, 'success')
-  const input = wrapper.get('textarea[aria-label="全局人工处理关键词"]')
-  await input.setValue('投诉')
-  await input.trigger('blur')
-  await flushPromises()
-  const switchControl = wrapper
-    .findAllComponents({ name: 'ElSwitch' })
-    .find((control) => control.classes().includes('keyword-switch-handoff'))!
-  switchControl.vm.$emit('update:modelValue', false)
-  switchControl.vm.$emit('change', false)
-  await flushPromises()
-  expect(run).toHaveBeenCalledWith({
-    action: 'save-config',
-    screenId: 'RECEPTION_KEYWORDS',
-    values: {
-      kind: 'handoff',
-      mode: 'enabled',
-      enabled: false,
-      expectedEnabled: true,
-    },
-  })
-  expect((input.element as HTMLTextAreaElement).value).toBe('投诉')
-  expect(runtime.snapshot.config.safety.handoffKeywords).toEqual(['投诉'])
-  expect(success).toHaveBeenCalledWith('保存成功')
-})
-
-it('关键词开关保存失败时回退开关并保留文本草稿', async () => {
-  const { wrapper, runtime } = await fixture()
-  runtime.available = true
-  await wrapper.findAll('.wizard-step')[3]!.trigger('click')
-  const input = wrapper.get('textarea[aria-label="客服接管关键词"]')
-  await input.setValue('保留的草稿')
-  vi.spyOn(runtime, 'run').mockRejectedValue(new Error('开关保存失败'))
-  const success = vi.spyOn(ElMessage, 'success')
-  const control = wrapper
-    .findAllComponents({ name: 'ElSwitch' })
-    .find((item) => item.classes().includes('keyword-switch-manual'))!
-  control.vm.$emit('update:modelValue', false)
-  control.vm.$emit('change', false)
-  await flushPromises()
-  expect(control.props('modelValue')).toBe(true)
-  expect(wrapper.text()).toContain('开关保存失败')
-  expect(
-    (wrapper.get('textarea[aria-label="客服接管关键词"]').element as HTMLTextAreaElement).value,
-  ).toBe('保留的草稿')
-  expect(success).not.toHaveBeenCalled()
-})
-
-it('客服接管关键词草稿在步骤和关闭重开后保留，切换工作区后清除', async () => {
-  const { wrapper, setup, runtime } = await fixture()
-  await wrapper.findAll('.wizard-step')[3]!.trigger('click')
-  const input = wrapper.get('textarea[aria-label="客服接管关键词"]')
-  await input.setValue('未保存的客服接管关键词')
-  await wrapper.find('[data-next]').trigger('click')
-  await wrapper.find('[data-back]').trigger('click')
-  expect(
-    (wrapper.get('textarea[aria-label="客服接管关键词"]').element as HTMLTextAreaElement).value,
-  ).toBe('未保存的客服接管关键词')
-  setup.dismiss()
-  await flushPromises()
-  setup.open('shop-a')
-  await flushPromises()
-  expect(
-    (wrapper.get('textarea[aria-label="客服接管关键词"]').element as HTMLTextAreaElement).value,
-  ).toBe('未保存的客服接管关键词')
-  setup.dismiss()
-  await flushPromises()
-  runtime.snapshot.workspaceId = 'another-workspace'
-  setup.open('shop-a')
-  await flushPromises()
-  await wrapper.findAll('.wizard-step')[3]!.trigger('click')
-  expect(
-    (wrapper.get('textarea[aria-label="客服接管关键词"]').element as HTMLTextAreaElement).value,
-  ).toBe('')
-})
-
-it('客服接管关键词保存失败显示错误并保留草稿，不伪造成功', async () => {
-  const { wrapper, runtime } = await fixture()
-  runtime.available = true
-  await wrapper.findAll('.wizard-step')[3]!.trigger('click')
-  const input = wrapper.get('textarea[aria-label="客服接管关键词"]')
-  await input.setValue('需要保留的关键词')
-  vi.spyOn(runtime, 'run').mockRejectedValue(new Error('客服接管关键词保存失败'))
-  const success = vi.spyOn(ElMessage, 'success')
-  await input.trigger('blur')
-  await flushPromises()
-  expect(wrapper.text()).toContain('客服接管关键词保存失败')
-  expect(
-    (wrapper.get('textarea[aria-label="客服接管关键词"]').element as HTMLTextAreaElement).value,
-  ).toBe('需要保留的关键词')
-  expect(success).not.toHaveBeenCalled()
-})
-
-it('提交等待期间继续编辑并失焦时排队保存，不丢失较新的草稿', async () => {
-  const { wrapper, runtime } = await fixture()
-  runtime.available = true
-  await wrapper.findAll('.wizard-step')[3]!.trigger('click')
-  const input = wrapper.get('textarea[aria-label="客服接管关键词"]')
-  const requests: {
-    command: CommandInput
-    resolve: () => void
-  }[] = []
-  vi.spyOn(runtime, 'run').mockImplementation(
-    (command) =>
-      new Promise((resolve) => {
-        requests.push({
-          command,
-          resolve: () => {
-            runtime.snapshot.config.safety.manualReplyKeywords = [
-              ...((command.values?.keywords as string[]) ?? []),
-            ]
-            resolve({ status: 'ok', message: '已保存', data: {} })
-          },
-        })
-      }),
-  )
-  await input.setValue('已提交甲')
-  await input.trigger('blur')
-  await flushPromises()
-  expect(requests).toHaveLength(1)
-  await input.setValue('等待期间新输入乙')
-  await input.trigger('blur')
-  await flushPromises()
-  expect(requests).toHaveLength(1)
-  requests[0]!.resolve()
-  await flushPromises()
-  expect(requests).toHaveLength(2)
-  expect(requests[1]!.command.values).toEqual({
-    kind: 'manual',
-    mode: 'keywords',
-    keywords: ['等待期间新输入乙'],
-    expectedKeywords: ['已提交甲'],
-  })
-  requests[1]!.resolve()
-  await flushPromises()
-  expect(
-    (wrapper.get('textarea[aria-label="客服接管关键词"]').element as HTMLTextAreaElement).value,
-  ).toBe('等待期间新输入乙')
-})
-
-it('切店后迟到的客服接管关键词保存不提示成功也不回填新页面', async () => {
-  setActivePinia(createPinia())
-  const runtime = useRuntimeStore()
-  runtime.snapshot.workspaceId = 'panel-workspace'
-  runtime.snapshot.stores = [
-    {
-      id: 'shop-a',
-      storeName: '甲店',
-      platform: 'pdd-web',
-      group: '',
-      aiEnabled: false,
-      runtime: { open: true, online: true },
-    },
-    {
-      id: 'shop-b',
-      storeName: '乙店',
-      platform: 'pdd-web',
-      group: '',
-      aiEnabled: false,
-      runtime: { open: true, online: true },
-    },
-  ]
-  runtime.available = true
-  const router = createRouter({
-    history: createMemoryHistory(),
-    routes: [{ path: '/', component: { template: '<div />' } }],
-  })
-  await router.push('/')
-  const wrapper = mount(ShopOpsPanel, {
-    props: { storeId: 'shop-a', viewKey: 'transfer' },
-    global: { plugins: [ElementPlus, router] },
-  })
-  wrappers.push(wrapper)
-  await flushPromises()
-  const success = vi.spyOn(ElMessage, 'success')
-  const input = wrapper.get('textarea[aria-label="客服接管关键词"]')
-  await input.setValue('甲店草稿')
-  let complete!: (value: { status: 'ok'; message: string; data: Record<string, unknown> }) => void
-  vi.spyOn(runtime, 'run').mockImplementation(
-    () =>
-      new Promise((resolve) => {
-        complete = resolve
-      }),
-  )
-  await input.trigger('blur')
-  await flushPromises()
-  await wrapper.setProps({ storeId: 'shop-b' })
-  await flushPromises()
-  expect(
-    (wrapper.get('textarea[aria-label="客服接管关键词"]').element as HTMLTextAreaElement).value,
-  ).toBe('')
-  complete({ status: 'ok', message: '客服接管关键词已保存', data: {} })
-  await flushPromises()
-  expect(success).not.toHaveBeenCalled()
-})
-
-it('组件卸载后迟到保存不提示成功也不回填', async () => {
-  const { wrapper, runtime } = await fixture()
-  runtime.available = true
-  await wrapper.findAll('.wizard-step')[3]!.trigger('click')
-  const input = wrapper.get('textarea[aria-label="客服接管关键词"]')
-  await input.setValue('卸载前草稿')
-  let complete!: (value: { status: 'ok'; message: string; data: Record<string, unknown> }) => void
-  vi.spyOn(runtime, 'run').mockImplementation(
-    () =>
-      new Promise((resolve) => {
-        complete = resolve
-      }),
-  )
-  const success = vi.spyOn(ElMessage, 'success')
-  await input.trigger('blur')
-  await flushPromises()
-  wrapper.unmount()
-  wrappers.splice(wrappers.indexOf(wrapper), 1)
-  complete({ status: 'ok', message: '已保存', data: {} })
-  await flushPromises()
-  expect(success).not.toHaveBeenCalled()
-})
-
-it('外部更新客服接管关键词后，旧草稿仍用载入时的 expected 提交', async () => {
-  const { wrapper, runtime } = await fixture()
-  runtime.available = true
-  await wrapper.findAll('.wizard-step')[3]!.trigger('click')
-  const input = wrapper.get('textarea[aria-label="客服接管关键词"]')
-  await input.setValue('甲草稿')
-  runtime.snapshot.config.safety.manualReplyKeywords = ['乙先保存']
-  const run = vi
-    .spyOn(runtime, 'run')
-    .mockResolvedValue({ status: 'ok', message: '客服接管关键词已保存', data: {} })
-  await input.trigger('blur')
-  await flushPromises()
-  expect(run).toHaveBeenCalledWith({
-    action: 'save-config',
-    screenId: 'RECEPTION_KEYWORDS',
-    values: {
-      kind: 'manual',
-      mode: 'keywords',
-      keywords: ['甲草稿'],
-      expectedKeywords: [],
-    },
-  })
-})
-
-it('未保存的客服接管草稿重挂后保留载入时的 expected', async () => {
-  const { wrapper, setup, runtime } = await fixture()
-  runtime.available = true
-  await wrapper.findAll('.wizard-step')[3]!.trigger('click')
-  await wrapper.get('textarea[aria-label="客服接管关键词"]').setValue('甲草稿')
-  runtime.snapshot.config.safety.manualReplyKeywords = ['乙先保存']
-  setup.loaded = true
-  setup.dismiss()
-  await flushPromises()
-  setup.open('shop-a')
-  await flushPromises()
-  expect(
-    (wrapper.get('textarea[aria-label="客服接管关键词"]').element as HTMLTextAreaElement).value,
-  ).toBe('甲草稿')
-  const run = vi
-    .spyOn(runtime, 'run')
-    .mockResolvedValue({ status: 'ok', message: '客服接管关键词已保存', data: {} })
-  await wrapper.get('textarea[aria-label="客服接管关键词"]').trigger('blur')
-  await flushPromises()
-  expect(run).toHaveBeenCalledWith({
-    action: 'save-config',
-    screenId: 'RECEPTION_KEYWORDS',
-    values: {
-      kind: 'manual',
-      mode: 'keywords',
-      keywords: ['甲草稿'],
-      expectedKeywords: [],
-    },
-  })
-})
-
-it('未保存的全局关键词草稿重挂后也保留载入时的 expected', async () => {
-  const { wrapper, setup, runtime } = await fixture()
-  runtime.available = true
-  await wrapper.findAll('.wizard-step')[3]!.trigger('click')
-  await wrapper.get('textarea[aria-label="全局人工处理关键词"]').setValue('全局甲')
-  runtime.snapshot.config.safety.handoffKeywords = ['外部乙']
-  setup.loaded = true
-  setup.dismiss()
-  await flushPromises()
-  setup.open('shop-a')
-  await flushPromises()
-  expect(
-    (wrapper.get('textarea[aria-label="全局人工处理关键词"]').element as HTMLTextAreaElement).value,
-  ).toBe('全局甲')
-  const run = vi
-    .spyOn(runtime, 'run')
-    .mockResolvedValue({ status: 'ok', message: '已保存', data: {} })
-  await wrapper.get('textarea[aria-label="全局人工处理关键词"]').trigger('blur')
-  await flushPromises()
-  expect(run).toHaveBeenCalledWith({
-    action: 'save-config',
-    screenId: 'RECEPTION_KEYWORDS',
-    values: {
-      kind: 'handoff',
-      mode: 'keywords',
-      keywords: ['全局甲'],
-      expectedKeywords: [],
-    },
-  })
-})
-
-it('冲突载入最新关键词只替换本字段，不覆盖其他未保存草稿', async () => {
-  const { wrapper, runtime } = await fixture()
-  runtime.available = true
-  await wrapper.findAll('.wizard-step')[3]!.trigger('click')
-  await wrapper.get('textarea[aria-label="客服接管关键词"]').setValue('甲草稿')
-  await wrapper.get('textarea[aria-label="全局人工处理关键词"]').setValue('买家人工草稿')
-  await wrapper.get('textarea[aria-label="文字欢迎语"]').setValue('欢迎草稿')
-  runtime.snapshot.config.safety.manualReplyKeywords = ['最新关键词']
-  await flushPromises()
-  const run = vi.spyOn(runtime, 'run')
-  const button = wrapper.findAll('button').find((item) => item.text() === '载入最新关键词')
-  expect(button).toBeTruthy()
-  await button!.trigger('click')
-  await flushPromises()
-  expect(
-    (wrapper.get('textarea[aria-label="客服接管关键词"]').element as HTMLTextAreaElement).value,
-  ).toBe('最新关键词')
-  expect(
-    (wrapper.get('textarea[aria-label="全局人工处理关键词"]').element as HTMLTextAreaElement).value,
-  ).toBe('买家人工草稿')
-  expect(
-    (wrapper.get('textarea[aria-label="文字欢迎语"]').element as HTMLTextAreaElement).value,
-  ).toBe('欢迎草稿')
+  await inputs[1]!.setValue(' 接管 \n接管')
   expect(run).not.toHaveBeenCalled()
+  await inputs[1]!.trigger('blur')
+  await flushPromises()
+  expect(run).toHaveBeenCalledWith({
+    action: 'save-config',
+    screenId: 'SHOP_RECEPTION_KEYWORDS',
+    storeId: 'shop-a',
+    values: { expected, next: { ...expected, manualKeywords: ['接管'] } },
+  })
+  await inputs[1]!.trigger('blur')
+  expect(run).toHaveBeenCalledTimes(1)
+  expect(wrapper.find('.reception-rules').exists()).toBe(true)
 })
-
-it('全局人工关键词与平台接待规则常驻展开，编辑不触发保存', async () => {
+it('外部修改后失焦请求仍使用编辑时的基线，冲突可重新载入', async () => {
   const { wrapper, setup, runtime } = await fixture()
   runtime.available = true
-  const run = vi.spyOn(runtime, 'run')
   setup.step = 3
   await flushPromises()
-  const summaries = wrapper.findAll('summary').map((node) => node.text())
-  expect(summaries.some((text) => text.includes('全局人工关键词'))).toBe(false)
-  expect(summaries.some((text) => text.includes('平台接待规则与能力'))).toBe(false)
-  const input = wrapper.get('textarea[aria-label="全局人工处理关键词"]')
-  expect(input.element.closest('details')).toBeNull()
-  const globalTitle = wrapper.findAll('h3').find((node) => node.text().includes('全局人工关键词'))
-  expect(globalTitle).toBeTruthy()
-  expect(globalTitle!.element.closest('details')).toBeNull()
-  const rulesTitle = wrapper
-    .findAll('h3')
-    .find((node) => node.text().includes('平台接待规则与能力'))
-  expect(rulesTitle).toBeTruthy()
-  expect(rulesTitle!.element.closest('details')).toBeNull()
-  expect(wrapper.find('.reception-rules').exists()).toBe(true)
-  await input.setValue('退款争议\n需要人工')
-  expect(wrapper.get('textarea[aria-label="全局人工处理关键词"]').element).toBe(input.element)
-  expect((input.element as HTMLTextAreaElement).value).toBe('退款争议\n需要人工')
-  expect(run).not.toHaveBeenCalled()
+  const input = wrapper.get('textarea[aria-label="转人工关键词"]')
+  await input.setValue('旧草稿')
+  runtime.snapshot.receptionKeywordsByStore['shop-a'] = {
+    handoffEnabled: true,
+    manualEnabled: true,
+    keywords: ['外部更新'],
+    manualKeywords: [],
+  }
+  const run = vi.spyOn(runtime, 'run').mockRejectedValue(Error('本店关键词已更新'))
   await input.trigger('blur')
   await flushPromises()
-  expect(run).toHaveBeenCalledWith({
-    action: 'save-config',
-    screenId: 'RECEPTION_KEYWORDS',
-    values: {
-      kind: 'handoff',
-      mode: 'keywords',
-      keywords: ['退款争议', '需要人工'],
-      expectedKeywords: [],
-    },
-  })
+  expect(run.mock.calls[0]![0].values?.expected).toMatchObject({ keywords: [] })
+  expect((input.element as HTMLTextAreaElement).value).toBe('旧草稿')
+  await wrapper.get('.shop-keyword-fields [role="alert"] button').trigger('click')
+  expect((input.element as HTMLTextAreaElement).value).toBe('外部更新')
 })
-
 it('历史平台操作仍保留折叠', async () => {
   const previous = window.yunduoDesktop
   const now = Date.now()

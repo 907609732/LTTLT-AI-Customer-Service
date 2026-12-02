@@ -7,6 +7,7 @@ import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
 import { estimateContextTokens, modelMessagesSchema } from './context-compression'
+import { SHOP_RECEPTION_KEYWORDS_SCREEN } from '../src/shared/contracts/backend'
 import type { BackendSnapshot, BackendResult, CommandInput } from '../src/shared/contracts/backend'
 import type { KnowledgeBridge, KnowledgeDetail } from '../src/shared/contracts/knowledge-client'
 import type { KnowledgePage, KnowledgeProductCard } from '../src/shared/contracts/knowledge'
@@ -171,7 +172,17 @@ export async function businessChecks(options: {
         simulatedEntry: boolean
         submitDisabled: boolean
       }
-      assert.equal(dialog.platforms.length, 11)
+      assert.deepEqual(dialog.platforms, [
+        'pdd-web',
+        'doudian-web',
+        'jd',
+        'qianfan',
+        'dewu',
+        'kuaishou',
+        'wechat',
+        'qianniu',
+        'xianyu',
+      ])
       assert.equal(dialog.platforms.includes('sim-local'), false, '模拟店铺不列入真实平台')
       assert.equal(dialog.simulatedEntry, false, '未展开更多选项时不显示模拟入口')
       assert.equal(dialog.nameInput, false, '默认无需输入店名')
@@ -389,10 +400,12 @@ export async function businessChecks(options: {
       assert.match(footer, /快捷回复/)
       assert.doesNotMatch(footer, /设置|定时任务/)
       // 桌面检查可能在同一数据目录重复运行，先把节奏显式恢复为默认随机模式。
-      const before = (await snapshot()).config.reply.pacing
+      const pacingStoreId = (await snapshot()).stores[0]!.id
+      const before = (await snapshot()).pacingByStore[pacingStoreId]!
       await execute({
         action: 'save-config',
         screenId: 'REPLY_PACING',
+        storeId: pacingStoreId,
         values: {
           mode: 'random-1-3',
           customMinSeconds: before.customMinSeconds,
@@ -400,13 +413,13 @@ export async function businessChecks(options: {
           expected: before,
         },
       })
-      const initialPacing = (await snapshot()).config.reply.pacing
+      const initialPacing = (await snapshot()).pacingByStore[pacingStoreId]!
       assert.equal(initialPacing.mode, 'random-1-3')
       assert.equal(initialPacing.customMinSeconds, 1)
       assert.equal(initialPacing.customMaxSeconds, 3)
       assert.match(
         await win.webContents.executeJavaScript(
-          `document.querySelector('.reply-pacing .pacing-current').textContent`,
+          `document.querySelector('.reply-pacing .pacing-current').title`,
         ),
         /1～3 秒随机/,
       )
@@ -421,6 +434,7 @@ export async function businessChecks(options: {
       await execute({
         action: 'save-config',
         screenId: 'REPLY_PACING',
+        storeId: pacingStoreId,
         values: {
           mode: 'custom',
           customMinSeconds: 5,
@@ -429,15 +443,16 @@ export async function businessChecks(options: {
         },
       })
       await wait(
-        `document.querySelector('.reply-pacing .pacing-current').textContent.includes('5～9 秒随机')`,
+        `document.querySelector('.reply-pacing .pacing-current').title.includes('5～9 秒随机')`,
       )
       await wait(`Boolean(document.querySelector('[aria-label="随机间隔下限（秒）"]'))`)
       assert.equal((await snapshot()).config.reply.perUidMinIntervalMs, legacyInterval)
-      const savedPacing = (await snapshot()).config.reply.pacing
+      const savedPacing = (await snapshot()).pacingByStore[pacingStoreId]!
       await assert.rejects(
         execute({
           action: 'save-config',
           screenId: 'REPLY_PACING',
+          storeId: pacingStoreId,
           values: {
             mode: 'custom',
             customMinSeconds: 9,
@@ -450,6 +465,7 @@ export async function businessChecks(options: {
         execute({
           action: 'save-config',
           screenId: 'REPLY_PACING',
+          storeId: pacingStoreId,
           values: {
             mode: 'custom',
             customMinSeconds: 1,
@@ -503,9 +519,9 @@ export async function businessChecks(options: {
         await wait(`Boolean(document.querySelector('textarea[aria-label="文字欢迎语"]'))`)
         assert.equal(
           await win.webContents.executeJavaScript(
-            `document.querySelectorAll('.reception-settings .runtime-page').length`,
+            `document.querySelectorAll('.reception-settings > .runtime-page').length`,
           ),
-          2,
+          3,
         )
         assert.equal(
           await win.webContents.executeJavaScript(
@@ -529,7 +545,7 @@ export async function businessChecks(options: {
         )
         await wait(`!document.querySelector('[data-next]').disabled`)
         await win.webContents.executeJavaScript(
-          `document.querySelectorAll('.reception-settings .runtime-page')[1].querySelector('.runtime-form').requestSubmit()`,
+          `document.querySelector('[aria-label="文字欢迎语"]').closest('.runtime-page').querySelector('.runtime-form').requestSubmit()`,
         )
         await wait(
           `!document.querySelector('[data-next]').disabled && document.querySelector('.reception-settings').innerText.includes('已保存')`,
@@ -601,16 +617,38 @@ export async function businessChecks(options: {
         )
         created.push(source, target)
         log('stores-created')
-        // 目标店先有独立欢迎和自定义转人工，验证导入后统一保存与继承状态。
+        const initial = await snapshot()
+        const keywords = {
+          keywords: ['来源转接'],
+          handoffEnabled: true,
+          manualKeywords: ['来源接管'],
+          manualEnabled: false,
+        }
+        const interval = { mode: 'custom', customMinSeconds: 4, customMaxSeconds: 8 }
+        await execute({
+          action: 'save-config',
+          screenId: SHOP_RECEPTION_KEYWORDS_SCREEN,
+          storeId: source,
+          values: { expected: initial.receptionKeywordsByStore[source], next: keywords },
+        })
+        await execute({
+          action: 'save-config',
+          screenId: 'REPLY_PACING',
+          storeId: source,
+          values: { ...interval, expected: initial.pacingByStore[source] },
+        })
+        const separate = await snapshot()
+        assert.deepEqual(separate.receptionKeywordsByStore[source], keywords)
+        assert.deepEqual(separate.pacingByStore[source], interval)
+        assert.deepEqual(
+          separate.receptionKeywordsByStore[target],
+          initial.receptionKeywordsByStore[target],
+        )
+        assert.deepEqual(separate.pacingByStore[target], initial.pacingByStore[target])
         await execute({
           action: 'save-welcome',
           storeId: target,
           values: { text: '目标原欢迎', enabled: true, version: 0 },
-        })
-        await execute({
-          action: 'save-store-handoff',
-          storeId: target,
-          values: { mode: 'custom', keywords: ['目标人工'] },
         })
         await execute({
           action: 'save-welcome',
@@ -632,9 +670,9 @@ export async function businessChecks(options: {
         await win.webContents.executeJavaScript(
           `document.querySelectorAll('.wizard-step')[1].click()`,
         )
-        await wait(`Boolean(document.querySelector('[data-style="cool"]'))`)
+        await wait(`Boolean(document.querySelector('[data-style="practical"]'))`)
         await win.webContents.executeJavaScript(
-          `document.querySelector('[data-style="cool"]').click()`,
+          `document.querySelector('[data-style="practical"]').click()`,
         )
         await win.webContents.executeJavaScript(
           `document.querySelectorAll('.wizard-step')[2].click()`,
@@ -674,11 +712,7 @@ export async function businessChecks(options: {
           `document.querySelector(${JSON.stringify(`.shop-card[data-store="${target}"] [data-action="basic-settings"]`)}).click()`,
         )
         await wait(`Boolean(document.querySelector('.shop-setup-page'))`)
-        // 店铺列表“基础设置”直接进入第 2 步，复用入口在引导首页。
-        await win.webContents.executeJavaScript(
-          `document.querySelectorAll('.wizard-step')[0].click()`,
-        )
-        await wait(`Boolean(document.querySelector('[data-reuse-open]'))`)
+        await wait(`Boolean(document.querySelector('[data-reuse-open]:not([disabled])'))`)
         await win.webContents.executeJavaScript(
           `document.querySelector('[data-reuse-open]').click()`,
         )
@@ -730,10 +764,10 @@ export async function businessChecks(options: {
         }
         await wait(`!document.querySelector('.reuse-dialog')`)
         log('reuse-applied')
-        await wait(`Boolean(document.querySelector('[data-style="cool"]'))`)
+        await wait(`Boolean(document.querySelector('[data-style="practical"]'))`)
         assert.equal(
           await win.webContents.executeJavaScript(
-            `document.querySelector('[data-style="cool"]').getAttribute('aria-checked')`,
+            `document.querySelector('[data-style="practical"]').getAttribute('aria-pressed')`,
           ),
           'true',
         )
@@ -759,6 +793,16 @@ export async function businessChecks(options: {
             `Array.from(document.querySelectorAll('.reception-settings .runtime-page'))[1].querySelectorAll('button').length>0 && Array.from(Array.from(document.querySelectorAll('.reception-settings .runtime-page'))[1].querySelectorAll('button')).some(b=>b.textContent.trim()==='保存配置')`,
           ),
           false,
+        )
+        assert.equal(
+          await win.webContents.executeJavaScript(
+            `document.querySelector('.reception-settings').innerText.includes('全局')`,
+          ),
+          false,
+        )
+        fs.writeFileSync(
+          path.resolve('.local/artifacts/desktop/shop-keywords-per-store.png'),
+          (await win.webContents.capturePage()).toPNG(),
         )
         await setInput('文字欢迎语', '复用后欢迎语')
         log('target-welcome-edited')
@@ -815,7 +859,14 @@ export async function businessChecks(options: {
         assert.equal(after.welcomeByStore[target]?.text, '复用后欢迎语')
         assert.equal(after.welcomeByStore[target]?.enabled, true)
         assert.equal(after.welcomeByStore[target]?.version, 3)
-        assert.equal(after.handoffByStore[target], undefined)
+        assert.deepEqual(after.receptionKeywordsByStore[target], keywords)
+        assert.deepEqual(after.pacingByStore[target], interval)
+        assert.deepEqual(after.config.safety, initial.config.safety)
+        assert.deepEqual(
+          after.receptionKeywordsByStore[source],
+          sourceBefore.receptionKeywordsByStore[source],
+        )
+        assert.deepEqual(after.pacingByStore[source], sourceBefore.pacingByStore[source])
         assert.deepEqual(after.welcomeByStore[source], sourceBefore.welcomeByStore[source])
         assert.deepEqual(after.handoffByStore[source], sourceBefore.handoffByStore[source])
         const profilesAfter = await execute({ action: 'list-model-profiles' })
@@ -1146,7 +1197,7 @@ export async function businessChecks(options: {
             delayMaxSeconds: 9,
           },
         })
-        const panel = `document.querySelectorAll('.reception-settings .runtime-page')[1]`
+        const panel = `document.querySelector('[aria-label="文字欢迎语"]').closest('.runtime-page')`
         await wait(`${panel}.innerText.includes('配置已更新')`)
         assert.equal(
           await win.webContents.executeJavaScript(
@@ -1493,7 +1544,6 @@ export async function businessChecks(options: {
       await load('/')
       log('app-loaded')
       const baseline = await snapshot()
-      const initialBannedWords = baseline.bannedWords
       const initialRules = (await execute({ action: 'list-size-rules' })).data as {
         rules: unknown[]
       }
@@ -1645,28 +1695,6 @@ export async function businessChecks(options: {
         assert.match(String(training.data.reply), /M/)
         assert.doesNotMatch(String(training.data.reply), /XL/)
 
-        await execute({
-          action: 'save-banned-words',
-          values: { rules: [{ word: 'M', replacement: 'L' }] },
-        })
-        try {
-          await assert.rejects(
-            execute({
-              action: 'start-training',
-              storeId: store,
-              values: {
-                question: '身高170cm，体重60kg，推荐什么尺码',
-                productId,
-                history: [],
-              },
-            }),
-            /尺码|范围外|未知/,
-          )
-        } finally {
-          await execute({ action: 'save-banned-words', values: { rules: [] } })
-        }
-        log('banned-rejected')
-
         const profile = await execute({
           action: 'save-model-profile',
           values: { name: '五字店铺限制', prompt: 'fixture-only-system-rule', maxReplyChars: 5 },
@@ -1779,11 +1807,7 @@ export async function businessChecks(options: {
         )
         log('workorder-fallback')
         await load('/shop/manage?panel=shops')
-        for (const selector of [
-          '.top-compute-trigger',
-          '.account-entry',
-          '.simple-login-dialog .api-entry button',
-        ]) {
+        for (const selector of ['.top-compute-trigger', '.simple-login-dialog .api-entry button']) {
           const button = `document.querySelector(${JSON.stringify(selector)})`
           await wait(`Boolean(${button}?.getClientRects().length && !${button}.disabled)`)
           await win.webContents.executeJavaScript(`${button}.click()`)
@@ -1835,9 +1859,6 @@ export async function businessChecks(options: {
           assert.equal(fs.existsSync(visionFile), visionBefore !== null)
           if (visionBefore !== null) assert.deepEqual(fs.readFileSync(visionFile), visionBefore)
           await restart()
-        })
-        await cleanup('restore banned words', async () => {
-          await execute({ action: 'save-banned-words', values: { rules: initialBannedWords } })
         })
         await cleanup('remove size rule', async () => {
           if (!createdRuleId) return
@@ -1895,7 +1916,6 @@ export async function businessChecks(options: {
       assert.ok(cleanupSnapshot)
       assert.equal(cleanupSnapshot.stores.length, baseline.stores.length)
       assert.equal(cleanupSnapshot.products.total, baseline.products.total)
-      assert.deepEqual(cleanupSnapshot.bannedWords, initialBannedWords)
       assert.equal(afterRuleCount, initialRules.rules.length)
       assert.equal(afterProfileCount, initialProfiles.profiles.length)
     })

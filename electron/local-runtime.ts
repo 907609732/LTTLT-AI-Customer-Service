@@ -10,6 +10,7 @@ import { createKnowledgeModelFetch } from './knowledge/wait-response-fetch'
 import { createManagedLearningPort } from './managed-learning'
 import { createProductCatalog } from './product-catalog'
 import { applyStoreZoom } from './store-zoom'
+import { merchantWebEntries, isMerchantWebPlatform } from '../src/shared/contracts/merchant-web'
 import { createStoreBackendOpener } from './store-backend'
 import { createReplyMonitorWindow } from './reply-monitor-window'
 import {
@@ -27,6 +28,8 @@ import { createWelcomeDelayGate } from './welcome-delay'
 import { normalizeWelcomeSetting } from '../src/shared/contracts/welcome'
 import { describeReplyPacing } from '../src/shared/reply-pacing'
 import { MANUAL_REPLY_KEYWORDS_SCREEN, normalizeManualReplyKeywords } from './manual-reply-keywords'
+import { StoreReceptionKeywords } from './store-reception-keywords'
+import { SHOP_RECEPTION_KEYWORDS_SCREEN } from '../src/shared/contracts/backend'
 import {
   ReceptionKeywordSettingsStore,
   normalizeReceptionKeywords,
@@ -141,7 +144,6 @@ import { createSizeContextPreparation } from './size-rules/inject'
 import { installSizeReplyGuard } from './size-rules/guard'
 import { createSizeCandidateGuard } from './size-rules/candidate-guard'
 import { applySizeTrainingOutput } from './size-rules/training-output'
-import { filterBannedText } from './size-rules/final-text'
 import {
   capturedSizeCanonicalReply,
   capturedSizeEvidence,
@@ -162,14 +164,16 @@ import { readInstalledPlatformAddons } from './private-deps'
  * 已安装但当前版本还没接上运行时 -> not-ready（让用户知道缺的不是组件）。
  */
 function platformAddonEntries(projectDir: string) {
-  return readInstalledPlatformAddons(projectDir).map((item) => ({
-    id: item.id,
-    label: item.label,
-    availability: item.installed ? ('not-ready' as const) : ('addon-missing' as const),
-    reason: item.installed
-      ? `${item.label}已安装，平台尚未就绪；请在对应客户端完成登录后重试`
-      : `缺少${item.label}，暂时无法添加店铺`,
-  }))
+  return readInstalledPlatformAddons(projectDir)
+    .filter((item) => item.id === 'qianniu')
+    .map((item) => ({
+      id: item.id,
+      label: item.label,
+      availability: item.installed ? ('not-ready' as const) : ('addon-missing' as const),
+      reason: item.installed
+        ? `${item.label}已安装，平台尚未就绪；请在对应客户端完成登录后重试`
+        : `缺少${item.label}，暂时无法添加店铺`,
+    }))
 }
 
 interface UpstreamBackend {
@@ -347,6 +351,7 @@ export function createLocalRuntime(options: {
   // 新的随机节奏单独保存在 reply-pacing.json，首次缺失时迁移为 1～3 秒随机。
   const replyPacing = new ReplyPacingStore(dataDir, pacingConfig.all().reply.perUidMinIntervalMs)
   // 开关与关键词原文分开保存：关闭匹配不触碰 ConfigStore 中的关键词数组。
+  const shopKeywords = new StoreReceptionKeywords(dataDir)
   const keywordSettings = new ReceptionKeywordSettingsStore(dataDir)
   const knowledgeRepository = createKnowledgeRepository({ directory: dataDir, workspaceId })
   const productSku = (storeId: string, productId: string, question: string) => {
@@ -472,10 +477,15 @@ export function createLocalRuntime(options: {
   const qcTurns = new QcTurnRepository(knowledgeRepository)
   const qcSignals = new QcSignals(dataDir)
   function firstMessages(conversations: ReturnType<typeof read>['conversations']) {
-    return new Map(conversations.map(c => [
-      JSON.stringify([c.storeId,c.uid]),
-      c.messages.reduce<(typeof c.messages)[number] | undefined>((first,m) => !first || m.ts < first.ts ? m : first, undefined),
-    ]))
+    return new Map(
+      conversations.map((c) => [
+        JSON.stringify([c.storeId, c.uid]),
+        c.messages.reduce<(typeof c.messages)[number] | undefined>(
+          (first, m) => (!first || m.ts < first.ts ? m : first),
+          undefined,
+        ),
+      ]),
+    )
   }
   const qcReviewed = new QcReviewed(dataDir)
   const handoffTimes = new HandoffTimes(dataDir)
@@ -518,17 +528,26 @@ export function createLocalRuntime(options: {
       workspaceId,
       managed: managed.snapshot(),
     })
+    if (backendRef.current) shopKeywords.migrate(snapshot)
     const visibleStore = (storeId: string) => !purgedStoreIds.has(storeId)
+    const pacingIds = snapshot.stores.filter(store => visibleStore(store.id)).map(store => store.id)
+    if (backendRef.current) replyPacing.initializeStores(pacingIds)
     const visibleRows = <T extends { storeId: string }>(rows: T[]) =>
       rows.filter((row) => visibleStore(row.storeId))
     const visibleRecord = <T>(record: Record<string, T>) =>
       Object.fromEntries(Object.entries(record).filter(([storeId]) => visibleStore(storeId)))
     return {
       ...snapshot,
+      pacingByStore: Object.fromEntries(pacingIds.map(id => [id, replyPacing.snapshot(id)])),
+      receptionKeywordsByStore: Object.fromEntries(snapshot.stores.filter(store => visibleStore(store.id)).map(store => [store.id,shopKeywords.read(store.id)])),
       capabilities: {
         ...snapshot.capabilities,
+        sourcePlatformDevelopment: !app.isPackaged,
         // 按平台独立判断：缺某个加载项时该平台显示"缺少加载项"，其余平台不受影响。
-        platforms: [...snapshot.capabilities.platforms, ...platformAddonEntries(app.getAppPath())],
+        platforms: [
+          ...snapshot.capabilities.platforms.filter((item) => item.id !== 'doudian-client'),
+          ...platformAddonEntries(app.getAppPath()),
+        ],
         visionModel: visionAssemblyRef.current?.snapshot() ?? defaultVisionModelSnapshot(),
       },
       stores: snapshot.stores
@@ -779,7 +798,7 @@ export function createLocalRuntime(options: {
   ).createPlatformHost({
     dataDir,
     partitionNamespace: managed.partitionNamespace,
-    allowExternalClient: true,
+    allowExternalClient: false,
     getWindow: options.getWindow,
   })
   const platformAdapters = new Map<string, unknown>()
@@ -862,6 +881,7 @@ export function createLocalRuntime(options: {
     fetchImpl: createKnowledgeModelFetch(),
     // 项目自有平台 id 由这里注入，拼多多/抖店等真实平台的默认清单不受影响。
     extraPlatforms: [
+      ...merchantWebEntries,
       { id: SIM_PLATFORM_ID, label: SIM_PLATFORM_LABEL },
       { id: XIANYU_PLATFORM_ID, label: XIANYU_PLATFORM_NAME },
     ],
@@ -909,7 +929,41 @@ export function createLocalRuntime(options: {
     managerFactory: createSimManagerFactory(
       (deps) => {
         vendorManager = createVendorManager(deps)
-        return vendorManager
+        const delegate = vendorManager
+        const registry = deps.registry as {
+          get(id: string): { id: string; platform: string } | null
+          list(): { id: string; platform: string }[]
+          update(id: string, patch: { platform: string; aiEnabled: boolean }): unknown
+        }
+        const legacy: Record<string, string> = {
+          'doudian-client': 'doudian-web',
+          'pdd-client': 'pdd-web',
+          jingmai: 'jd',
+        }
+        for (const store of registry.list()) {
+          const platform = legacy[store.platform]
+          if (platform) registry.update(store.id, { platform, aiEnabled: false })
+        }
+        const manual = (id: string) => isMerchantWebPlatform(registry.get(id)?.platform ?? '')
+        return {
+          open: (id: string) =>
+            manual(id) ? assist.openBackend(registry.get(id)!) : delegate.open?.(id),
+          stateOf: (id: string) =>
+            manual(id)
+              ? {
+                  open: assist.isBackendOpen(id),
+                  online: false,
+                  authenticated: null,
+                  awaitingClient: false,
+                  lastError: '',
+                }
+              : delegate.stateOf?.(id),
+          close: (id: string) => (manual(id) ? assist.closeStore(id) : delegate.close?.(id)),
+          closeAll: () => {
+            for (const store of registry.list()) if (manual(store.id)) assist.closeStore(store.id)
+            delegate.closeAll?.()
+          },
+        }
       },
       simHub,
       {
@@ -921,7 +975,7 @@ export function createLocalRuntime(options: {
     ),
     safeStorage,
     // 每次等待按买家当前模式抽取一次间隔；厂商侧缓存同一次等待的值。
-    resolveUidIntervalMs: createUidIntervalResolver(() => replyPacing.snapshot()),
+    resolveUidIntervalMs: createUidIntervalResolver(storeId => replyPacing.snapshot(storeId)),
     modelMode: managed.active.mode,
     managedChat: (
       payload: { client_request_id: string; messages: unknown },
@@ -1004,7 +1058,8 @@ export function createLocalRuntime(options: {
     resolveKeywordSafety: (
       safety: { handoffKeywords: string[]; manualReplyKeywords: string[] },
       customKeywords: string[] | undefined,
-    ) => resolveReceptionKeywordSafety(safety, customKeywords, keywordSettings.snapshot()),
+      storeId?: string,
+    ) => storeId ? shopKeywords.effective(storeId) : resolveReceptionKeywordSafety(safety, customKeywords, keywordSettings.snapshot()),
     prepareModelContext: (input: Parameters<typeof assistedContext>[0]) => {
       // 托管模式把摘要交给服务端免费内部接口；本机 Key 模式仍走当前模型完成器。
       const prepared = knowledge.preparePackageContext(input)
@@ -1028,9 +1083,9 @@ export function createLocalRuntime(options: {
         welcome &&
         welcome.version === proposal.welcome.version &&
         welcome.version > 0
-          ? filterBannedText(welcome.text, current.bannedWords)
+          ? welcome.text.trim()
           : ''
-      const sizeTextReason = sizeCandidates.finalTextReason(proposal, current.bannedWords, greeting)
+      const sizeTextReason = sizeCandidates.finalTextReason(proposal, greeting)
       if (sizeTextReason) {
         review.rejectFinalText(proposal.storeId, proposal.uid, sizeTextReason)
         return false
@@ -1046,12 +1101,14 @@ export function createLocalRuntime(options: {
           : decide()
       // 新候选只显示不抢焦点的小监控窗，批准及自动模式均由统一发送门复核。
       void replyMonitor.open().catch(() => notifyReview())
-      return Promise.resolve(decision).then(approved => {
+      return Promise.resolve(decision).then((approved) => {
         if (approved && proposal.traceId) {
           try {
-            const product = review.snapshot().traces.find(t=>t.id===proposal.traceId)?.product
-            qcEvidence.approve(proposal,knowledge.traceCitations(proposal.traceId),product)
-          } catch { console.warn('质检引用记录暂不可用') }
+            const product = review.snapshot().traces.find((t) => t.id === proposal.traceId)?.product
+            qcEvidence.approve(proposal, knowledge.traceCitations(proposal.traceId), product)
+          } catch {
+            console.warn('质检引用记录暂不可用')
+          }
         }
         return approved
       })
@@ -1060,10 +1117,14 @@ export function createLocalRuntime(options: {
     onRuntimeEvent: (event: unknown) => {
       try {
         qcEvidence.observe(event)
-      } catch {console.warn('质检引用记录失败')}
+      } catch {
+        console.warn('质检引用记录失败')
+      }
       try {
         qcSignals.observe(event)
-      } catch {console.warn('质检风险记录失败')}
+      } catch {
+        console.warn('质检风险记录失败')
+      }
       try {
         replySources.observe(event)
       } catch {
@@ -1074,7 +1135,11 @@ export function createLocalRuntime(options: {
       } catch {
         console.warn('首响记录保存失败')
       }
-      try { handoffTimes.observe(event) } catch { console.warn("人工处理时效记录失败") }
+      try {
+        handoffTimes.observe(event)
+      } catch {
+        console.warn('人工处理时效记录失败')
+      }
       review.event(event)
       void aiRestoreRef.current?.event(event)
       if (event && typeof event === 'object') {
@@ -1088,7 +1153,7 @@ export function createLocalRuntime(options: {
         if (type === 'reply:error') void replyMonitor.open().catch(() => notifyReview())
       }
     },
-    allowExternalClient: true,
+    allowExternalClient: false,
     onEvent(event: unknown) {
       if (closed || !event || typeof event !== 'object') return
       const type = Reflect.get(event, 'type')
@@ -1106,7 +1171,10 @@ export function createLocalRuntime(options: {
     },
   })
   backendRef.current = backend
+  const initialPacingStores = snapshotSchema.pick({stores: true}).parse(backend.snapshot()).stores
+  replyPacing.initializeStores(initialPacingStores.filter(store => !purgedStoreIds.has(store.id)).map(store => store.id))
   const localBackend = backend
+  read() // Freeze existing shops before a legacy global setting can change.
   // 主进程串行化关键词读改写，避免两个失焦保存交错时用同一旧 expected 覆盖。
   let keywordSaveQueue: Promise<unknown> = Promise.resolve()
   function serialKeywordSave<T>(job: () => Promise<T>): Promise<T> {
@@ -1116,6 +1184,24 @@ export function createLocalRuntime(options: {
       () => undefined,
     )
     return next
+  }
+  function saveScopedKeywords(storeId: string | undefined, values: Record<string,unknown>): BackendResult {
+    assertActive()
+    const snap = read()
+    if (!storeId || !snap.stores.some(store => store.id === storeId)) throw Error('请选择当前工作区的店铺')
+    const data = shopKeywords.save(storeId,values)
+    notifyKeywordSettingsChanged()
+    return {status:'ok',message:'本店关键词已保存',data}
+  }
+  // Older sync backups refer only to buyer handoff. Restore that part as an independent copy.
+  function saveLegacyShopHandoff(storeId:string|undefined, values:Record<string,unknown>) {
+    const snap = read()
+    if (!storeId || !snap.stores.some(store => store.id === storeId)) throw Error('请选择当前工作区的店铺')
+    const current = shopKeywords.read(storeId)
+    if(values.mode !== 'custom' && values.mode !== 'inherit')throw Error('本店关键词模式无效')
+    const keywords = values.mode === 'custom' ? normalizeReceptionKeywords(values.keywords,'handoff') : snap.config.safety.handoffKeywords
+    const handoffEnabled = values.mode === 'custom' ? values.enabled !== false : snap.config.safety.handoffKeywordsEnabled
+    return saveScopedKeywords(storeId,{expected:current,next:{...current,keywords,handoffEnabled}})
   }
   function notifyKeywordSettingsChanged() {
     if (!closed) for (const listener of listeners) listener({ type: 'backend:changed' })
@@ -1385,6 +1471,7 @@ export function createLocalRuntime(options: {
         if (command.workspaceId !== workspaceId) throw new Error('工作区已改变，请刷新')
         if (['save-product', 'remove-product', 'import-products'].includes(command.action))
           throw Error('商品跨店同步请在知识库明确关联目标商品；旧复制及回滚不再改写共享知识')
+        if (command.action === 'save-store-handoff') return saveLegacyShopHandoff(command.storeId,command.values)
         const { workspaceId: _workspaceId, ...raw } = command
         void _workspaceId
         const result = resultSchema.parse(await localBackend.execute(raw))
@@ -1422,14 +1509,7 @@ export function createLocalRuntime(options: {
     workspaceId,
     getAdapter: (id: string) => operationAdapters.get(id),
     withExclusive: (storeId, operation) => platformWrites.exclusive(storeId, operation),
-    transferKeywords: (storeId) => {
-      const snapshot = read()
-      return resolveReceptionKeywordSafety(
-        snapshot.config.safety,
-        snapshot.handoffByStore[storeId]?.keywords,
-        keywordSettings.snapshot(),
-      ).handoffKeywords
-    },
+    transferKeywords: (storeId) => shopKeywords.effective(storeId).handoffKeywords,
   })
   const operations = new ReceptionOperationsService({
     workspaceId,
@@ -1459,6 +1539,8 @@ export function createLocalRuntime(options: {
       qcTurns.clear(storeId)
       qcSignals.removeStore(storeId)
       qcReviewed.mark(storeId, [])
+      replyPacing.removeStore(storeId)
+      shopKeywords.remove(storeId)
       handoffTimes.removeStore(storeId)
       firstResponses.removeStore(storeId)
       replySources.removeStore(storeId)
@@ -1543,17 +1625,37 @@ export function createLocalRuntime(options: {
     snapshot: () => {
       const current = read()
       if (managed.canAccessWorkspace() && backendRef.current) {
-        try { handoffTimes.reconcile(current.conversations) } catch { console.warn('人工队列时效同步失败') }
+        try {
+          handoffTimes.reconcile(current.conversations)
+        } catch {
+          console.warn('人工队列时效同步失败')
+        }
       }
       const signals = qcSignals.snapshot()
-      const turnStates = new Map([...new Set(current.quality.map(q=>q.storeId))].map(id=>[id,qcTurns.summaries(id)]))
+      const turnStates = new Map(
+        [...new Set(current.quality.map((q) => q.storeId))].map((id) => [
+          id,
+          qcTurns.summaries(id),
+        ]),
+      )
       const first = firstMessages(current.conversations)
       return snapshotSchema.parse({
         ...current,
-        quality: current.quality.map(row => ({ ...row, turnState:turnStates.get(row.storeId)?.get(row.id) || undefined, riskSignals: signals.get(JSON.stringify([row.storeId,row.uid])) || [], markedReviewed: qcReviewed.seen(row, first.get(JSON.stringify([row.storeId,row.uid]))) })),
+        quality: current.quality.map((row) => ({
+          ...row,
+          turnState: turnStates.get(row.storeId)?.get(row.id) || undefined,
+          riskSignals: signals.get(JSON.stringify([row.storeId, row.uid])) || [],
+          markedReviewed: qcReviewed.seen(row, first.get(JSON.stringify([row.storeId, row.uid]))),
+        })),
         handoffTimes: managed.canAccessWorkspace() ? handoffTimes.snapshot() : [],
         firstResponses: managed.canAccessWorkspace() ? firstResponses.snapshot() : [],
-        conversations: qcEvidence.attach(replySources.attach(current.conversations)).map(c => c.status === 'handoff' ? {...c,handoffAcceptedAt:handoffTimes.accepted(c.storeId,c.uid) ?? undefined} : c),
+        conversations: qcEvidence
+          .attach(replySources.attach(current.conversations))
+          .map((c) =>
+            c.status === 'handoff'
+              ? { ...c, handoffAcceptedAt: handoffTimes.accepted(c.storeId, c.uid) ?? undefined }
+              : c,
+          ),
         review: managed.canAccessWorkspace() ? review.snapshot() : emptyReview(),
         reporting: managed.canAccessWorkspace()
           ? reporting.snapshot(assist.collectorSnapshot())
@@ -1617,65 +1719,105 @@ export function createLocalRuntime(options: {
         }
       }
       if (command.workspaceId !== workspaceId) throw new Error('本地服务已重启，请刷新后重试')
+      if (
+        command.action === 'add-store' &&
+        ['pdd-client', 'doudian-client', 'jingmai'].includes(String(command.values.platform))
+      )
+        throw Error('请选择该平台的网页店铺')
       if (command.action === 'qc-turn-details' || command.action === 'qc-change-turn') {
         assertActive()
         const current = read()
         const store = command.storeId
-        if (!managed.canAccessWorkspace() || !store || !current.stores.some(s => s.id===store)) throw Error('请选择当前店铺')
-        const record = current.quality.find(q => q.storeId===store && q.uid===command.conversationId && q.id===command.values.id)
+        if (!managed.canAccessWorkspace() || !store || !current.stores.some((s) => s.id === store))
+          throw Error('请选择当前店铺')
+        const record = current.quality.find(
+          (q) =>
+            q.storeId === store && q.uid === command.conversationId && q.id === command.values.id,
+        )
         if (!record) throw Error('对话已变化，请刷新')
         if (command.action === 'qc-change-turn') {
           const change = turnChangeSchema.parse(command.values.change)
-          const catalog = new Map<string,string>()
-          if (change.operation.kind==='save' && change.operation.scope==='products' && change.operation.catalogProductIds?.length) {
+          const catalog = new Map<string, string>()
+          if (
+            change.operation.kind === 'save' &&
+            change.operation.scope === 'products' &&
+            change.operation.catalogProductIds?.length
+          ) {
             const page = await productCatalog.allProducts(store)
-            for(const row of page.rows) catalog.set(row.productId,row.title || row.productId)
+            for (const row of page.rows) catalog.set(row.productId, row.title || row.productId)
           }
           assertActive()
-          if (!managed.canAccessWorkspace() || storeSync.isBusy()) throw Error('工作区已变化，请刷新')
+          if (!managed.canAccessWorkspace() || storeSync.isBusy())
+            throw Error('工作区已变化，请刷新')
           const latest = read()
-          const currentRecord=latest.quality.find(q=>q.storeId===store && q.uid===record.uid && q.id===record.id)
-          if(!currentRecord || currentRecord.version!==command.values.version) throw Error('质检记录已变化，请刷新')
-          const conversation=latest.conversations.find(c=>c.storeId===store && c.uid===record.uid)
-          if(!conversation) throw Error('原对话不存在')
-          qcTurns.change(store,record.id,conversation.messages,change,catalog)
+          const currentRecord = latest.quality.find(
+            (q) => q.storeId === store && q.uid === record.uid && q.id === record.id,
+          )
+          if (!currentRecord || currentRecord.version !== command.values.version)
+            throw Error('质检记录已变化，请刷新')
+          const conversation = latest.conversations.find(
+            (c) => c.storeId === store && c.uid === record.uid,
+          )
+          if (!conversation) throw Error('原对话不存在')
+          qcTurns.change(store, record.id, conversation.messages, change, catalog)
           notifyReview()
         }
-        return {status:'ok',message:'已读取质检记录', data:{...qcTurns.details(store,record.id)}}
+        return {
+          status: 'ok',
+          message: '已读取质检记录',
+          data: { ...qcTurns.details(store, record.id) },
+        }
       }
       if (command.action === 'accept-handoff') {
         assertActive()
-        const row=read().conversations.find(c=>c.storeId===command.storeId && c.uid===command.conversationId)
-        if(!managed.canAccessWorkspace() || row?.status!=='handoff')throw Error('该会话已离开人工队列，请刷新')
-        handoffTimes.take(row.storeId,row.uid)
+        const row = read().conversations.find(
+          (c) => c.storeId === command.storeId && c.uid === command.conversationId,
+        )
+        if (!managed.canAccessWorkspace() || row?.status !== 'handoff')
+          throw Error('该会话已离开人工队列，请刷新')
+        handoffTimes.take(row.storeId, row.uid)
         notifyReview()
-        return {status:'ok',message:'已接手',data:{}}
+        return { status: 'ok', message: '已接手', data: {} }
       }
       if (command.action === 'mark-shop-reviewed' || command.action === 'mark-one-reviewed') {
         assertActive()
         const current = read()
         const id = command.storeId
-        if (!managed.canAccessWorkspace() || !id || !current.stores.some(s => s.id === id)) throw Error('请选择当前工作区的店铺')
+        if (!managed.canAccessWorkspace() || !id || !current.stores.some((s) => s.id === id))
+          throw Error('请选择当前工作区的店铺')
         const first = firstMessages(current.conversations)
-        const rows = current.quality.filter(row => row.storeId === id)
-        if(command.action==='mark-one-reviewed'){
-          const row=rows.find(r=> r.uid===command.conversationId && r.id===command.values.id)
-          if(!row)throw Error('对话已变化，请刷新')
-          qcReviewed.markOne(row,first.get(JSON.stringify([row.storeId,row.uid])))
-        } else qcReviewed.mark(id, rows, row=>first.get(JSON.stringify([row.storeId,row.uid])))
+        const rows = current.quality.filter((row) => row.storeId === id)
+        if (command.action === 'mark-one-reviewed') {
+          const row = rows.find(
+            (r) => r.uid === command.conversationId && r.id === command.values.id,
+          )
+          if (!row) throw Error('对话已变化，请刷新')
+          qcReviewed.markOne(row, first.get(JSON.stringify([row.storeId, row.uid])))
+        } else qcReviewed.mark(id, rows, (row) => first.get(JSON.stringify([row.storeId, row.uid])))
         notifyReview()
-        return {status:'ok', message:command.action==='mark-one-reviewed'?'对话已标记为已检':'本店对话已标记为已检', data:{}}
+        return {
+          status: 'ok',
+          message:
+            command.action === 'mark-one-reviewed' ? '对话已标记为已检' : '本店对话已标记为已检',
+          data: {},
+        }
+      }
+      if (command.action === 'save-store-handoff') return saveLegacyShopHandoff(command.storeId, command.values)
+      if (command.action === 'save-config' && command.screenId === SHOP_RECEPTION_KEYWORDS_SCREEN) {
+        return saveScopedKeywords(command.storeId, command.values)
       }
       if (command.action === 'save-config' && command.screenId === RECEPTION_KEYWORDS_SCREEN)
         return saveReceptionKeywordCommand(command.values)
       if (command.action === 'save-config' && command.screenId === 'REPLY_PACING') {
         // 只写本机随机节奏文件：不碰店铺、账号、Key、AI 开关、发送审批或旧固定间隔。
+        if (!command.storeId || !read().stores.some(store => store.id === command.storeId))
+          throw Error('当前工作区不存在该店铺')
         const saved = replyPacing.save({
           mode: command.values.mode,
           customMinSeconds: command.values.customMinSeconds,
           customMaxSeconds: command.values.customMaxSeconds,
           expected: command.values.expected,
-        })
+        }, command.storeId)
         notifyReview()
         return {
           status: 'ok' as const,
@@ -1810,7 +1952,6 @@ export function createLocalRuntime(options: {
               ...result,
               data: applySizeTrainingOutput(evidence, result.data, reason, {
                 canonical,
-                bannedWords: read().bannedWords,
               }),
             }
           }
@@ -1826,7 +1967,13 @@ export function createLocalRuntime(options: {
           purgeJournal.abort()
         throw error
       }
-      if(command.action==='resume-conversation' && command.storeId && command.conversationId && result.status==='ok') handoffTimes.resume(command.storeId,command.conversationId)
+      if (
+        command.action === 'resume-conversation' &&
+        command.storeId &&
+        command.conversationId &&
+        result.status === 'ok'
+      )
+        handoffTimes.resume(command.storeId, command.conversationId)
       if (command.action === 'open-store' && command.storeId)
         developerDebug?.syncPopupPolicy(command.storeId)
       // 删除店铺时同步清空本机模拟数据，避免残留顾客被下一次同名店铺复用。

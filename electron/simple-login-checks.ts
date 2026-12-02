@@ -18,7 +18,7 @@ export async function simpleLoginChecks(options: {
   }
   const open = async () => {
     await evaluate(
-      `(async () => { document.querySelector('.top-compute-trigger').click(); await Promise.resolve(); document.querySelector('.account-entry').click() })()`,
+      `(async () => { document.querySelector('.top-compute-trigger').click(); await Promise.resolve(); document.querySelector('.account-entry')?.click() })()`,
     )
     await wait(`Boolean(document.querySelector('.simple-login-dialog .service-option'))`)
   }

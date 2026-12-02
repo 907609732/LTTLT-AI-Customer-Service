@@ -16,6 +16,14 @@ export interface ReplyPacingRange {
   maxSeconds: number
 }
 
+export function sameReplyPacing(a: ReplyPacing, b: ReplyPacing): boolean {
+  return (
+    a.mode === b.mode &&
+    a.customMinSeconds === b.customMinSeconds &&
+    a.customMaxSeconds === b.customMaxSeconds
+  )
+}
+
 /** 模式对应的实际随机范围；自定义范围已由保存边界校验过 min<=max。 */
 export function replyPacingRange(pacing: ReplyPacing): ReplyPacingRange {
   switch (pacing.mode) {

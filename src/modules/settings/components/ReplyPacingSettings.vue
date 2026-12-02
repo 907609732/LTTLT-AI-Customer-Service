@@ -4,11 +4,19 @@ import { useRuntimeStore } from '@/shared/state/runtime'
 import { useTask } from '@/shared/ui/use-task'
 import {
   describeReplyPacing,
+  sameReplyPacing,
   REPLY_PACING_LIMITS,
   REPLY_PACING_OPTIONS,
 } from '@/shared/reply-pacing'
-import type { ReplyPacing, ReplyPacingMode } from '@/shared/contracts/backend'
+import {
+  defaultReplyPacing,
+  replyPacingSchema,
+  type ReplyPacing,
+  type ReplyPacingMode,
+} from '@/shared/contracts/backend'
 
+const props = defineProps<{ compact?: boolean; storeId?: string; deferred?: ReplyPacing }>()
+const emit = defineEmits<{ stage: [pacing: ReplyPacing] }>()
 const runtime = useRuntimeStore()
 const pacingTask = useTask()
 // 下拉模式与自定义起止是本地草稿；普通快照刷新不覆盖，只有保存或显式重新载入才同步。
@@ -34,10 +42,16 @@ const pacingRangeInvalid = computed(() => {
     value <= REPLY_PACING_LIMITS.maxSeconds
   return !(valid(min) && valid(max) && min <= max)
 })
-const pacingCurrent = computed(() => describeReplyPacing(runtime.snapshot.config.reply.pacing))
+const savedPacing = computed(
+  () =>
+    props.deferred ??
+    (props.storeId ? runtime.snapshot.pacingByStore[props.storeId] : undefined) ??
+    defaultReplyPacing,
+)
+const pacingCurrent = computed(() => describeReplyPacing(savedPacing.value))
 const pacingConflict = computed(() => pacingTask.error.value.includes('已更新'))
 function reloadPacing() {
-  const saved = runtime.snapshot.config.reply.pacing
+  const saved = savedPacing.value
   pacingLoaded.value = { ...saved }
   pacingMode.value = saved.mode
   pacingMin.value = saved.customMinSeconds
@@ -48,9 +62,9 @@ function reloadPacing() {
 watch(
   () =>
     [
-      runtime.snapshot.config.reply.pacing.mode,
-      runtime.snapshot.config.reply.pacing.customMinSeconds,
-      runtime.snapshot.config.reply.pacing.customMaxSeconds,
+      savedPacing.value.mode,
+      savedPacing.value.customMinSeconds,
+      savedPacing.value.customMaxSeconds,
     ].join('|'),
   () => {
     if (!pacingDirty.value && !pacingTask.pending.value) reloadPacing()
@@ -59,32 +73,54 @@ watch(
 )
 async function savePacing() {
   // Enter/程序触发表单也必须经过同一校验，不能仅依赖禁用保存按钮。
-  if (pacingRangeInvalid.value) return
+  if (!props.storeId || pacingRangeInvalid.value) return
   const minSeconds = pacingCustom.value ? pacingMin.value : pacingLoaded.value.customMinSeconds
   const maxSeconds = pacingCustom.value ? pacingMax.value : pacingLoaded.value.customMaxSeconds
   if (minSeconds === null || maxSeconds === null) return
+  if (props.deferred) {
+    emit('stage', {
+      mode: pacingMode.value,
+      customMinSeconds: minSeconds,
+      customMaxSeconds: maxSeconds,
+    })
+    pacingDirty.value = false
+    return
+  }
+  const target = props.storeId
+  const workspace = runtime.snapshot.workspaceId
+  const next = {
+    mode: pacingMode.value,
+    customMinSeconds: minSeconds,
+    customMaxSeconds: maxSeconds,
+  }
   await pacingTask.run(async () => {
     const result = await runtime.run({
       action: 'save-config',
       screenId: 'REPLY_PACING',
+      storeId: target,
       values: {
-        mode: pacingMode.value,
-        customMinSeconds: minSeconds,
-        customMaxSeconds: maxSeconds,
+        ...next,
         expected: { ...pacingLoaded.value },
       },
     })
+    if (target !== props.storeId || workspace !== runtime.snapshot.workspaceId) return
+    const written = replyPacingSchema.safeParse(result.data.pacing)
+    const actual = runtime.snapshot.pacingByStore[target]
+    if (
+      !written.success ||
+      !actual ||
+      !sameReplyPacing(written.data, next) ||
+      !sameReplyPacing(actual, next)
+    )
+      throw Error('本店回复间隔未能确认，请核对已保存设置')
     reloadPacing()
     pacingTask.message.value = result.message
   })
 }
-watch(
-  () => runtime.snapshot.workspaceId,
-  () => {
-    reloadPacing()
-    pacingTask.message.value = ''
-  },
-)
+watch([() => runtime.snapshot.workspaceId, () => props.storeId], () => {
+  reloadPacing()
+  pacingTask.message.value = ''
+})
 </script>
 <template>
   <section class="reply-pacing-settings" aria-label="AI 回复间隔">
@@ -131,24 +167,23 @@ watch(
       </span>
       <div class="runtime-actions">
         <el-button
-          type="primary"
+          :type="compact ? undefined : 'primary'"
           native-type="submit"
           :loading="pacingTask.pending.value"
-          :disabled="!runtime.available || pacingRangeInvalid"
+          :disabled="!storeId || !runtime.available || pacingRangeInvalid"
           size="small"
           aria-label="保存回复间隔"
-          >保存</el-button
+          >{{ deferred ? '应用到草稿' : compact ? '保存间隔' : '保存' }}</el-button
         >
       </div>
       <span v-if="pacingDirty" class="pacing-dirty">未保存</span>
-      <p
-        class="pacing-current"
-        title="同一买家两次回复之间等待的秒数；至少 1 秒、最多 3600 秒，下限不能大于上限。全局生效（所有店铺）。"
-      >
-        当前：{{ pacingCurrent }} · 全局生效
+      <p class="pacing-current" :title="'当前已保存：' + pacingCurrent">
+        {{ deferred ? '最后一步保存到本店' : storeId ? '仅当前店铺生效' : '请先选择店铺' }}
       </p>
     </form>
-    <p class="pacing-hint">同一买家的连续回复按所选间隔调度；模型生成和审核耗时另计。</p>
+    <p v-if="!compact" class="pacing-hint">
+      同一买家的连续回复按所选间隔调度；模型生成和审核耗时另计。
+    </p>
     <p v-if="pacingTask.error.value || pacingRangeInvalid" class="pacing-error" role="alert">
       {{ pacingTask.error.value || '请输入 1～3600 的整数秒，且下限不能大于上限' }}
       <el-button

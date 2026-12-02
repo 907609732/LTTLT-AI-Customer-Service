@@ -33,7 +33,6 @@ const fieldNames: Record<Field, string> = {
   carriers: '常用快递',
   designatedCourier: '指定快递政策',
   dispatchTime: '发货时效',
-  cutoffTime: '截单时间',
   shippingNotes: '其他发货说明',
   freightInsurance: '运费险',
   insuranceExcessPayer: '运费险承担方',
@@ -115,9 +114,7 @@ export function mergePolicyReuse(options: {
   }
   if (selection.style) {
     copyIfPresent(draft, source, 'style', hints)
-    copyIfPresent(draft, source, 'length', hints)
     copyIfPresent(draft, source, 'customPrompt', hints)
-    copyIfPresent(draft, source, 'maxReplyChars', hints)
   }
   if (selection.logistics) {
     for (const key of [
@@ -125,7 +122,6 @@ export function mergePolicyReuse(options: {
       'carriers',
       'designatedCourier',
       'dispatchTime',
-      'cutoffTime',
       'shippingNotes',
     ] as const)
       copyIfPresent(draft, source, key, hints)

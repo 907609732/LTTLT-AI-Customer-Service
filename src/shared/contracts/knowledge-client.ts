@@ -223,7 +223,13 @@ export const knowledgeRequestSchema = z
     z.object({ workspaceId: z.string().min(1), operation: z.literal('library-list') }).strict(),
     z.object({ workspaceId: z.string().min(1), operation: z.literal('library-import') }).strict(),
     z.object({ workspaceId: z.string().min(1), operation: z.literal('library-folder') }).strict(),
-    z.object({ workspaceId: z.string().min(1), operation: z.literal('library-export'), assetId: z.string().min(1).max(200) }).strict(),
+    z
+      .object({
+        workspaceId: z.string().min(1),
+        operation: z.literal('library-export'),
+        assetId: z.string().min(1).max(200),
+      })
+      .strict(),
     z
       .object({
         workspaceId: z.string().min(1),

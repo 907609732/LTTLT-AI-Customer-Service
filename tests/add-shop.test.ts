@@ -51,16 +51,58 @@ async function fixture() {
 }
 it('真实平台按实际能力展示状态，默认未选且未接入不可添加', async () => {
   const { wrapper, run } = await fixture()
-  expect(wrapper.findAll('[data-platform]')).toHaveLength(11)
+  expect(wrapper.findAll('[data-platform]')).toHaveLength(9)
   expect(wrapper.find('[data-platform="qianniu"]').text()).toContain('缺少加载项')
-  expect(wrapper.find('[data-platform="doudian-web"]').text()).toContain('未开通')
-  expect(wrapper.find('[data-platform="doudian-web"]').attributes('disabled')).toBeDefined()
+  expect(wrapper.find('[data-platform="doudian-web"]').text()).toContain('网页后台')
+  for (const id of ['pdd-client', 'doudian-client'])
+    expect(wrapper.find('[data-platform="' + id + '"]').exists()).toBe(false)
+  expect(wrapper.find('[data-platform="qianfan"]').text()).toContain('小红书店铺')
   expect(wrapper.find('button[type="submit"]').attributes('disabled')).toBeDefined()
   expect(wrapper.find('input[aria-label="店铺名称"]').exists()).toBe(false)
   await wrapper.find('form').trigger('submit')
   expect(run).not.toHaveBeenCalled()
   wrapper.unmount()
 })
+it('仅支持手动接待的网页平台可选择，但不显示已开通状态', async () => {
+  const { wrapper } = await fixture()
+  for (const id of ['jd', 'doudian-web', 'qianfan', 'dewu', 'kuaishou', 'wechat']) {
+    const card = wrapper.get('[data-platform="' + id + '"]')
+    expect(card.attributes('disabled')).toBeUndefined()
+    expect(card.get('.add-platform-status').text()).toBe('网页后台')
+    expect(card.get('.add-platform-status').classes()).not.toContain('available')
+  }
+  expect(wrapper.get('[data-platform="pdd-web"] .add-platform-status').text()).toBe('已开通')
+  wrapper.unmount()
+})
+
+it('源码启动允许选择待就绪平台并发起真实添加请求', async () => {
+  const { wrapper, runtime, run } = await fixture()
+  runtime.snapshot.capabilities.sourcePlatformDevelopment = true
+  runtime.snapshot.capabilities.platforms.push({
+    id: 'qianniu', label: '千牛', availability: 'not-ready',
+  })
+  await flushPromises()
+  const card = wrapper.get('[data-platform="qianniu"]')
+  expect(card.attributes('disabled')).toBeUndefined()
+  expect(card.get('.add-platform-status').text()).toBe('待就绪')
+  await card.trigger('click')
+  await wrapper.get('form').trigger('submit')
+  await flushPromises()
+  expect(run).toHaveBeenCalledWith({ action: 'add-store', values: { platform: 'qianniu' } })
+  wrapper.unmount()
+})
+
+it('内置平台明确报告待就绪时不显示已开通', async () => {
+  const { wrapper, runtime } = await fixture()
+  const item = runtime.snapshot.capabilities.platforms.find((entry) => entry.id === 'pdd-web')!
+  item.availability = 'not-ready'
+  await flushPromises()
+  const card = wrapper.get('[data-platform="pdd-web"]')
+  expect(card.get('.add-platform-status').text()).toBe('待就绪')
+  expect(card.attributes('disabled')).toBeDefined()
+  wrapper.unmount()
+})
+
 it('加载项状态区分「缺件」与「已安装未就绪」', async () => {
   const { wrapper, runtime } = await fixture()
   runtime.snapshot.capabilities.platforms.push(
@@ -79,9 +121,8 @@ it('加载项状态区分「缺件」与「已安装未就绪」', async () => {
   )
   await flushPromises()
   const jingmai = wrapper.find('[data-platform="jd"]')
-  expect(jingmai.text()).toContain('缺少加载项')
-  expect(jingmai.attributes('disabled')).toBeDefined()
-  expect(jingmai.attributes('title')).toContain('缺少京麦消息加载项')
+  expect(jingmai.text()).toContain('网页后台')
+  expect(jingmai.attributes('disabled')).toBeUndefined()
   const qianniu = wrapper.find('[data-platform="qianniu"]')
   expect(qianniu.text()).toContain('待就绪')
   expect(qianniu.attributes('disabled')).toBeDefined()
@@ -108,7 +149,7 @@ it('闲鱼无需填写店名，以待识别占位名添加并打开登录', asyn
 it('添加后直接打开登录，失败重试只打开已建记录', async () => {
   const { wrapper, run, runtime, added } = await fixture()
   run.mockImplementationOnce(async () => added()).mockRejectedValueOnce(new Error('客户端未启动'))
-  await wrapper.find('[data-platform="doudian-client"]').trigger('click')
+  await wrapper.find('[data-platform="pdd-web"]').trigger('click')
   await wrapper.find('form').trigger('submit')
   await flushPromises()
   expect(run.mock.calls.map(([c]) => c.action)).toEqual(['add-store', 'open-store'])
@@ -229,11 +270,25 @@ it('本机模拟店铺按名称创建后打开设置，不打开平台登录或�
   wrapper.unmount()
 })
 
-it('仅京麦和千牛展示平台设置教程', async () => {
+it('千牛提供客户端设置教程', async () => {
   const { wrapper } = await fixture()
-  expect(wrapper.findAll('.platform-guide-card a').map(link => link.attributes('href'))).toEqual([
-    'https://lttlt.top/guides/store/jd/',
+  expect(wrapper.findAll('.platform-guide-card a').map((link) => link.attributes('href'))).toEqual([
     'https://lttlt.top/guides/store/qianniu/',
   ])
+  wrapper.unmount()
+})
+
+it.each(['jd', 'qianfan', 'doudian-web'])('网页店铺 %s 打开独立后台并保留店名', async (id) => {
+  const { wrapper, run, runtime } = await fixture()
+  await wrapper.find('[data-platform="' + id + '"]').trigger('click')
+  await wrapper.find('form').trigger('submit')
+  await flushPromises()
+  expect(run.mock.calls[0]?.[0]).toMatchObject({
+    action: 'add-store',
+    values: { platform: id, storeName: expect.any(String) },
+  })
+  expect(run.mock.calls[1]?.[0]).toMatchObject({ action: 'open-store', storeId: 'new-shop' })
+  expect(runtime.platformStoreId).toBeFalsy()
+  expect(useShopSetupStore().awaitingLogin).toBe(false)
   wrapper.unmount()
 })

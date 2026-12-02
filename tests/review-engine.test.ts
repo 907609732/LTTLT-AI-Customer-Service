@@ -94,7 +94,7 @@ function harness(question = '你好', goods: { goodsId?: string; goodsTitle?: st
       perStorePerMinuteMax: 100,
       fallbackAfterMs: 0,
     },
-    safety: { handoffKeywords: ['投诉'], bannedWords: [] },
+    safety: { handoffKeywords: ['投诉'] },
   }
   const aiClient = {
     reply: vi.fn(async (_input: unknown) => ({ reply: '生成的回复' })),
@@ -259,7 +259,7 @@ function approvalHarness(
       perStorePerMinuteMax: 100,
       fallbackAfterMs: 0,
     },
-    safety: { handoffKeywords: ['投诉'], bannedWords: [] },
+    safety: { handoffKeywords: ['投诉'] },
   }
   const aiClient = {
     reply: vi.fn(async (_input: unknown) => ({ reply: '生成的回复' })),

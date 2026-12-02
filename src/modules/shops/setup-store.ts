@@ -1,10 +1,13 @@
 import { computed, reactive, ref, watch } from 'vue'
+import { sameReplyPacing } from '@/shared/reply-pacing'
+import { defaultReplyPacing, replyPacingSchema, type ReplyPacing } from '@/shared/contracts/backend'
 import { defineStore } from 'pinia'
 import { useRuntimeStore } from '@/shared/state/runtime'
 import { useKnowledgeOnboarding } from '@/modules/knowledge'
 import { normalizeWelcomeSetting, welcomeDelayIssue } from '@/shared/contracts/welcome'
 import {
   createReceptionSetupSaver,
+  copyHandoff,
   readReceptionSetup,
   readReceptionSetupSource,
   type ReceptionHandoff,
@@ -39,6 +42,7 @@ interface ReuseApplied {
   sections: ReuseSection[]
   selectedSections: ReuseSection[]
   retainedReception: ReceptionSetupPart[]
+  pacing?: { value: ReplyPacing; baseline: ReplyPacing; pending: boolean }
   writeStarted: boolean
   reception: ReceptionSetupDraft
   baseline: ReceptionSetupTarget
@@ -54,13 +58,13 @@ interface SessionDraft {
 function cloneReceptionDraft(draft: ReceptionSetupDraft): ReceptionSetupDraft {
   return {
     welcome: { ...draft.welcome },
-    handoff: { inherited: draft.handoff.inherited, keywords: [...draft.handoff.keywords] },
+    handoff: copyHandoff(draft.handoff),
   }
 }
 function cloneTarget(target: ReceptionSetupTarget): ReceptionSetupTarget {
   return {
     welcome: { ...target.welcome },
-    handoff: { inherited: target.handoff.inherited, keywords: [...target.handoff.keywords] },
+    handoff: copyHandoff(target.handoff),
   }
 }
 function cloneApplied(applied: ReuseApplied): ReuseApplied {
@@ -69,6 +73,11 @@ function cloneApplied(applied: ReuseApplied): ReuseApplied {
     sections: [...applied.sections],
     selectedSections: [...applied.selectedSections],
     retainedReception: [...applied.retainedReception],
+    pacing: applied.pacing && {
+      value: { ...applied.pacing.value },
+      baseline: { ...applied.pacing.baseline },
+      pending: applied.pacing.pending,
+    },
     writeStarted: applied.writeStarted,
     reception: cloneReceptionDraft(applied.reception),
     baseline: cloneTarget(applied.baseline),
@@ -191,7 +200,7 @@ export const useShopSetupStore = defineStore('shop-setup', () => {
             (section) => reuseSectionNames[section],
           ),
           retainedReception: reuseApplied.value.retainedReception.map((part) =>
-            part === 'welcome' ? '文字欢迎' : '本店转人工',
+            part === 'welcome' ? '文字欢迎' : '本店接待关键词',
           ),
         }
       : null,
@@ -199,12 +208,20 @@ export const useShopSetupStore = defineStore('shop-setup', () => {
   const reuseParts = computed(() => {
     const applied = reuseApplied.value
     if (!applied) return []
-    const rows: { key: 'policy' | ReceptionSetupPart; label: string; state: PartState }[] = [
-      { key: 'policy', label: '客服风格、物流与售后政策', state: applied.parts.policy },
-    ]
+    const rows: {
+      key: 'policy' | 'pacing' | ReceptionSetupPart
+      label: string
+      state: PartState
+    }[] = [{ key: 'policy', label: '客服风格、物流与售后政策', state: applied.parts.policy }]
+    if (applied.pacing)
+      rows.push({
+        key: 'pacing',
+        label: '本店回复间隔',
+        state: applied.pacing.pending ? 'pending' : 'saved',
+      })
     if (applied.sections.includes('reception')) {
       rows.push({ key: 'welcome', label: '进店文字欢迎', state: applied.parts.welcome })
-      rows.push({ key: 'handoff', label: '本店转人工设置', state: applied.parts.handoff })
+      rows.push({ key: 'handoff', label: '本店接待关键词', state: applied.parts.handoff })
     }
     return rows
   })
@@ -482,10 +499,7 @@ export const useShopSetupStore = defineStore('shop-setup', () => {
       if (!retainedReception.includes('welcome'))
         reception.welcome = { ...preview.reception.draft.welcome }
       if (!retainedReception.includes('handoff'))
-        reception.handoff = {
-          inherited: preview.reception.draft.handoff.inherited,
-          keywords: [...preview.reception.draft.handoff.keywords],
-        }
+        reception.handoff = copyHandoff(preview.reception.draft.handoff)
     }
     const applied: ReuseApplied = {
       source: {
@@ -496,6 +510,19 @@ export const useShopSetupStore = defineStore('shop-setup', () => {
       sections: hadReception && !importsReception ? [...sections, 'reception'] : sections,
       selectedSections: [...sections],
       retainedReception,
+      pacing: sections.includes('style')
+        ? {
+            value: {
+              ...(runtime.snapshot.pacingByStore[reuse.loaded.storeId] ?? defaultReplyPacing),
+            },
+            baseline: {
+              ...(previous?.pacing?.baseline ??
+                runtime.snapshot.pacingByStore[storeId.value] ??
+                defaultReplyPacing),
+            },
+            pending: true,
+          }
+        : previous?.pacing,
       writeStarted: previous?.writeStarted ?? false,
       reception,
       baseline: hadReception && previous ? cloneTarget(previous.baseline) : cloneTarget(target),
@@ -549,11 +576,7 @@ export const useShopSetupStore = defineStore('shop-setup', () => {
       return false
     }
     if (applied.parts.welcome === 'pending') applied.baseline.welcome = { ...current.welcome }
-    if (applied.parts.handoff === 'pending')
-      applied.baseline.handoff = {
-        inherited: current.handoff.inherited,
-        keywords: [...current.handoff.keywords],
-      }
+    if (applied.parts.handoff === 'pending') applied.baseline.handoff = copyHandoff(current.handoff)
     error.value = ''
     return true
   }
@@ -598,16 +621,35 @@ export const useShopSetupStore = defineStore('shop-setup', () => {
     const next = value as ReceptionHandoff
     const current = applied.reception.handoff
     if (
+      JSON.stringify(current.local) === JSON.stringify(next.local) &&
       current.inherited === next.inherited &&
       current.keywords.length === next.keywords.length &&
       current.keywords.every((word, index) => word === next.keywords[index])
     )
       return
-    applied.reception.handoff = { inherited: next.inherited, keywords: [...next.keywords] }
+    applied.reception.handoff = copyHandoff(next)
     if (applied.parts.handoff === 'saved') {
       applied.parts.handoff = 'pending'
       saved.value = false
     }
+  }
+  function adoptPacingBaseline(confirmed: ReplyPacing): boolean {
+    const pacing = reuseApplied.value?.pacing
+    if (!valid() || saving.value || !pacing?.pending) return false
+    const actual = runtime.snapshot.pacingByStore[storeId.value] ?? defaultReplyPacing
+    if (!sameReplyPacing(actual, confirmed)) {
+      error.value = '本店回复间隔再次更新，请核对本店最新间隔'
+      return false
+    }
+    pacing.baseline = { ...confirmed }
+    return true
+  }
+  function stagePacing(pacing: ReplyPacing) {
+    const pending = reuseApplied.value?.pacing
+    if (!pending || saving.value || !valid()) return
+    pending.value = { ...pacing }
+    pending.pending = true
+    saved.value = false
   }
   function saveFailure(cause: unknown) {
     return message(cause)
@@ -627,7 +669,7 @@ export const useShopSetupStore = defineStore('shop-setup', () => {
     try {
       // 非复用路径保持原有独立保存：政策保存成功后回读并完成。
       if (!applied) {
-        await rules.save(id, draft.value)
+        await rules.save(id, { ...draft.value, maxReplyChars: 2000 })
         if (!current()) return false
         setDraft(await rules.load(id))
         if (!current()) return false
@@ -664,11 +706,42 @@ export const useShopSetupStore = defineStore('shop-setup', () => {
         }
       }
       const failures: string[] = []
+      const pacing = applied.pacing
+      if (pacing?.pending) {
+        const actual = runtime.snapshot.pacingByStore[id] ?? defaultReplyPacing
+        if (!sameReplyPacing(actual, pacing.value)) {
+          if (!sameReplyPacing(actual, pacing.baseline)) {
+            error.value = '本店回复间隔已更新，请核对本店最新间隔'
+            return false
+          }
+          applied.writeStarted = true
+          const result = await runtime.run({
+            action: 'save-config',
+            screenId: 'REPLY_PACING',
+            storeId: id,
+            values: { ...pacing.value, expected: { ...pacing.baseline } },
+          })
+          if (!current()) return false
+          const written = replyPacingSchema.safeParse(result.data.pacing)
+          const stored = runtime.snapshot.pacingByStore[id]
+          if (
+            !written.success ||
+            !stored ||
+            !sameReplyPacing(written.data, pacing.value) ||
+            !sameReplyPacing(stored, pacing.value)
+          ) {
+            error.value = '本店回复间隔保存后未能核实，请核对本店最新间隔'
+            return false
+          }
+        }
+        pacing.baseline = { ...pacing.value }
+        pacing.pending = false
+      }
       if (applied.parts.policy === 'pending') {
         try {
           // 写入结果可能因后续回读失败而不确定；不得再把本次复用当成纯草稿撤销。
           applied.writeStarted = true
-          await rules.save(id, draft.value)
+          await rules.save(id, { ...draft.value, maxReplyChars: 2000 })
           if (!current()) return false
           setDraft(await rules.load(id))
           if (!current()) return false
@@ -686,11 +759,7 @@ export const useShopSetupStore = defineStore('shop-setup', () => {
             applied.parts[part] = 'saved'
             const latest = saver.read(id)
             if (part === 'welcome') applied.baseline.welcome = { ...latest.welcome }
-            else
-              applied.baseline.handoff = {
-                inherited: latest.handoff.inherited,
-                keywords: [...latest.handoff.keywords],
-              }
+            else applied.baseline.handoff = copyHandoff(latest.handoff)
           }
           for (const item of report.failed) failures.push(item.message)
         } catch (cause) {
@@ -881,5 +950,7 @@ export const useShopSetupStore = defineStore('shop-setup', () => {
     removeReuse,
     adoptReceptionBaseline,
     updateReceptionPart,
+    stagePacing,
+    adoptPacingBaseline,
   }
 })

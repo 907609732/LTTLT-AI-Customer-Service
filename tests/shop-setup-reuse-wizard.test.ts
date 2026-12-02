@@ -3,6 +3,7 @@ import { mount, flushPromises } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { createPinia, setActivePinia } from 'pinia'
 import ElementPlus from 'element-plus'
+import ShopOnboardingGuide from '../src/modules/shops/components/ShopOnboardingGuide.vue'
 import ShopSetupGuide from '../src/modules/shops/components/ShopSetupGuide.vue'
 import { useRuntimeStore } from '../src/shared/state/runtime'
 import { useShopSetupStore } from '../src/modules/shops/setup-store'
@@ -13,6 +14,8 @@ import {
 } from '../src/modules/shops/setup-rules'
 import {
   profileSchema,
+  defaultReplyPacing,
+  replyPacingSchema,
   type CommandInput,
   type ModelProfile,
 } from '../src/shared/contracts/backend'
@@ -94,6 +97,10 @@ async function fixture(
     'shop-a': { text: '本店欢迎', enabled: false, version: 3 },
   }
   runtime.snapshot.handoffByStore = { 'shop-a': { keywords: ['本店人工'] } }
+  const base = { handoffEnabled: true, manualEnabled: true, keywords: [], manualKeywords: [] }
+  runtime.snapshot.receptionKeywordsByStore['shop-a'] = { ...base, keywords: ['本店人工'] }
+  if (options.withSource !== false)
+    runtime.snapshot.receptionKeywordsByStore['shop-b'] = { ...base }
   const state: ProfilesState = {
     revision: 0,
     profiles: [],
@@ -107,6 +114,12 @@ async function fixture(
       text: '来源欢迎',
       enabled: true,
       version: 9,
+    }
+    runtime.snapshot.receptionKeywordsByStore['shop-b'] = {
+      ...base,
+      keywords: ['退款', '转人工'],
+      manualEnabled: false,
+      manualKeywords: ['我接待'],
     }
     runtime.snapshot.handoffByStore['shop-b'] = { keywords: ['退款', '转人工'] }
   }
@@ -123,6 +136,15 @@ async function fixture(
         message: '',
         data: profileCommand(state, command) as Record<string, unknown>,
       }
+    if (command.screenId === 'REPLY_PACING') {
+      const id = command.storeId!
+      expect(command.values?.expected).toEqual(
+        runtime.snapshot.pacingByStore[id] ?? defaultReplyPacing,
+      )
+      const pacing = replyPacingSchema.parse(command.values)
+      runtime.snapshot.pacingByStore[id] = pacing
+      return { status: 'ok', message: '已保存', data: { pacing } }
+    }
     if (command.action === 'save-welcome') {
       if (failWelcome) throw Error('欢迎语写入失败')
       const storeId = command.storeId!
@@ -140,6 +162,12 @@ async function fixture(
           version: old.version + 1,
         },
       }
+      return { status: 'ok', message: '已保存', data: {} }
+    }
+    if (command.screenId === 'SHOP_RECEPTION_KEYWORDS') {
+      const id = command.storeId!
+      expect(command.values?.expected).toEqual(runtime.snapshot.receptionKeywordsByStore[id])
+      runtime.snapshot.receptionKeywordsByStore[id] = command.values!.next as typeof base
       return { status: 'ok', message: '已保存', data: {} }
     }
     if (command.action === 'save-store-handoff') {
@@ -187,6 +215,7 @@ async function fixture(
   await flushPromises()
   return {
     wrapper,
+    router,
     setup,
     runtime,
     state,
@@ -233,6 +262,31 @@ it('仅在其他店铺存在时显示复用入口，对话框默认四类全选'
   expect(wrapper.find('[data-reuse-apply]').attributes('disabled')).toBeDefined()
 })
 
+it('新店登录后可在导入阶段选择复用，取消保留当前阶段，确认后只填入本店草稿', async () => {
+  const { setup, router, wrapper, run } = await fixture()
+  setup.onboardingPhase = 'import'
+  const onboarding = mount(ShopOnboardingGuide, { global: { plugins: [ElementPlus, router] } })
+  try {
+    await onboarding.get('[data-reuse-open]').trigger('click')
+    await wrapper.get('[data-reuse-cancel]').trigger('click')
+    expect(setup.onboardingPhase).toBe('import')
+    expect(setup.reuseApplied).toBeNull()
+    await onboarding.get('[data-reuse-open]').trigger('click')
+    await setup.selectReuseSource('shop-b')
+    setup.reuse.replaceConfirm = true
+    run.mockClear()
+    await wrapper.get('[data-reuse-apply]').trigger('click')
+    expect(setup.onboardingPhase).toBe('import')
+    expect(setup.reuseSummary?.storeId).toBe('shop-b')
+    expect(run).not.toHaveBeenCalled()
+    setup.startOnboardingSettings()
+    expect(setup.step).toBe(1)
+    expect(setup.reuseApplied?.source.storeId).toBe('shop-b')
+  } finally {
+    onboarding.unmount()
+  }
+})
+
 it('读取来源使用独立实例，显示跨平台提醒与四类预览，且不覆盖目标保存基线', async () => {
   const { wrapper, setup, runtime, state, run } = await fixture()
   const sourceProfileId = state.bindings['shop-b']!
@@ -251,16 +305,16 @@ it('读取来源使用独立实例，显示跨平台提醒与四类预览，且�
   expect(wrapper.find('.reuse-dialog').text()).toContain('抖店')
   expect(wrapper.find('.reuse-dialog').text()).toContain('平台不同')
   expect(setup.reusePreview?.policy.draft).toMatchObject({
-    style: 'cool',
+    style: 'practical',
     origins: ['广东'],
     warrantyPolicy: '来源保修',
   })
   expect(setup.reusePreview?.reception.draft.welcome.text).toBe('来源欢迎')
   expect(setup.applyReuse()).toBe(true)
   expect(setup.step).toBe(1)
-  expect(setup.draft.style).toBe('cool')
+  expect(setup.draft.style).toBe('practical')
   expect(setup.draft.customPrompt).toBe('')
-  expect(setup.reuseApplied?.reception.handoff).toEqual({
+  expect(setup.reuseApplied?.reception.handoff).toMatchObject({
     inherited: false,
     keywords: ['退款', '转人工'],
   })
@@ -299,7 +353,7 @@ it('取消不改草稿；已有草稿需明确确认替换', async () => {
   expect(setup.reuse.dialog).toBe(true)
   setup.reuse.replaceConfirm = true
   expect(setup.applyReuse()).toBe(true)
-  expect(setup.draft.style).toBe('cool')
+  expect(setup.draft.style).toBe('practical')
   expect(setup.reuse.dialog).toBe(false)
 
   setup.dismiss()
@@ -308,7 +362,7 @@ it('取消不改草稿；已有草稿需明确确认替换', async () => {
   await setup.selectReuseSource('shop-b')
   setup.closeReuse()
   expect(setup.reuse.dialog).toBe(false)
-  expect(setup.draft.style).toBe('cool')
+  expect(setup.draft.style).toBe('practical')
   expect(setup.reuseApplied).not.toBeNull()
 })
 
@@ -331,7 +385,7 @@ it('来源未配置的类别保留本店值并提示，显式关闭欢迎仍可�
     delayMinSeconds: 1,
     delayMaxSeconds: 3,
   })
-  expect(setup.reuseApplied?.reception.handoff).toEqual({ inherited: true, keywords: [] })
+  expect(setup.reuseApplied?.reception.handoff).toMatchObject({ inherited: false, keywords: [] })
 })
 
 it('来源读取乱序、切工作区或来源移除时不落入其他店铺', async () => {
@@ -449,7 +503,7 @@ it('统一保存：政策、欢迎、转人工逐项成功；部分失败只重�
   const modelSaves = () =>
     run.mock.calls.filter(([command]) => command.action === 'save-model-profile').length
   const handoffSaves = () =>
-    run.mock.calls.filter(([command]) => command.action === 'save-store-handoff').length
+    run.mock.calls.filter(([command]) => command.screenId === 'SHOP_RECEPTION_KEYWORDS').length
   const welcomeSaves = () =>
     run.mock.calls.filter(([command]) => command.action === 'save-welcome').length
   expect(modelSaves()).toBe(1)
@@ -487,7 +541,7 @@ it('同平台不提示核对；未勾选接待时仍保留独立保存且只写�
   expect(await setup.saveRules()).toBe(true)
   expect(run).not.toHaveBeenCalledWith(expect.objectContaining({ action: 'save-welcome' }))
   expect(run).not.toHaveBeenCalledWith(expect.objectContaining({ action: 'save-store-handoff' }))
-  expect(setup.reuseParts.map((part) => part.key)).toEqual(['policy'])
+  expect(setup.reuseParts.map((part) => part.key)).toEqual(['policy', 'pacing'])
 })
 
 it('重复导入需再次确认且不累积来源值', async () => {
@@ -526,7 +580,7 @@ it('目标欢迎语被其他操作更新时保存前预检失败，不写入任�
   expect(welcomeCalls.at(-1)![0].values).toMatchObject({ version: 4 })
 })
 
-it('统一保存模式隐藏接待独立保存并显示待保存提示，全局配置仍独立保存', async () => {
+it('统一保存模式下两类本店关键词都可修改，最后仅写本店', async () => {
   const { wrapper, setup, runtime } = await fixture()
   runtime.available = true
   setup.step = 3
@@ -547,13 +601,20 @@ it('统一保存模式隐藏接待独立保存并显示待保存提示，全局�
   expect(setup.reuseApplied?.reception.welcome.text).toBe('导入后修改')
   expect(runtime.run).not.toHaveBeenCalledWith(expect.objectContaining({ action: 'save-welcome' }))
   const transfer = panels[0]!
-  const globalKeywords = transfer.get('textarea[aria-label="全局人工处理关键词"]')
-  await globalKeywords.setValue('全局草稿')
-  await globalKeywords.trigger('blur')
-  await flushPromises()
-  expect(runtime.run).toHaveBeenCalledWith(
-    expect.objectContaining({ action: 'save-config', screenId: 'RECEPTION_KEYWORDS' }),
+  const manual = transfer.get('textarea[aria-label="客服接管关键词"]')
+  await manual.setValue('我来处理')
+  await manual.trigger('blur')
+  expect(setup.reuseApplied?.reception.handoff.local?.manualKeywords).toEqual(['我来处理'])
+  expect(runtime.run).not.toHaveBeenCalledWith(
+    expect.objectContaining({ screenId: 'SHOP_RECEPTION_KEYWORDS' }),
   )
+  expect(await setup.saveRules()).toBe(true)
+  expect(runtime.snapshot.receptionKeywordsByStore['shop-a']).toMatchObject({
+    keywords: ['退款', '转人工'],
+    manualKeywords: ['我来处理'],
+    manualEnabled: false,
+  })
+  expect(runtime.snapshot.receptionKeywordsByStore['shop-b']?.manualKeywords).toEqual(['我接待'])
 })
 
 it('保存成功后再次编辑政策或接待内容会取消对应成功标记', async () => {
@@ -581,4 +642,25 @@ it('目标店铺移除后结束引导并清空复用状态', async () => {
   expect(setup.storeId).toBe('')
   expect(setup.reuseApplied).toBeNull()
   expect(setup.reuse.loaded).toBeNull()
+})
+
+it('复用间隔只在确认后写目标店铺，遇到目标并发修改需要确认后重试', async () => {
+  const { runtime, setup, run } = await fixture()
+  const source = { mode: 'custom' as const, customMinSeconds: 7, customMaxSeconds: 9 }
+  runtime.snapshot.pacingByStore['shop-b'] = { ...source }
+  expect(await importAll(setup)).toBe(true)
+  expect(setup.reuseApplied?.pacing?.value).toEqual(source)
+  expect(run.mock.calls.filter(([cmd]) => cmd.screenId === 'REPLY_PACING')).toHaveLength(0)
+  const changed = { ...defaultReplyPacing, mode: 'fixed-1' as const }
+  runtime.snapshot.pacingByStore['shop-a'] = changed
+  expect(await setup.saveRules()).toBe(false)
+  expect(setup.error).toContain('回复间隔已更新')
+  expect(setup.adoptPacingBaseline(defaultReplyPacing)).toBe(false)
+  expect(setup.adoptPacingBaseline(changed)).toBe(true)
+  expect(await setup.saveRules()).toBe(true)
+  expect(
+    run.mock.calls.filter(([cmd]) => cmd.screenId === 'REPLY_PACING').map(([cmd]) => cmd.storeId),
+  ).toEqual(['shop-a'])
+  expect(runtime.snapshot.pacingByStore['shop-a']).toEqual(source)
+  expect(runtime.snapshot.pacingByStore['shop-b']).toEqual(source)
 })

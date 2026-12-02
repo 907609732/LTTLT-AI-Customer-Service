@@ -22,7 +22,8 @@ export function createConfigExecute(state: BackendSnapshot, writes: BackendComma
     if (input.workspaceId !== state.workspaceId) throw Error('stale workspace')
     if (input.action === 'save-config' && input.screenId === 'REPLY_PACING') {
       const values = input.values
-      const current = state.config.reply.pacing
+      const id = input.storeId!
+      const current = state.pacingByStore[id] ?? state.config.reply.pacing
       const expected = values.expected
       if (
         !expected ||
@@ -32,7 +33,7 @@ export function createConfigExecute(state: BackendSnapshot, writes: BackendComma
         (expected as typeof current).customMaxSeconds !== current.customMaxSeconds
       )
         throw Error('回复间隔配置已更新，请载入已保存设置后再修改')
-      state.config.reply.pacing = {
+      state.pacingByStore[id] = {
         mode: values.mode as typeof current.mode,
         customMinSeconds: values.customMinSeconds as number,
         customMaxSeconds: values.customMaxSeconds as number,
@@ -41,7 +42,7 @@ export function createConfigExecute(state: BackendSnapshot, writes: BackendComma
       return {
         status: 'ok',
         message: '回复间隔已保存',
-        data: { pacing: structuredClone(state.config.reply.pacing) },
+        data: { pacing: structuredClone(state.pacingByStore[id]) },
       }
     }
     if (input.action === 'save-welcome') {

@@ -171,9 +171,15 @@ export function createStoreSync({ directory, port }: { directory: string; port: 
       products,
       welcome: normalizeWelcomeSetting(snap.welcomeByStore[storeId]),
       vision: { ...(snap.visionByStore[storeId] || { enabled: false, version: 0 }) },
-      handoff: snap.handoffByStore[storeId]
-        ? { mode: 'custom', keywords: [...snap.handoffByStore[storeId].keywords] }
-        : { mode: 'inherit' },
+      handoff: snap.receptionKeywordsByStore?.[storeId]
+        ? {
+            mode: 'custom',
+            keywords: [...snap.receptionKeywordsByStore[storeId].keywords],
+            ...(snap.receptionKeywordsByStore[storeId].handoffEnabled ? {} : { enabled: false }),
+          }
+        : snap.handoffByStore[storeId]
+          ? { mode: 'custom', keywords: [...snap.handoffByStore[storeId].keywords] }
+          : { mode: 'inherit' },
     }
   }
   function current(s: StoreState, op: Operation): Record<string, unknown> | null {
@@ -245,7 +251,7 @@ export function createStoreSync({ directory, port }: { directory: string; port: 
         rows,
         warnings: [
           '商品按相同商品编号复制，请确认各店商品编号对应；不会修改平台商品。',
-          '只复制本店配置；继承关键词仍使用当前工作区全局规则。同步不会开启店铺 AI。',
+          '转人工关键词复制到目标店铺后可独立修改。同步不会开启店铺 AI。',
           '失败可能已完成部分变更，请使用对应备份回滚；回滚不会覆盖后续人工修改。',
         ],
       }

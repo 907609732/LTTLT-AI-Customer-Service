@@ -35,6 +35,7 @@ const fileSchema = z
   .object({
     version: z.literal(1),
     ...pacingFields,
+    stores: z.record(z.string(), replyPacingSchema).optional(),
     migratedAt: z.number().int().nonnegative().optional(),
     migratedFromLegacyMs: z.number().int().min(0).max(3600000).optional(),
   })
@@ -57,6 +58,8 @@ const toSnapshot = (value: ReplyPacing): ReplyPacing => ({
 export class ReplyPacingStore {
   private file: string
   private current: ReplyPacing
+  private storesInitialized = false
+  private stores = new Map<string, ReplyPacing>()
   private migration: { migratedAt?: number; migratedFromLegacyMs?: number } = {}
 
   constructor(dataDir: string, legacyIntervalMs: number) {
@@ -91,6 +94,8 @@ export class ReplyPacingStore {
     }
     const parsed = fileSchema.safeParse(raw)
     if (!parsed.success) throw new Error('回复间隔配置无效，原文件未改动，请恢复备份后重试')
+    this.storesInitialized = parsed.data.stores !== undefined
+    this.stores = new Map(Object.entries(parsed.data.stores ?? {}))
     this.migration = {
       migratedAt: parsed.data.migratedAt,
       migratedFromLegacyMs: parsed.data.migratedFromLegacyMs,
@@ -98,10 +103,11 @@ export class ReplyPacingStore {
     return toSnapshot(parsed.data)
   }
 
-  #write(value: ReplyPacing): void {
+  #write(value: ReplyPacing, stores = this.stores, initialized = this.storesInitialized): void {
     const payload = {
       version: 1 as const,
       ...toSnapshot(value),
+      ...(initialized ? { stores: Object.fromEntries(stores) } : {}),
       ...(this.migration.migratedAt === undefined ? {} : { migratedAt: this.migration.migratedAt }),
       ...(this.migration.migratedFromLegacyMs === undefined
         ? {}
@@ -118,18 +124,42 @@ export class ReplyPacingStore {
     }
   }
 
-  snapshot(): ReplyPacing {
-    return toSnapshot(this.current)
+  // 首次升级时冻结现有店铺的旧有效值，此后新增店铺使用产品默认值。
+  initializeStores(ids: string[]): void {
+    const missing = ids.filter((id) => !this.stores.has(id))
+    if (this.storesInitialized && !missing.length) return
+    const next = new Map(this.stores)
+    for (const id of missing)
+      next.set(id, toSnapshot(this.storesInitialized ? defaultReplyPacing : this.current))
+    this.#write(this.current, next, true)
+    this.storesInitialized = true
+    this.stores = next
   }
 
-  save(input: unknown): ReplyPacing {
+  byStore(): Record<string, ReplyPacing> {
+    return Object.fromEntries(Array.from(this.stores, ([id, value]) => [id, toSnapshot(value)]))
+  }
+
+  removeStore(id: string): void {
+    if (!this.stores.has(id)) return
+    const next = new Map(this.stores)
+    next.delete(id)
+    this.#write(this.current, next)
+    this.stores = next
+  }
+
+  snapshot(storeId?: string): ReplyPacing {
+    return toSnapshot(storeId ? (this.stores.get(storeId) ?? defaultReplyPacing) : this.current)
+  }
+
+  save(input: unknown, storeId?: string): ReplyPacing {
     let value: ReplyPacingSaveInput
     try {
       value = replyPacingSaveSchema.parse(input)
     } catch {
       throw new Error('回复间隔参数无效：请选择模式，自定义范围为 1～3600 整数秒且下限不大于上限')
     }
-    const current = this.current
+    const current = this.snapshot(storeId)
     if (
       value.expected.mode !== current.mode ||
       value.expected.customMinSeconds !== current.customMinSeconds ||
@@ -148,12 +178,18 @@ export class ReplyPacingStore {
     )
       return toSnapshot(current)
     try {
-      this.#write(next)
+      if (storeId) {
+        const stores = new Map(this.stores).set(storeId, next)
+        this.#write(this.current, stores)
+        this.stores = stores
+      } else {
+        this.#write(next)
+        this.current = next
+      }
     } catch {
       // 写盘失败时 current 保持旧值，只有真正落盘成功才对外生效。
       throw new Error('回复间隔保存失败，请检查数据目录权限；原文件未改动')
     }
-    this.current = next
     return toSnapshot(next)
   }
 }
@@ -166,14 +202,14 @@ export class ReplyPacingStore {
  * 厂商引擎只调用本函数并读取结果，不保存业务规则。
  * 至少 1 秒；非法持久值直接拒绝解析，而不是偷偷排序成“合法”范围。
  */
-export function createUidIntervalResolver(read: () => ReplyPacing) {
+export function createUidIntervalResolver(read: (storeId: string) => ReplyPacing) {
   const cache = new Map<string, number>()
   return (context: unknown, random?: () => number): number => {
     const value = context && typeof context === 'object' ? context : {}
     const storeId = String(Reflect.get(value, 'storeId') ?? '')
     const uid = String(Reflect.get(value, 'uid') ?? '')
     const lastSentAt = Number(Reflect.get(value, 'lastSentAt')) || 0
-    const pacing = read()
+    const pacing = read(storeId)
     const range = replyPacingRange(pacing)
     if (
       !Number.isInteger(range.minSeconds) ||

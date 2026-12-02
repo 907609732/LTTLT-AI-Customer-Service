@@ -155,11 +155,19 @@ export function createKnowledgeClient(workspaceId: string) {
       return request({ workspaceId, operation: 'trial', input }) as Promise<KnowledgeTrial>
     },
     library() {
-      return request({workspaceId, operation:'library-list'}) as Promise<import('@/shared/contracts/knowledge-client').LibraryAsset[]>
+      return request({ workspaceId, operation: 'library-list' }) as Promise<
+        import('@/shared/contracts/knowledge-client').LibraryAsset[]
+      >
     },
-    importMedia() { return request({workspaceId,operation:'library-import'}) },
-    openMediaFolder() { return request({workspaceId,operation:'library-folder'}) },
-    exportMedia(assetId: string) { return request({workspaceId,operation:'library-export',assetId}) },
+    importMedia() {
+      return request({ workspaceId, operation: 'library-import' })
+    },
+    openMediaFolder() {
+      return request({ workspaceId, operation: 'library-folder' })
+    },
+    exportMedia(assetId: string) {
+      return request({ workspaceId, operation: 'library-export', assetId })
+    },
     asset(assetId: string) {
       return request({ workspaceId, operation: 'asset', assetId }) as Promise<string>
     },

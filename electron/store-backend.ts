@@ -1,3 +1,4 @@
+import { isMerchantWebPlatform } from '../src/shared/contracts/merchant-web'
 import type { BackendResult } from '../src/shared/contracts/backend'
 import type { AssistPlatform } from './assist-platform-host'
 
@@ -12,7 +13,11 @@ export function createStoreBackendOpener(options: {
     options.assertActive()
     const store = storeId ? options.getStore(storeId) : undefined
     if (!store) throw Error('店铺不存在或已移除')
-    if (store.platform !== 'pdd-web' && store.platform !== 'doudian-client')
+    if (
+      store.platform !== 'pdd-web' &&
+      store.platform !== 'doudian-client' &&
+      !isMerchantWebPlatform(store.platform)
+    )
       throw Error('此平台尚未接入店铺后台')
     const platform = store.platform
     await options.open({ id: store.id, platform })

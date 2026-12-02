@@ -1,12 +1,17 @@
 <script setup lang="ts">
 import { computed, nextTick, reactive, ref, watch } from 'vue'
+import { ChatDotRound, Suitcase, Lightning, Sunny } from '@element-plus/icons-vue'
+import { defaultReplyPacing } from '@/shared/contracts/backend'
+import { describeReplyPacing } from '@/shared/reply-pacing'
+import { currentReplyStyle } from '../setup-rules'
 import { ElMessageBox } from 'element-plus'
 import { ShopOpsPanel, readReceptionSetup } from '@/modules/reception'
-import { openKnowledgeManager, ShopBannedWordPanel } from '@/modules/knowledge'
+import { openKnowledgeManager } from '@/modules/knowledge'
 import { ReplyPacingSettings } from '@/modules/settings'
 import { useRoute, useRouter } from 'vue-router'
 import { useRuntimeStore } from '@/shared/state/runtime'
 import { normalizeWelcomeSetting, type WelcomeSetting } from '@/shared/contracts/welcome'
+import { platformBrand } from '@/shared/ui/platform-brand'
 import { useShopSetupStore } from '../setup-store'
 import { reuseSectionNames, reuseSections } from '../setup-reuse'
 const setup = useShopSetupStore(),
@@ -14,16 +19,46 @@ const setup = useShopSetupStore(),
   router = useRouter(),
   route = useRoute()
 const platformName = (id: string) =>
-  runtime.snapshot.capabilities.platforms.find((item) => item.id === id)?.label || id
+  runtime.snapshot.capabilities.platforms.find((item) => item.id === id)?.label ||
+  platformBrand(id).label
 const reuseHints = computed(() => setup.reusePreview?.hints ?? [])
-const saveModeText = computed(() =>
-  setup.receptionDeferred ? '已复用接待内容 · 最后统一保存' : '接待配置独立保存 · 政策最后统一保存',
-)
 function chooseReuseSource(value: string) {
   void setup.selectReuseSource(value)
 }
 function applyReuse() {
   setup.applyReuse()
+}
+async function finishConfirmedSave() {
+  if (setup.onboardingPhase === 'settings') await setup.completeOnboarding()
+  else if (await setup.saveRules()) setup.step = 5
+}
+async function retryPacingSave() {
+  const applied = setup.reuseApplied
+  if (setup.saving || !applied?.pacing?.pending) return
+  const id = setup.storeId
+  const workspace = runtime.snapshot.workspaceId
+  const latest = { ...(runtime.snapshot.pacingByStore[id] ?? defaultReplyPacing) }
+  try {
+    await ElMessageBox.confirm(
+      `本店当前为「${describeReplyPacing(latest)}」，将替换为「${describeReplyPacing(applied.pacing.value)}」。`,
+      '核对本店回复间隔',
+      {
+        confirmButtonText: '确认并重试',
+        cancelButtonText: '取消',
+        customClass: 'shop-setup-conflict-box',
+      },
+    )
+  } catch {
+    return
+  }
+  if (
+    id !== setup.storeId ||
+    workspace !== runtime.snapshot.workspaceId ||
+    applied !== setup.reuseApplied ||
+    !setup.adoptPacingBaseline(latest)
+  )
+    return
+  await finishConfirmedSave()
 }
 async function retryReuseSave() {
   const applied = setup.reuseApplied
@@ -41,10 +76,15 @@ async function retryReuseSave() {
       `文字欢迎当前为「${latest.welcome.text || '空'}」（${latest.welcome.enabled ? '开启' : '关闭'}，延迟 ${delayDescription(latest.welcome)}），将替换为「${applied.reception.welcome.text || '空'}」（${applied.reception.welcome.enabled ? '开启' : '关闭'}，延迟 ${delayDescription(applied.reception.welcome)}）。`,
     )
   if (applied.parts.handoff === 'pending') {
-    const describe = (value: typeof latest.handoff) =>
-      value.inherited ? '继承全局' : `本店关键词：${value.keywords.join('、') || '空'}`
+    const describe = (value: typeof latest.handoff) => {
+      const local = value.local
+      if (!local) return value.keywords.join('、') || '未单独设置'
+      const group = (enabled: boolean, words: string[]) =>
+        (enabled ? '开启' : '关闭') + '，' + (words.join('、') || '无关键词')
+      return `转人工（${group(local.handoffEnabled, local.keywords)}），客服接管（${group(local.manualEnabled, local.manualKeywords)}）`
+    }
     details.push(
-      `转人工当前为「${describe(latest.handoff)}」，将替换为「${describe(applied.reception.handoff)}」。`,
+      `本店当前为「${describe(latest.handoff)}」，将替换为「${describe(applied.reception.handoff)}」。`,
     )
   }
   if (!details.length) return
@@ -65,7 +105,7 @@ async function retryReuseSave() {
   )
     return
   if (!setup.adoptReceptionBaseline(latest)) return
-  if (await setup.saveRules()) setup.step = 5
+  await finishConfirmedSave()
 }
 const receptionPending = reactive({ transfer: false, welcome: false })
 const receptionBusy = computed(() => receptionPending.transfer || receptionPending.welcome)
@@ -112,80 +152,36 @@ const steps = ['引导页面', '客服风格', '物流与发货政策', '接待�
 const styles = [
   {
     id: 'soft',
-    name: '软萌型',
-    icon: '♥',
-    description: '软萌可爱，语气亲切',
-    sample: '您好呀～告诉我您想了解的商品，我来帮您看看。',
-  },
-  {
-    id: 'cute',
-    name: '可爱型',
-    icon: '✿',
-    description: '活泼俏皮，轻松友好',
-    sample: '来啦！您想了解哪款商品呢？我来帮您查一查～',
-  },
-  {
-    id: 'practical',
-    name: '实用型',
-    icon: '✓',
-    description: '简洁高效，直奔主题',
-    sample: '您好，请提供商品名称或规格，我为您核实。',
+    name: '自然友好',
+    icon: ChatDotRound,
+    description: '像日常聊天一样，亲切自然。',
+    sample: '你看中的是哪一款呀？发我商品链接，我帮你看看有哪些尺寸。',
   },
   {
     id: 'professional',
-    name: '专业型',
-    icon: '●',
-    description: '严谨规范，商务正式',
-    sample: '您好，请告知您咨询的商品与规格，我将为您核实相关信息。',
+    name: '专业严谨',
+    icon: Suitcase,
+    description: '先给结论，再说明依据。',
+    sample: '可选尺寸因款式而异。请提供商品链接，我为您核对对应的尺寸表。',
+  },
+  {
+    id: 'practical',
+    name: '高效简洁',
+    icon: Lightning,
+    description: '一句话说清重点。',
+    sample: '请发商品链接，我帮你查尺寸。',
   },
   {
     id: 'warm',
-    name: '热情型',
-    icon: '☀',
-    description: '主动积极，热情饱满',
-    sample: '您好，欢迎咨询！您想了解哪款商品？很乐意为您详细介绍。',
-  },
-  {
-    id: 'cool',
-    name: '高冷型',
-    icon: '❄',
-    description: '简洁克制，不多废话',
-    sample: '您好，请提供商品与规格。',
-  },
-  {
-    id: 'humorous',
-    name: '幽默型',
-    icon: '☺',
-    description: '轻松风趣，自然交流',
-    sample: '您好，商品小助手就位！您想了解哪款？我来帮您查个明白。',
-  },
-  {
-    id: 'gentle',
-    name: '温柔型',
-    icon: '☾',
-    description: '耐心细致，温柔贴心',
-    sample: '您好，您可以慢慢告诉我想了解的商品和规格，我会耐心为您核实。',
+    name: '热情活泼',
+    icon: Sunny,
+    description: '语气轻快，回应有活力。',
+    sample: '来啦！把看中的款式发给我吧，我帮你看看都有哪些尺寸！',
   },
 ] as const
 const selectedStyle = computed(
-  () => styles.find((item) => item.id === setup.draft.style) ?? styles[2]!,
+  () => styles.find((style) => style.id === currentReplyStyle(setup.draft.style)) ?? styles[0],
 )
-const lengths = ['short', 'balanced', 'detailed'] as const
-const lengthNames = { short: '精简', balanced: '适中', detailed: '自由' }
-const replyLength = computed({
-  get: () => lengths.indexOf(setup.draft.length),
-  set: (value: number) => {
-    setup.draft.length = lengths[value] ?? 'balanced'
-  },
-})
-const preview = computed(() => {
-  const sample = selectedStyle.value.sample
-  return setup.draft.length === 'short'
-    ? sample.split('，')[0] + '。'
-    : setup.draft.length === 'detailed'
-      ? sample + '也可以告诉我您的具体需求，我会结合已核实的商品资料为您说明。'
-      : sample
-})
 const productCount = computed(() => runtime.snapshot.products.byStore[setup.storeId] ?? 0)
 const origins = [
   '浙江',
@@ -238,14 +234,6 @@ watch(
 )
 function next() {
   validation.value = ''
-  if (
-    setup.step === 1 &&
-    (!Number.isInteger(setup.draft.maxReplyChars) ||
-      !setup.draft.maxReplyChars ||
-      setup.draft.maxReplyChars < 1 ||
-      setup.draft.maxReplyChars > 2000)
-  )
-    validation.value = '请填写1至2000之间的回复字数上限'
   if (setup.step === 2) {
     if (!setup.draft.origins.length) validation.value = '请至少选择一个发货地'
     else if (!setup.draft.carriers.length) validation.value = '请至少选择一家快递公司'
@@ -334,44 +322,35 @@ const afterSales = [
     aria-label="店铺信息助手"
     @keydown.esc="!navigationBusy && setup.dismiss()"
   >
-    <header class="wizard-header" data-window-drag>
-      <div class="wizard-header-content">
-        <div class="wizard-brand">
-          <span class="shop-symbol" aria-hidden="true">▣</span><strong>店铺信息助手</strong
-          ><span class="shop-name">{{ setup.shop?.storeName }}</span>
-        </div>
-        <div class="wizard-header-actions" data-no-drag>
-          <span
-            >填写进度 {{ Math.round((setup.step / (steps.length - 1)) * 100) }}% ·
-            {{ setup.step === 5 ? '设置已保存' : saveModeText }}</span
-          ><button
-            data-dismiss
-            aria-label="关闭引导"
-            :disabled="navigationBusy"
-            @click="setup.dismiss()"
-          >
-            ×
-          </button>
-        </div>
-      </div>
-    </header>
     <div class="wizard-scroll">
-      <nav class="wizard-steps" aria-label="店铺设置步骤">
+      <div v-if="setup.onboardingPhase !== 'settings'" class="wizard-step-row">
+        <nav class="wizard-steps" aria-label="店铺设置步骤">
+          <button
+            v-for="(label, index) in steps"
+            :key="label"
+            type="button"
+            class="wizard-step"
+            :disabled="setup.loading || navigationBusy || (index === 5 && !setup.saved)"
+            :title="index === 5 && !setup.saved ? '保存成功后查看完成设置' : `进入${label}`"
+            :class="{ active: setup.step === index, passed: setup.step > index }"
+            :aria-current="setup.step === index ? 'step' : undefined"
+            @click="goToStep(index)"
+          >
+            <span class="step-circle">{{ setup.step > index ? '✓' : index + 1 }}</span
+            ><span>{{ label }}</span>
+          </button>
+        </nav>
         <button
-          v-for="(label, index) in steps"
-          :key="label"
           type="button"
-          class="wizard-step"
-          :disabled="setup.loading || navigationBusy || (index === 5 && !setup.saved)"
-          :title="index === 5 && !setup.saved ? '保存成功后查看完成设置' : `进入${label}`"
-          :class="{ active: setup.step === index, passed: setup.step > index }"
-          :aria-current="setup.step === index ? 'step' : undefined"
-          @click="goToStep(index)"
+          class="wizard-dismiss"
+          data-dismiss
+          aria-label="关闭引导"
+          :disabled="navigationBusy"
+          @click="setup.dismiss()"
         >
-          <span class="step-circle">{{ setup.step > index ? '✓' : index + 1 }}</span
-          ><span>{{ label }}</span>
+          ×
         </button>
-      </nav>
+      </div>
       <div
         v-if="setup.reuseApplied && setup.reuseSummary && setup.step !== 5"
         class="reuse-banner"
@@ -418,79 +397,67 @@ const afterSales = [
             <h1>{{ setup.shop?.storeName }}，完善您的店铺信息</h1>
           </template>
           <template v-else-if="setup.step === 1">
-            <h2>AI 客服回复风格设置</h2>
+            <h2>客服回复风格</h2>
             <div class="style-columns">
-              <div class="style-settings">
-                <h3>选择基础风格（必选）</h3>
-                <div class="style-options" role="radiogroup" aria-label="客服风格">
-                  <button
-                    v-for="style in styles"
-                    :key="style.id"
-                    type="button"
-                    role="radio"
-                    :data-style="style.id"
-                    :aria-checked="setup.draft.style === style.id"
-                    :class="{ selected: setup.draft.style === style.id }"
-                    @click="setup.draft.style = style.id"
+              <div class="style-options" role="group" aria-label="客服风格">
+                <button
+                  v-for="style in styles"
+                  :key="style.id"
+                  type="button"
+                  :data-style="style.id"
+                  :aria-pressed="selectedStyle.id === style.id"
+                  @click="setup.draft.style = style.id"
+                >
+                  <span class="style-icon" :class="style.id"
+                    ><component :is="style.icon" aria-hidden="true"
+                  /></span>
+                  <span
+                    ><strong>{{ style.name }}</strong
+                    ><small>{{ style.description }}</small></span
                   >
-                    <strong
-                      ><span class="style-icon" :class="style.id">{{ style.icon }}</span
-                      >{{ style.name }}</strong
-                    ><small>{{ style.description }}</small>
-                  </button>
-                </div>
-                <ReplyPacingSettings />
-                <h3 class="length-title">回复热度（长度控制）</h3>
-                <el-slider
-                  v-model="replyLength"
-                  :min="0"
-                  :max="2"
-                  :step="1"
-                  :show-tooltip="false"
-                  aria-label="回复长度"
-                />
-                <div class="length-labels"><span>精简</span><span>适中</span><span>自由</span></div>
-                <label class="style-rule-field"
-                  >回复字数上限
-                  <el-input-number
-                    v-model="setup.draft.maxReplyChars"
-                    aria-label="回复字数上限"
-                    :min="1"
-                    :max="2000"
-                    :precision="0"
-                  />
-                </label>
-                <label class="style-rule-field"
-                  >客服回复要求（自定义提示词）
-                  <el-input
-                    v-model="setup.draft.customPrompt"
-                    type="textarea"
-                    aria-label="客服回复要求"
-                    :rows="5"
-                    :maxlength="8000"
-                    placeholder="填写本店的称呼、语气、回答要求和需要避免的表达"
-                  />
-                </label>
-                <p class="style-rule-hint">
-                  沿用本店现有规则，仅修改当前店铺；保存后用于实际AI回复。
-                </p>
+                  <span class="style-check" v-if="selectedStyle.id === style.id" aria-hidden="true"
+                    >✓</span
+                  >
+                </button>
               </div>
               <aside class="conversation-preview">
-                <h3>◉ 话术示例预览</h3>
+                <h3>
+                  <ChatDotRound aria-hidden="true" />对话预览
+                  <small>{{ selectedStyle.name }}</small>
+                </h3>
                 <div class="conversation-body">
-                  <div class="buyer-message"><span>请问这款商品怎么样？</span><b>客</b></div>
+                  <div class="buyer-message"><span>这款有几个尺寸？</span><b>客</b></div>
                   <div class="ai-message">
-                    <b>AI</b><span>{{ preview }}</span>
+                    <b>AI</b><span>{{ selectedStyle.sample }}</span>
                   </div>
                 </div>
-                <p>本地语气示例，不代表本店库存、发货时效或服务承诺。</p>
               </aside>
             </div>
+            <label class="style-rule-field"
+              >客服回复要求
+              <el-input
+                v-model="setup.draft.customPrompt"
+                type="textarea"
+                aria-label="客服回复要求"
+                :rows="3"
+                :maxlength="8000"
+                placeholder="例如：先回答买家的问题，日常咨询尽量在 80 字以内，安装步骤可分点说明。"
+              />
+            </label>
+            <ReplyPacingSettings
+              :key="setup.storeId"
+              compact
+              :store-id="setup.storeId"
+              :deferred="setup.reuseApplied?.pacing?.value"
+              @stage="setup.stagePacing"
+            />
           </template>
           <template v-else-if="setup.step === 2">
             <div class="field-section">
-              <h2>从哪里发货呢？</h2>
-              <p>可多选，支持输入详细地址（至少选 1 个）</p>
+              <div class="shipping-field-heading">
+                <h2>从哪里发货呢？</h2>
+                <p>可多选，支持输入详细地址（至少选 1 个）</p>
+              </div>
               <el-select
                 :teleported="false"
                 v-model="setup.draft.origins"
@@ -504,8 +471,10 @@ const afterSales = [
               /></el-select>
             </div>
             <div class="field-section">
-              <h2>常用哪些快递呢？</h2>
-              <p>可多选，支持输入其他快递公司（至少选 1 个）</p>
+              <div class="shipping-field-heading">
+                <h2>常用哪些快递呢？</h2>
+                <p>可多选，支持输入其他快递公司（至少选 1 个）</p>
+              </div>
               <el-select
                 :teleported="false"
                 v-model="setup.draft.carriers"
@@ -530,8 +499,10 @@ const afterSales = [
               >
             </div>
             <div class="field-section">
-              <h2>一般多久发货呢？</h2>
-              <p>请选择通常的发货时间</p>
+              <div class="shipping-field-heading">
+                <h2>一般多久发货呢？</h2>
+                <p>请选择通常的发货时间</p>
+              </div>
               <el-radio-group
                 v-model="dispatchChoice"
                 class="dispatch-options"
@@ -578,13 +549,7 @@ const afterSales = [
               </div>
             </div>
             <div class="shipping-extras">
-              <label class="field-label">截单时间（选填）</label
-              ><el-input
-                v-model="setup.draft.cutoffTime"
-                placeholder="仅填写本店实际执行的截单时间"
-                maxlength="2000"
-                aria-label="截单时间"
-              /><label class="field-label conditional-field">其他发货说明（选填）</label
+              <label class="field-label">其他发货说明（选填）</label
               ><el-input
                 v-model="setup.draft.shippingNotes"
                 type="textarea"
@@ -610,7 +575,6 @@ const afterSales = [
                 @update:handoff="setup.updateReceptionPart('handoff', $event)"
                 @busy="receptionPending.transfer = $event"
               />
-              <ShopBannedWordPanel />
               <ShopOpsPanel
                 view-key="welcome"
                 :store-id="setup.storeId"
@@ -720,9 +684,7 @@ const afterSales = [
               <h3>客服风格</h3>
               <dl>
                 <dt>AI 客服风格</dt>
-                <dd>{{ selectedStyle.name }}（回复长度：{{ lengthNames[setup.draft.length] }}）</dd>
-                <dt>回复字数上限</dt>
-                <dd>{{ setup.draft.maxReplyChars }} 字</dd>
+                <dd>{{ selectedStyle.name }}</dd>
                 <dt>客服回复要求</dt>
                 <dd class="custom-rule-summary">{{ setup.draft.customPrompt || '未补充' }}</dd>
               </dl>
@@ -752,10 +714,7 @@ const afterSales = [
                     }}</template
                   >
                 </dd>
-                <template v-if="setup.draft.cutoffTime"
-                  ><dt>截单时间</dt>
-                  <dd>{{ setup.draft.cutoffTime }}</dd></template
-                ><template v-if="setup.draft.shippingNotes"
+                <template v-if="setup.draft.shippingNotes"
                   ><dt>其他说明</dt>
                   <dd>{{ setup.draft.shippingNotes }}</dd></template
                 >
@@ -826,6 +785,13 @@ const afterSales = [
           @click="retryReuseSave"
           >以最新接待配置为基线重试</el-button
         >
+        <el-button
+          v-if="setup.error && setup.reuseApplied?.pacing?.pending"
+          class="conditional-field"
+          :disabled="navigationBusy"
+          @click="retryPacingSave"
+          >核对本店最新间隔</el-button
+        >
         <footer v-if="setup.step > 0 && setup.step < 5" class="wizard-footer">
           <el-button
             data-back
@@ -884,7 +850,7 @@ const afterSales = [
           ×
         </button>
       </header>
-      <p>一次性复制到当前店铺草稿，不建立持续关联，也不会修改来源店铺。</p>
+      <p>选中的配置会复制到本店草稿。保存后，两家店可以分别修改。</p>
       <label class="reuse-source"
         ><span>来源店铺</span>
         <el-select
@@ -925,8 +891,7 @@ const afterSales = [
         >
       </fieldset>
       <p class="reuse-scope">
-        接待设置只复制文字欢迎及启用状态、本店转人工关键词/继承状态；不复制平台人工账号、媒体、平台规则、全局配置或
-        AI 开关，也不会执行平台操作。
+        接待设置可复制文字欢迎、转人工关键词和客服接管关键词。平台客服账号、媒体及平台规则需在本店单独设置。
       </p>
       <template v-if="setup.reuse.loaded">
         <dl class="reuse-meta">
@@ -961,7 +926,7 @@ const afterSales = [
           data-reuse-apply
           :disabled="setup.reuse.loading || !setup.reusePreview"
           @click="applyReuse"
-          >填入并继续设置</el-button
+          >{{ setup.onboardingPhase === 'import' ? '填入本店草稿' : '填入并继续设置' }}</el-button
         >
       </footer>
     </div>
@@ -971,17 +936,13 @@ const afterSales = [
 .shop-setup-page.new-store-settings {
   top: 216px;
 }
-.new-store-settings > .wizard-header,
-.new-store-settings .wizard-steps {
-  display: none;
-}
 :global(.el-overlay:has(.shop-setup-conflict-box)) {
   /* Element Plus 2.8.8 为遮罩分配内联层级；仅此确认框需高于固定店铺助手。 */
   z-index: 4000 !important;
 }
 .shop-setup-page {
   position: fixed;
-  inset: 72px 0 0 300px;
+  inset: var(--titlebar-height, 52px) 0 0 var(--sidebar-width, 300px);
   z-index: 2100;
   background: #f7f8fa;
   color: #18283d;
@@ -990,59 +951,31 @@ const afterSales = [
   display: flex;
   flex-direction: column;
 }
-.wizard-header {
-  height: 56px;
-  min-height: 56px;
-  background: white;
-  border-bottom: 1px solid #edeff2;
+.wizard-step-row {
+  position: relative;
+  padding-inline: 36px;
 }
-.wizard-header-content {
-  max-width: 1360px;
-  height: 100%;
-  margin: auto;
-  padding: 0 28px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-}
-.wizard-brand,
-.wizard-header-actions {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.wizard-brand strong {
-  font-size: 16px;
-  color: #172231;
-}
-.shop-symbol {
-  display: grid;
-  place-items: center;
-  background: #2189ff;
-  border-radius: 5px;
-  color: white;
-  width: 29px;
-  height: 29px;
-  font-size: 23px;
-}
-.shop-name {
-  color: #7c899b;
-  margin-left: 12px;
-  font-size: 12px;
-}
-.wizard-header-actions {
-  color: #6c788a;
-  font-size: 12px;
-}
-.wizard-header-actions button {
+.wizard-dismiss {
+  position: absolute;
+  top: 0;
+  right: 0;
   background: transparent;
   border: 0;
-  font-size: 26px;
-  color: #728095;
+  border-radius: 6px;
+  font-size: 24px;
+  color: #637288;
   cursor: pointer;
   width: 32px;
   height: 32px;
+  line-height: 1;
+}
+.wizard-dismiss:enabled:hover {
+  background: #eff3f9;
+}
+.wizard-step.active .step-circle {
+  color: white;
+  border-color: #3665ef;
+  background: #3665ef;
 }
 .wizard-scroll {
   flex: 1;
@@ -1186,103 +1119,124 @@ const afterSales = [
 }
 .style-columns {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 14px;
-  align-items: start;
-}
-.style-settings {
-  border-radius: 12px;
-  padding: 16px 14px 22px;
-  box-shadow: 0 1px 8px #1722310d;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: 12px;
 }
 .style-options {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 7px;
-  max-height: 252px;
-  overflow: auto;
-  padding-right: 6px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
 }
 .style-options button {
-  min-height: 64px;
-  border: 1px solid #cfd6e2;
-  border-radius: 6px;
-  background: white;
-  text-align: left;
-  padding: 10px;
-  color: #293d59;
-  cursor: pointer;
-}
-.style-options button.selected {
-  background: #e8f4ff;
-  border-color: #248cff;
-  color: #2087ff;
-}
-.style-options strong {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 7px;
-  font-size: 14px;
-  font-weight: 500;
+  gap: 10px;
+  min-height: 82px;
+  background: #fff;
+  border: 1px solid #d4dbe6;
+  border-radius: 11px;
+  padding: 12px;
+  text-align: left;
+  cursor: pointer;
+  color: #18283d;
+  font: inherit;
 }
-.style-icon {
-  font-size: 16px;
-  color: #5989ff;
+.style-options button[aria-pressed='true'] {
+  background: #eff4ff;
+  border-color: #396bfa;
+  box-shadow: inset 0 0 0 1px #396bfa;
 }
-.style-icon.soft {
-  color: #ef72b2;
-}
-.style-icon.warm {
-  color: #ff8f20;
-}
-.style-icon.practical {
-  color: #17c76a;
+.style-check {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  border-radius: 50%;
+  width: 16px;
+  height: 16px;
+  display: grid;
+  place-items: center;
+  background: #396bfa;
+  color: white;
+  font-size: 11px;
 }
 .style-options small {
   display: block;
-  color: #72829a;
-  font-size: 11px;
-  margin-top: 5px;
+  color: #66758b;
+  font-size: 12px;
+  line-height: 1.45;
+  margin-top: 3px;
 }
-.style-settings .length-title {
-  margin: 18px 0 8px;
+.style-icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  flex: none;
 }
-.style-settings :deep(.el-slider) {
-  width: calc(100% - 10px);
-  margin: auto;
+.style-icon svg {
+  width: 22px;
+  height: 22px;
 }
-.length-labels {
-  display: flex;
-  justify-content: space-between;
-  color: #75849c;
-  font-size: 11px;
+.style-icon.soft {
+  background: #e1f5ea;
+  color: #22985a;
+}
+.style-icon.professional {
+  background: #e7edff;
+  color: #396bfa;
+}
+.style-icon.practical {
+  background: #efe8ff;
+  color: #8345cf;
+}
+.style-icon.warm {
+  background: #fff1df;
+  color: #db8116;
 }
 .style-rule-field {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-top: 18px;
-  font-size: 13px;
-  color: #293d59;
+  display: grid;
+  gap: 10px;
+  margin: 16px 0 12px;
+  padding-top: 16px;
+  border-top: 1px solid #e3e8f0;
+  font-size: 16px;
+  font-weight: 600;
 }
-.style-rule-hint {
+.conversation-preview h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.conversation-preview h3 svg {
+  width: 17px;
+}
+.conversation-preview h3 small {
   font-size: 12px;
-  line-height: 1.6;
-  color: #75849c;
+  font-weight: 400;
+  color: #64748b;
+  border-left: 1px solid #d4dbe6;
+  padding-left: 8px;
+}
+@container shop-guide (max-width: 460px) {
+  .style-options {
+    grid-template-columns: 1fr;
+  }
 }
 .custom-rule-summary {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 .conversation-preview {
-  background: #f7f8fa;
-  padding: 16px 14px;
+  background: #f0f3fa;
+  padding: 12px;
   border-radius: 8px;
 }
 .conversation-body {
   background: #fff;
   border-radius: 5px;
-  min-height: 244px;
+  min-height: 100px;
   padding: 12px 8px;
 }
 .buyer-message,
@@ -1334,6 +1288,20 @@ const afterSales = [
   color: #708199;
   margin: 0 0 16px;
   line-height: 1.7;
+}
+.shipping-field-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  margin-bottom: 12px;
+}
+.shipping-field-heading h2,
+.shipping-field-heading p {
+  margin: 0;
+}
+.shipping-field-heading p {
+  font-size: 13px;
 }
 .field-section :deep(.el-select) {
   width: 100%;
@@ -1523,7 +1491,7 @@ const afterSales = [
 .reuse-dialog {
   position: fixed;
   inset: 0;
-  z-index: 3200;
+  z-index: 5100;
   display: grid;
   place-items: center;
   padding: 24px;
@@ -1693,13 +1661,6 @@ const afterSales = [
   }
 }
 @container shop-guide (max-width: 700px) {
-  .wizard-header-content {
-    padding: 0 16px;
-  }
-  .shop-name,
-  .wizard-header-actions span {
-    display: none;
-  }
   .wizard-scroll {
     padding: 16px 12px 32px;
   }
