@@ -7,7 +7,7 @@
   "prettier": "./config/prettier.json",
   "scripts": {
     "migrate:local": "node scripts/local-outputs.mjs",
-    "prebuild": "node scripts/local-outputs.mjs --warn",
+    "prebuild": "node scripts/local-outputs.mjs --warn && node scripts/prepare-private-deps.mjs --warn",
     "preelectron:dev": "node scripts/local-outputs.mjs --warn",
     "dev": "vite",
     "build:desktop": "node scripts/build-electron.mjs",
@@ -28,7 +28,13 @@
     "start": "npm run build && electron .",
     "preview": "vite preview",
     "test:upstream": "node --test vendor/lingtu-runtime/tests/*.test.mjs vendor/lingtu-runtime/desk-v1/test/*.test.js",
-    "check:vendor": "node scripts/check-vendor.mjs"
+    "check:vendor": "node scripts/check-vendor.mjs",
+    "deps:check": "node scripts/prepare-private-deps.mjs",
+    "deps:stage": "node scripts/prepare-private-deps.mjs --stage",
+    "private:save": "node scripts/prepare-private-deps.mjs --save-source",
+    "prepack:win": "node scripts/prepare-private-deps.mjs --stage",
+    "predist:win": "node scripts/prepare-private-deps.mjs --stage",
+    "pretest:packaged": "node scripts/prepare-private-deps.mjs --stage"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "2.4.0",

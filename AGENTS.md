@@ -46,3 +46,12 @@ Windows本机构建环境：主目录曾因可执行文件继承Low完整性标�
 工作台和配置中心的左下“回复监控”是统一入口；源码版的 GM/CMD 只在同一监控子窗展开，不得另开任意命令窗口或把调试能力暴露给平台网页、其他渲染窗、agent 网关或远端。`app.isPackaged` 是唯一 gate：打包版不创建 `electron/developer-debug` controller、不注册 `developer-debug:*` IPC、不让普通 preload 暴露 `developerDebug`，`developer-preload.cjs` 也不进入安装包 files 白名单；禁止用环境变量、命令行或渲染层开关绕过。IPC 必须核对当前监控窗口的服务主 frame、实际窗口/owner、当前 workspace；关闭窗口、切换工作区或退出必须结束终端进程树，旧会话输出不得投递新窗口。
 
 新增 GM 命令时只扩展 `electron/developer-debug/gm.ts` 的固定注册表，先做输入/有界输出/脱敏/owner 失败测试，再实现；不恢复任意 JS eval 或单行 exec。PDD 弹窗策略沿用实际 store WebContents（不能以 `BrowserWindow.fromWebContents(...)===null` 判断内嵌页，WebContentsView 会返回父窗口），不改 vendor，正常重启恢复默认。CMD 继续使用真实 node-pty/ConPTY、动态加载 xterm，不降级为假终端。完整边界、文件入口和验收命令见 [docs/DEVELOPER_DEBUG.md](docs/DEVELOPER_DEBUG.md)，相关改动必须同步更新该文档与架构/运行日志说明。
+
+## 平台消息加载项（2026-12-02）
+
+京麦与千牛的消息接入实现不在本仓库。它们以「消息加载项」的形式放在 `message-addons/`（`jingmai-message-addon/`、`qianniu-message-addon/`），该目录被 `.gitignore` 忽略，只从私有仓库 `LTTLT-AI-Customer-Service-Private-Deps` 恢复。
+
+- 读取或修改前先读 `message-addons/AGENTS.md`；没有该私有仓库时不得修改，也不得替它编造实现。
+- 组件与源码由 `config/private-deps.json` 声明，`npm run deps:check` / `deps:stage` 负责校验与暂存；`pack:win` / `dist:win` 缺件即中止，不产出半成品包。
+- 当前工作树未启用加载项（没有 `message-addons/`）时，校验脚本直接跳过，打包流程不受影响。
+- 本仓库不再保留这两个平台的实现文档；需要对接细节走私有仓库。

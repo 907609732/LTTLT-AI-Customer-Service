@@ -17,3 +17,7 @@ release/
 # Private Qianniu components must never enter desktop source control.
 [qQ][nN].[eE][xX][eE]
 [qQ][nN][pP][yY]-[sS][eE][rR][vV][iI][cC][eE].[eE][xX][eE]
+
+# 平台消息加载项（京麦 / 千牛）：实现与二进制只来自私有依赖仓库。
+# https://github.com/907609732/LTTLT-AI-Customer-Service-Private-Deps
+/message-addons/
