@@ -2,21 +2,19 @@
 /**
  * 私有依赖预检（构建期）。
  *
- * 契约：千牛与京麦的消息加载项只来自私有仓库 LTTLT-AI-Customer-Service-Private-Deps，
- * 客户端仓库不分发、不缓存这些二进制与源码。清单见 config/private-deps.json。
+ * 千牛与京麦是**按平台独立判断的可选加载项**：
+ *   - 某平台组件齐全且校验通过 -> 整组入包，manifest 记录 platforms[<id>] = true
+ *   - 某平台缺件/不完整 -> 该平台整组不入包，其余平台照常入包，出包不中断
+ *   - 两者都缺也可以出包；只有显式要求（--require-platforms / 环境变量）时才失败
  *
  * 用法：
- *   node scripts/prepare-private-deps.mjs                 # 只检查（缺失即失败）
- *   node scripts/prepare-private-deps.mjs --warn           # 只检查，缺失仅告警（日常 vite 构建）
- *   node scripts/prepare-private-deps.mjs --stage          # 检查 + 恢复加载项源码 + 暂存二进制
- *   node scripts/prepare-private-deps.mjs --save-source    # 把本地 message-addons 写回私有仓库
+ *   node scripts/prepare-private-deps.mjs                    # 校验并汇总平台状态
+ *   node scripts/prepare-private-deps.mjs --warn              # 同上，永远 exit 0
+ *   node scripts/prepare-private-deps.mjs --stage             # 校验 + 恢复源码 + 暂存整组的平台组件
+ *   node scripts/prepare-private-deps.mjs --stage --require-platforms=jingmai
+ *   node scripts/prepare-private-deps.mjs --save-source       # 本地加载项写回私有仓库
  *
- * 查找顺序：LINGTU_PRIVATE_DEPS_DIR → <client>/../<候选目录名> → <client>/../../<候选目录名>
- *
- * 三条纪律：
- *   1. 干净工作树也必须能恢复加载项：仓库里有 source/message-addons 就先恢复，再判断要不要校验。
- *   2. 本地改过的加载项不被覆盖：同路径内容不同视为本地新改动，保留并提示先 --save-source。
- *   3. 私有源码不进安装包：清单条目 stage:false 的只恢复、不暂存。
+ * 查找顺序：LINGTU_PRIVATE_DEPS_DIR → <client>/../<候选> → <client>/../../<候选>
  */
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -29,11 +27,19 @@ const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
 const addonsDir = path.join(clientRoot, 'message-addons')
 
 const args = new Set(process.argv.slice(2))
-// 逃生门：仅本地临时构建用。默认严格，缺件一律拒绝出包。
 const allowPartial = process.env.LINGTU_PRIVATE_DEPS_ALLOW_PARTIAL === '1'
 const warnOnly = args.has('--warn') || allowPartial
 const stage = args.has('--stage')
 const saveSource = args.has('--save-source')
+const requireArg = [...args].find((item) => item.startsWith('--require-platforms='))
+const requiredPlatforms = (
+  requireArg
+    ? requireArg.slice('--require-platforms='.length)
+    : (process.env.LINGTU_REQUIRE_ADDON_PLATFORMS ?? '')
+)
+  .split(',')
+  .map((item) => item.trim())
+  .filter(Boolean)
 
 function exists(target) {
   return Boolean(target) && fs.existsSync(target)
@@ -51,7 +57,6 @@ function resolveRoot() {
     const resolved = path.resolve(explicit)
     return exists(resolved) ? resolved : { missing: resolved }
   }
-  // 依赖仓库既可能放在工程上一级（AI电商客服软件/xxx），也可能与其同级（Plastic SCM/xxx）。
   const bases = [path.resolve(clientRoot, '..'), path.resolve(clientRoot, '..', '..'), clientRoot]
   for (const name of manifest.rootCandidates) {
     for (const base of bases) {
@@ -62,8 +67,8 @@ function resolveRoot() {
   return undefined
 }
 
-function expectedRoot(entry) {
-  return path.join(path.resolve(clientRoot, '..', '..'), entry.name)
+function expectedRoot() {
+  return path.join(path.resolve(clientRoot, '..', '..'), manifest.rootCandidates[0])
 }
 
 function countDir(dir) {
@@ -115,43 +120,26 @@ function inspect(root, entry) {
   return { state: 'ok', target }
 }
 
-function report(problems, blocking) {
-  const lines = []
-  lines.push('')
-  lines.push(
-    blocking
-      ? '✗ 私有依赖不完整，无法打包构建。'
-      : '⚠ 私有依赖不完整：开发构建继续，打包会被拒绝。',
-  )
-  lines.push('')
+function describe(item) {
+  const result = item.result
+  if (result.state === 'missing') return '文件不存在'
+  if (result.state === 'incomplete') return `不完整（${result.actual}，要求 ${result.need}）`
+  if (result.state === 'mismatch') return `哈希不符（实际 ${result.actual}）`
+  return '类型不符'
+}
+
+function reportProblems(problems) {
+  if (!problems.length) return
+  const lines = ['', '私有依赖检查：以下条目未通过（只影响所属平台，不阻断出包）', '']
   for (const item of problems) {
     lines.push(`  · ${item.entry.label}`)
     lines.push(`      期望：${item.result.target}`)
-    if (item.result.state === 'missing') lines.push('      现状：文件不存在')
-    else if (item.result.state === 'incomplete')
-      lines.push(`      现状：不完整（${item.result.actual}，要求 ${item.result.need}）`)
-    else if (item.result.state === 'mismatch')
-      lines.push(`      现状：哈希不符（实际 ${item.result.actual}）`)
-    else lines.push('      现状：类型不符')
-    if (item.result.expected) lines.push(`      基线：${item.result.expected}`)
+    lines.push(`      现状：${describe(item)}`)
   }
   lines.push('')
-  lines.push('获取方式（需要仓库读权限）：')
-  lines.push(`  git clone ${manifest.repository} "${path.basename(manifest.rootCandidates[0])}"`)
-  lines.push('  或设置环境变量 LINGTU_PRIVATE_DEPS_DIR 指向已有副本。')
-  lines.push('')
-  lines.push('说明：千牛与京麦的接入组件只从私有依赖仓库取得；缺件时不会生成安装包，')
-  lines.push('      也不会退化成"能装但不能连店铺"的半成品。')
-  lines.push('')
-  console[blocking ? 'error' : 'warn'](lines.join('\n'))
+  console.warn(lines.join('\n'))
 }
 
-/**
- * 把私有仓库的加载项源码同步到本地。
- *
- * 默认保护本地改动：目标文件已存在且内容不同时保留本地版本并提示，
- * 只有显式 --force-restore 才覆盖。返回 { copied, kept }。
- */
 function restoreSource(sourceDir, { force = false } = {}) {
   const summary = { copied: 0, kept: [] }
   const walk = (current) => {
@@ -166,11 +154,7 @@ function restoreSource(sourceDir, { force = false } = {}) {
       }
       if (!item.isFile()) continue
       if (exists(to) && !force) {
-        const same = fs.readFileSync(from).equals(fs.readFileSync(to))
-        if (!same) {
-          summary.kept.push(rel)
-          continue
-        }
+        if (!fs.readFileSync(from).equals(fs.readFileSync(to))) summary.kept.push(rel)
         continue
       }
       fs.mkdirSync(path.dirname(to), { recursive: true })
@@ -182,10 +166,24 @@ function restoreSource(sourceDir, { force = false } = {}) {
   return summary
 }
 
+function writeEmptyStage() {
+  const stageDir = path.join(clientRoot, manifest.stageDir)
+  fs.rmSync(stageDir, { recursive: true, force: true })
+  fs.mkdirSync(stageDir, { recursive: true })
+  fs.writeFileSync(
+    path.join(stageDir, 'manifest.json'),
+    JSON.stringify(
+      { generatedAt: new Date().toISOString(), source: null, platforms: {}, items: [] },
+      null,
+      2,
+    ) + '\n',
+    'utf8',
+  )
+}
+
 function main() {
   const root = resolveRoot()
 
-  // ---- 反向同步优先：本地改动写回私有仓库 ----
   if (saveSource) {
     if (typeof root !== 'string') {
       console.error('✗ 找不到私有依赖仓库，无法写回。')
@@ -195,7 +193,7 @@ function main() {
       console.error('✗ 本地没有 message-addons/，无法反向同步。')
       process.exit(1)
     }
-    fs.cpSync(addonsDir, path.join(root, 'source', 'message-addons'), {
+    fs.cpSync(addonsDir, path.join(root, 'source/message-addons'), {
       recursive: true,
       force: true,
     })
@@ -203,9 +201,7 @@ function main() {
     return
   }
 
-  // ---- 干净工作树必须先能恢复加载项 ----
-  const sourceDir =
-    typeof root === 'string' ? path.join(root, 'source', 'message-addons') : undefined
+  const sourceDir = typeof root === 'string' ? path.join(root, 'source/message-addons') : undefined
   if (exists(sourceDir) && (stage || !exists(addonsDir))) {
     const restored = restoreSource(sourceDir, { force: args.has('--force-restore') })
     if (restored.copied) console.log(`✓ 已从私有仓库恢复加载项源码（${restored.copied} 个文件）`)
@@ -217,81 +213,80 @@ function main() {
       )
   }
 
-  // ---- 两边都没有加载项：干净的公开工作树（含 CI），直接跳过 ----
   if (!exists(addonsDir)) {
     console.log(
       '· 本工作树未启用平台消息加载项（无 message-addons/，私有仓库也没有源码），跳过校验。',
     )
-    // 仍然产出一个空的暂存目录：打包配置把它当 extraResources 来源，缺失会让 builder 报错。
-    if (stage) {
-      const stageDir = path.join(clientRoot, manifest.stageDir)
-      fs.rmSync(stageDir, { recursive: true, force: true })
-      fs.mkdirSync(stageDir, { recursive: true })
-      fs.writeFileSync(
-        path.join(stageDir, 'manifest.json'),
-        JSON.stringify(
-          { generatedAt: new Date().toISOString(), source: null, items: [] },
-          null,
-          2,
-        ) + '\n',
-        'utf8',
-      )
-    }
+    if (stage) writeEmptyStage()
     return
   }
 
   if (typeof root === 'object' && root.missing) {
-    report(
-      [
-        {
-          entry: { label: '私有依赖根目录（LINGTU_PRIVATE_DEPS_DIR）' },
-          result: { state: 'missing', target: root.missing },
-        },
-      ],
-      !warnOnly,
-    )
-    if (!warnOnly) process.exit(1)
+    console.warn(`⚠ LINGTU_PRIVATE_DEPS_DIR 指向的目录不存在：${root.missing}`)
+    if (stage) writeEmptyStage()
+    if (!warnOnly && requiredPlatforms.length) process.exit(1)
     return
   }
   if (!root) {
-    report(
-      [
-        {
-          entry: { label: '私有依赖仓库目录' },
-          result: { state: 'missing', target: expectedRoot({ name: manifest.rootCandidates[0] }) },
-        },
-      ],
-      !warnOnly,
-    )
-    if (!warnOnly) process.exit(1)
+    console.warn(`⚠ 找不到私有依赖仓库（期望：${expectedRoot()}）`)
+    if (stage) writeEmptyStage()
+    if (!warnOnly && requiredPlatforms.length) process.exit(1)
     return
   }
 
   const results = manifest.entries.map((entry) => ({ entry, result: inspect(root, entry) }))
   const problems = results.filter((item) => item.result.state !== 'ok')
+  reportProblems(problems)
 
-  if (problems.length) {
-    report(problems, !warnOnly)
-    if (!warnOnly) process.exit(1)
-  } else {
-    console.log(`✓ 私有依赖完整：${root}（${results.length} 项）`)
+  // 按平台聚合：整组齐全才算该平台可用。
+  const platformIds = Object.keys(manifest.platforms ?? {})
+  const platforms = Object.fromEntries(
+    platformIds.map((id) => {
+      const entries = results.filter((item) => item.entry.platform === id)
+      const missing = entries.filter((item) => item.result.state !== 'ok')
+      return [id, { label: manifest.platforms[id].label, total: entries.length, missing }]
+    }),
+  )
+
+  for (const id of platformIds) {
+    const info = platforms[id]
+    if (info.missing.length)
+      console.log(
+        `· ${info.label}：缺少 ${info.missing.length}/${info.total} 项，本次不入包（${info.missing.map((item) => item.entry.id).join(', ')}）`,
+      )
+    else console.log(`✓ ${info.label}：组件齐全，本次入包`)
   }
 
-  if (!stage) return
+  if (!stage) {
+    const unmet = requiredPlatforms.filter((id) => platforms[id]?.missing.length)
+    if (unmet.length && !warnOnly) {
+      console.error(`✗ 要求入包的平台缺件：${unmet.join(', ')}`)
+      process.exit(1)
+    }
+    return
+  }
 
-  // ---- 暂存：只放二进制，stage:false 的（源码）不进安装包 ----
   const stageDir = path.join(clientRoot, manifest.stageDir)
   fs.rmSync(stageDir, { recursive: true, force: true })
   fs.mkdirSync(stageDir, { recursive: true })
-  const manifestOut = { generatedAt: new Date().toISOString(), source: root, items: [] }
+  const manifestOut = {
+    generatedAt: new Date().toISOString(),
+    source: root,
+    platforms: Object.fromEntries(
+      platformIds.map((id) => [id, platforms[id].missing.length === 0]),
+    ),
+    items: [],
+  }
   for (const { entry, result } of results) {
     if (result.state !== 'ok') continue
     if (entry.stage === false) continue
+    if (entry.platform && platforms[entry.platform]?.missing.length) continue
     const target = path.join(stageDir, entry.path)
     fs.mkdirSync(path.dirname(target), { recursive: true })
     fs.cpSync(result.target, target, { recursive: true })
     manifestOut.items.push({
       id: entry.id,
+      platform: entry.platform ?? null,
       path: entry.path,
       kind: entry.kind,
       sha256: entry.sha256 ?? null,
@@ -302,16 +297,18 @@ function main() {
     JSON.stringify(manifestOut, null, 2) + '\n',
     'utf8',
   )
-  const staged = manifestOut.items.length
-  if (problems.length) {
-    console.error(
-      `⚠ 已暂存 ${staged} 项；缺失项未暂存，安装包将不含对应平台` +
-        (allowPartial ? '（LINGTU_PRIVATE_DEPS_ALLOW_PARTIAL=1）。' : '。'),
-    )
-  } else {
-    console.log(`✓ 已暂存到 ${path.relative(clientRoot, stageDir)}（${staged} 项二进制）`)
+  const included = platformIds.filter((id) => manifestOut.platforms[id])
+  console.log(
+    included.length
+      ? `✓ 已暂存到 ${path.relative(clientRoot, stageDir)}：${included.join(', ')}（${manifestOut.items.length} 项）`
+      : `✓ 已暂存到 ${path.relative(clientRoot, stageDir)}：本次不含任何加载项（${manifestOut.items.length} 项）`,
+  )
+
+  const unmet = requiredPlatforms.filter((id) => platforms[id]?.missing.length)
+  if (unmet.length && !warnOnly) {
+    console.error(`✗ 要求入包的平台缺件：${unmet.join(', ')}`)
+    process.exit(1)
   }
-  if (problems.length && !warnOnly) process.exit(1)
 }
 
 main()

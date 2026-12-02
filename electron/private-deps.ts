@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 
 /**
@@ -73,4 +73,50 @@ export function writableJingmaiComponentDir(componentDir: string, dataDir: strin
     copyFileSync(source, destination)
   }
   return target
+}
+
+/** 按平台独立判断的加载项。缺少某个平台不影响其他平台与出包。 */
+export const PLATFORM_ADDONS = [
+  { id: 'qianniu', label: '千牛消息加载项' },
+  { id: 'jingmai', label: '京麦消息加载项' },
+] as const
+
+export type PlatformAddonId = (typeof PLATFORM_ADDONS)[number]['id']
+
+export interface PlatformAddonState {
+  id: PlatformAddonId
+  label: string
+  /** 本次安装包是否包含该平台的完整组件。 */
+  installed: boolean
+}
+
+interface AddonManifest {
+  platforms?: Record<string, boolean>
+}
+
+/**
+ * 读取本次安装包实际包含的加载项。
+ *
+ * 打包时 `prepare-private-deps.mjs` 按平台分组校验，只有整组组件齐全才写入
+ * `platforms[<id>] = true`；这里只做读取，不重新推断文件是否存在——
+ * 安装包记录是权威事实，避免"目录里残留半个组件"被当成已安装。
+ */
+export function readInstalledPlatformAddons(projectDir?: string): PlatformAddonState[] {
+  const root = resolvePrivateDepsRoot(projectDir)
+  let manifest: AddonManifest = {}
+  if (root) {
+    const file = path.join(root, 'manifest.json')
+    if (existsSync(file)) {
+      try {
+        manifest = JSON.parse(readFileSync(file, 'utf8')) as AddonManifest
+      } catch {
+        manifest = {}
+      }
+    }
+  }
+  return PLATFORM_ADDONS.map((item) => ({
+    id: item.id,
+    label: item.label,
+    installed: manifest.platforms?.[item.id] === true,
+  }))
 }

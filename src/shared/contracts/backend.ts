@@ -322,7 +322,15 @@ export const snapshotSchema = z.object({
   capabilities: z.object({
     apiKeyConfigured: z.boolean(),
     modelMode: z.enum(['local', 'managed']),
-    platforms: z.array(z.object({ id: z.string(), label: z.string() })),
+    platforms: z.array(
+      z.object({
+        id: z.string(),
+        label: z.string(),
+        // 未设置时按"已就绪"处理，兼容既有平台与旧快照。
+        availability: z.enum(['ready', 'addon-missing', 'not-ready']).optional(),
+        reason: z.string().optional(),
+      }),
+    ),
     vision: z.object({
       supported: z.boolean(),
       model: z.string(),

@@ -1,57 +1,61 @@
 {
-  "version": 1,
-  "description": "构建期私有依赖契约。平台消息加载项的源码与组件只从 LTTLT-AI-Customer-Service-Private-Deps 取得，客户端仓库不分发、不缓存这些二进制。",
+  "version": 2,
+  "description": "构建期私有依赖契约。平台消息加载项按平台独立校验：某平台组件齐全才整组入包，缺件不影响其他平台与出包。",
   "repository": "https://github.com/907609732/LTTLT-AI-Customer-Service-Private-Deps.git",
   "rootCandidates": ["AI客服软件依赖", "LTTLT-AI-Customer-Service-Private-Deps", "private-deps"],
   "stageDir": ".local/private-deps",
+  "platforms": {
+    "qianniu": { "label": "千牛消息加载项" },
+    "jingmai": { "label": "京麦消息加载项" }
+  },
   "entries": [
     {
       "id": "qianniu-injector",
+      "platform": "qianniu",
       "label": "千牛消息加载项 · qn.exe",
       "path": "qianniu/qn.exe",
       "kind": "file",
-      "sha256": "A98FEE6864972A61209B726E9449E8B32E7729AA4C3B6570715C1BC9EA0C0828",
-      "required": true
+      "sha256": "A98FEE6864972A61209B726E9449E8B32E7729AA4C3B6570715C1BC9EA0C0828"
     },
     {
       "id": "qianniu-service",
+      "platform": "qianniu",
       "label": "千牛消息加载项 · qnpy-service.exe",
       "path": "qianniu/qnpy-service/qnpy-service.exe",
       "kind": "file",
-      "sha256": "5F3D78BD7D8137BE7AE5B7D0F889B4EB0F74D9BE7A58E52EA39C952B5C8890A8",
-      "required": true
+      "sha256": "5F3D78BD7D8137BE7AE5B7D0F889B4EB0F74D9BE7A58E52EA39C952B5C8890A8"
     },
     {
       "id": "qianniu-service-internal",
+      "platform": "qianniu",
       "label": "千牛消息加载项依赖目录 qnpy-service/_internal",
       "path": "qianniu/qnpy-service/_internal",
       "kind": "dir",
       "minEntries": 20,
-      "minBytes": 10485760,
-      "required": true
+      "minBytes": 10485760
     },
     {
       "id": "qianniu-sdk",
+      "platform": "qianniu",
       "label": "千牛消息加载项 · 边车 SDK src/sidecar.js",
       "path": "qianniu/sdk/src/sidecar.js",
-      "kind": "file",
-      "required": true
+      "kind": "file"
     },
     {
       "id": "jingmai-injector",
+      "platform": "jingmai",
       "label": "京麦消息加载项 · Inject.exe",
       "path": "jingmai/Inject.exe",
       "kind": "file",
-      "sha256": "bfa7f72dd0e5f95d0dc46a4a344c241846ab6b6290acee7d1956deb62fdc8599",
-      "required": true
+      "sha256": "bfa7f72dd0e5f95d0dc46a4a344c241846ab6b6290acee7d1956deb62fdc8599"
     },
     {
       "id": "jingmai-dll",
+      "platform": "jingmai",
       "label": "京麦消息加载项 · JmMsg.dll",
       "path": "jingmai/JmMsg.dll",
       "kind": "file",
-      "sha256": "0805ca1015f4da74d5c9ca58bbe367011dcbcc1e14067deec3b013e577a15424",
-      "required": true
+      "sha256": "0805ca1015f4da74d5c9ca58bbe367011dcbcc1e14067deec3b013e577a15424"
     },
     {
       "id": "message-addons-source",
@@ -59,7 +63,7 @@
       "path": "source/message-addons",
       "kind": "dir",
       "minEntries": 12,
-      "required": true,
+      "required": false,
       "stage": false
     }
   ]
