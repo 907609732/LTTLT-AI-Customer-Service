@@ -47,7 +47,12 @@ export function createXianyuPlatformAdapter(options: {
   return createXianyuAdapter({
     store: options.store,
     getWebContents: options.getWebContents,
-    createBridge: (webContents) => createXianyuPageBridge(webContents, logger),
+    createBridge: (webContents) => {
+      // Host layout hides the IM view while other pages are open. Keep its timers and
+      // rendering callbacks running without showing or focusing it.
+      if (webContents === options.getWebContents()) webContents.setBackgroundThrottling(false)
+      return createXianyuPageBridge(webContents, logger)
+    },
     logger,
     onAuthenticated: options.onAuthenticated,
   })

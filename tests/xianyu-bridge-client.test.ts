@@ -1,5 +1,6 @@
 import type { WebContents } from 'electron'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createXianyuPlatformAdapter } from '../electron/xianyu'
 import {
   XianyuPageBridge,
   type XianyuBridgeLogger,
@@ -17,6 +18,39 @@ const logger: XianyuBridgeLogger = {
 }
 
 const bridges: XianyuPageBridge[] = []
+
+it('keeps each replacement IM renderer active without focusing its hidden view', async () => {
+  const invoke = vi
+    .spyOn(XianyuPageBridge.prototype, 'invoke')
+    .mockResolvedValue({ itemCount: 0, pending: [] })
+  const im = () =>
+    Object.assign(
+      fakeContents(async () => undefined),
+      {
+        setBackgroundThrottling: vi.fn(),
+        focus: vi.fn(),
+      },
+    )
+  const first = im()
+  const second = im()
+  let current: WebContents = first
+  const adapter = createXianyuPlatformAdapter({
+    store: { id: 'store-x', storeName: '测试闲鱼店', platform: 'xianyu' },
+    getWebContents: () => current,
+  })
+  try {
+    await adapter.pendingSnapshot()
+    await adapter.pendingSnapshot()
+    current = second
+    await adapter.pendingSnapshot()
+    for (const view of [first, second]) {
+      expect(view.setBackgroundThrottling.mock.calls).toEqual([[false]])
+      expect(view.focus).not.toHaveBeenCalled()
+    }
+  } finally {
+    invoke.mockRestore()
+  }
+})
 
 afterEach(() => {
   for (const bridge of bridges.splice(0)) bridge.dispose()
