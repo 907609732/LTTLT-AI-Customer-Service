@@ -145,6 +145,24 @@ import {
   visionModelCommands,
   type VisionModelCommand,
 } from '../src/shared/contracts/vision'
+import { readInstalledPlatformAddons } from './private-deps'
+
+/**
+ * 把按平台独立判断的加载项并入平台列表。
+ *
+ * 未安装加载项 -> addon-missing（缺少组件，暂时无法添加店铺）；
+ * 已安装但当前版本还没接上运行时 -> not-ready（让用户知道缺的不是组件）。
+ */
+function platformAddonEntries(projectDir: string) {
+  return readInstalledPlatformAddons(projectDir).map((item) => ({
+    id: item.id,
+    label: item.label,
+    availability: item.installed ? ('not-ready' as const) : ('addon-missing' as const),
+    reason: item.installed
+      ? `${item.label}已安装，平台尚未就绪；请在对应客户端完成登录后重试`
+      : `缺少${item.label}，暂时无法添加店铺`,
+  }))
+}
 
 interface UpstreamBackend {
   engine?: {
@@ -488,6 +506,8 @@ export function createLocalRuntime(options: {
       ...snapshot,
       capabilities: {
         ...snapshot.capabilities,
+        // 按平台独立判断：缺某个加载项时该平台显示"缺少加载项"，其余平台不受影响。
+        platforms: [...snapshot.capabilities.platforms, ...platformAddonEntries(app.getAppPath())],
         visionModel: visionAssemblyRef.current?.snapshot() ?? defaultVisionModelSnapshot(),
       },
       stores: snapshot.stores

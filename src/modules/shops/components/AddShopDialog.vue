@@ -26,22 +26,40 @@ const catalog = [
   { id: 'doudian-web', label: '抖店店铺', mode: '网页' },
   { id: 'doudian-client', label: '抖店店铺', mode: '客户端' },
   { id: 'kuaishou', label: '快手店铺', mode: '网页' },
-  { id: 'jd', label: '京麦店铺', mode: '客户端' },
+  { id: 'jd', label: '京麦店铺', mode: '客户端', addon: 'jingmai' },
   { id: 'dewu', label: '得物店铺', mode: '客户端' },
-  { id: 'qianniu', label: '千牛店铺', mode: '客户端' },
+  { id: 'qianniu', label: '千牛店铺', mode: '客户端', addon: 'qianniu' },
   { id: 'qianfan', label: '千帆店铺', mode: '客户端' },
   { id: 'wechat', label: '微信店铺', mode: '网页' },
   { id: 'xianyu', label: '闲鱼店铺', mode: '网页' },
 ]
+/** 菜单上的平台 id 与加载项平台 id 不是一套命名，这里显式对应。 */
+const BUILTIN_READY = ['pdd-web', 'doudian-client', 'xianyu']
 const platforms = computed(() =>
-  catalog.map((item) => ({
-    ...item,
-    icon: platformBrand(item.id).icon,
-    available:
-      ['pdd-web', 'doudian-client', 'xianyu'].includes(item.id) &&
-      runtime.snapshot.capabilities.platforms.some((p) => p.id === item.id),
-  })),
+  catalog.map((item) => {
+    const addon = item.addon
+      ? runtime.snapshot.capabilities.platforms.find((entry) => entry.id === item.addon)
+      : undefined
+    const availability = addon?.availability ?? (item.addon ? 'addon-missing' : undefined)
+    const available = addon
+      ? availability === 'ready'
+      : BUILTIN_READY.includes(item.id) &&
+        runtime.snapshot.capabilities.platforms.some((entry) => entry.id === item.id)
+    return {
+      ...item,
+      icon: platformBrand(item.id).icon,
+      available,
+      availability: available ? 'ready' : (availability ?? 'disabled'),
+      reason: addon?.reason ?? '',
+    }
+  }),
 )
+function statusText(item: { available: boolean; availability?: string }): string {
+  if (item.available) return '已开通'
+  if (item.availability === 'addon-missing') return '缺少加载项'
+  if (item.availability === 'not-ready') return '待就绪'
+  return '未开通'
+}
 const selected = computed(() => platforms.value.find((item) => item.id === platform.value))
 const canSubmit = computed(
   () =>
@@ -163,6 +181,7 @@ async function save() {
             :data-platform="item.id"
             :class="['add-platform-card', { selected: platform === item.id }]"
             :aria-pressed="platform === item.id"
+            :title="item.reason || undefined"
             :disabled="!item.available || task.pending.value || Boolean(createdId)"
             @click="choose(item.id)"
           >
@@ -173,12 +192,15 @@ async function save() {
             <span
               :class="[
                 'add-platform-status',
-                { available: item.available, developing: item.id === 'qianniu' },
+                { available: item.available, developing: item.availability === 'not-ready' },
               ]"
-              >{{ item.available ? '已开通' : item.id === 'qianniu' ? '开发中' : '未开通' }}</span
+              >{{ statusText(item) }}</span
             >
           </button>
         </div>
+        <p v-if="selected?.reason" class="add-platform-hint">
+          {{ selected.reason }}
+        </p>
         <p v-if="platform === 'doudian-client'" class="add-platform-hint">
           将在抖店客户端完成登录；需已安装客户端并连接本机桥接，打开不代表已登录。
         </p>

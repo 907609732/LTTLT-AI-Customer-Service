@@ -52,13 +52,40 @@ async function fixture() {
 it('真实平台按实际能力展示状态，默认未选且未接入不可添加', async () => {
   const { wrapper, run } = await fixture()
   expect(wrapper.findAll('[data-platform]')).toHaveLength(11)
-  expect(wrapper.find('[data-platform="qianniu"]').text()).toContain('开发中')
+  expect(wrapper.find('[data-platform="qianniu"]').text()).toContain('缺少加载项')
   expect(wrapper.find('[data-platform="doudian-web"]').text()).toContain('未开通')
   expect(wrapper.find('[data-platform="doudian-web"]').attributes('disabled')).toBeDefined()
   expect(wrapper.find('button[type="submit"]').attributes('disabled')).toBeDefined()
   expect(wrapper.find('input[aria-label="店铺名称"]').exists()).toBe(false)
   await wrapper.find('form').trigger('submit')
   expect(run).not.toHaveBeenCalled()
+  wrapper.unmount()
+})
+it('加载项状态区分「缺件」与「已安装未就绪」', async () => {
+  const { wrapper, runtime } = await fixture()
+  runtime.snapshot.capabilities.platforms.push(
+    {
+      id: 'jingmai',
+      label: '京麦消息加载项',
+      availability: 'addon-missing',
+      reason: '缺少京麦消息加载项，暂时无法添加店铺',
+    },
+    {
+      id: 'qianniu',
+      label: '千牛消息加载项',
+      availability: 'not-ready',
+      reason: '千牛消息加载项已安装，平台尚未就绪',
+    },
+  )
+  await flushPromises()
+  const jingmai = wrapper.find('[data-platform="jd"]')
+  expect(jingmai.text()).toContain('缺少加载项')
+  expect(jingmai.attributes('disabled')).toBeDefined()
+  expect(jingmai.attributes('title')).toContain('缺少京麦消息加载项')
+  const qianniu = wrapper.find('[data-platform="qianniu"]')
+  expect(qianniu.text()).toContain('待就绪')
+  expect(qianniu.attributes('disabled')).toBeDefined()
+  expect(qianniu.attributes('title')).toContain('平台尚未就绪')
   wrapper.unmount()
 })
 it('闲鱼无需填写店名，以待识别占位名添加并打开登录', async () => {
