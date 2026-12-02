@@ -485,7 +485,7 @@
 
 .shop-dashboard {
   background: #f5f5f2;
-  padding: clamp(16px, 1.6vw, 40px);
+  padding: 0 clamp(16px, 1.6vw, 40px);
 }
 .shop-dashboard .shop-dashboard__hero {
   padding: 0;

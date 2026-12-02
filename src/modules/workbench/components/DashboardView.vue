@@ -169,14 +169,10 @@ const homeBizWechat = ref(demo.homeBizWechat)
 
 <style scoped>
 .home-support-card {
-  position: absolute;
-  top: calc(50% + 63px);
-  left: 50%;
   display: grid;
   gap: 6px;
   width: min(372px, calc(100% - 24px));
   padding: 16px 20px;
-  transform: translateX(-50%);
   border: 1px solid #e7d5ad;
   border-radius: 14px;
   background: linear-gradient(120deg, #fffaf0, #fffdf8);
