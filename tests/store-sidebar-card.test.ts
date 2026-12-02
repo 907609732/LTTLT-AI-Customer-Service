@@ -184,3 +184,17 @@ it('京麦旧标识和当前标识复用同一平台图标与名称', async () =
   expect(wrapper.text()).toContain('京麦')
   expect(wrapper.get('img').attributes('src')).toBe(icon)
 })
+
+it('点击更多操作打开同一个店铺菜单', async () => {
+  const wrapper = fixture()
+  const more = wrapper.get('.store-more')
+  await more.trigger('click')
+  await vi.waitFor(() => expect(more.attributes('aria-expanded')).toBe('true'))
+  const item = document.querySelector<HTMLElement>('.el-dropdown-menu__item')
+  expect(item?.textContent).toContain('基础设置')
+  item?.click()
+  await flushPromises()
+  expect(wrapper.emitted('setup')).toHaveLength(1)
+  expect(wrapper.emitted('open')).toBeUndefined()
+  expect(wrapper.emitted('toggleAi')).toBeUndefined()
+})

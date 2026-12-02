@@ -17,6 +17,7 @@ const emit = defineEmits<{
   close: []
 }>()
 const dropdown = ref<DropdownInstance>()
+const menuOpen = ref(false)
 const platform = computed(() => platformBrand(props.shop.platform))
 const online = computed(() => props.shop.runtime.online)
 const status = computed(() =>
@@ -118,6 +119,7 @@ onBeforeUnmount(closeMenu)
       modifiers: [{ name: 'flip', options: { fallbackPlacements: ['top-end'] } }],
     }"
     @command="command"
+    @visible-change="menuOpen = $event"
   >
     <div class="store-sidebar-trigger" tabindex="-1">
       <article
@@ -142,6 +144,18 @@ onBeforeUnmount(closeMenu)
         <div class="store-information">
           <div class="store-title-row">
             <span class="store-name" :title="shop.storeName">{{ shop.storeName }}</span>
+            <button
+              type="button"
+              class="store-more"
+              title="更多操作，也可右键店铺卡片"
+              :aria-label="shop.storeName + '的更多操作'"
+              aria-haspopup="menu"
+              :aria-expanded="menuOpen"
+              :disabled="busy"
+              @click.stop="menuOpen ? closeMenu() : dropdown?.handleOpen()"
+              @keydown.enter.stop
+              @keydown.space.stop
+            >⋯</button>
             <button
               type="button"
               class="store-ai-switch"
@@ -272,6 +286,23 @@ onBeforeUnmount(closeMenu)
   font-size: 13px;
   font-weight: 600;
   line-height: 22px;
+}
+.store-more {
+  flex: 0 0 24px;
+  height: 24px;
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #52627a;
+  font-size: 18px;
+  cursor: pointer;
+}
+.store-more:hover,
+.store-more:focus-visible {
+  background: #dce6ff;
+  color: #2453e8;
 }
 .store-ai-switch {
   display: flex;
