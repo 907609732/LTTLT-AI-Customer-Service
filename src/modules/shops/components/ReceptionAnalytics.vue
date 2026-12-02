@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, watch } from 'vue'
 import DailyComputeChart from './DailyComputeChart.vue'
-import { periodBounds, type DashboardPeriod, type DashboardSummary } from '../dashboard'
+import { periodBounds, type DashboardPeriod } from '../dashboard'
 import type { BackendSnapshot } from '@/shared/contracts/backend'
 import { platformBrand } from '@/shared/ui/platform-brand'
 
@@ -11,7 +11,6 @@ const props = defineProps<{
   now: number
   ready: boolean
   refreshKey?: number
-  summary: DashboardSummary
 }>()
 const selected = defineModel<string>({ default: '' })
 const stores = computed(() => props.snapshot.stores.filter((s) => s.platform !== 'sim-local'))
