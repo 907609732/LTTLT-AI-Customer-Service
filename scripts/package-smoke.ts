@@ -341,9 +341,9 @@ try {
       const visible = (node) => Boolean(node && node.getClientRects().length);
       // 自动检查完成后停在明确的最终状态；更新提示自带的关闭/下载按钮属于同一流程。
       const settled = ['检查更新','检查失败，点击重试','已是最新版本 · 再次检查','暂无正式版本 · 再次检查','发现新版本'];
-      const allowed = new Set([quick, monitor, contact, update, ...(footer?.querySelectorAll('.app-update-notice button') || [])]);
+      const allowed = new Set([monitor, contact, update, ...(footer?.querySelectorAll('.app-update-notice button') || [])]);
       return {
-        ok: Boolean(footer && visible(quick) && visible(monitor) && visible(contact) && !tutorial &&
+        ok: Boolean(footer && !quick && visible(monitor) && visible(contact) && !tutorial &&
           monitor.textContent.trim().startsWith('回复监控') &&
           visible(update) && !update.disabled && settled.includes(update.textContent.trim()) &&
           buttons.every((node) => allowed.has(node)) &&
@@ -515,7 +515,7 @@ try {
       'real packaged window/preload',
       'no developer bridge, source preload or node-pty in packaged application',
       'real business IPC, empty isolated stores and no Key',
-      'legacy settings redirect, lower-left quick replies/reply monitor/real update check and matching source version',
+      'legacy settings redirect, home footer without quick replies, with reply monitor and real update check and matching source version',
       'packaged reply monitor opens without developer bridge or controls',
       'simple own-Key/server login without server address fields',
       'packaged main parses scan PDF, DOCX embedded image, all XLSX sheets and PNG from ASAR dependencies',

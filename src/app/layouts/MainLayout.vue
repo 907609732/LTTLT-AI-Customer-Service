@@ -15,7 +15,6 @@ import IconMinus from '@/UI/icons/IconMinus.vue'
 import IconFullScreen from '@/UI/icons/IconFullScreen.vue'
 import IconClose from '@/UI/icons/IconClose.vue'
 import { openKnowledgeManager } from '@/modules/knowledge'
-import { QuickReplyDialog } from '@/modules/workbench'
 import { LoginDialog } from '@/modules/settings'
 import { AddShopDialog, StoreSidebarCard, useShopSetupStore } from '@/modules/shops'
 import { getDesktop } from '@/shared/platform/desktop'
@@ -76,7 +75,6 @@ const sidebarCollapsed = ref(false),
   shopQuery = ref(''),
   shopStatus = ref('offline'),
   addShopVisible = ref(false),
-  quickReplyVisible = ref(false),
   loginVisible = ref(false),
   contactVisible = ref(false)
 // 只跟随当前打开的店铺；其他店铺的心跳不应切换用户正在浏览的分组。
@@ -105,7 +103,6 @@ watch(
     () => runtime.platformStoreId,
     () => runtime.snapshot.stores.length,
     addShopVisible,
-    quickReplyVisible,
     loginVisible,
     contactVisible,
     () => setup.visible,
@@ -118,7 +115,6 @@ watch(
       Boolean(runtime.platformStoreId) &&
       runtime.snapshot.stores.some((s) => s.id === runtime.platformStoreId) &&
       !addShopVisible.value &&
-      !quickReplyVisible.value &&
       !loginVisible.value &&
       !contactVisible.value &&
       !setup.visible
@@ -175,7 +171,7 @@ async function openShop(shop: LocalStore) {
     runtime.platformStoreId = shop.id
     await runtime.presentStore(
       shop.id,
-      !setup.visible && !addShopVisible.value && !quickReplyVisible.value && !loginVisible.value,
+      !setup.visible && !addShopVisible.value && !loginVisible.value,
     )
   })
 }
@@ -456,7 +452,6 @@ async function navigate(path: string) {
         <SidebarFooter
           :pending-count="pendingReplyCount"
           :monitor-busy="task.pending.value"
-          @quick-reply="quickReplyVisible = true"
           @reply-monitor="openLogs"
           @contact="contactVisible = true"
         />
@@ -466,7 +461,7 @@ async function navigate(path: string) {
       </main>
     </div>
     <LoginDialog v-model="loginVisible" />
-    <AddShopDialog v-model="addShopVisible" /><QuickReplyDialog v-model="quickReplyVisible" />
+    <AddShopDialog v-model="addShopVisible" />
     <ContactQrDialog v-model="contactVisible" />
   </div>
 </template>

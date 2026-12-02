@@ -56,7 +56,8 @@ it('配置中心共享帮助、更新和监控入口，账号与充值仍使用�
   await flushPromises()
 
   expect(wrapper.findComponent(SidebarFooter).exists()).toBe(true)
-  for (const text of ['添加客服', '使用教程', '快捷回复']) expect(wrapper.text()).toContain(text)
+  expect(wrapper.text()).toContain('添加客服')
+  expect(wrapper.text()).not.toContain('快捷回复')
   const monitor = wrapper.get('[aria-label="回复监控"]')
   expect(monitor.get('[aria-label="待确认回复数"]').text()).toBe('2')
   expect(wrapper.get('.app-version').text()).toMatch(/v\d+\.\d+\.\d+/)

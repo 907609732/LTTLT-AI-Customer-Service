@@ -11,7 +11,6 @@ import { useRuntimeStore } from '@/shared/state/runtime'
 import { useRoute, useRouter } from 'vue-router'
 import SidebarFooter from '@/app/components/SidebarFooter.vue'
 import ContactQrDialog from '@/shared/ui/ContactQrDialog.vue'
-import { QuickReplyDialog } from '@/modules/workbench'
 import { useTask } from '@/shared/ui/use-task'
 import {
   navGroups,
@@ -35,7 +34,6 @@ const router = useRouter(),
 const setup = useShopSetupStore()
 const runtime = useRuntimeStore()
 const task = useTask()
-const quickReplyVisible = ref(false)
 const contactVisible = ref(false)
 const pendingReplyCount = computed(
   () => runtime.snapshot.review.replies.filter((reply) => reply.status === 'pending').length,
@@ -182,7 +180,6 @@ async function openMonitor() {
             :pending-count="pendingReplyCount"
             :monitor-busy="task.pending.value"
             :monitor-error="task.error.value"
-            @quick-reply="quickReplyVisible = true"
             @reply-monitor="openMonitor"
             @contact="contactVisible = true"
           />
@@ -220,7 +217,6 @@ async function openMonitor() {
         </main>
       </div>
     </div>
-    <QuickReplyDialog v-model="quickReplyVisible" />
     <ContactQrDialog v-model="contactVisible" />
   </div>
 </template>

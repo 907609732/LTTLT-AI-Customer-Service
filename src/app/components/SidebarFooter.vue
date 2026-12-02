@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import AppVersion from '@/shared/ui/AppVersion.vue'
 import UpdateStatus from '@/shared/ui/UpdateStatus.vue'
-import IconChatDotRound from '@/UI/icons/IconChatDotRound.vue'
 import IconMonitor from '@/UI/icons/IconMonitor.vue'
 import IconService from '@/UI/icons/IconService.vue'
 
@@ -14,7 +13,6 @@ withDefaults(
   { pendingCount: 0, monitorBusy: false, monitorError: '' },
 )
 const emit = defineEmits<{
-  'quick-reply': []
   'reply-monitor': []
   contact: []
 }>()
@@ -23,9 +21,6 @@ const emit = defineEmits<{
 <template>
   <footer class="sidebar-footer app-sidebar-footer">
     <div class="footer-tools" aria-label="快捷工具">
-      <button type="button" class="footer-tool" @click="emit('quick-reply')">
-        <el-icon><IconChatDotRound /></el-icon><span>快捷回复</span>
-      </button>
       <button
         type="button"
         class="footer-tool"
@@ -79,7 +74,7 @@ const emit = defineEmits<{
 .app-sidebar-footer .footer-tools {
   display: grid;
   width: 100%;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
 }
 .app-sidebar-footer .footer-tool {
@@ -187,7 +182,6 @@ const emit = defineEmits<{
 }
 /* 150px 级窄栏无法容纳两列工具，改为单列避免文字被截断。 */
 @container (max-width: 170px) {
-  .app-sidebar-footer .footer-tools,
   .app-sidebar-footer .footer-actions,
   .app-sidebar-footer .footer-version {
     grid-template-columns: minmax(0, 1fr);

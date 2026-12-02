@@ -1,8 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createRequire } from 'node:module'
 import path from 'node:path'
-import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
-import ElementPlus from 'element-plus'
 import {
   browseGenericPhrases,
   genericPhrases,
@@ -17,17 +15,11 @@ import {
 } from '../electron/context-compression'
 import * as desktop from '../src/shared/platform/desktop'
 import { copyBuiltinPhrase } from '../src/shared/platform/clipboard'
-import * as services from '../src/modules/workbench/services/generic-phrases'
-import QuickReplyDialog from '../src/modules/workbench/components/QuickReplyDialog.vue'
 
 const message = (content: string, from = 'buyer', type = 'text') => ({ content, from, type })
-let wrapper: VueWrapper | undefined
 afterEach(() => {
-  wrapper?.unmount()
-  wrapper = undefined
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
-  document.body.innerHTML = ''
 })
 
 describe('内置通用辅助话术', () => {
@@ -162,32 +154,5 @@ describe('内置通用辅助话术', () => {
     expect(copy).toHaveBeenCalledTimes(1)
     copy.mockRejectedValueOnce(new Error('clipboard denied'))
     await expect(copyBuiltinPhrase(genericPhrases[0]!.id)).rejects.toThrow('clipboard denied')
-  })
-
-  it('界面搜索显示真实内容并复制选中话术，复制拒绝时显示失败', async () => {
-    const copy = vi.spyOn(services, 'copyGenericPhrase').mockResolvedValue()
-    wrapper = mount(QuickReplyDialog, {
-      props: { modelValue: true },
-      attachTo: document.body,
-      global: { plugins: [ElementPlus] },
-    })
-    await flushPromises()
-    await new Promise((resolve) => setTimeout(resolve, 50))
-    expect(document.querySelectorAll('[data-phrase-id]')).toHaveLength(80)
-    const input = document.querySelector<HTMLInputElement>('input[aria-label="搜索通用话术"]')!
-    input.value = '物流未更新'
-    input.dispatchEvent(new Event('input', { bubbles: true }))
-    await flushPromises()
-    expect(document.querySelectorAll('[data-phrase-id]')).toHaveLength(1)
-    const button = document.querySelector<HTMLButtonElement>(
-      'button[aria-label="复制：物流未更新"]',
-    )!
-    button.click()
-    await flushPromises()
-    expect(copy.mock.calls[0]![0].intent).toBe('物流未更新')
-    copy.mockRejectedValueOnce(new Error('复制被拒绝'))
-    button.click()
-    await flushPromises()
-    expect(document.body.textContent).toContain('复制被拒绝')
   })
 })

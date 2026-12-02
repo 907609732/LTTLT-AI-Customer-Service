@@ -397,7 +397,7 @@ export async function businessChecks(options: {
       const footer = await win.webContents.executeJavaScript(
         `document.querySelector('.sidebar-footer').innerText`,
       )
-      assert.match(footer, /快捷回复/)
+      assert.doesNotMatch(footer, /快捷回复/)
       assert.doesNotMatch(footer, /设置|定时任务/)
       // 桌面检查可能在同一数据目录重复运行，先把节奏显式恢复为默认随机模式。
       const pacingStoreId = (await snapshot()).stores[0]!.id

@@ -28,6 +28,7 @@ it('移除算力充值卡，保留待确认数、帮助入口和构建注入版�
   const wrapper = render()
   expect(wrapper.text()).not.toContain('剩余算力')
   expect(wrapper.text()).not.toContain('充值')
+  expect(wrapper.text()).not.toContain('快捷回复')
   expect(wrapper.get('.footer-version .app-update-check').text()).toContain('检查更新')
   expect(wrapper.find('.footer-actions .app-update-check').exists()).toBe(false)
   expect(wrapper.find('.quota-card').exists()).toBe(false)
@@ -49,12 +50,10 @@ it('AppVersion 默认仍只显示 v版本，可选 prefix 不改变构建注入�
   expect(plain.attributes('title')).toContain('当前软件版本 v')
 })
 
-it('快捷回复、回复监控和客服只抛出父层动作', async () => {
+it('回复监控和客服只抛出父层动作', async () => {
   const wrapper = render()
-  await button(wrapper, '快捷回复').trigger('click')
   await wrapper.get('[aria-label="回复监控"]').trigger('click')
   await button(wrapper, '添加客服').trigger('click')
-  expect(wrapper.emitted('quick-reply')).toHaveLength(1)
   expect(wrapper.emitted('reply-monitor')).toHaveLength(1)
   expect(wrapper.emitted('contact')).toHaveLength(1)
 })

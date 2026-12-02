@@ -1,4 +1,4 @@
-import { app, clipboard, ipcMain, type BrowserWindow } from 'electron'
+import { app, ipcMain, type BrowserWindow } from 'electron'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -13,7 +13,6 @@ import { registerCustomPhrasesIpc } from './custom-phrases-ipc'
 import { registerStoreSyncIpc } from './store-sync-ipc'
 import { registerSchedulerIpc } from './scheduler-ipc'
 import { createPlatformProductStore } from './platform-product-store'
-import type { PhraseLibrary } from '../src/shared/customer-service/custom-phrases'
 import type { BackendResult, CommandInput } from '../src/shared/contracts/backend'
 
 // Deliberately two separate Electron processes: the second must recover real files from the first.
@@ -70,43 +69,6 @@ async function execute(command: CommandInput): Promise<BackendResult> {
     workspaceId: runtime.snapshot().workspaceId,
   })
 }
-async function openPhrases() {
-  await load('/')
-  await click('快捷回复', '.sidebar-footer button')
-  await click('我的店铺话术')
-  await wait(
-    'Boolean(document.querySelector("[data-testid=custom-phrases]")) && !document.querySelector("[data-testid=custom-phrases] [role=status]")',
-  )
-}
-async function selectPhraseStore(name: string) {
-  await evaluate(`document.querySelector('[aria-label="自定义话术店铺"]').click()`)
-  await click(name, '.el-select-dropdown__item')
-  await delay(250)
-  await wait('!document.querySelector("[data-testid=custom-phrases] [role=status]")')
-}
-async function library(storeId: string): Promise<PhraseLibrary> {
-  return evaluate(
-    `window.yunduoDesktop.customPhrases.list(${JSON.stringify({ workspaceId: runtime.snapshot().workspaceId, storeId })})`,
-  )
-}
-async function upload(file: string) {
-  const debuggerApi = win.webContents.debugger
-  debuggerApi.attach('1.3')
-  try {
-    const { root: document } = (await debuggerApi.sendCommand('DOM.getDocument')) as {
-      root: { nodeId: number }
-    }
-    const { nodeId } = (await debuggerApi.sendCommand('DOM.querySelector', {
-      nodeId: document.nodeId,
-      selector: 'input[aria-label="选择话术JSON文件"]',
-    })) as { nodeId: number }
-    assert.ok(nodeId)
-    await debuggerApi.sendCommand('DOM.setFileInputFiles', { nodeId, files: [file] })
-  } finally {
-    debuggerApi.detach()
-  }
-}
-
 app
   .whenReady()
   .then(async () => {
@@ -180,74 +142,6 @@ app
         path.join(root, 'fixture.json'),
         JSON.stringify({ a, b, workspaceId: runtime.snapshot().workspaceId }),
       )
-      await openPhrases()
-      await click('新建话术')
-      await input('input[aria-label="话术标题"]', '桌面持久化验收')
-      await input('input[aria-label="话术场景"]', '隔离测试')
-      await input('textarea[aria-label="话术正文"]', '您好，这是隔离测试话术，不向买家发送。')
-      await click('保存话术')
-      await wait('document.querySelectorAll(".custom-row").length===1')
-      await click('编辑', '.custom-row button')
-      const reply = '重启、店铺隔离、复制及文件导入导出验收。'
-      await input('textarea[aria-label="话术正文"]', reply)
-      await click('保存话术')
-      await wait(`document.querySelector('.custom-reply')?.textContent===${JSON.stringify(reply)}`)
-      assert.equal((await library(a)).rows[0]?.reply, reply)
-      checks.push('真实Vue/preload/IPC创建编辑并保存')
-      await click('复制话术', '.custom-row button')
-      assert.equal(clipboard.readText(), reply)
-      checks.push('实际系统剪贴板内容一致')
-      const exported = path.join(output, 'custom-phrases-export.json')
-      const downloaded = new Promise<void>((resolve, reject) => {
-        win.webContents.session.once('will-download', (_event, item) => {
-          item.setSavePath(exported)
-          item.once('done', (_event, state) =>
-            state === 'completed' ? resolve() : reject(Error(`下载失败:${state}`)),
-          )
-        })
-        setTimeout(() => reject(Error('下载超时')), 15000).unref()
-      })
-      await click('导出 JSON')
-      await downloaded
-      assert.equal(JSON.parse(fs.readFileSync(exported, 'utf8')).phrases[0].reply, reply)
-      checks.push('实际JSON文件下载与内容验证')
-      await screenshot('phrases-store-a')
-      await selectPhraseStore('并行验收乙店')
-      assert.equal((await library(b)).rows.length, 0)
-      await wait('document.querySelectorAll(".custom-row").length===0')
-      checks.push('甲乙店话术隔离')
-      await click('导入 JSON')
-      await upload(exported)
-      await wait(
-        'document.querySelector("[data-testid=custom-phrases]").innerText.includes("待导入 1 条")',
-      )
-      await click('确认追加导入')
-      await wait('document.querySelectorAll(".custom-row").length===1')
-      await click('导入 JSON')
-      await upload(exported)
-      await wait(
-        'document.querySelector("[data-testid=custom-phrases]").innerText.includes("待导入 1 条")',
-      )
-      await click('确认追加导入')
-      await wait('document.querySelectorAll(".custom-row").length===1')
-      assert.equal((await library(b)).rows.length, 1)
-      checks.push('从真实文件导入到乙店与重复导入去重')
-      const invalid = path.join(output, 'invalid-phrases.json')
-      fs.writeFileSync(invalid, '{invalid json')
-      await click('导入 JSON')
-      await upload(invalid)
-      await wait(
-        'document.querySelector("[data-testid=custom-phrases]").innerText.includes("JSON 格式错误")',
-      )
-      assert.equal((await library(b)).rows.length, 1)
-      assert.equal(
-        await evaluate<boolean>(
-          'Array.from(document.querySelectorAll("button")).find(n=>n.textContent.trim()==="确认追加导入").disabled',
-        ),
-        true,
-      )
-      checks.push('错误文件禁止导入且旧数据保持')
-      await screenshot('phrases-import-validation')
       await execute({
         action: 'save-product',
         storeId: a,
@@ -296,23 +190,6 @@ app
         workspaceId: string
       }
       assert.notEqual(runtime.snapshot().workspaceId, meta.workspaceId)
-      await openPhrases()
-      assert.equal(
-        (await library(meta.a)).rows[0]?.reply,
-        '重启、店铺隔离、复制及文件导入导出验收。',
-      )
-      await wait('document.querySelectorAll(".custom-row").length===1')
-      await selectPhraseStore('并行验收乙店')
-      assert.equal((await library(meta.b)).rows.length, 1)
-      checks.push('完整进程退出重启后两店话术仍保留')
-      await screenshot('phrases-after-process-restart')
-      await assert.rejects(
-        evaluate(
-          `window.yunduoDesktop.customPhrases.list(${JSON.stringify({ workspaceId: meta.workspaceId, storeId: meta.a })})`,
-        ),
-        /工作区/,
-      )
-      checks.push('旧工作区ID请求被拒绝')
       await load('/store-sync')
       await wait(
         'location.hash.includes("/shop/manage") && Boolean(document.querySelector(".shops-restored"))',
