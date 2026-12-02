@@ -1,12 +1,9 @@
 <script setup lang="ts">
-import { ref } from 'vue'
 import AppVersion from '@/shared/ui/AppVersion.vue'
 import UpdateStatus from '@/shared/ui/UpdateStatus.vue'
 import IconChatDotRound from '@/UI/icons/IconChatDotRound.vue'
-import IconDocument from '@/UI/icons/IconDocument.vue'
 import IconMonitor from '@/UI/icons/IconMonitor.vue'
 import IconService from '@/UI/icons/IconService.vue'
-import { openOfficialTutorial } from '../sidebar-footer'
 
 withDefaults(
   defineProps<{
@@ -21,16 +18,6 @@ const emit = defineEmits<{
   'reply-monitor': []
   contact: []
 }>()
-const tutorialError = ref('')
-
-async function tutorial() {
-  tutorialError.value = ''
-  try {
-    await openOfficialTutorial()
-  } catch (error) {
-    tutorialError.value = error instanceof Error ? error.message : '无法打开使用教程，请稍后重试'
-  }
-}
 </script>
 
 <template>
@@ -59,11 +46,7 @@ async function tutorial() {
       <button type="button" class="footer-action" @click="emit('contact')">
         <el-icon><IconService /></el-icon><span>添加客服</span>
       </button>
-      <button type="button" class="footer-action" @click="tutorial">
-        <el-icon><IconDocument /></el-icon><span>使用教程</span>
-      </button>
     </nav>
-    <p v-if="tutorialError" class="monitor-error" role="alert">{{ tutorialError }}</p>
     <div class="footer-version">
       <AppVersion prefix="当前版本 v" />
       <UpdateStatus variant="footer" compact />
@@ -204,7 +187,9 @@ async function tutorial() {
 }
 /* 150px 级窄栏无法容纳两列工具，改为单列避免文字被截断。 */
 @container (max-width: 170px) {
-  .app-sidebar-footer .footer-tools {
+  .app-sidebar-footer .footer-tools,
+  .app-sidebar-footer .footer-actions,
+  .app-sidebar-footer .footer-version {
     grid-template-columns: minmax(0, 1fr);
   }
 }

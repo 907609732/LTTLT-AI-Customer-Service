@@ -95,10 +95,10 @@ async function openMonitor() {
     <div class="app" data-v-105c9fec="">
       <div class="shell" data-v-105c9fec="">
         <aside class="sider" aria-label="功能导航" data-v-105c9fec="">
-          <div class="sider__heading" data-v-105c9fec="">功能列表</div>
           <nav class="sider__nav" data-v-105c9fec="">
-            <template v-for="(group, gi) in navGroups" :key="group.label">
+            <template v-for="(group, gi) in navGroups" :key="group.label ?? gi">
               <div
+                v-if="group.label"
                 class="sider__group"
                 :class="{ 'sider__group--first': gi === 0 }"
                 data-v-105c9fec=""
@@ -228,10 +228,11 @@ async function openMonitor() {
 .shop-manage .sider {
   /* 菜单与底栏分别滚动，窄窗口也能访问帮助和更新。 */
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr) auto;
 }
 .sider__nav {
   min-height: 0;
+  overflow-y: auto;
 }
 .shop-manage .analysis-main {
   display: flex;

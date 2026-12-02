@@ -202,6 +202,7 @@ it('requires binding and manual-source CAS for first and concurrent writes while
     expectedManualSourceId: null,
     expectedManualSourceRevision: null,
     title: '本店新标题',
+    specifications: 'M：胸围 96 cm',
     manualPrice: '  ',
     notes: '备注',
     copy: '文案',
@@ -217,6 +218,7 @@ it('requires binding and manual-source CAS for first and concurrent writes while
   ).value
   expect(saved.manualPrice).toBe('')
   expect(saved.title).toBe('本店新标题')
+  expect(f.service.read('a', binding.id).specifications).toBe('M：胸围 96 cm')
   expect(saved.binding).toEqual(opened.binding)
   expect(f.repository.getBinding(binding.id)).toEqual(binding)
   expect(

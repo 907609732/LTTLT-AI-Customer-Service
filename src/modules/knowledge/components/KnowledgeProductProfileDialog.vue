@@ -30,6 +30,7 @@ const emit = defineEmits<{
 }>()
 const form = ref<KnowledgeProductProfileForm>({
   title: props.profile.title,
+  specifications: props.profile.specifications ?? '',
   manualPrice: props.profile.manualPrice,
   notes: props.profile.notes,
   copy: props.profile.copy,
@@ -258,6 +259,17 @@ onBeforeUnmount(() => {
               </div>
               <small>{{ platformPrice.capturedAt }} · {{ platformPrice.expiresAt }}</small>
             </div>
+            <label>
+              尺码规格
+              <textarea
+                v-model="form.specifications"
+                aria-label="尺码规格"
+                rows="3"
+                maxlength="4000"
+                placeholder="填写本商品的尺码、尺寸和单位"
+                :disabled="saving"
+              />
+            </label>
             <label>
               备注
               <textarea

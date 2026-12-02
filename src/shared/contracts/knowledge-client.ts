@@ -25,6 +25,13 @@ import {
   type KnowledgeQuery,
 } from './knowledge'
 
+export interface LibraryAsset {
+  id: string
+  name: string
+  mimeType: string
+  size: number
+  uses: string[]
+}
 export interface KnowledgeSummary {
   revision: number
   products: number
@@ -213,6 +220,10 @@ export const knowledgeRequestSchema = z
         input: knowledgeResolveSchema,
       })
       .strict(),
+    z.object({ workspaceId: z.string().min(1), operation: z.literal('library-list') }).strict(),
+    z.object({ workspaceId: z.string().min(1), operation: z.literal('library-import') }).strict(),
+    z.object({ workspaceId: z.string().min(1), operation: z.literal('library-folder') }).strict(),
+    z.object({ workspaceId: z.string().min(1), operation: z.literal('library-export'), assetId: z.string().min(1).max(200) }).strict(),
     z
       .object({
         workspaceId: z.string().min(1),

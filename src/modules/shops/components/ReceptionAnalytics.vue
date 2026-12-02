@@ -85,6 +85,34 @@ const data = computed(() => {
     buyers: rows.reduce((n, s) => n + s.buyers.size, 0),
   }
 })
+const handoff = computed(() => {
+  const [start, end] = periodBounds(props.period, props.now)
+  const ids = new Set(data.value.rows.map((row) => row.id))
+  const rows = (props.snapshot.handoffTimes ?? []).filter(
+    (r) => ids.has(r.storeId) && r.entered >= start && r.entered < end && r.entered <= props.now,
+  )
+  const waits = rows.flatMap((r) =>
+    r.accepted !== null && r.accepted >= r.entered && r.accepted <= props.now
+      ? [r.accepted - r.entered]
+      : [],
+  )
+  const sec = waits.length
+    ? Math.round(waits.reduce((a, b) => a + b, 0) / waits.length / 1000)
+    : null
+  return {
+    entries: rows.length,
+    samples: waits.length,
+    average:
+      sec === null
+        ? '—'
+        : sec < 60
+          ? sec + ' 秒'
+          : Math.floor(sec / 60) + ' 分 ' + (sec % 60) + ' 秒',
+    pending: props.snapshot.conversations.filter(
+      (c) => ids.has(c.storeId) && c.status === 'handoff' && !c.handoffAcceptedAt,
+    ).length,
+  }
+})
 const firstResponse = computed(() => {
   const [start, end] = periodBounds(props.period, props.now)
   const ids = new Set(data.value.rows.map((row) => row.id))
@@ -195,7 +223,7 @@ const slices = computed(() => {
     <div class="charts">
       <article class="trend">
         <h3>消息趋势</h3>
-        <small class="trend-key"><i />买家消息　<i />客服消息</small
+        <small class="trend-key"><i />买家消息 <i />客服消息</small
         ><template v-if="ready && data.buyer + data.seller"
           ><svg
             preserveAspectRatio="none"
@@ -306,17 +334,19 @@ const slices = computed(() => {
         <p v-else>{{ ready ? '所选范围暂无可核实的首响样本' : '等待本机数据' }}</p>
       </article>
       <article>
-        <h3>人工处理</h3>
-        <div class="handoff">
-          <small>当前待人工处理</small
-          ><b>{{
-            value(
-              snapshot.conversations.filter(
-                (c) => data.rows.some((s) => s.id === c.storeId) && c.status === 'handoff',
-              ).length,
-            )
-          }}</b>
+        <h3>人工处理时效</h3>
+        <div class="handoff-stats">
+          <div>
+            <small>进入人工</small><b>{{ value(handoff.entries) }}</b>
+          </div>
+          <div>
+            <small>平均接手</small><b>{{ ready ? handoff.average : '—' }}</b>
+          </div>
+          <div class="handoff">
+            <small>当前待接手</small><b>{{ value(handoff.pending) }}</b>
+          </div>
         </div>
+        <small v-if="ready">平均用时计入 {{ handoff.samples }} 次已接手记录</small>
       </article>
       <article>
         <h3>图片消息占比</h3>
@@ -676,5 +706,24 @@ const slices = computed(() => {
 }
 .kpis small {
   padding-right: 29px;
+}
+.handoff-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin: 14px 0;
+}
+.handoff-stats > div {
+  padding: 10px;
+  background: #f3f5f8;
+  border-radius: 9px;
+}
+.handoff-stats > .handoff {
+  background: #fff5dd;
+}
+.handoff-stats b {
+  display: block;
+  margin-top: 8px;
+  font-size: clamp(15px, 1.2cqw, 23px);
 }
 </style>

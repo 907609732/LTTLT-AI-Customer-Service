@@ -16,7 +16,11 @@ const balance = useSidebarBalance()
 const account = computed(() =>
   balance.value.canRecharge ? runtime.snapshot.managed.session.account : null,
 )
+const signedIn = computed(() => runtime.snapshot.managed.session.status === 'signed_in')
 const open = ref(false)
+watch(signedIn, () => {
+  open.value = false
+})
 const root = ref<HTMLElement | null>(null)
 const stateText = computed(() => {
   switch (balance.value.state) {
@@ -108,20 +112,23 @@ function act(action: 'login' | 'recharge') {
       class="top-compute-trigger"
       aria-haspopup="dialog"
       :aria-expanded="open"
-      aria-label="剩余算力与账号额度"
-      @click="open = !open"
+      :aria-label="signedIn ? '剩余算力与账号额度' : '未登录，点击登录'"
+      @click="signedIn ? (open = !open) : act('login')"
     >
       <span class="top-compute-bolt" aria-hidden="true"
         ><el-icon><IconLightning /></el-icon
       ></span>
-      <span class="top-compute-label">剩余算力</span>
-      <strong class="top-compute-value">{{ balance.label }}</strong>
-      <span v-if="balance.balance !== null" class="top-compute-unit">点</span>
-      <span :class="['top-compute-state', `is-${tone}`]">
-        <i class="top-compute-dot" aria-hidden="true"></i>
-        <span class="top-compute-state-text">{{ stateText }}</span>
-      </span>
-      <el-icon class="top-compute-chevron" aria-hidden="true"><IconArrowDown /></el-icon>
+      <strong v-if="!signedIn" class="top-compute-value">未登录</strong>
+      <template v-else>
+        <span class="top-compute-label">剩余算力</span>
+        <strong class="top-compute-value">{{ balance.label }}</strong>
+        <span v-if="balance.balance !== null" class="top-compute-unit">点</span>
+        <span :class="['top-compute-state', `is-${tone}`]">
+          <i class="top-compute-dot" aria-hidden="true"></i>
+          <span class="top-compute-state-text">{{ stateText }}</span>
+        </span>
+        <el-icon class="top-compute-chevron" aria-hidden="true"><IconArrowDown /></el-icon>
+      </template>
     </button>
     <div v-if="open" class="top-compute-popover" role="dialog" aria-label="算力明细">
       <div class="top-compute-pop-head">

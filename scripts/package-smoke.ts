@@ -11,6 +11,8 @@ fs.mkdirSync(output, { recursive: true })
 const expectedVersion = z
   .object({ version: z.string().min(1) })
   .parse(JSON.parse(fs.readFileSync(path.resolve('package.json'), 'utf8'))).version
+const expectedFooterVersion =
+  '当前版本 v' + expectedVersion + (process.env.VITE_TEST_BUILD === '1' ? ' · 测试版本' : '')
 const executable = path.resolve(
   process.env.LINGTU_PACKAGED_EXE ||
     process.env.YUNDUO_PACKAGED_EXE ||
@@ -217,6 +219,8 @@ try {
       const electron = require('electron');
       for (const action of ['show', 'showInactive', 'maximize'])
         electron.BrowserWindow.prototype[action] = function() {};
+      globalThis.__lingtuGuideUrls = [];
+      electron.shell.openExternal = async url => { globalThis.__lingtuGuideUrls.push(url) };
       globalThis.__lingtuPackageDialog = electron.dialog;
       globalThis.__lingtuPackageWindows = electron.BrowserWindow;
       electron.dialog.showErrorBox = (title, message) => console.error(title, message);
@@ -290,6 +294,24 @@ try {
     await delay(250)
   }
   if (!settingsReady) throw new Error('Packaged legacy settings redirect unavailable')
+  const footerLayout = await evaluate(`(() => {
+    const sidebar = document.querySelector('.shop-manage .sider')
+    const footer = sidebar?.querySelector('.app-sidebar-footer')
+    if (!sidebar || !footer) return false
+    const rect = selector => footer.querySelector(selector).getBoundingClientRect()
+    const gap = rect('.footer-actions').top - rect('.footer-tools').bottom
+    return Math.abs(sidebar.getBoundingClientRect().bottom - footer.getBoundingClientRect().bottom) <= 2
+      && gap >= 0 && gap <= 12 && footer.innerText.includes(${JSON.stringify(expectedVersion)})
+  })()`)
+  if (!footerLayout) throw new Error('Configuration sidebar footer layout mismatch')
+  await evaluate("location.hash = '/shop/manage?panel=qc'")
+  let qcReady = false
+  for (let attempt = 0; attempt < 80; attempt++) {
+    qcReady = (await evaluate("document.body.innerText.includes('还没有店铺') && document.body.innerText.includes('添加店铺')")) === true
+    if (qcReady) break
+    await delay(250)
+  }
+  if (!qcReady) throw new Error('Packaged conversation quality panel unavailable')
   await evaluate(`location.hash = '/'`)
   interface PackagedSidebar {
     ok: boolean
@@ -316,13 +338,13 @@ try {
       const visible = (node) => Boolean(node && node.getClientRects().length);
       // 自动检查完成后停在明确的最终状态；更新提示自带的关闭/下载按钮属于同一流程。
       const settled = ['检查更新','检查失败，点击重试','已是最新版本 · 再次检查','暂无正式版本 · 再次检查','发现新版本'];
-      const allowed = new Set([quick, monitor, contact, tutorial, update, ...(footer?.querySelectorAll('.app-update-notice button') || [])]);
+      const allowed = new Set([quick, monitor, contact, update, ...(footer?.querySelectorAll('.app-update-notice button') || [])]);
       return {
-        ok: Boolean(footer && visible(quick) && visible(monitor) && visible(contact) && visible(tutorial) &&
+        ok: Boolean(footer && visible(quick) && visible(monitor) && visible(contact) && !tutorial &&
           monitor.textContent.trim().startsWith('回复监控') &&
           visible(update) && !update.disabled && settled.includes(update.textContent.trim()) &&
           buttons.every((node) => allowed.has(node)) &&
-          footer.querySelector('.app-version')?.textContent.trim() === ${JSON.stringify('当前版本 v' + expectedVersion)} &&
+          footer.querySelector('.app-version')?.textContent.trim() === ${JSON.stringify(expectedFooterVersion)} &&
           !document.querySelector('.advanced-model') && document.querySelector('.top-compute-trigger')),
         buttons: buttons.map((node) => node.textContent.trim()),
         updateText: update?.textContent.trim() || '',
@@ -341,6 +363,20 @@ try {
       'Packaged simplified sidebar, source version or login entry unavailable: ' +
         JSON.stringify(sidebar),
     )
+  await evaluate(`document.querySelector('button[aria-label="添加店铺"]').click()`)
+  const guideIds = ['jd', 'qianniu']
+  for (const id of guideIds) {
+    await evaluate(`document.querySelector('[data-platform="${id}"]').parentElement.querySelector('a').click()`)
+  }
+  const expectedUrls = guideIds.map(id => 'https://lttlt.top/guides/store/' + id + '/')
+  let received: unknown
+  for (let attempt = 0; attempt < 30; attempt++) {
+    received = await mainEvaluate('globalThis.__lingtuGuideUrls')
+    if (JSON.stringify(received) === JSON.stringify(expectedUrls)) break
+    await delay(100)
+  }
+  if (JSON.stringify(received) !== JSON.stringify(expectedUrls)) throw new Error('平台教程外链不匹配: ' + JSON.stringify(received))
+  await evaluate(`document.querySelector('.add-platform-dialog .el-dialog__headerbtn').click()`)
   const captureHidden = () =>
     mainEvaluate(`(async () => {
       const win = globalThis.__lingtuPackageWindows.getAllWindows().find(window =>
@@ -354,7 +390,7 @@ try {
     .parse(await captureHidden())
   fs.writeFileSync(path.join(output, 'settings.png'), Buffer.from(screenshot, 'base64'))
   await evaluate(
-    `(async () => { document.querySelector('.top-compute-trigger').click(); await Promise.resolve(); document.querySelector('.account-entry').click() })()`,
+    `document.querySelector('.top-compute-trigger[aria-label="未登录，点击登录"]').click()`,
   )
   let officialLoginReady = false
   for (let attempt = 0; attempt < 80; attempt++) {

@@ -72,7 +72,7 @@ async function openAssist() {
         </div>
         <div class="home-empty-hero" data-v-8cdf7e6d="">
           <h1 data-v-8cdf7e6d="">{{ title?.['title'] }}</h1>
-          <p data-v-8cdf7e6d="">{{ title?.['desc'] }}</p>
+          <p v-if="title?.['desc']" data-v-8cdf7e6d="">{{ title?.['desc'] }}</p>
           <button
             type="button"
             :class="['home-add-store-btn', { 'is-emphasis': title?.['mode'] === 'empty' }]"
