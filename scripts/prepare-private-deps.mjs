@@ -222,6 +222,21 @@ function main() {
     console.log(
       '· 本工作树未启用平台消息加载项（无 message-addons/，私有仓库也没有源码），跳过校验。',
     )
+    // 仍然产出一个空的暂存目录：打包配置把它当 extraResources 来源，缺失会让 builder 报错。
+    if (stage) {
+      const stageDir = path.join(clientRoot, manifest.stageDir)
+      fs.rmSync(stageDir, { recursive: true, force: true })
+      fs.mkdirSync(stageDir, { recursive: true })
+      fs.writeFileSync(
+        path.join(stageDir, 'manifest.json'),
+        JSON.stringify(
+          { generatedAt: new Date().toISOString(), source: null, items: [] },
+          null,
+          2,
+        ) + '\n',
+        'utf8',
+      )
+    }
     return
   }
 
