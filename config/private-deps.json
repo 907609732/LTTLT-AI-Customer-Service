@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "description": "构建期私有依赖契约。平台消息加载项的源码与组件只从 LTTLT-AI-Customer-Service-Private-Deps 取得，客户端仓库不分发、不缓存二进制。",
+  "description": "构建期私有依赖契约。平台消息加载项的源码与组件只从 LTTLT-AI-Customer-Service-Private-Deps 取得，客户端仓库不分发、不缓存这些二进制。",
   "repository": "https://github.com/907609732/LTTLT-AI-Customer-Service-Private-Deps.git",
   "rootCandidates": ["AI客服软件依赖", "LTTLT-AI-Customer-Service-Private-Deps", "private-deps"],
   "stageDir": ".local/private-deps",
@@ -59,7 +59,8 @@
       "path": "source/message-addons",
       "kind": "dir",
       "minEntries": 12,
-      "required": true
+      "required": true,
+      "stage": false
     }
   ]
 }
