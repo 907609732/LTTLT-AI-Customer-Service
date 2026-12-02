@@ -50,15 +50,15 @@ it('紧凑卡片展示真实平台和在线状态，点击行与 AI 开关相互
   expect(wrapper.text()).not.toContain('在线')
 })
 
-it('右键保留五个原入口并增加审核/自动模式；原菜单逐项发出对应事件', async () => {
+it('店铺菜单显示四个操作入口及发送模式，点击操作发出对应事件', async () => {
   const wrapper = fixture()
-  const events = ['setup', 'importKnowledge', 'settings', 'backend', 'close'] as const
+  const events = ['setup', 'importKnowledge', 'backend', 'close'] as const
   for (let index = 0; index < events.length; index++) {
     await showMenu(wrapper)
     const items = document.querySelectorAll<HTMLElement>('.el-dropdown-menu__item')
     expect(
       Array.from(items, (item) => item.textContent?.replace(/^[☰↥⚙▦×✓]/u, '').trim()),
-    ).toEqual(['基础设置', '导入知识', '店铺设置', '店铺后台', '关闭', '审核发送', '自动发送'])
+    ).toEqual(['基础设置', '导入知识', '店铺后台', '关闭', '审核发送', '自动发送'])
     items[index]?.click()
     await flushPromises()
     expect(wrapper.emitted(events[index]!)).toHaveLength(1)
@@ -140,7 +140,7 @@ it('发送模式仅由明确菜单点击发出，当前模式由真实快照展�
   expect(wrapper.text()).toContain('审核发送')
   expect(wrapper.emitted('sendMode')).toBeUndefined()
   await showMenu(wrapper)
-  document.querySelectorAll<HTMLElement>('.el-dropdown-menu__item')[6]?.click()
+  document.querySelectorAll<HTMLElement>('.el-dropdown-menu__item')[5]?.click()
   await flushPromises()
   expect(wrapper.emitted('sendMode')).toEqual([['auto']])
   expect(wrapper.emitted('toggleAi')).toBeUndefined()
@@ -148,7 +148,7 @@ it('发送模式仅由明确菜单点击发出，当前模式由真实快照展�
   await wrapper.setProps({ shop: { ...shop, sendMode: 'auto' } })
   expect(wrapper.text()).toContain('自动发送')
   await showMenu(wrapper)
-  document.querySelectorAll<HTMLElement>('.el-dropdown-menu__item')[5]?.click()
+  document.querySelectorAll<HTMLElement>('.el-dropdown-menu__item')[4]?.click()
   await flushPromises()
   expect(wrapper.emitted('sendMode')).toEqual([['auto'], ['review']])
 })

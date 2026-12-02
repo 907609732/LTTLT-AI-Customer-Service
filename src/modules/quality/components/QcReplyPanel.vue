@@ -224,7 +224,7 @@ async function review() {
 </script>
 <template>
   <RuntimePanel class="qc-workspace" title="对话质检" :error="task.error.value" :message="task.message.value">
-    <AddShopDialog v-model="addingShop"/>
+    <AddShopDialog v-if="addingShop" v-model="addingShop"/>
     <el-tabs v-if="runtime.snapshot.stores.length" v-model="shop"
       ><el-tab-pane
         v-for="s in runtime.snapshot.stores"
@@ -232,10 +232,10 @@ async function review() {
         :name="s.id"
         :label="s.storeName"
     ><template #label><span class="qc-tab"><img :src="platformBrand(s.platform).icon" alt=""/>{{s.storeName}}</span></template></el-tab-pane></el-tabs>
-    <section class="qc-surface"><h2>筛选对话</h2>
+    <section class="qc-surface" aria-label="筛选对话">
     <form class="qc-filters" @submit.prevent="search">
       <label>买家昵称<el-input v-model="draft.buyer" placeholder="输入买家昵称" clearable /></label>
-      <label>内容关键词<el-input v-model="draft.keyword" placeholder="搜索对话内容" clearable /></label>
+      <label>内容关键词<el-input v-model="draft.keyword" placeholder="例如：退货、尺码" clearable /></label>
       <label
         >商品<el-select v-model="draft.product"
           ><el-option label="全部" value="" /><el-option
@@ -270,12 +270,12 @@ async function review() {
             label="已存知识库"
             value="saved" /></el-select
       ></label>
-      <div class="qc-filter-actions"><el-checkbox v-model="draft.priority">只看建议优先</el-checkbox
+      <div class="qc-priority"><span>只看建议优先</span><el-switch v-model="draft.priority" aria-label="只看建议优先"/></div><div class="qc-filter-actions"
       ><el-button native-type="submit" type="primary">搜索</el-button
       ><el-button @click="reset">重置</el-button></div>
     </form></section>
     <section class="qc-surface qc-records"><div class="qc-list-head">
-      <h3>对话记录 · {{ visible.length }} 条</h3>
+      <h3>对话记录 <small>共 {{ visible.length }} 条</small></h3>
       <el-button
         :disabled="!visible.length || task.pending.value"
         title="标记当前店铺全部对话，包括筛选范围外的记录"
@@ -284,26 +284,26 @@ async function review() {
       >
     </div>
     <el-table @row-click="openTableRow" :data="paged" row-key="q.id" empty-text="没有符合条件的对话">
-      <el-table-column prop="q.name" label="买家" /><el-table-column label="商品"
+      <el-table-column prop="q.name" label="买家" min-width="136" show-overflow-tooltip><template #default="{row}"><span class="qc-buyer"><i aria-hidden="true">{{Array.from(String(row.q.name || row.q.uid))[0]}}</i>{{row.q.name || row.q.uid}}</span></template></el-table-column><el-table-column label="商品" min-width="230" show-overflow-tooltip
         ><template #default="{ row }">{{ row.product || '未识别商品' }}</template></el-table-column
       >
-      <el-table-column prop="first" label="买家首句" show-overflow-tooltip />
+      <el-table-column prop="first" label="买家首句" min-width="225" show-overflow-tooltip />
       <el-table-column label="对话时间" min-width="160"
         ><template #default="{ row }"
           >{{ time(row.start) }} – {{ time(row.end) }}</template
         ></el-table-column
       >
-      <el-table-column label="消息数"
+      <el-table-column label="消息数" width="70" align="center"
         ><template #default="{ row }">{{ row.list.length }}</template></el-table-column
       >
-      <el-table-column label="回复"
+      <el-table-column label="回复" width="88"
         ><template #default="{ row }">{{
           [row.ai ? 'AI ' + row.ai : '', row.human ? '人工 ' + row.human : '']
             .filter(Boolean)
             .join(' / ') || '—'
         }}</template></el-table-column
       >
-      <el-table-column label="质检状态"
+      <el-table-column label="质检状态" width="112"
         ><template #default="{ row }"><span class="qc-status" :class="{pending: !row.reviewed, problem: row.q.status==='problem'}">{{
           row.q.turnState === 'saved'
             ? '已存知识库'
@@ -316,7 +316,7 @@ async function review() {
                   : '已质检'
         }}</span></template></el-table-column
       >
-      <el-table-column label="操作"
+      <el-table-column label="操作" width="85"
         ><template #default="{ row }"
           ><el-button link @click.stop="edit(row.q)">查看对话</el-button></template
         ></el-table-column
@@ -394,4 +394,17 @@ async function review() {
 .qc-empty{display:grid;justify-items:center;gap:12px;padding:28px 0;line-height:1.6}.qc-empty strong{font-weight:600;color:#59697a}
 @container(max-width:1080px){.qc-filters{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @container(max-width:600px){.qc-filters{grid-template-columns:repeat(2,minmax(0,1fr))}.qc-surface{padding:12px}}
+
+.qc-workspace :deep(.runtime-page__head h1){font-size:26px;letter-spacing:-.025em;color:#172438}
+.qc-workspace :deep(.el-tabs__item){border:0;border-radius:0;background:transparent;height:46px;color:#626975}
+.qc-workspace :deep(.el-tabs__item.is-active){background:transparent;color:#183c74;font-weight:700}
+.qc-workspace :deep(.el-tabs__active-bar){display:block;background:#3676e8;height:3px}
+.qc-workspace :deep(.el-tabs__nav-wrap){border-bottom:1px solid #dce1e5}
+.qc-filters{margin:0;grid-template-columns:repeat(6,minmax(0,1fr)) minmax(90px,.8fr);column-gap:16px}
+.qc-priority{display:grid;gap:6px;align-content:start;font-size:13px;font-weight:600;color:#354358}.qc-filters>label{font-weight:600;color:#354358}
+.qc-filters :deep(.el-input__wrapper),.qc-filters :deep(.el-select__wrapper){background:#f2f4f6;box-shadow:none;border-radius:8px;min-height:38px}.qc-filters :deep(.el-input__wrapper:focus-within),.qc-filters :deep(.el-select__wrapper:focus-within){outline:2px solid #4979d0}
+.qc-records{padding:0;overflow:hidden}.qc-records>.qc-list-head{margin:0;padding:15px 20px}.qc-list-head h3 small{font-size:13px;font-weight:400;color:#657488;margin-left:6px}.qc-records :deep(.el-table__cell){padding:13px 0}.qc-records :deep(.el-pagination){padding:10px 18px}.qc-buyer{white-space:nowrap}.qc-buyer i{display:inline-grid;place-items:center;vertical-align:middle;width:26px;height:26px;border-radius:50%;margin-right:8px;background:#eaf0fb;color:#315ea7;font-style:normal;font-weight:600}
+.qc-status.pending{background:#f0f1f2;color:#565e67}.qc-status{border-radius:20px}
+@container(max-width:1000px){.qc-filters{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@container(max-width:620px){.qc-filters{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style>

@@ -23,8 +23,6 @@ import asset_platform_qianfan_Nuo9E5_N from '@/UI/images/workbench-platform-qian
 import asset_platform_xianyu_CkI7OnrT from '@/UI/images/workbench-platform-xianyu.png'
 import { ref, computed } from 'vue'
 import { createDashboardViewDemo } from '@/modules/workbench/demo/DashboardView'
-import { getDesktop } from '@/shared/platform/desktop'
-import { useTask } from '@/shared/ui/use-task'
 const demo = createDashboardViewDemo()
 const router = useRouter()
 const addingShop = ref(false)
@@ -34,19 +32,6 @@ const isDivState = ref(demo.isDivState)
 const services = useServices()
 const title = computed(() => services.workbench.getWelcome())
 const homeBizWechat = ref(demo.homeBizWechat)
-const assistTask = useTask()
-async function openAssist() {
-  const desktop = getDesktop()
-  if (!desktop.isElectron) {
-    await router.push('/float/assist')
-    return
-  }
-  const ok = await assistTask.run(async () => {
-    if (!desktop.openAssist) throw new Error('辅助中心窗口尚未接入，请更新桌面程序')
-    await desktop.openAssist()
-  })
-  if (!ok) notifyUnavailable(assistTask.error.value)
-}
 </script>
 
 <template>
@@ -90,40 +75,6 @@ async function openAssist() {
               data-v-8cdf7e6d=""
             ></button
           ></template>
-        </div>
-        <div class="home-empty-actions" data-v-8cdf7e6d="">
-          <template
-            :key="entryIndex"
-            v-for="(item, entryIndex) in [
-              {
-                key: 'assist',
-                title: '打开AI辅助中心',
-                desc: '咨询回复 · 预警 / 工单 / 售后',
-                icon: IconMonitor,
-                run: () => __stub('此操作'),
-              },
-              {
-                key: 'shop-manage',
-                title: '配置中心',
-                desc: '登录店铺、知识库与接待配置',
-                icon: IconShop,
-                run: () => __stub('此操作'),
-              },
-            ]"
-            ><button
-              type="button"
-              class="home-action-card"
-              data-nav
-              @click="item?.key === 'assist' ? openAssist() : router.push('/shop/manage')"
-              data-v-8cdf7e6d=""
-            >
-              <span class="home-action-icon" data-v-8cdf7e6d=""
-                ><el-icon data-v-8cdf7e6d=""
-                  ><component :is="item?.['icon']" data-v-8cdf7e6d=""></component></el-icon></span
-              ><strong data-v-8cdf7e6d="">{{ item?.['title'] }}</strong
-              ><span data-v-8cdf7e6d="">{{ item?.['desc'] }}</span>
-            </button></template
-          >
         </div>
         <button type="button" class="home-support-card" @click="router.push('/shop/recharge')">
           <strong>支持我们</strong>

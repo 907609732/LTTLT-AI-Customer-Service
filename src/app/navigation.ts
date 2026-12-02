@@ -47,7 +47,7 @@ const item = (key: PanelKey, children?: PanelKey[]): NavItem => ({
   children: children?.map((key) => item(key)),
 })
 export const navGroups: { label?: string; items: NavItem[] }[] = [
-  { items: [item('home'), item('shops', ['auto', 'image'])] },
+  { items: [item('home'), item('shops')] },
   { items: [item('media')] },
   { label: '接待质量', items: [item('qc')] },
 ]

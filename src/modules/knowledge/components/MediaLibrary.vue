@@ -38,7 +38,7 @@ function inspect(item:LibraryAsset){ detail.value=item;photo.value=previews.valu
 </script>
 <template>
 <section class="library">
-  <header><h2>素材库</h2><span>所有店铺共用 · {{rows.length}} 个素材</span></header>
+  <header><h1>素材库</h1><span>所有店铺共用 · {{rows.length}} 个素材</span></header>
   <div class="tools">
     <el-button type="primary" :disabled="busy" @click="action(client.importMedia,true)">导入图片 / 视频</el-button>
     <el-button :disabled="busy" @click="action(client.openMediaFolder)">打开素材文件夹</el-button>

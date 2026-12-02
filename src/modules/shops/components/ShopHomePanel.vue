@@ -3,13 +3,14 @@ import { computed, ref } from 'vue'
 import ReceptionAnalytics from './ReceptionAnalytics.vue'
 import PlatformOrderPanel from './PlatformOrderPanel.vue'
 import { useRouter } from 'vue-router'
-import { dashboardPeriods, dashboardScope } from '../dashboard'
+import { dashboardPeriods } from '../dashboard'
 import { useDashboard } from '../use-dashboard'
 import { getDesktop } from '@/shared/platform/desktop'
 import type { AssistOpenTarget } from '@/shared/contracts/assist'
 import '../dashboard.css'
 
 const router = useRouter()
+const billingRefresh = ref(0)
 const analysisStore = ref('')
 const showingOrders = ref(false)
 const desktop = getDesktop()
@@ -56,70 +57,6 @@ const updated = computed(() =>
     ? new Date(snapshotReadAt.value).toLocaleTimeString('zh-CN', { hour12: false })
     : '尚未更新',
 )
-interface DashboardMetric {
-  key: string
-  label: string
-  icon: string
-  value: string
-  note: string
-  tone: string
-  panel?: string
-  assist?: AssistOpenTarget
-}
-const metrics = computed<DashboardMetric[]>(() => [
-  {
-    key: 'pending',
-    label: '待回复',
-    icon: '回',
-    value: display(summary.value.pending),
-    note: '已采集待回会话 · 去处理',
-    tone: 'green',
-    assist: { tab: 'consult' },
-  },
-  {
-    key: 'overdue',
-    label: '超时未回',
-    icon: '超',
-    value: display(summary.value.overdue),
-    note: '最新买家消息超过 3 分钟',
-    tone: 'gold',
-    assist: { tab: 'consult' },
-  },
-  {
-    key: 'handoff',
-    label: '转人工预警',
-    icon: '预',
-    value: display(summary.value.handoff),
-    note: '本机待人工处理 · 非平台转接',
-    tone: 'gold',
-    assist: { tab: 'handoff' },
-  },
-  {
-    key: 'workorder',
-    label: '待处理工单',
-    icon: '单',
-    value: display(summary.value.workOrders),
-    note: '未完成本机工单 · 去处理',
-    tone: 'blue',
-    assist: { tab: 'ticket', ticketMode: 'local' },
-  },
-  {
-    key: 'aftersale',
-    label: '待处理售后',
-    icon: '售',
-    value:
-      ready.value && summary.value.aftersales.total !== null
-        ? String(summary.value.aftersales.total)
-        : '—',
-    note: summary.value.aftersales.complete
-      ? `${summary.value.aftersales.scopeNote} · 非周期新增`
-      : summary.value.aftersales.sources.length
-        ? '部分店铺采集不完整 · 请查看辅助中心'
-        : '未接入平台售后数据',
-    tone: 'cyan',
-    assist: { tab: 'aftersale' },
-  },
-])
 const risks = computed(() => [
   {
     key: 'offline',
@@ -222,7 +159,7 @@ function navigateMetric(key: string, panel?: string, assist?: AssistOpenTarget) 
           type="button"
           data-action="refresh"
           :disabled="busy || !runtime.available"
-          @click="refresh"
+          @click="billingRefresh++; refresh()"
         >
           {{ busy ? '读取中…' : '刷新' }}
         </button>
@@ -244,6 +181,7 @@ function navigateMetric(key: string, panel?: string, assist?: AssistOpenTarget) 
       :now="now"
       :ready="ready"
       :summary="summary"
+      :refresh-key="billingRefresh"
     />
     <div class="shop-dashboard__tools secondary-tools">
       <button type="button" @click="showingOrders = true">平台订单</button>
@@ -259,42 +197,7 @@ function navigateMetric(key: string, panel?: string, assist?: AssistOpenTarget) 
       </button>
     </div>
     <div class="shop-dashboard__body">
-      <section aria-label="实时值守">
-        <div class="shop-dashboard__section-title">
-          <h2>实时值守</h2>
-          <span>当前待回 / 超时 / 预警，点击直接处理</span>
-        </div>
-        <div class="shop-dashboard__live">
-          <button
-            v-for="metric in metrics"
-            :key="metric.key"
-            type="button"
-            :data-metric="metric.key"
-            class="shop-dashboard__metric"
-            :class="`tone-${metric.tone}`"
-            :disabled="(!metric.panel && !metric.assist) || !ready"
-            @click="navigateMetric(metric.key, metric.panel, metric.assist)"
-          >
-            <span class="shop-dashboard__metric-icon" aria-hidden="true">{{ metric.icon }}</span>
-            <span class="shop-dashboard__metric-main"
-              ><strong :class="{ 'is-unknown': metric.value === '—' }">{{ metric.value }}</strong
-              ><b>{{ metric.label }}</b
-              ><small>{{ metric.note }}</small></span
-            >
-          </button>
-        </div>
-      </section>
       <section class="shop-dashboard__overview" aria-label="接待概况">
-        <article class="shop-dashboard__overview-card" data-metric="online">
-          <h3>接待在线</h3>
-          <strong>{{ ready ? `${summary.online}/${summary.total}` : '—' }}</strong>
-          <p>
-            {{ ready ? `${summary.offline} 店未连接` : '未连接本机数据'
-            }}<template v-if="ready && summary.simulated">
-              · 含 {{ summary.simulated }} 个模拟店</template
-            >
-          </p>
-        </article>
         <article class="shop-dashboard__overview-card" data-metric="ai">
           <h3>AI 已开启</h3>
           <strong>{{ ready ? `${summary.aiOnline}/${summary.online}` : '—' }}</strong>
@@ -368,53 +271,5 @@ function navigateMetric(key: string, panel?: string, assist?: AssistOpenTarget) 
         </section>
       </div>
     </div>
-    <section class="shop-dashboard__period-panel" aria-label="周期采集统计">
-      <div class="shop-dashboard__section-title">
-        <h2>周期采集统计</h2>
-        <span
-          >{{ dashboardPeriods.find((option) => option.key === period)?.label }} ·
-          仅统计已采集记录，非完整经营报表</span
-        >
-      </div>
-      <div class="shop-dashboard__period-grid">
-        <article>
-          <h3>买家消息</h3>
-          <strong>{{ display(summary.period.buyerMessages) }}</strong>
-        </article>
-        <article>
-          <h3>客服消息</h3>
-          <strong>{{ display(summary.period.sellerMessages) }}</strong>
-        </article>
-        <article>
-          <h3>有消息的会话</h3>
-          <strong>{{ display(summary.period.activeConversations) }}</strong>
-        </article>
-        <article>
-          <h3>已观测 AI 确认发送</h3>
-          <strong :class="{ 'is-unknown': !ready || !summary.report }">{{
-            ready && summary.report ? summary.report.real['ai-sent'] : '—'
-          }}</strong>
-          <small v-if="!ready">当前工作区不可用</small>
-          <small v-else-if="!summary.report">持久化统计未接入</small>
-          <small v-else-if="summary.report.persistence === 'error'"
-            >统计保存失败 · 历史可能不完整</small
-          >
-          <small v-else>真实平台 · 模拟 {{ summary.report.simulated['ai-sent'] }} 条另计</small>
-        </article>
-      </div>
-      <p class="shop-dashboard__scope">
-        {{ dashboardScope }} 日期仅影响本区，实时值守不受影响。客服消息包含人工回复，不能视为 AI
-        回复。
-      </p>
-      <p v-if="ready && summary.report" class="shop-dashboard__scope" data-report-scope>
-        事件统计自
-        {{ new Date(summary.report.observedSince).toLocaleString('zh-CN') }}
-        启用，保留近30个本地日； 不补采离线历史，不代表平台完整数据。 已观测 AI 生成
-        {{ summary.report.real['ai-generated'] }} 次、生成失败
-        {{ summary.report.real['ai-failed'] }} 次， 新建本机工单
-        {{ summary.report.real['work-order-created'] }} 件（非平台订单或售后）。
-        {{ summary.report.truncated ? '已触及20万条保留上限，统计存在缺口。' : '' }}
-      </p>
-    </section>
   </section>
 </template>

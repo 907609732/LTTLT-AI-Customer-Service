@@ -54,7 +54,6 @@ type MenuCommand =
 const menu: { command: MenuCommand; label: string; glyph: string }[] = [
   { command: 'setup', label: '基础设置', glyph: '☰' },
   { command: 'importKnowledge', label: '导入知识', glyph: '↥' },
-  { command: 'settings', label: '店铺设置', glyph: '⚙' },
   { command: 'backend', label: '店铺后台', glyph: '▦' },
   { command: 'close', label: '关闭', glyph: '×' },
 ]

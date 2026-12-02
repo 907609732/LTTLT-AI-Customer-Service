@@ -53,7 +53,7 @@ export function provideServices(app: App, services?: AppServices): void {
     return total
       ? {
           title: `本机已添加 ${total} 家店铺`,
-          desc: `${online} 家已连接，AI 接待由你逐店开启`,
+          desc: '',
           mode: 'ready',
           offline: total - online,
         }

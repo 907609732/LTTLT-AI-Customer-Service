@@ -27,6 +27,15 @@ export const billingPlanSchema = z.object({
   permanent: z.boolean().optional(),
 })
 export const billingCatalogSchema = z.object({
+  daily_compute: z
+    .array(
+      z.object({
+        date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+        points: z.number().int().nonnegative(),
+      }),
+    )
+    .max(30)
+    .nullish(),
   ready: z.boolean(),
   reason: z.string().max(128),
   plans: z.array(billingPlanSchema).max(20),

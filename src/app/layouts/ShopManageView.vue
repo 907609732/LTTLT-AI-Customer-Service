@@ -20,6 +20,13 @@ import {
   type PanelKey,
   type NavItem,
 } from '../navigation'
+import IconDataLine from '@/UI/icons/IconDataLine.vue'
+import IconShop from '@/UI/icons/IconShop.vue'
+import IconCopyDocument from '@/UI/icons/IconCopyDocument.vue'
+import IconChatDotRound from '@/UI/icons/IconChatDotRound.vue'
+const navIcons: Partial<Record<PanelKey, typeof IconShop>> = {
+  home: IconDataLine, shops: IconShop, media: IconCopyDocument, qc: IconChatDotRound,
+}
 const router = useRouter(),
   route = useRoute()
 const setup = useShopSetupStore()
@@ -67,7 +74,6 @@ watch(
 )
 const activeKey = computed(() => resolvePanelKey(route.query.panel))
 const expanded = ref<Partial<Record<PanelKey, boolean>>>({ shops: true, intent: true })
-const crumb = computed(() => panelRegistry[activeKey.value].title)
 const currentPanel = computed(() => panelRegistry[activeKey.value].component)
 const isNavOn = (key: PanelKey) =>
   key === activeKey.value || (key === 'shops' && ['goods', 'desk'].includes(activeKey.value))
@@ -122,6 +128,7 @@ async function openMonitor() {
                       @click="select(item.key)"
                       data-v-105c9fec=""
                     >
+                      <span class="nav-icon" aria-hidden="true"><component :is="navIcons[item.key]" /></span>
                       {{ item.title }}
                     </button>
                     <span
@@ -158,6 +165,7 @@ async function openMonitor() {
                   @click="select(item.key)"
                   data-v-105c9fec=""
                 >
+                  <span class="nav-icon" aria-hidden="true"><component :is="navIcons[item.key]" /></span>
                   {{ item.title }}
                 </button>
               </template>
@@ -173,22 +181,9 @@ async function openMonitor() {
           />
         </aside>
 
-        <main :class="{ 'analysis-main': activeKey === 'home' }" class="main" data-v-105c9fec="">
-          <div
-            v-if="activeKey !== 'home'"
-            class="crumb-bar"
-            data-v-105c9fec=""
-            style="display: flex; align-items: center; justify-content: space-between"
-          >
-            <div
-              v-if="activeKey !== 'goods' && activeKey !== 'desk'"
-              class="crumb"
-              data-v-105c9fec=""
-            >
-              {{ crumb }}
-            </div>
+        <main :class="{ 'analysis-main': activeKey === 'home' || activeKey === 'qc' }" class="main" data-v-105c9fec="">
+          <div v-if="activeKey === 'goods' || activeKey === 'desk'" class="return-actions">
             <button
-              v-if="activeKey === 'goods' || activeKey === 'desk'"
               class="btn-site goods-back"
               style="margin-left: auto"
               data-no-drag
@@ -244,5 +239,103 @@ async function openMonitor() {
   min-height: 0;
   flex: 1;
   overflow: auto;
+}
+
+.shop-manage .sider .sider__nav button,
+.shop-manage .sider .sider-fold__row {
+  border-radius: 8px;
+  color: #424953;
+  font-weight: 500;
+  box-shadow: none;
+}
+.shop-manage .sider .sider__nav > button,
+.shop-manage .sider .sider-fold__main {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 38px;
+}
+.nav-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 23px;
+  height: 23px;
+  flex: none;
+  border-radius: 7px;
+  background: #f4f3f0;
+  color: #606772;
+}
+.nav-icon :deep(svg) { width: 15px; height: 15px; fill: currentColor; }
+.shop-manage .sider .sider__nav button.is-on,
+.shop-manage .sider .sider-fold__row.is-on {
+  background: #f0f4fc;
+  color: #34568b;
+  box-shadow: none;
+  font-weight: 600;
+}
+.shop-manage .sider .sider-fold__row.is-on :is(.sider-fold__main,.sider-fold__caret) {
+  color: #34568b;
+  background: transparent;
+}
+.shop-manage .sider .is-on .nav-icon { background: #e5ecfa; color: #476ba0; }
+.shop-manage .sider .sider-fold__kids { border-color: #e5e7eb; }
+
+.shop-manage[data-v-105c9fec] {
+  --config-canvas: #f5f4f1;
+  background: var(--config-canvas);
+}
+.shop-manage .app,
+.shop-manage .shell,
+.shop-manage .main,
+.shop-manage .main > .shop-main-panel-host,
+.shop-manage .main :deep(.shops-restored) {
+  background: var(--config-canvas);
+}
+.shop-manage .main {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+.shop-manage .sider {
+  background: white;
+  border-color: #e8e5df;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+.shop-manage .main > .shop-main-panel-host { padding: 0; }
+.shop-manage .main > .return-actions { padding: 8px 16px 0; text-align: right; }
+
+/* Typography shared by configuration pages, scoped away from the workbench and dialogs. */
+.shop-manage .main > .shop-main-panel-host {
+  --config-title: 24px;
+  --config-section: 16px;
+  --config-body: 14px;
+  --config-caption: 12px;
+  font-size: var(--config-body);
+  line-height: 1.55;
+}
+.shop-manage .main .shop-main-panel-host :deep(h1) {
+  font-size: var(--config-title);
+  line-height: 1.35;
+  font-weight: 650;
+  letter-spacing: 0;
+  color: #202832;
+  margin-block: 0;
+}
+.shop-manage .main .shop-main-panel-host :deep(:is(h2, h3, .panel__title)) {
+  font-size: var(--config-section);
+  line-height: 1.45;
+  font-weight: 600;
+  color: #2c343e;
+}
+.shop-manage .main .shop-main-panel-host :deep(:is(.el-button, .el-input__inner, .el-select__selected-item, .el-table, .runtime-form label)) {
+  font-size: var(--config-body);
+}
+.shop-manage .main .shop-main-panel-host :deep(:is(.page-head p, .runtime-page__head p, .library header > span, small)) {
+  font-size: var(--config-caption);
+  line-height: 1.6;
+  font-weight: 400;
+  color: #626d7a;
 }
 </style>
