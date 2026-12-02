@@ -42,6 +42,10 @@
 }
 
 .workbench-shell .store-home .home-stage--empty {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow-y: auto;
   margin: 0;
   padding: 0;
   gap: 0;
@@ -70,11 +74,14 @@
 }
 
 .workbench-shell .store-home .home-empty-main {
-  position: absolute;
-  inset: 0;
-  display: block;
-  padding: 0;
-  gap: 0;
+  position: relative;
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(16px, 4vh, 48px) 12px;
+  gap: clamp(16px, 3vh, 32px);
 }
 
 .workbench-shell .store-home .home-brand-whisper,
@@ -84,18 +91,16 @@
 }
 
 .workbench-shell .store-home .home-empty-hero {
-  position: absolute;
-  top: calc(50% - 251px);
-  left: 50%;
+  position: static;
   display: flex;
   width: min(700px, calc(100% - 32px));
   max-width: none;
-  height: 82px;
+  height: auto;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 10px;
-  transform: translateX(-50%);
+  transform: none;
 }
 
 .workbench-shell .store-home .home-empty-hero h1 {
@@ -117,9 +122,7 @@
 
 .workbench-shell .store-home .home-add-store-btn,
 .workbench-shell .store-home .home-add-store-btn.is-emphasis {
-  position: absolute;
-  top: 92px;
-  left: 50%;
+  position: static;
   width: 168px;
   min-width: 168px;
   height: 44px;
@@ -132,7 +135,7 @@
   font-size: 14px;
   font-weight: 700;
   line-height: 19px;
-  transform: translateX(-50%);
+  transform: none;
 }
 
 .workbench-shell .store-home .home-add-store-btn .el-icon {
@@ -214,10 +217,9 @@
 }
 
 .workbench-shell .store-home .home-empty-footer {
-  position: absolute;
-  right: 16px;
-  bottom: 41px;
-  left: 16px;
+  position: relative;
+  flex: none;
+  padding: 8px 16px clamp(12px, 3vh, 40px);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -225,6 +227,8 @@
 }
 
 .workbench-shell .store-home .home-platform-row {
+  flex-wrap: wrap;
+  justify-content: center;
   gap: 8px;
 }
 
@@ -291,7 +295,7 @@
 
 @media (max-height: 650px) {
   .workbench-shell .store-home .home-stage--empty {
-    min-height: 570px;
+    min-height: 0;
   }
 }
 

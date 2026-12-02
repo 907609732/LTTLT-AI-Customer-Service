@@ -181,7 +181,7 @@ async function openMonitor() {
           />
         </aside>
 
-        <main :class="{ 'analysis-main': activeKey === 'home' || activeKey === 'qc' }" class="main" data-v-105c9fec="">
+        <main :class="{ 'dashboard-main': activeKey === 'home', 'analysis-main': activeKey === 'home' || activeKey === 'qc' }" class="main" data-v-105c9fec="">
           <div v-if="activeKey === 'goods' || activeKey === 'desk'" class="return-actions">
             <button
               class="btn-site goods-back"
@@ -304,6 +304,9 @@ async function openMonitor() {
   backdrop-filter: none;
 }
 .shop-manage .main > .shop-main-panel-host { padding: 0; }
+.shop-manage .main.dashboard-main > .shop-main-panel-host.is-active {
+  padding-block: 0;
+}
 .shop-manage .main > .return-actions { padding: 8px 16px 0; text-align: right; }
 
 /* Typography shared by configuration pages, scoped away from the workbench and dialogs. */
