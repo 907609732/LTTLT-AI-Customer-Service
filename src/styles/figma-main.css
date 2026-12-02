@@ -1,6 +1,16 @@
 /* Figma home styling stays scoped so shared dialogs and business views retain their styles. */
+.workbench-shell {
+  --titlebar-height: 52px;
+}
+.workbench-shell .top-navigation {
+  padding-block: 2px;
+}
+.workbench-shell .top-navigation button,
+.workbench-shell .top-compute-trigger {
+  height: 32px;
+}
 .workbench-shell .workbench-titlebar {
-  padding-top: 6px;
+  padding-top: 0;
   padding-left: 20px;
 }
 
@@ -262,7 +272,6 @@
 
 @media (min-width: 1361px) {
   .workbench-shell {
-    --titlebar-height: 72px;
     --sidebar-width: 300px;
   }
 
@@ -272,6 +281,9 @@
 }
 
 @media (max-width: 960px) {
+  .workbench-shell {
+    --titlebar-height: 48px;
+  }
   .workbench-shell .top-brand-block {
     width: auto;
   }

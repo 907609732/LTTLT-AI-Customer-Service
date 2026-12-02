@@ -71,6 +71,7 @@ export function useKnowledgeProductProfile(options: {
       profile.value = next
       form.value = {
         title: next.title,
+        specifications: next.specifications ?? '',
         manualPrice: next.manualPrice,
         notes: next.notes,
         copy: next.copy,
@@ -146,6 +147,7 @@ export function useKnowledgeProductProfile(options: {
         expectedManualSourceId: current.manualSourceId,
         expectedManualSourceRevision: current.manualSourceRevision,
         title,
+        specifications: form.value.specifications,
         manualPrice: form.value.manualPrice,
         notes: form.value.notes,
         copy: form.value.copy,

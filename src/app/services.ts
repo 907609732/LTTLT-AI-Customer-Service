@@ -59,7 +59,7 @@ export function provideServices(app: App, services?: AppServices): void {
         }
       : {
           title: '添加店铺，开始 AI 接待',
-          desc: '先配置自己的模型密钥，再打开店铺完成平台登录',
+          desc: '',
           mode: 'empty',
           offline: 0,
         }

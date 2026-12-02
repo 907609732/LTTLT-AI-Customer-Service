@@ -2,7 +2,8 @@
 import { computed } from 'vue'
 const props = withDefaults(defineProps<{ prefix?: string }>(), { prefix: 'v' })
 const version = __APP_VERSION__
-const label = computed(() => `${props.prefix}${version}`)
+const testSuffix = import.meta.env.VITE_TEST_BUILD === '1' ? ' · 测试版本' : ''
+const label = computed(() => `${props.prefix}${version}${testSuffix}`)
 </script>
 
 <template>

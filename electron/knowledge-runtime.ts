@@ -762,6 +762,9 @@ export function createKnowledgeRuntime(options: {
       while (productBindings.size > 100)
         productBindings.delete(productBindings.keys().next().value!)
     },
+    traceCitations(traceId: string) {
+      return structuredClone(traces.get(traceId) ?? [])
+    },
     citationsCurrent(traceId: string) {
       try {
         active()
@@ -1173,6 +1176,46 @@ export function createKnowledgeRuntime(options: {
         const result = repo.execute(request.command)
         options.changed()
         return result
+      }
+      if (request.operation === 'library-list') {
+        const usage = new Map<string, string[]>()
+        for (const source of repo.rows<import('../src/shared/contracts/knowledge').KnowledgeSource>('sources')) {
+          if (source.removed) continue
+          for (const id of new Set([...source.assetIds, ...(source.locator.assetId ? [source.locator.assetId] : [])])) {
+            const list = usage.get(id) ?? []
+            list.push(source.label || source.kind)
+            usage.set(id, list)
+          }
+        }
+        return repo.rows<import('../src/shared/contracts/knowledge').KnowledgeAsset>('assets')
+          .map(({id, name, mimeType, size}) => ({id, name, mimeType, size, uses: usage.get(id) ?? []}))
+          .sort((a,b) => a.name.localeCompare(b.name, 'zh-CN') || a.id.localeCompare(b.id))
+      }
+      if (request.operation === 'library-folder') {
+        const folder = path.join(repo.directory, 'assets')
+        mkdirSync(folder, {recursive:true})
+        const error = await (await import('electron')).shell.openPath(folder)
+        if (error) throw Error(error)
+        return
+      }
+      if (request.operation === 'library-export') {
+        const asset = repo.row<import('../src/shared/contracts/knowledge').KnowledgeAsset>('assets',request.assetId)
+        if (!asset) throw Error('素材不存在')
+        const target = await (await import('electron')).dialog.showSaveDialog({defaultPath:path.basename(asset.name)})
+        if (!target.canceled && target.filePath)
+          await (await import('node:fs/promises')).writeFile(target.filePath,repo.readAsset(asset.id))
+        return
+      }
+      if (request.operation === 'library-import') {
+        const types: Record<string,string> = {png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',webp:'image/webp',mp4:'video/mp4',webm:'video/webm',mov:'video/quicktime'}
+        const chosen = await (await import('electron')).dialog.showOpenDialog({properties:['openFile','multiSelections'],filters:[{name:'图片和视频',extensions:Object.keys(types)}]})
+        const fs = await import('node:fs/promises')
+        for (const file of chosen.filePaths) {
+          const mimeType = types[path.extname(file).slice(1).toLowerCase()]
+          if (!mimeType || (await fs.stat(file)).size > 100*1024*1024) throw Error('请选择 100MB 以内的图片或视频')
+          repo.addAsset(await fs.readFile(file),{name:path.basename(file),mimeType})
+        }
+        return
       }
       if (request.operation === 'asset') {
         const bytes = Buffer.from(repo.readAsset(request.assetId))

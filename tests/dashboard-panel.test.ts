@@ -405,3 +405,28 @@ it('renders per-store median, nearest-rank P90 and mutually exclusive first-resp
   expect(wrapper.text()).toContain('中位 1 秒 · 90% 在 1 秒内回复 · 1 个有效样本')
   wrapper.unmount()
 })
+it('filters handoff cohorts by entry time and shop while keeping pending live', async () => {
+  const { wrapper, runtime } = await fixture()
+  const t = Date.now() - 60000
+  runtime.snapshot.handoffTimes = [
+    { storeId: 'a', entered: t, accepted: t + 10000 },
+    { storeId: 'a', entered: t, accepted: null },
+    { storeId: 'a', entered: t, accepted: t + 30000 },
+    { storeId: 'other', entered: t, accepted: t + 50000 },
+  ]
+  runtime.snapshot.conversations = [
+    { storeId: 'a', uid: '1', status: 'handoff', messages: [], name: '' },
+    { storeId: 'a', uid: '2', status: 'handoff', handoffAcceptedAt: t, messages: [], name: '' },
+  ]
+  await wrapper.get('[data-period="week"]').trigger('click')
+  const metrics = () =>
+    wrapper
+      .get('.handoff-stats')
+      .findAll('b')
+      .map((el) => el.text())
+  expect(metrics()).toEqual(['3', '20 秒', '1'])
+  runtime.snapshot.handoffTimes = []
+  await flushPromises()
+  expect(metrics()).toEqual(['0', '—', '1'])
+  wrapper.unmount()
+})

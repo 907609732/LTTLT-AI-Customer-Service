@@ -1,3 +1,4 @@
+import { qcEvidenceSchema } from './qc-evidence'
 import { z } from 'zod'
 import { reviewSnapshotSchema, emptyReview } from './review'
 import { managedStateSchema, emptyManagedState } from './managed'
@@ -76,11 +77,16 @@ export const actions = [
   'create-work-order',
   'set-work-order-status',
   'add-work-order-note',
+  'qc-turn-details',
+  'qc-change-turn',
+  'mark-shop-reviewed',
+  'mark-one-reviewed',
   'review-conversation',
   'learn-conversation-correction',
   'select-conversation',
   'focus-conversation',
   'send-reply',
+  'accept-handoff',
   'resume-conversation',
   'save-auxiliary-draft',
 ] as const
@@ -215,6 +221,7 @@ export const profilesSchema = z.object({
   globalMaxReplyChars: z.number(),
 })
 export const messageSchema = z.object({
+  qcEvidence: qcEvidenceSchema.optional(),
   replySource: z.enum(['ai', 'human', 'unknown']).optional(),
   from: z.string(),
   content: z.string(),
@@ -223,6 +230,7 @@ export const messageSchema = z.object({
   msgId: z.string().optional(),
 })
 export const conversationSchema = z.object({
+  handoffAcceptedAt:z.number().optional(),
   storeId: z.string(),
   uid: z.string(),
   name: z.string(),
@@ -243,6 +251,9 @@ export const qualitySchema = z.object({
   version: z.number(),
   updatedAt: z.number(),
   reviewedAt: z.number(),
+  riskSignals: z.array(z.object({ kind:z.enum(['transfer','missed','holding']), ts:z.number() })).optional(),
+  markedReviewed: z.boolean().optional(),
+  turnState: z.enum(['saved','edited']).optional(),
   events: z.array(
     z.object({
       code: z.string(),
@@ -283,6 +294,7 @@ const firstResponseSchema = z.object({
 })
 export type FirstResponseSample = z.infer<typeof firstResponseSchema>
 export const snapshotSchema = z.object({
+  handoffTimes:z.array(z.object({storeId:z.string(),entered:z.number(),accepted:z.number().nullable()})).default([]),
   firstResponses: z.array(firstResponseSchema).default([]),
   reporting: reportingSnapshotSchema.nullable().default(null),
   managed: managedStateSchema.default(emptyManagedState),
@@ -407,6 +419,7 @@ export interface BackendBridge {
 
 export function emptySnapshot(): BackendSnapshot {
   return {
+    handoffTimes: [],
     firstResponses: [],
     reporting: null,
     managed: emptyManagedState(),

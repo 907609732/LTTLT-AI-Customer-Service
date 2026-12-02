@@ -75,9 +75,13 @@
 }
 
 .workbench-shell .store-tabs button.active {
-  color: #2453e8;
-  background: #edf2ff;
+  color: #fff;
+  background: #2453d8;
   box-shadow: none;
+}
+
+.workbench-shell .store-tabs button .store-tab-label {
+  color: inherit;
 }
 
 .workbench-shell .store-tab-count {
@@ -87,7 +91,7 @@
 
 .workbench-shell .store-tabs button.active .store-tab-count {
   color: #2453e8;
-  background: #e3eaff;
+  background: #fff;
 }
 
 .workbench-shell .store-sidebar .store-sidebar-card:hover {

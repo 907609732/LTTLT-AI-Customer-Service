@@ -59,6 +59,7 @@ const {
   clearReplied,
   selectTab,
   focusCurrent,
+  acceptHandoff,
   resume,
   updatePreferences,
   soundTest,
@@ -262,6 +263,12 @@ const orderLabels = { pending: '待处理', working: '处理中', waiting: '等�
           <b>{{ current.name || current.uid }}</b
           ><span>{{ storeName(current.storeId) }}</span
           ><button @click="focusCurrent">定位</button
+          ><button
+            v-if="current.status === 'handoff'"
+            :disabled="!!current.handoffAcceptedAt"
+            @click="acceptHandoff"
+          >
+            {{ current.handoffAcceptedAt ? '已接手' : '接手' }}</button
           ><button v-if="current.status === 'handoff'" @click="resume">恢复 AI</button>
         </div>
         <div class="assist-current-message">
