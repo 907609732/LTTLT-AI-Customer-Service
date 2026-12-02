@@ -15,6 +15,7 @@ import { collectorMaterialLabels } from './collector-materials'
 import { pddDetailLearningType, resolvePddLearningSource } from '../managed-learning'
 import { ORIGINAL_LABEL } from './imports'
 import { imageParts } from './sources'
+import type { createKnowledgeImageOcr } from './image-ocr'
 import { withKnowledgeLearningSlot } from './image-understanding'
 import { parseKnowledgeModelOutput } from './model-output'
 import {
@@ -113,6 +114,7 @@ export function createKnowledgeLearner(options: {
   changed(): void
   model: KnowledgeModelPort
   ocrText?(assetId: string): { text: string } | undefined
+  recognizeImages?: ReturnType<typeof createKnowledgeImageOcr>['recognize']
 }) {
   const repo = options.repository,
     workers = new Map<string, AbortController>(),
@@ -125,6 +127,11 @@ export function createKnowledgeLearner(options: {
   }
   const modelFingerprint = () =>
     JSON.stringify([options.model.identity?.() ?? 'configured', options.model.vision()])
+  function requireVision() {
+    const vision = options.model.vision()
+    if (!vision.supported || vision.maxImages < 1)
+      throw Error(vision.reason || '当前模型不支持图片；未开始任何付费请求')
+  }
   const family = (ids: string[]) =>
     JSON.stringify(
       repo
@@ -367,6 +374,42 @@ export function createKnowledgeLearner(options: {
     )
     const policy = managed ? null : await options.model.learningPolicy?.()
     active()
+    const plannedImages = new Map<string, string[]>()
+    for (const source of sources) {
+      const locatorAsset = source.locator.imageAssetId
+      const assetIds = locatorAsset
+        ? [locatorAsset]
+        : source.assetIds.filter((id) =>
+            repo.row<KnowledgeAsset>('assets', id)?.mimeType.startsWith('image/'),
+          )
+      if (managed) {
+        resolvePddLearningSource(
+          repo,
+          (id) => options.getStore?.(id)?.platform,
+          source.id,
+          assetIds.length > 0 || source.label === collectorMaterialLabels.images,
+        )
+        if (
+          locatorAsset &&
+          (!source.assetIds.includes(locatorAsset) ||
+            !repo.row<KnowledgeAsset>('assets', locatorAsset)?.mimeType.startsWith('image/'))
+        )
+          throw Error('图片不属于当前资料或不是可识别的图片，请重新采集商品详情。')
+      }
+      if (assetIds.length) plannedImages.set(source.id, assetIds)
+    }
+    if (managed && plannedImages.size) requireVision()
+    // 自动 OCR 和模型共享同一份托管详情图片范围。所有所选来源验证完后才处理第一张图。
+    const ocr =
+      selected.length && options.recognizeImages
+        ? await options.recognizeImages(
+            storeId,
+            bindingIds,
+            sourceIds,
+            managed ? plannedImages : undefined,
+          )
+        : undefined
+    active()
     const calls: LearningCall[] = []
     const coverageWarnings: string[] = []
     let images = 0,
@@ -418,18 +461,7 @@ export function createKnowledgeLearner(options: {
         field = 'activity'
         expiresAt = dynamic.capturedAt + repo.getSettings().dynamicTtlMinutes * 60000
       }
-      const assetIds = source.locator.imageAssetId
-        ? [source.locator.imageAssetId]
-        : source.assetIds.filter((id) =>
-            repo.row<KnowledgeAsset>('assets', id)?.mimeType.startsWith('image/'),
-          )
-      if (managed)
-        resolvePddLearningSource(
-          repo,
-          (id) => options.getStore?.(id)?.platform,
-          source.id,
-          assetIds.length > 0 || source.label === collectorMaterialLabels.images,
-        )
+      const assetIds = plannedImages.get(source.id) ?? []
       if (
         isPddImage &&
         (!pddImage?.image_path || !pddImage.assetId || pddImage.download_status !== 'saved')
@@ -439,11 +471,7 @@ export function createKnowledgeLearner(options: {
         )
         continue
       }
-      if (assetIds.length) {
-        const vision = options.model.vision()
-        if (!vision.supported || vision.maxImages < 1)
-          throw Error(vision.reason || '当前模型不支持图片；未开始任何付费请求')
-      }
+      if (assetIds.length && !managed) requireVision()
       // Catalog bytes can be learned even without edit permission. Its raw JSON includes
       // list prices/stock and capture notes, so only the saved pixels enter the model.
       const pieces = Array.from(
@@ -597,7 +625,11 @@ export function createKnowledgeLearner(options: {
       images,
       characters,
       estimatedTokens: tokens,
-      message: `${coverageWarnings.length ? coverageWarnings.join('；') + '。' : ''}预计${calls.length}次模型调用，每次输入≤8192估算token、${outputBudget}；费用按当前服务商计费。${all.length - plannedSources}份资料未纳入本次学习；仅生成草稿，聊天承诺限本店。`,
+      message:
+        (ocr?.images
+          ? `已在本机识别${ocr.images}张图、${ocr.items.length}个分块，共${ocr.characters}字。`
+          : '') +
+        `${coverageWarnings.length ? coverageWarnings.join('；') + '。' : ''}预计${calls.length}次模型调用，每次输入≤8192估算token、${outputBudget}；费用按当前服务商计费。${all.length - plannedSources}份资料未纳入本次学习；仅生成草稿，聊天承诺限本店。`,
     }
   }
   function jobFor(storeId: string, id: string) {

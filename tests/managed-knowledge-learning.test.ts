@@ -6,6 +6,8 @@ import { createCanvas } from '@napi-rs/canvas'
 import { afterEach, expect, it, vi } from 'vitest'
 import { createKnowledgeRepository } from '../electron/knowledge'
 import { createKnowledgeLearner } from '../electron/knowledge/learning'
+import { createKnowledgeImageOcr } from '../electron/knowledge/image-ocr'
+import { createKnowledgeSourcePipeline } from '../electron/knowledge/source-pipeline'
 import type { KnowledgeLearningSource, KnowledgeModelPort } from '../electron/knowledge-runtime'
 import {
   createManagedLearningPort,
@@ -213,6 +215,89 @@ it('uses pdd_detail_image only for collector-owned image material and submits be
   expect(sequence).toEqual(['submitted', 'base'])
   expect(f.assertReady).toHaveBeenCalled()
 })
+
+it.each([
+  { managed: true, platform: 'pdd-web', expectedOcr: 1 },
+  { managed: true, platform: 'xianyu', expectedOcr: 0 },
+  { managed: false, platform: 'pdd-web', expectedOcr: 2 },
+])(
+  'limits estimate OCR to the admitted sources for $platform (managed=$managed)',
+  async ({ managed, platform, expectedOcr }) => {
+    const f = fixture({ image: { width: 20, height: 20 }, platform })
+    const thumbnail = f.repo.addAsset(createCanvas(45, 15).toBuffer('image/png'), {
+      name: 'catalog.png',
+      mimeType: 'image/png',
+    })
+    const catalog = f.repo.saveSource({
+      storeId: 's',
+      bindingId: f.binding.id,
+      kind: 'platform',
+      label: '平台目录快照',
+      text: '{}',
+      locator: f.source.locator,
+      assetIds: [thumbnail.id],
+    })
+    const recognize = vi.fn(async () => ({ text: '文字', lines: ['文字'], language: 'zh-Hans-CN' }))
+    const pipeline = createKnowledgeSourcePipeline({
+      repository: f.repo,
+      model: managed ? f.port : { complete: f.port.complete, vision: f.port.vision },
+      getStore: (id) => ({ id, platform }),
+      assertActive() {},
+      changed() {},
+      chats: () => [],
+      chooseFiles: async () => [],
+      imageOcr: createKnowledgeImageOcr({ repository: f.repo, assertActive() {}, recognize }),
+    })
+    cleanup.push(() => pipeline.dispose?.())
+    const estimate = (ids: string[]) =>
+      pipeline.request({
+        action: 'estimate',
+        storeId: 's',
+        bindingIds: [f.binding.id],
+        sourceIds: ids,
+      })
+    const other = f.repo.bindProduct({
+      canonicalId: f.canonical.id,
+      storeId: 's',
+      productId: 'other',
+    })
+    const unselected = f.repo.saveSource({
+      storeId: 's',
+      bindingId: other.id,
+      kind: 'platform',
+      label: '平台目录快照',
+      text: '{}',
+      locator: f.source.locator,
+      assetIds: [thumbnail.id],
+    })
+    await expect(estimate([f.source.id, unselected.id])).rejects.toThrow(/所选商品范围/)
+    expect(recognize).not.toHaveBeenCalled()
+    if (managed && platform === 'pdd-web') {
+      const mismatched = f.repo.saveSource({
+        storeId: 's',
+        bindingId: f.binding.id,
+        kind: 'platform',
+        label: '平台图片资料',
+        text: '{}',
+        locator: { ...f.source.locator, imageAssetId: thumbnail.id },
+        assetIds: f.source.assetIds,
+      })
+      await expect(estimate([f.source.id, mismatched.id])).rejects.toThrow(/图片不属于当前资料/)
+      expect(recognize).not.toHaveBeenCalled()
+    }
+    if (platform === 'xianyu')
+      await expect(estimate([catalog.id, f.source.id])).rejects.toThrow(/不是拼多多店铺/)
+    else {
+      const result = await estimate([catalog.id, f.source.id])
+      expect(result).toMatchObject({
+        message: expect.stringContaining(`已在本机识别${expectedOcr}张图`),
+      })
+    }
+    expect(recognize).toHaveBeenCalledTimes(expectedOcr)
+    expect(f.policy).not.toHaveBeenCalled()
+    expect(f.baseComplete).not.toHaveBeenCalled()
+  },
+)
 
 it('estimates and submits only genuine detail text and images when catalog and detail records coexist', async () => {
   const f = fixture({ image: { width: 20, height: 20 } })

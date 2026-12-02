@@ -1637,7 +1637,7 @@ v{{ source.revision }} · {{ source.hash }}
           {{ estimate.sources }} 份资料 · {{ estimate.images }} 张图片 ·
           {{ estimate.characters }} 字 · 预计 {{ estimate.estimatedTokens }} token
         </p>
-        <p>{{ estimate.message }}。将使用当前模型，结果仅为待审核草稿。</p>
+        <p>{{ estimate.message }}将使用当前模型，结果仅为待审核草稿。</p>
         <footer>
           <button @click="estimate = undefined">取消</button
           ><button class="primary" @click="run(startLearn)">明确开始模型学习</button>
