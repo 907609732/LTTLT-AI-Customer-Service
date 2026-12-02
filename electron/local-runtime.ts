@@ -94,6 +94,8 @@ import {
 } from './xianyu'
 import { createSimServer } from './sim-server'
 import { registerStoreBrowserEnvironment } from './store-browser'
+import { FirstResponses } from './first-responses'
+import { ReplySources } from './reply-sources'
 import { createReportingPipeline } from './reporting-pipeline'
 import { createStoreSync } from './store-sync-service'
 import { createFileScheduler } from './scheduler-storage'
@@ -460,6 +462,8 @@ export function createLocalRuntime(options: {
     },
     load: (win) => loadRenderer(win, '/reply-monitor'),
   })
+  const firstResponses = new FirstResponses(dataDir)
+  const replySources = new ReplySources(dataDir)
   const reporting = createReportingPipeline(dataDir)
   const disposeBrowserEnvironment = registerStoreBrowserEnvironment({
     app,
@@ -1029,6 +1033,16 @@ export function createLocalRuntime(options: {
     },
     onModelTrace: traceModel,
     onRuntimeEvent: (event: unknown) => {
+      try {
+        replySources.observe(event)
+      } catch {
+        console.warn('回复来源保存失败')
+      }
+      try {
+        firstResponses.observe(event)
+      } catch {
+        console.warn('首响记录保存失败')
+      }
       review.event(event)
       void aiRestoreRef.current?.event(event)
       if (event && typeof event === 'object') {
@@ -1409,6 +1423,8 @@ export function createLocalRuntime(options: {
     sendModes,
     customPhrases: new CustomPhraseStore(path.join(dataDir, 'custom-phrases')),
     clearBrowserSession: async (storeId) => {
+      firstResponses.removeStore(storeId)
+      replySources.removeStore(storeId)
       // PDD assist reuses the main store partition; non-PDD assist uses its own prefix.
       for (const partition of new Set([
         `persist:lingtu-${managed.partitionNamespace}-${storeId}`,
@@ -1487,14 +1503,18 @@ export function createLocalRuntime(options: {
       knowledgeDaily.start()
       syncScheduler()
     },
-    snapshot: () =>
-      snapshotSchema.parse({
-        ...read(),
+    snapshot: () => {
+      const current = read()
+      return snapshotSchema.parse({
+        ...current,
+        firstResponses: managed.canAccessWorkspace() ? firstResponses.snapshot() : [],
+        conversations: replySources.attach(current.conversations),
         review: managed.canAccessWorkspace() ? review.snapshot() : emptyReview(),
         reporting: managed.canAccessWorkspace()
           ? reporting.snapshot(assist.collectorSnapshot())
           : null,
-      }),
+      })
+    },
     dataDirectory() {
       assertActive()
       return dataDir

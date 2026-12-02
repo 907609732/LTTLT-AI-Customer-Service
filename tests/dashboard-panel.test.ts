@@ -357,3 +357,51 @@ it('snapshot replacement after each command does not create an intent refresh lo
   expect(wrapper.get('[data-action="refresh"]').attributes('disabled')).toBeUndefined()
   wrapper.unmount()
 })
+it('shows AI, human, and unknown shares for the selected shop and period', async () => {
+  const { wrapper, runtime } = await fixture()
+  const ts = Date.now() - 1000
+  runtime.snapshot.stores.push({ ...runtime.snapshot.stores[0], id: 'b', storeName: '乙店' })
+  runtime.snapshot.conversations = ['a', 'b'].map((storeId) => ({
+    storeId,
+    uid: 'same',
+    name: '',
+    status: 'replied',
+    messages:
+      storeId === 'a'
+        ? [
+            { from: 'seller', content: '', ts, replySource: 'ai' },
+            { from: 'seller', content: '', ts },
+          ]
+        : [{ from: 'seller', content: '', ts, replySource: 'human' }],
+  }))
+  await flushPromises()
+  const composition = () => wrapper.get('.analytics .charts article:last-child').text()
+  expect(composition()).toContain('33.3%')
+  await wrapper.get('select[aria-label="分析店铺"]').setValue('a')
+  expect(composition()).toMatch(/AI 回复\s*1 条 · 50%/)
+  expect(composition()).toMatch(/未知来源\s*1 条 · 50%/)
+  await wrapper.get('[data-period="yesterday"]').trigger('click')
+  expect(composition()).toContain('本期暂无客服回复')
+  wrapper.unmount()
+})
+it('renders per-store median, nearest-rank P90 and mutually exclusive first-response bins', async () => {
+  const { wrapper, runtime } = await fixture()
+  const now = Date.now(),
+    first = now - 3600000
+  runtime.snapshot.stores.push({ ...runtime.snapshot.stores[0], id: 'b', storeName: '乙店' })
+  runtime.snapshot.firstResponses = [10000, 30000, 60000, 300000, 300001]
+    .map((ms) => ({ storeId: 'a', first, reply: first + ms }))
+    .concat([{ storeId: 'b', first, reply: first + 1000 }])
+  await wrapper.get('[data-period="week"]').trigger('click')
+  await wrapper.get('select[aria-label="分析店铺"]').setValue('a')
+  expect(
+    wrapper
+      .get('.response-bars')
+      .findAll('strong')
+      .map((e) => e.text()),
+  ).toEqual(['1', '1', '1', '1', '1'])
+  expect(wrapper.text()).toContain('中位 60 秒 · 90% 在 301 秒内回复 · 5 个有效样本')
+  await wrapper.get('select[aria-label="分析店铺"]').setValue('b')
+  expect(wrapper.text()).toContain('中位 1 秒 · 90% 在 1 秒内回复 · 1 个有效样本')
+  wrapper.unmount()
+})

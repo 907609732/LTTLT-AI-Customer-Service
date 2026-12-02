@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import ReceptionAnalytics from './ReceptionAnalytics.vue'
 import PlatformOrderPanel from './PlatformOrderPanel.vue'
 import { useRouter } from 'vue-router'
 import { dashboardPeriods, dashboardScope } from '../dashboard'
@@ -9,11 +10,13 @@ import type { AssistOpenTarget } from '@/shared/contracts/assist'
 import '../dashboard.css'
 
 const router = useRouter()
+const analysisStore = ref('')
 const showingOrders = ref(false)
 const desktop = getDesktop()
 const assistError = ref('')
 const {
   runtime,
+  now,
   period,
   ready,
   summary,
@@ -180,17 +183,15 @@ function navigateMetric(key: string, panel?: string, assist?: AssistOpenTarget) 
     <header class="shop-dashboard__hero">
       <div class="shop-dashboard__heading">
         <div class="shop-dashboard__title">
-          <h1>数据看板</h1>
+          <h1>接待分析</h1>
           <span
             class="shop-dashboard__status"
             :class="{ 'is-warning': errors || status === '有待办', 'is-neutral': !ready }"
             >{{ status }}</span
           >
         </div>
-        <p>今日 AI 已回 <span>—</span> <small>完整日统计未接入</small></p>
       </div>
       <div class="shop-dashboard__tools">
-        <button type="button" @click="showingOrders = true">平台订单</button>
         <div class="shop-dashboard__periods" aria-label="统计周期">
           <button
             v-for="option in dashboardPeriods"
@@ -204,6 +205,16 @@ function navigateMetric(key: string, panel?: string, assist?: AssistOpenTarget) 
             {{ option.label }}
           </button>
         </div>
+        <select v-model="analysisStore" aria-label="分析店铺">
+          <option value="">全部店铺</option>
+          <option
+            v-for="s in runtime.snapshot.stores.filter((s) => s.platform !== 'sim-local')"
+            :key="s.id"
+            :value="s.id"
+          >
+            {{ s.storeName }}
+          </option>
+        </select>
         <span class="shop-dashboard__updated"
           >{{ updated }} <template v-if="snapshotReadAt">更新</template></span
         >
@@ -215,27 +226,9 @@ function navigateMetric(key: string, panel?: string, assist?: AssistOpenTarget) 
         >
           {{ busy ? '读取中…' : '刷新' }}
         </button>
-        <button
-          type="button"
-          data-action="export"
-          :disabled="!ready || busy"
-          @click="exportSummary"
-        >
-          导出
-        </button>
-        <button
-          type="button"
-          class="shop-dashboard__assist"
-          @click="navigate(undefined, { tab: 'consult' })"
-        >
-          辅助中心
-        </button>
       </div>
     </header>
-    <div v-if="!runtime.available" class="shop-dashboard__notice" role="status">
-      界面预览 · 未连接本机数据，请在桌面版查看真实记录。
-    </div>
-    <div v-else-if="!ready && !errors" class="shop-dashboard__notice" role="status">
+    <div v-if="runtime.available && !ready && !errors" class="shop-dashboard__notice" role="status">
       正在连接本机工作区，尚无可用数据。
     </div>
     <div v-if="errors" class="shop-dashboard__notice is-error" role="alert">
@@ -243,6 +236,27 @@ function navigateMetric(key: string, panel?: string, assist?: AssistOpenTarget) 
     </div>
     <div v-if="assistError" class="shop-dashboard__notice is-error" role="alert">
       辅助中心打开失败：{{ assistError }}
+    </div>
+    <ReceptionAnalytics
+      v-model="analysisStore"
+      :snapshot="runtime.snapshot"
+      :period="period"
+      :now="now"
+      :ready="ready"
+      :summary="summary"
+    />
+    <div class="shop-dashboard__tools secondary-tools">
+      <button type="button" @click="showingOrders = true">平台订单</button>
+      <button type="button" data-action="export" :disabled="!ready || busy" @click="exportSummary">
+        导出全店汇总
+      </button>
+      <button
+        type="button"
+        class="shop-dashboard__assist"
+        @click="navigate(undefined, { tab: 'consult' })"
+      >
+        辅助中心
+      </button>
     </div>
     <div class="shop-dashboard__body">
       <section aria-label="实时值守">

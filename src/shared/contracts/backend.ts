@@ -215,6 +215,7 @@ export const profilesSchema = z.object({
   globalMaxReplyChars: z.number(),
 })
 export const messageSchema = z.object({
+  replySource: z.enum(['ai', 'human', 'unknown']).optional(),
   from: z.string(),
   content: z.string(),
   ts: z.number(),
@@ -275,7 +276,14 @@ export type ReceptionKeywordKind = 'handoff' | 'manual'
  * 兼容旧账号：开关字段缺失时按原行为“开启”解释；关键词原文始终单独保存，
  * 关闭只停止匹配，不会清空用户输入。
  */
+const firstResponseSchema = z.object({
+  storeId: z.string(),
+  first: z.number().int().positive(),
+  reply: z.number().int().positive(),
+})
+export type FirstResponseSample = z.infer<typeof firstResponseSchema>
 export const snapshotSchema = z.object({
+  firstResponses: z.array(firstResponseSchema).default([]),
   reporting: reportingSnapshotSchema.nullable().default(null),
   managed: managedStateSchema.default(emptyManagedState),
   modelIssue: z
@@ -399,6 +407,7 @@ export interface BackendBridge {
 
 export function emptySnapshot(): BackendSnapshot {
   return {
+    firstResponses: [],
     reporting: null,
     managed: emptyManagedState(),
     modelIssue: null,
