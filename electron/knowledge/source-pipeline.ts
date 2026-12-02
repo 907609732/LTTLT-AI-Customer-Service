@@ -233,7 +233,7 @@ export function createKnowledgeSourcePipeline(options: {
           ...estimate,
           message:
             (ocr
-              ? `已本机OCR识别${ocr.images}张图、${ocr.items.length}个分块，${ocr.characters}字；原图仍交给视觉模型核对。`
+              ? `已在本机识别${ocr.images}张图、${ocr.items.length}个分块，共${ocr.characters}字。`
               : '') + estimate.message,
         }
       }

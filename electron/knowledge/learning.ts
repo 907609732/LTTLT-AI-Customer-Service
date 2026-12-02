@@ -12,6 +12,7 @@ import type {
 } from '../../src/shared/contracts/knowledge'
 import type { KnowledgeVisualEvidence } from '../../src/shared/contracts/knowledge-evidence'
 import { collectorMaterialLabels } from './collector-materials'
+import { pddDetailLearningType, resolvePddLearningSource } from '../managed-learning'
 import { ORIGINAL_LABEL } from './imports'
 import { imageParts } from './sources'
 import { withKnowledgeLearningSlot } from './image-understanding'
@@ -107,6 +108,7 @@ const hash = (text: string) => createHash('sha256').update(text).digest('hex')
 export function createKnowledgeLearner(options: {
   repository: KnowledgeRepository
   assertStore?(storeId: string): void
+  getStore?(storeId: string): { platform: string } | undefined
   assertActive(): void
   changed(): void
   model: KnowledgeModelPort
@@ -357,8 +359,13 @@ export function createKnowledgeLearner(options: {
         throw Error('资料不在所选商品范围')
       return s
     })
-    const sources = all.filter(eligible)
-    const policy = options.model.prepareLearning ? null : await options.model.learningPolicy?.()
+    const managed = Boolean(options.model.prepareLearning)
+    // 每件商品同时有目录图、逐图位置和详情汇总图。托管只按认可的详情来源规划，
+    // 同一张图不能因为还有目录或位置记录而重复计入模型请求。
+    const sources = all.filter(
+      (source) => eligible(source) && (!managed || pddDetailLearningType(source.label)),
+    )
+    const policy = managed ? null : await options.model.learningPolicy?.()
     active()
     const calls: LearningCall[] = []
     const coverageWarnings: string[] = []
@@ -416,6 +423,13 @@ export function createKnowledgeLearner(options: {
         : source.assetIds.filter((id) =>
             repo.row<KnowledgeAsset>('assets', id)?.mimeType.startsWith('image/'),
           )
+      if (managed)
+        resolvePddLearningSource(
+          repo,
+          (id) => options.getStore?.(id)?.platform,
+          source.id,
+          assetIds.length > 0 || source.label === collectorMaterialLabels.images,
+        )
       if (
         isPddImage &&
         (!pddImage?.image_path || !pddImage.assetId || pddImage.download_status !== 'saved')
@@ -523,6 +537,8 @@ export function createKnowledgeLearner(options: {
       }
     }
     if (!calls.length) {
+      if (managed)
+        throw Error('当前所选资料没有可用于托管学习的拼多多详情文字或图片，请先采集商品详情。')
       if (
         sources.length &&
         sources.every(
@@ -571,13 +587,17 @@ export function createKnowledgeLearner(options: {
     validate(plan)
     const estimateId = randomUUID()
     repo.setMetadata(`learning-estimate:${estimateId}`, JSON.stringify(plan))
+    const plannedSources = new Set(calls.map((call) => call.sourceId)).size
+    const outputBudget = managed
+      ? '输出上限由当前托管策略核定'
+      : `输出≤${policy?.maxOutputTokens ?? 4096}`
     return {
       estimateId,
-      sources: sources.length,
+      sources: plannedSources,
       images,
       characters,
       estimatedTokens: tokens,
-      message: `${coverageWarnings.join('；')}。预计${calls.length}次模型调用，每次输入≤8192估算token、输出≤${policy?.maxOutputTokens ?? 4096}；费用按当前服务商计费。${all.length - sources.length}份原文件/已移除位置/原始快照未进入学习；仅生成草稿，聊天承诺限本店。`,
+      message: `${coverageWarnings.length ? coverageWarnings.join('；') + '。' : ''}预计${calls.length}次模型调用，每次输入≤8192估算token、${outputBudget}；费用按当前服务商计费。${all.length - plannedSources}份资料未纳入本次学习；仅生成草稿，聊天承诺限本店。`,
     }
   }
   function jobFor(storeId: string, id: string) {
