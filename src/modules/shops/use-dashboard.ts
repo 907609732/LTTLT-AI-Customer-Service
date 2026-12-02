@@ -1,69 +1,21 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRuntimeStore } from '@/shared/state/runtime'
-import { intentsSchema, type IntentPack } from '@/shared/contracts/backend'
-import { downloadText } from '@/shared/platform/files'
-import { buildDashboard, dashboardExport, type DashboardPeriod } from './dashboard'
+import type { DashboardPeriod } from './dashboard'
 
-/** 意图包读取通过现有命令，按工作区与请求序号隔离，避免快照刷新触发读取循环。 */
 export function useDashboard() {
   const runtime = useRuntimeStore()
   const period = ref<DashboardPeriod>('today'),
     now = ref(Date.now())
-  const packs = ref<IntentPack[] | null>(null),
-    intentError = ref(''),
-    intentLoading = ref(false)
-  const intentReadAt = ref<number | null>(null),
-    snapshotReadAt = ref<number | null>(null)
+  const snapshotReadAt = ref<number | null>(null)
   const refreshing = ref(false)
-  let request = 0,
-    disposed = false
-  // 本机与托管账号共用同一工作区，登录状态和重启提示只影响 AI/额度，不再阻断数据读取。
   const ready = computed(() => runtime.available && Boolean(runtime.snapshot.workspaceId))
-  const summary = computed(() =>
-    buildDashboard(runtime.snapshot, packs.value, period.value, now.value),
-  )
   const timer = setInterval(() => {
     now.value = Date.now()
   }, 10000)
   watch(
     () => runtime.snapshot,
     () => {
-      if (ready.value && !runtime.error) snapshotReadAt.value = Date.now()
-    },
-    { immediate: true },
-  )
-  async function loadIntents() {
-    if (!ready.value) return
-    const workspaceId = runtime.snapshot.workspaceId,
-      current = ++request
-    intentLoading.value = true
-    intentError.value = ''
-    try {
-      const result = await runtime.run({ action: 'list-intent-packs' })
-      if (disposed || current !== request || workspaceId !== runtime.snapshot.workspaceId) return
-      packs.value = intentsSchema.parse(result.data).packs
-      intentReadAt.value = Date.now()
-    } catch (cause) {
-      if (!disposed && current === request && workspaceId === runtime.snapshot.workspaceId)
-        intentError.value = cause instanceof Error ? cause.message : String(cause)
-    } finally {
-      if (!disposed && current === request) intentLoading.value = false
-    }
-  }
-  watch(
-    [
-      () => runtime.snapshot.workspaceId,
-      () => ready.value,
-      () => runtime.snapshot.managed.session.account?.userId,
-    ],
-    () => {
-      request++
-      packs.value = null
-      intentError.value = ''
-      intentReadAt.value = null
       snapshotReadAt.value = ready.value && !runtime.error ? Date.now() : null
-      intentLoading.value = false
-      void loadIntents()
     },
     { immediate: true },
   )
@@ -73,50 +25,13 @@ export function useDashboard() {
     try {
       await runtime.refresh()
       if (ready.value && !runtime.error) snapshotReadAt.value = Date.now()
-      await loadIntents()
       now.value = Date.now()
     } finally {
       refreshing.value = false
     }
   }
-  const errors = computed(() => [runtime.error, intentError.value].filter(Boolean).join('；'))
-  const busy = computed(() => refreshing.value || runtime.loading || intentLoading.value)
-  function exportSummary() {
-    if (!ready.value || busy.value) return
-    const payload = {
-      ...dashboardExport(summary.value, period.value, Date.now()),
-      freshness: {
-        snapshotReadAt: snapshotReadAt.value,
-        intentReadAt: intentReadAt.value,
-        stale: Boolean(errors.value),
-        errors: [
-          runtime.error ? '快照读取失败' : '',
-          intentError.value ? '意图包读取失败' : '',
-        ].filter(Boolean),
-      },
-    }
-    downloadText(
-      `数据看板-${new Date(now.value).toISOString().slice(0, 10)}.json`,
-      JSON.stringify(payload, null, 2),
-    )
-  }
-  onBeforeUnmount(() => {
-    disposed = true
-    request++
-    clearInterval(timer)
-  })
-  return {
-    runtime,
-    period,
-    now,
-    ready,
-    summary,
-    busy,
-    errors,
-    intentError,
-    intentReadAt,
-    snapshotReadAt,
-    refresh,
-    exportSummary,
-  }
+  const errors = computed(() => runtime.error)
+  const busy = computed(() => refreshing.value || runtime.loading)
+  onBeforeUnmount(() => clearInterval(timer))
+  return { runtime, period, now, ready, busy, errors, snapshotReadAt, refresh }
 }
