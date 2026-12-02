@@ -472,3 +472,27 @@
     gap: 6px;
   }
 }
+
+.shop-dashboard {
+  background: #f5f5f2;
+  padding: clamp(16px, 1.6vw, 40px);
+}
+.shop-dashboard .shop-dashboard__hero {
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+  gap: 10px;
+}
+.shop-dashboard__hero select {
+  max-width: 14em;
+  background: white;
+  border: 1px solid #dedfdc;
+  border-radius: 10px;
+  padding: 8px 13px;
+  font: inherit;
+}
+.secondary-tools {
+  justify-content: flex-end;
+  margin: 14px 0;
+}

@@ -173,8 +173,9 @@ async function openMonitor() {
           />
         </aside>
 
-        <main class="main" data-v-105c9fec="">
+        <main :class="{ 'analysis-main': activeKey === 'home' }" class="main" data-v-105c9fec="">
           <div
+            v-if="activeKey !== 'home'"
             class="crumb-bar"
             data-v-105c9fec=""
             style="display: flex; align-items: center; justify-content: space-between"
@@ -231,5 +232,16 @@ async function openMonitor() {
 }
 .sider__nav {
   min-height: 0;
+}
+.shop-manage .analysis-main {
+  display: flex;
+  flex-direction: column;
+  background: #f5f5f2;
+}
+.analysis-main .shop-main-panel-host {
+  padding: 0;
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
 }
 </style>
