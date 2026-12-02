@@ -10,7 +10,7 @@ const output = path.join(root, '.local/artifacts', `jingmai-live-${Date.now()}.c
 await fs.mkdir(path.dirname(output), { recursive: true })
 await build({
   absWorkingDir: root,
-  entryPoints: ['electron/jingmai/live-check.ts'],
+  entryPoints: ['message-addons/jingmai-message-addon/live-check.ts'],
   outfile: output,
   bundle: true,
   platform: 'node',

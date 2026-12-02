@@ -26,7 +26,7 @@
 | `lingtu-ai-windows-<commit>`      | NSIS 安装程序、ZIP、版本清单及 SHA-256             |
 | `lingtu-ai-verification-<commit>` | 桌面、打包与知识库专项验收证据，以实际上传文件为准 |
 
-产物位于对应 Actions 运行记录的 **Artifacts**，保留 30 天。下载与本机校验方法见[打包说明](../docs/PACKAGING.md)。
+产物位于对应 Actions 运行记录的 **Artifacts**，保留 30 天。下载与本机校验方法见[打包说明](../docs/打包说明.md)。
 
 该工作流使用只读 `contents` 权限，打包参数为 `--publish never`，不会创建 GitHub Release，也不会部署服务。推送或合并触发构建，不代表公开发布安装包。
 

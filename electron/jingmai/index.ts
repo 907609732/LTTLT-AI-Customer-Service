@@ -1,5 +1,0 @@
-export { JingmaiIntegration } from './manager'
-export { JingmaiAdapter } from './adapter'
-export type { JingmaiAccount } from './manager'
-export type { JingmaiConnectResult, JingmaiSendResult } from './service'
-export { JINGMAI_PLATFORM_ID, JINGMAI_PLATFORM_NAME } from '../../src/shared/contracts/jingmai'

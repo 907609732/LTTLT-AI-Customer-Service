@@ -1,1 +1,0 @@
-export { QianniuIntegration } from './manager'

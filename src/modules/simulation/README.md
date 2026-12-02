@@ -40,4 +40,4 @@
 - AI 生成的回复同样需要逐条人工确认后才发送；
 - 图片/视频消息模拟店铺明确不支持，界面按文本展示，不假装支持。
 
-改动此模块前请读 `AGENTS.md`、`docs/CONSTRAINTS.md`，并在完成后更新 `docs/HANDOFF.md`。
+改动此模块前请读 `AGENTS.md`、`docs/开发约束.md`，并在完成后更新 `docs/项目交接.md`。

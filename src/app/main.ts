@@ -14,7 +14,7 @@ import { billingTransportKey } from '@/modules/billing'
 import { platformLearningTransportKey } from '@/modules/knowledge'
 import { platformOrderTransportKey } from '@/modules/shops'
 import { unwrapManagedBusinessResponse } from '@/shared/platform/managed-business'
-import '../styles/index.css'
+import '../UI/styles/index.css'
 
 const disposeDrag = installWindowDrag()
 const disposeImages = installImageFallback()

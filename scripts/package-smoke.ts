@@ -32,7 +32,7 @@ for (const required of [
   '/vendor/lingtu-runtime/LICENSE',
   '/LICENSE',
   '/NOTICE',
-  '/docs/legal/LICENSE_SCOPE.md',
+  '/docs/legal/许可证范围.md',
   '/vendor/xianyu-bridge/LICENSE',
 ]) {
   if (!members.includes(required)) throw new Error('Missing packaged file: ' + required)
@@ -41,9 +41,9 @@ for (const required of [
 for (const member of [
   'LICENSE',
   'NOTICE',
-  'docs/legal/LICENSING.md',
-  'docs/legal/LICENSE_SCOPE.md',
-  'docs/legal/THIRD_PARTY_NOTICES.md',
+  'docs/legal/许可说明.md',
+  'docs/legal/许可证范围.md',
+  'docs/legal/第三方声明.md',
   'vendor/lingtu-runtime/LICENSE',
   'vendor/xianyu-bridge/LICENSE',
 ]) {

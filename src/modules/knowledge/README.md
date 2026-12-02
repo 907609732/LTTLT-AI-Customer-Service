@@ -44,7 +44,7 @@ KnowledgeProductQuestions显示独立“知识库整理任务”状态块（仅�
 
 2026-11-27 本机拼多多商品综合学习新UI显式选择unlimitedCalls/autoRetry：JSON语法或字段schema错误带具体约束自动纠正1次，再错停止并反馈；已知length截断保留最多3次安全扩容，无空间不原样重复；空正文或外层协议等其他明确返回异常按既有安全策略最多3次，连接中断和结果未知不自动重发。进入一次JSON约束纠正后，仍有格式、空正文或截断均停止，不追加循环。旧已收到schema/JSON错误手动恢复沿retry-received直接提交1个带约束纠正请求，不先普通生成；对应界面只按主进程已知错误前缀说明本次1请求，其他批次保留生成和校验说明。这取代旧“所有格式错误最多3次”的界面说明；集中人工语义补充、手动按钮路由、实际提交和历史重试计数不变，不把一次结构纠正当作整个多批任务只有一次调用。非流式请求无60秒截止，可暂停或取消；maxCalls仍为估算而非无限任务硬上限，旧有限调用默认false，正式发布仍须独立人工整包审核。详见PRODUCT_KNOWLEDGE_PACKAGES。
 
-商品综合知识包首期新增详情内知识包页签，复用商品卡、任务进度、来源查看及受信知识桥。KnowledgeProductPackage展示图片理解、草稿差异、异常、实际注入文本和人工整包发布；编辑只保存新草稿，关闭/切页前保存失败保留人工内容。标准学习为默认，快速/高精度和强制重学先估算确认；托管及其他平台不启用新学习。技术及验收边界见../../../docs/PRODUCT_KNOWLEDGE_PACKAGES.md。
+商品综合知识包首期新增详情内知识包页签，复用商品卡、任务进度、来源查看及受信知识桥。KnowledgeProductPackage展示图片理解、草稿差异、异常、实际注入文本和人工整包发布；编辑只保存新草稿，关闭/切页前保存失败保留人工内容。标准学习为默认，快速/高精度和强制重学先估算确认；托管及其他平台不启用新学习。技术及验收边界见../../../docs/商品知识包.md。
 
 知识包保存期间禁用事实编辑与其他请求操作；关闭保护等待同一在途保存，不重复提交修订校验。保存失败保留人工草稿。未保存时撤回、历史恢复入口和处理函数均阻止切换正式指针，提示先保存。
 
@@ -52,29 +52,29 @@ KnowledgeProductQuestions显示独立“知识库整理任务”状态块（仅�
 
 单图复看任务（imagesOnly=true）只刷新图片结果列表，不覆盖综合页选中的整件商品任务；单图succeeded不能把旧整包失败/取消改成待审核。图片complete/stop仅表示模型返回完成，真实文字、品牌及适配语义仍须审核，不能将它当作识图正确证书。
 
-2026-11-25 恢复可见的商品训练导航：每张商品卡提供主色「商品训练」按钮，详情提供「商品训练 / 综合知识包」页签，与「试问」分开。图片编辑弹窗也可前往商品训练；未保存的说明须先保存，避免跳转丢失。三个入口只打开本店根商品的知识包面板，不估算、不调用模型、不发布；面板首次显示「开始商品训练…」，已有包显示「重新训练…」，先估算并确认预算后才请求。本机 Key＋拼多多可训练，其他通道保留查看并明确提示限制。这是新的综合学习入口，不恢复旧卡片直接发起问答学习的行为；详见 [KNOWLEDGE_CARD_ACTIONS.md](../../../docs/KNOWLEDGE_CARD_ACTIONS.md)。
+2026-11-25 恢复可见的商品训练导航：每张商品卡提供主色「商品训练」按钮，详情提供「商品训练 / 综合知识包」页签，与「试问」分开。图片编辑弹窗也可前往商品训练；未保存的说明须先保存，避免跳转丢失。三个入口只打开本店根商品的知识包面板，不估算、不调用模型、不发布；面板首次显示「开始商品训练…」，已有包显示「重新训练…」，先估算并确认预算后才请求。本机 Key＋拼多多可训练，其他通道保留查看并明确提示限制。这是新的综合学习入口，不恢复旧卡片直接发起问答学习的行为；详见 [知识卡片操作.md](../../../docs/知识卡片操作.md)。
 
-2026-11-25 来源三库与分组导出：原始资料页的当前、其他、历史三组共用 shared/knowledge/source-group 分类，分别提供导出 JSON。沿用既有 knowledge export 受限请求，新增三个 source-\*-json 格式。存储迁移与备份恢复在主进程 knowledge/storage 装配，见 [KNOWLEDGE_STORAGE.md](../../../docs/KNOWLEDGE_STORAGE.md)。
+2026-11-25 来源三库与分组导出：原始资料页的当前、其他、历史三组共用 shared/knowledge/source-group 分类，分别提供导出 JSON。沿用既有 knowledge export 受限请求，新增三个 source-\*-json 格式。存储迁移与备份恢复在主进程 knowledge/storage 装配，见 [知识库存储.md](../../../docs/知识库存储.md)。
 
 2026-11-25 原始资料页整理：当前有效商品快照优先，其他来源和历史/已移除资料分别折叠。每份来源的原料 JSON 默认折叠，仍经原有入口查询版本记录。`KnowledgeManagerView` 仅做现有 sources 的分组排序和展示，数据读取契约见 KNOWLEDGE_CARD_ACTIONS。
 
-2026-11-24 商品文字原料：原始资料内的完整平台快照使用 KnowledgeProductRawMetadata 分组展示基本信息、属性、描述、服务承诺、配送规则和覆盖状态，旧记录显示未采集，JSON及版本查看保留。只使用既有受限知识库服务；商品卡图片编辑/单图训练入口不变。服务配送来源仅绑定本店商品，导入不发模型请求或自动审核，详见PDD_COLLECTION.md。
+2026-11-24 商品文字原料：原始资料内的完整平台快照使用 KnowledgeProductRawMetadata 分组展示基本信息、属性、描述、服务承诺、配送规则和覆盖状态，旧记录显示未采集，JSON及版本查看保留。只使用既有受限知识库服务；商品卡图片编辑/单图训练入口不变。服务配送来源仅绑定本店商品，导入不发模型请求或自动审核，详见拼多多商品采集.md。
 
-2026-11-24 商品卡「编辑」改为图片与AI训练说明弹窗：新增 `KnowledgeImageEditorDialog.vue`，按用户给的样式实现头部/工具条/图片行/底部；数据来自卡片的 `imageTraining` 投影，缩略图仍走 `client().asset`。训练说明「保存修改」经新 pipeline 命令写入知识库（直接已审核），单图「开始训练」需确认后调用一次视觉模型，按固定训练指令返回严格 JSON 再写库；错误或路径不一致不写。图片上传/文件名修改/状态标签仍为界面预览。详见 [KNOWLEDGE_CARD_ACTIONS.md](../../../docs/KNOWLEDGE_CARD_ACTIONS.md)。
+2026-11-24 商品卡「编辑」改为图片与AI训练说明弹窗：新增 `KnowledgeImageEditorDialog.vue`，按用户给的样式实现头部/工具条/图片行/底部；数据来自卡片的 `imageTraining` 投影，缩略图仍走 `client().asset`。训练说明「保存修改」经新 pipeline 命令写入知识库（直接已审核），单图「开始训练」需确认后调用一次视觉模型，按固定训练指令返回严格 JSON 再写库；错误或路径不一致不写。图片上传/文件名修改/状态标签仍为界面预览。详见 [知识卡片操作.md](../../../docs/知识卡片操作.md)。
 
-2026-11-25 商品卡新增「通过审核」主按钮：复用单商品“审核所选草稿”+原 publish 命令发布该商品全部草稿，超20条确认，完成刷新计数，无新接口；详见 KNOWLEDGE_CARD_ACTIONS.md。
+2026-11-25 商品卡新增「通过审核」主按钮：复用单商品“审核所选草稿”+原 publish 命令发布该商品全部草稿，超20条确认，完成刷新计数，无新接口；详见 知识卡片操作.md。
 
 2026-11-25 商品卡新增“原始资料”按钮：直接打开商品编辑区并定位到“原始资料 / 来源版本”页签，省去先点“编辑”再切页签；复用 `openProduct(row, 'sources')`，无新 IPC/服务调用。
 
-2026-11-24 按用户要求精简商品卡片：删除“识别图片文字”“开始学习”“解除关联”三个按钮，卡片只保留“同款备份”“原始资料”和“编辑”。主进程 OCR/学习/解除关联能力与数据不变，OCR 预览组件暂无界面入口；学习改从商品编辑区“原始资料”或通用问答整店学习发起，解除关联仍可用批量操作条。变更范围、保留代码及恢复方法见 [KNOWLEDGE_CARD_ACTIONS.md](../../../docs/KNOWLEDGE_CARD_ACTIONS.md)。
+2026-11-24 按用户要求精简商品卡片：删除“识别图片文字”“开始学习”“解除关联”三个按钮，卡片只保留“同款备份”“原始资料”和“编辑”。主进程 OCR/学习/解除关联能力与数据不变，OCR 预览组件暂无界面入口；学习改从商品编辑区“原始资料”或通用问答整店学习发起，解除关联仍可用批量操作条。变更范围、保留代码及恢复方法见 [知识卡片操作.md](../../../docs/知识卡片操作.md)。
 
 2026-11-29 整件商品「开始训练」先弹训练资料预览：新增纯函数 `src/shared/knowledge/product-training-input.ts`，把已采集的静态资料、服务与配送、单图说明和 SKU 动态价格合并成 productId/title/attributes/categoryPath/serviceCommitments/shipping/carousel/detail/sku/notes 结构的 JSON，只读投影、不发模型、不写库；占位描述「暂未进行AI训练」不进入文本，缺静态资料返回 null。弹窗内新预览层展示该 JSON，「继续商品训练」再导航原学习工作区；「商品训练」按钮保持直接导航。
 
-2026-11-24 采集排障：`KnowledgeJobProgress` 对 collect/daily-check 在任务下方显示“查看采集诊断日志”，使用共享受限schema解析已有checkpoint.diagnostics，纯文本渲染最近80条；旧任务没有记录时明确提示继续后生成新日志。日志由主进程采集器产生并脱敏后随任务保存，不由组件读取平台网页或文件。无新IPC和依赖，详见 [PDD_COLLECTION.md](../../../docs/PDD_COLLECTION.md)。
+2026-11-24 采集排障：`KnowledgeJobProgress` 对 collect/daily-check 在任务下方显示“查看采集诊断日志”，使用共享受限schema解析已有checkpoint.diagnostics，纯文本渲染最近80条；旧任务没有记录时明确提示继续后生成新日志。日志由主进程采集器产生并脱敏后随任务保存，不由组件读取平台网页或文件。无新IPC和依赖，详见 [拼多多商品采集.md](../../../docs/拼多多商品采集.md)。
 
-文字接待和训练场按需从已审核知识查询单品与 SKU。工具只读和快照有效期约束见 [PRODUCT_REPLY_TOOLS.md](../../../docs/PRODUCT_REPLY_TOOLS.md)。
+文字接待和训练场按需从已审核知识查询单品与 SKU。工具只读和快照有效期约束见 [商品回复工具.md](../../../docs/商品回复工具.md)。
 
-2026-11-15：新增独立 `#/knowledge` 管理窗口及SQLite统一审核知识接线，见 [KNOWLEDGE_LIBRARY.md](../../../docs/KNOWLEDGE_LIBRARY.md)。`KnowledgeManagerView` 组合商品卡、草稿编辑器与审核对话框，模块状态在 `manager-controller.ts`；服务经共享窄桥调用。下文旧页面的“启用并保存”不再发布：兼容保存/导入生成草稿，必须进入独立知识库审核。目录优先的拼多多只读采集已注册；专用KnowledgeCatalogDialog显示跨页数量并禁用未核对范围全选。文件导入、图片/扫描件及当前模型学习已通过同一dispatcher接入；每日09:00安静检查、待学箱、CSV/JSON兼容导出以及全库/同款备份恢复已接入；平台采集和导入只记录原料/待审稿，不发布答案。商品内“原始资料”明确提供本商品导入/学习入口；归档聊天选择日期范围、预览实际记录后导入，详见KNOWLEDGE_LIBRARY的当前功能章节。
+2026-11-15：新增独立 `#/knowledge` 管理窗口及SQLite统一审核知识接线，见 [知识库说明.md](../../../docs/知识库说明.md)。`KnowledgeManagerView` 组合商品卡、草稿编辑器与审核对话框，模块状态在 `manager-controller.ts`；服务经共享窄桥调用。下文旧页面的“启用并保存”不再发布：兼容保存/导入生成草稿，必须进入独立知识库审核。目录优先的拼多多只读采集已注册；专用KnowledgeCatalogDialog显示跨页数量并禁用未核对范围全选。文件导入、图片/扫描件及当前模型学习已通过同一dispatcher接入；每日09:00安静检查、待学箱、CSV/JSON兼容导出以及全库/同款备份恢复已接入；平台采集和导入只记录原料/待审稿，不发布答案。商品内“原始资料”明确提供本商品导入/学习入口；归档聊天选择日期范围、预览实际记录后导入，详见KNOWLEDGE_LIBRARY的当前功能章节。
 
 职责：意图、知识、训练、模型与禁用词界面。
 
@@ -98,13 +98,13 @@ app 从公开 index 导入 `platformLearningTransportKey` 与 `PlatformLearningT
 
 本轮增量验证覆盖 platform-learning-service、platform-learning-provider、platform-learning-chat、platform-learning-chat-dom、platform-learning-ui 及既有 knowledge-learning 三个文件。夹具验证持久化、原生观察边界和交互，不能作为真实平台采集验收。实页已核对商品 DOM/分页、聊天日期/消费者分页及原生消息总数/ID 的对应结构；工厂、IPC 和 UI 的实际采集仍须在整合后的原生应用验收。原生验收需从实店平台读取新资料，暂停/退出重启、核对来源及范围，保存为停用包，再显式启用并在训练场验证召回；同店切换平台账号后旧任务应拒绝继续和入库。当前交接与隔离验收以Task5报告和HANDOFF为准。
 
-接入流程见根目录 docs/LOCAL_INTEGRATION.md。demo 是旧视图数据，不是 API DTO；新增能力在所属模块建立服务与类型，经过本地运行时契约，不直接访问 IPC、网络或文件系统。
+接入流程见根目录 docs/本机集成.md。demo 是旧视图数据，不是 API DTO；新增能力在所属模块建立服务与类型，经过本地运行时契约，不直接访问 IPC、网络或文件系统。
 
-修改前阅读根目录 AGENTS.md 和 docs/CONSTRAINTS.md。修改后运行相关类型、构建、单元与桌面检查，并更新 docs/HANDOFF.md。
+修改前阅读根目录 AGENTS.md 和 docs/开发约束.md。修改后运行相关类型、构建、单元与桌面检查，并更新 docs/项目交接.md。
 
 Task4 review: `KnowledgeVisualEvidence.vue` renders persisted `modelEvidence` and delegates image loading through the existing client asset callback. `KnowledgeUncertainCall.vue` only offers explicit retry/skip for the nonterminal uncertain state. Removed source positions remain visible as history but main excludes them from learning/publication. Manager integration only forwards evidence and the asset loader; evidence validation and lifecycle logic remain in focused main modules.
 
-管理组件新增实际SKU/规格/动态有效期、同款建议（人工确认）、知识历史、独立全库移除范围、待学原因/上下文和恢复预览。`manager-service` 只提交不透明恢复token；重建后的新workspace由owner返回并重绑窗口，清空旧店铺弹层和异步租约。复用项目、许可与验证范围见 [KNOWLEDGE_LIBRARY.md](../../../docs/KNOWLEDGE_LIBRARY.md)。
+管理组件新增实际SKU/规格/动态有效期、同款建议（人工确认）、知识历史、独立全库移除范围、待学原因/上下文和恢复预览。`manager-service` 只提交不透明恢复token；重建后的新workspace由owner返回并重绑窗口，清空旧店铺弹层和异步租约。复用项目、许可与验证范围见 [知识库说明.md](../../../docs/知识库说明.md)。
 
 最终审查修正：商品编辑器保留完整家族绑定供影响/关联预览，但可编辑条目与scope选项仅为共享canonical及当前店铺当前商品/SKU；来源按可编辑条目的依赖投影并标记原店铺。历史载入受entry/session约束，部分collect/daily-check任务的“继续”与付费学习不确定重试分开。主进程恢复意图、历史长键兼容及维护步骤见KNOWLEDGE_LIBRARY；不新增IPC或依赖。
 

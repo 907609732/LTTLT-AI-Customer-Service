@@ -6,4 +6,4 @@
 
 当前没有可见同步页面或前端调用方；商品知识继续由知识库明确关联同款，价格库存按店铺/SKU单独维护。跨模块仍通过公开入口引用契约。
 
-服务维护见 electron/store-sync-service.ts、store-sync-ipc.ts 和 docs/parallel/store-sync-handoff.md（仅有历史状态，无当前界面）。保留测试：store-sync.test.ts、store-sync-integration.test.ts、store-sync-ipc.test.ts（client 契约由该测试直接使用 `shared/platform/store-sync.ts`）。原生整合检查验证旧路由跳转及隔离服务备份，不再操作已删除页面。
+服务维护见 electron/store-sync-service.ts、store-sync-ipc.ts 和 店铺同步交接.md（仅有历史状态，无当前界面）。保留测试：store-sync.test.ts、store-sync-integration.test.ts、store-sync-ipc.test.ts（client 契约由该测试直接使用 `shared/platform/store-sync.ts`）。原生整合检查验证旧路由跳转及隔离服务备份，不再操作已删除页面。

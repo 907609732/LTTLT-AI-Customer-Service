@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import { emptyManagedState } from '../src/shared/contracts/managed'
 import { qianniuAccessMessage } from '../src/shared/contracts/qianniu'
-import { QianniuService } from '../electron/qianniu/service'
+import { QianniuService } from '../message-addons/qianniu-message-addon/service'
 
 it('千牛仅允许当前有效的服务端会话，与模型试用余额无关', () => {
   const state = emptyManagedState()

@@ -7,11 +7,16 @@
   "prettier": "./config/prettier.json",
   "scripts": {
     "migrate:local": "node scripts/local-outputs.mjs",
-    "prebuild": "node scripts/local-outputs.mjs --warn",
+    "prebuild": "node scripts/local-outputs.mjs --warn && node scripts/prepare-private-deps.mjs --warn",
     "preelectron:dev": "node scripts/local-outputs.mjs --warn",
     "dev": "vite",
     "build:desktop": "node scripts/build-electron.mjs",
+    "deps:check": "node scripts/prepare-private-deps.mjs",
+    "deps:stage": "node scripts/prepare-private-deps.mjs --stage",
+    "private:save": "node scripts/prepare-private-deps.mjs --save-source",
+    "prepack:win": "node scripts/prepare-private-deps.mjs --stage",
     "pack:win": "npm run build && electron-builder --config config/electron-builder.json --win --dir --x64 --publish never",
+    "predist:win": "node scripts/prepare-private-deps.mjs --stage",
     "dist:win": "npm run build && electron-builder --config config/electron-builder.json --win nsis zip --x64 --publish never",
     "electron:dev": "npm run build:desktop && concurrently -k \"vite\" \"wait-on http://127.0.0.1:5173 && cross-env VITE_DEV_SERVER_URL=http://127.0.0.1:5173 electron .\"",
     "typecheck": "vue-tsc --noEmit && tsc -p config/tsconfig.electron.json && tsc -p config/tsconfig.tools.json",
@@ -20,6 +25,7 @@
     "format:check": "prettier --check . --config config/prettier.json --ignore-path config/prettier.ignore",
     "test": "vitest run",
     "test:desktop": "npm run build && node scripts/run-desktop.mjs",
+    "pretest:packaged": "node scripts/prepare-private-deps.mjs --stage",
     "test:packaged": "node scripts/package-smoke.ts",
     "verify:cdp": "npm run build:desktop && node scripts/cdp-verify.mjs",
     "verify:qianniu-offline": "node scripts/verify-qianniu-offline.ts",
@@ -74,5 +80,5 @@
   },
   "type": "module",
   "productName": "灵兔AI电商客服",
-  "license": "SEE LICENSE IN docs/legal/LICENSING.md"
+  "license": "SEE LICENSE IN docs/legal/许可说明.md"
 }

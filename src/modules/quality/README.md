@@ -8,8 +8,8 @@
 
 当前业务状态：ShopWorkOrderPanel、QcReplyPanel 已接本机工单、质检和纠错知识。工单页可切换独立 TeamWorkOrderPanel，团队登记/主管分配/本人处理/跟进由 account 公开团队服务接入服务端，按租户与店铺授权校验；本机模式和未装配传输明确不可用。本机记录不自动迁移团队，平台售后执行和平台同步未接入。
 
-公共装配、增量验证与验收边界见 docs/parallel/team-handoff.md；本窗口不并发修改公共 HANDOFF.md。
+公共装配、增量验证与验收边界见 团队交接.md；本窗口不并发修改公共 项目交接.md。
 
-接入流程见根目录 docs/LOCAL_INTEGRATION.md。demo 是旧视图数据，不是 API DTO；新增能力在所属模块建立服务与类型，经过本地运行时契约，不直接访问 IPC、网络或文件系统。
+接入流程见根目录 docs/本机集成.md。demo 是旧视图数据，不是 API DTO；新增能力在所属模块建立服务与类型，经过本地运行时契约，不直接访问 IPC、网络或文件系统。
 
-修改前阅读根目录 AGENTS.md 和 docs/CONSTRAINTS.md。修改后运行相关类型、构建、单元与桌面检查，并更新 docs/HANDOFF.md。
+修改前阅读根目录 AGENTS.md 和 docs/开发约束.md。修改后运行相关类型、构建、单元与桌面检查，并更新 docs/项目交接.md。

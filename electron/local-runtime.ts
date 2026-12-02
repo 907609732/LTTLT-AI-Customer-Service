@@ -71,13 +71,13 @@ import { SimHub } from './sim-hub'
 import { emptyReview } from '../src/shared/contracts/review'
 import { createSimAdapter } from './sim-adapter'
 import { createSimManagerFactory } from './sim-manager'
-import { QianniuIntegration } from './qianniu'
+import { QianniuIntegration } from '../message-addons/qianniu-message-addon'
 import {
   QIANNIU_PLATFORM_ID,
   qianniuAccountsSchema,
   qianniuAccessMessage,
 } from '../src/shared/contracts/qianniu'
-import { JingmaiIntegration } from './jingmai'
+import { JingmaiIntegration } from '../message-addons/jingmai-message-addon'
 import {
   JINGMAI_PLATFORM_ID,
   JINGMAI_PLATFORM_NAME,
@@ -87,7 +87,7 @@ import {
   focusJingmaiWorkbench,
   readJingmaiClientStatus,
   verifiedJingmaiClientPath,
-} from './jingmai-client'
+} from '../message-addons/jingmai-message-addon/client'
 import {
   createXianyuPlatformAdapter,
   XIANYU_PLATFORM_ID,

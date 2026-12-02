@@ -1,6 +1,10 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { QianniuAdapter, qianniuMessages, type QianniuPort } from '../electron/qianniu/adapter'
-import { QianniuService } from '../electron/qianniu/service'
+import {
+  QianniuAdapter,
+  qianniuMessages,
+  type QianniuPort,
+} from '../message-addons/qianniu-message-addon/adapter'
+import { QianniuService } from '../message-addons/qianniu-message-addon/service'
 import { ReviewConsole, type SendProposal } from '../electron/review-console'
 import { SendModeAuthorizations } from '../electron/send-mode-authorizations'
 import { emptySnapshot } from '../src/shared/contracts/backend'

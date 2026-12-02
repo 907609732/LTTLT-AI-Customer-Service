@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
-import { JingmaiAdapter, type JingmaiPort } from '../electron/jingmai/adapter'
-import { JingmaiQueue } from '../electron/jingmai/queue'
-import type { JingmaiConnectResult } from '../electron/jingmai/service'
+import { JingmaiAdapter, type JingmaiPort } from '../message-addons/jingmai-message-addon/adapter'
+import { JingmaiQueue } from '../message-addons/jingmai-message-addon/queue'
+import type { JingmaiConnectResult } from '../message-addons/jingmai-message-addon/service'
 
 const venderId = '123456'
 const uid = `fixture-buyer#${venderId}`

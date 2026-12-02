@@ -7,7 +7,7 @@ import {
   jingmaiBuyerKey,
   parseBuyerKey,
   parseSessionId,
-} from '../electron/jingmai/protocol'
+} from '../message-addons/jingmai-message-addon/protocol'
 
 const sessionId = 'fixture-buyer:im.customer:123456'
 

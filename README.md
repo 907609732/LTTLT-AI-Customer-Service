@@ -19,7 +19,7 @@
 
 </div>
 
-> [!IMPORTANT] > **许可范围：本仓库是混合许可项目，不是整体 Apache-2.0。** 根 [LICENSE](LICENSE) 的 Apache-2.0 仅覆盖 [许可范围矩阵](docs/legal/LICENSE_SCOPE.md) 列明、由权利人拥有且有权重新许可的原创代码和文档。独立 `managed-server` 项目的 New API 派生部分适用 [AGPL-3.0-or-later](https://github.com/QuantumNous/new-api)，`vendor/lingtu-runtime/` 适用 [AGPL-3.0-only](vendor/lingtu-runtime/LICENSE)（[上游来源 PR #18](https://github.com/907609732/LTTLT-AI-Customer-Service/pull/18)）；第三方依赖、字体、图片、平台商标、历史还原素材和权属未确认的外部贡献不纳入 Apache-2.0。含 AGPL 组件的组合程序仍须按相应许可证履行源码等义务；对应源码与修改记录见[本仓库](https://github.com/907609732/LTTLT-AI-Customer-Service)。本项目不声称整个应用已可闭源交付或已完成普遍合规认证。
+> [!IMPORTANT] > **许可范围：本仓库是混合许可项目，不是整体 Apache-2.0。** 根 [LICENSE](LICENSE) 的 Apache-2.0 仅覆盖 [许可范围矩阵](docs/legal/许可证范围.md) 列明、由权利人拥有且有权重新许可的原创代码和文档。独立 `managed-server` 项目的 New API 派生部分适用 [AGPL-3.0-or-later](https://github.com/QuantumNous/new-api)，`vendor/lingtu-runtime/` 适用 [AGPL-3.0-only](vendor/lingtu-runtime/LICENSE)（[上游来源 PR #18](https://github.com/907609732/LTTLT-AI-Customer-Service/pull/18)）；第三方依赖、字体、图片、平台商标、历史还原素材和权属未确认的外部贡献不纳入 Apache-2.0。含 AGPL 组件的组合程序仍须按相应许可证履行源码等义务；对应源码与修改记录见[本仓库](https://github.com/907609732/LTTLT-AI-Customer-Service)。本项目不声称整个应用已可闭源交付或已完成普遍合规认证。
 
 ---
 
@@ -35,7 +35,7 @@
 
 安装包未做代码签名，需要手动下载安装。v1.0.48 对应确切源码 `12b31cae66e6d9d1b4e0db3cfa7b3ac0448b546f`，已包含闲鱼接入、共用本机工作区及知识库工具栏分组。托管双模型路由属于独立服务端功能，需单独部署并保存管理员策略；本次 Windows 发布不部署生产服务端。GitHub 的 Source code ZIP 是源码，不是安装包。
 
-发布范围、确切源码和验证边界见 [v1.0.48 发布验收](docs/RELEASE_V1.0.48.md)。
+发布范围、确切源码和验证边界见 [v1.0.48 发布验收](docs/发布验收-v1.0.48.md)。
 
 ## 灵兔电商工具套件
 
@@ -91,7 +91,7 @@
 
 模型 Key 由 Electron 主进程通过系统加密保存。生成回复和图片识别时，相关上下文会发送至所选模型服务；平台接入需要连接对应电商平台，托管模式还会连接配置的托管后端。日志只保留本次运行的有界内存记录，不记录 HTTP 头、API Key 或服务商完整错误响应。
 
-提交问题时请附版本、平台、复现步骤及脱敏日志，不要上传模型 Key、令牌、Cookie、买家资料或本机业务数据目录。日志和逐条发送确认机制见[运行日志说明](docs/RUNTIME_LOGS.md)。
+提交问题时请附版本、平台、复现步骤及脱敏日志，不要上传模型 Key、令牌、Cookie、买家资料或本机业务数据目录。日志和逐条发送确认机制见[运行日志说明](docs/运行日志.md)。
 
 ## 从源码运行
 
@@ -106,20 +106,20 @@ npm.cmd start
 
 开发模式使用 `npm.cmd run electron:dev`；浏览器预览使用 `npm.cmd run dev`。日常修改只验证直接影响的流程，Release 打包时执行全量检查和成品验收。
 
-更多说明见 [当前状态](docs/HANDOFF.md)、[目录说明](docs/PROJECT_LAYOUT.md)、[版本说明](docs/VERSIONING.md)、[架构](docs/ARCHITECTURE.md)、[AI 状态恢复](docs/AI_STATE_RESTORE.md)、[本地接入](docs/LOCAL_INTEGRATION.md)、[托管服务](docs/MANAGED_SERVICE.md)和[云端构建](.github/BUILDING.md)。
+更多说明见 [当前状态](docs/项目交接.md)、[目录说明](docs/项目目录.md)、[版本说明](docs/版本说明.md)、[架构](docs/系统架构.md)、[AI 状态恢复](docs/AI状态恢复.md)、[本地接入](docs/本机集成.md)、[托管服务](docs/托管服务.md)和[云端构建](.github/BUILDING.md)。
 
-开发时可使用本项目的 [AOCI-CODE 源码索引](docs/AOCI_CODE.md)，其本机工具、MCP 配置和实际索引验收状态独立于桌面产品版本。
+开发时可使用本项目的 [AOCI-CODE 源码索引](docs/AOCI代码索引.md)，其本机工具、MCP 配置和实际索引验收状态独立于桌面产品版本。
 
 ## 许可与第三方来源
 
-根 [LICENSE](LICENSE) 是未经改写的 Apache License 2.0，但只适用于 [LICENSE_SCOPE.md](docs/legal/LICENSE_SCOPE.md) 明确列出的、由项目权利人拥有且有权重新许可的原创代码和文档。Apache-2.0 已授予的商业使用、修改、分发和闭源集成权利无需另行购买；企业部署、OEM/品牌和服务等级等额外合作见 [COMMERCIAL_LICENSE.md](docs/legal/COMMERCIAL_LICENSE.md)，该文件不是软件许可，也不限制 Apache 权利。
+根 [LICENSE](LICENSE) 是未经改写的 Apache License 2.0，但只适用于 [许可证范围.md](docs/legal/许可证范围.md) 明确列出的、由项目权利人拥有且有权重新许可的原创代码和文档。Apache-2.0 已授予的商业使用、修改、分发和闭源集成权利无需另行购买；企业部署、OEM/品牌和服务等级等额外合作见 [商业许可.md](docs/legal/商业许可.md)，该文件不是软件许可，也不限制 Apache 权利。
 
 独立 `managed-server` 项目的 New API 派生代码适用 [AGPL-3.0-or-later](https://github.com/QuantumNous/new-api)，`vendor/lingtu-runtime/` 适用 [AGPL-3.0-only](vendor/lingtu-runtime/LICENSE)（[PR #18](https://github.com/907609732/LTTLT-AI-Customer-Service/pull/18)），其来源、修改记录和许可文本保持原样。第三方依赖、字体、平台名称与图标、测试夹具、图片和引用素材遵循各自的许可证或权利声明。本次许可证变更不撤回此前版本中依 AGPL 或其他有效许可证已经授予的权利。业务数据与源码分离、私有目录不发布，并不免除 AGPL 等许可证要求的对应源码或安装材料义务。
 
-完整边界见 [LICENSING.md](docs/legal/LICENSING.md)、[LICENSE_SCOPE.md](docs/legal/LICENSE_SCOPE.md) 和 [THIRD_PARTY_NOTICES.md](docs/legal/THIRD_PARTY_NOTICES.md)；闲鱼桥接脚本的来源、哈希与本维护副本的 Apache-2.0 许可见 [vendor/xianyu-bridge/PROVENANCE.md](vendor/xianyu-bridge/PROVENANCE.md)。本仓库的软件许可不改变第三方权利，也不表示获得相关平台的官方认可。
+完整边界见 [许可说明.md](docs/legal/许可说明.md)、[许可证范围.md](docs/legal/许可证范围.md) 和 [第三方声明.md](docs/legal/第三方声明.md)；闲鱼桥接脚本的来源、哈希与本维护副本的 Apache-2.0 许可见 [vendor/xianyu-bridge/PROVENANCE.md](vendor/xianyu-bridge/PROVENANCE.md)。本仓库的软件许可不改变第三方权利，也不表示获得相关平台的官方认可。
 
 BY 五成
 
 ## 本地生成物
 
-构建、验收、覆盖率和打包产物统一写入仓库根的 `.local/`，该目录由 Git 忽略。新克隆直接运行正常命令即可。已有工作区拉取后，若构建提示发现旧目录，运行 `npm run migrate:local` 将旧生成物归档到 `.local/archive/`。依赖继续由 npm 安装到 `node_modules/`。托管服务在同级独立 `managed-server` 仓库中构建和运行，桌面端通过配置的 API 来源访问。
+构建、验收、覆盖率和打包产物统一写入仓库根的 `.local/`，该目录由 Git 忽略。新克隆直接运行正常命令即可。已有工作区拉取后，若构建提示发现旧目录，运行 `npm run migrate:local` 将旧生成物归档到 `.local/archive/`。依赖继续由 npm 安装到 `node_modules/`。托管服务在与 `AI电商客服软件` 同级的独立 `AI电商客服软件服务端` 仓库中构建和运行，桌面端通过配置的 API 来源访问。

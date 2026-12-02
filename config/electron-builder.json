@@ -7,6 +7,11 @@
   "npmRebuild": false,
   "extraResources": [
     {
+      "from": ".local/private-deps",
+      "to": "private-deps",
+      "filter": ["**/*"]
+    },
+    {
       "from": ".local/build/dist-electron/lingtu-mcp.cjs",
       "to": "ai-interface/lingtu-mcp.cjs"
     },
@@ -37,20 +42,20 @@
     "vendor/lingtu-runtime/PROVENANCE.md",
     "vendor/lingtu-runtime/source-files.json",
     "vendor/lingtu-runtime/LICENSE*",
-    "vendor/lingtu-runtime/LICENSING.md",
+    "vendor/lingtu-runtime/许可说明.md",
     "vendor/lingtu-runtime/*NOTICES*",
     "vendor/xianyu-bridge/bridge.js",
     "vendor/xianyu-bridge/PROVENANCE.md",
     "vendor/xianyu-bridge/LICENSE",
     "package.json",
-    "README.md",
+    "商品导入说明.md",
     "LICENSE",
     "NOTICE",
-    "docs/legal/LICENSE_SCOPE.md",
-    "docs/legal/LICENSING.md",
-    "docs/legal/COMMERCIAL_LICENSE.md",
-    "docs/legal/THIRD_PARTY_NOTICES.md",
-    "docs/PACKAGING.md",
+    "docs/legal/许可证范围.md",
+    "docs/legal/许可说明.md",
+    "docs/legal/商业许可.md",
+    "docs/legal/第三方声明.md",
+    "docs/打包说明.md",
     "!**/*.map"
   ],
   "win": {

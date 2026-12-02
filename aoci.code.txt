@@ -2,13 +2,13 @@
 
 ===/<repository>/===
 .gitattributes[FV7T]: F:规定维护源码的换行与导入文件的原始字节处理 | R:code:vendor/lingtu-runtime/PROVENANCE.md,code:server/PROVENANCE.md | A:- | S:vendor与server保持原始字节，解析夹具按二进制保存，避免换行转换破坏来源哈希或文件偏移
-.gitignore[FV7T]: F:划分源码提交与依赖、构建、运行资料和本机宿主配置的边界 | R:code:docs/PROJECT_LAYOUT.md,code:docs/AOCI_CODE.md | A:- | S:正式AOCI根索引和基线不能忽略；.codex绝对路径配置及私有server/runtime必须留在本机
+.gitignore[FV7T]: F:划分源码提交与依赖、构建、运行资料和本机宿主配置的边界 | R:code:docs/项目目录.md,code:docs/AOCI代码索引.md | A:- | S:正式AOCI根索引和基线不能忽略；.codex绝对路径配置及私有server/runtime必须留在本机
 .zcodeignore[XC4T]: F:为ZCode排除项目产物、私有资料及各类开发缓存 | R:code:.gitignore | A:- | S:同步标记上方会被从.gitignore同步操作重写，自定义规则应放在末尾保留区
-AGENTS.md[SG9S]: F:规定AI修改本项目的阅读顺序、架构边界、验证授权和AOCI认知生命周期 | R:code:docs/CONSTRAINTS.md,code:docs/ARCHITECTURE.md,code:docs/HANDOFF.md | A:- | S:原业务约束与AOCI托管块并存；禁止用初始化或局部验证冒充完整交付，发布及买家发送沿既有授权门执行
-CONTRIBUTING.md[SS6T]: F:约定贡献来源、作者保留版权及按路径已有许可提交的条件 | R:code:LICENSE,code:NOTICE,code:docs/legal/LICENSE_SCOPE.md | A:- | S:贡献规则不是版权转让；server和固定运行时的贡献不因提交自动改成Apache许可
-LICENSE[SS8M]: F:保存Apache License 2.0标准许可原文 | R:code:docs/legal/LICENSE_SCOPE.md,code:NOTICE | A:- | S:只覆盖范围矩阵列明且拥有再许可权的原创材料，不能据根许可将整个混合许可工程认定为Apache
-NOTICE[SS8T]: F:汇总客户端运行时、服务端、闲鱼桥与第三方材料的版权来源及许可范围 | R:code:LICENSE,code:docs/legal/LICENSE_SCOPE.md,code:docs/legal/THIRD_PARTY_NOTICES.md | A:- | S:AGPL组件保留各自义务；私有数据分离不能替代对应源码和许可材料，历史已授予许可不撤回
-README.md[SG7S]: F:介绍灵兔客服能力、公开下载安装、源码启动、数据边界与开发文档入口 | R:code:docs/HANDOFF.md,code:docs/PROJECT_LAYOUT.md,code:docs/AOCI_CODE.md | A:- | S:公开下载说明以其发布版本为准，不能把运行中的源码或尚未验收的功能当成已发布能力
+AGENTS.md[SG9S]: F:规定AI修改本项目的阅读顺序、架构边界、验证授权和AOCI认知生命周期 | R:code:docs/开发约束.md,code:docs/系统架构.md,code:docs/项目交接.md | A:- | S:原业务约束与AOCI托管块并存；禁止用初始化或局部验证冒充完整交付，发布及买家发送沿既有授权门执行
+CONTRIBUTING.md[SS6T]: F:约定贡献来源、作者保留版权及按路径已有许可提交的条件 | R:code:LICENSE,code:NOTICE,code:docs/legal/许可证范围.md | A:- | S:贡献规则不是版权转让；server和固定运行时的贡献不因提交自动改成Apache许可
+LICENSE[SS8M]: F:保存Apache License 2.0标准许可原文 | R:code:docs/legal/许可证范围.md,code:NOTICE | A:- | S:只覆盖范围矩阵列明且拥有再许可权的原创材料，不能据根许可将整个混合许可工程认定为Apache
+NOTICE[SS8T]: F:汇总客户端运行时、服务端、闲鱼桥与第三方材料的版权来源及许可范围 | R:code:LICENSE,code:docs/legal/许可证范围.md,code:docs/legal/第三方声明.md | A:- | S:AGPL组件保留各自义务；私有数据分离不能替代对应源码和许可材料，历史已授予许可不撤回
+商品导入说明.md[SG7S]: F:介绍灵兔客服能力、公开下载安装、源码启动、数据边界与开发文档入口 | R:code:docs/项目交接.md,code:docs/项目目录.md,code:docs/AOCI代码索引.md | A:- | S:公开下载说明以其发布版本为准，不能把运行中的源码或尚未验收的功能当成已发布能力
 index.html[EU4T]: F:提供中文应用HTML容器、品牌图标与Vue模块启动入口 | R:code:src/app/main.ts | A:app | S:-
 package-lock.json[FV7L]: F:锁定桌面npm依赖树的版本、来源摘要与平台安装条件 | R:code:package.json | A:lockfileVersion,packages | S:根版本随打包递增与package同步；本锁不覆盖独立Go/Bun服务端依赖，也不是整个混合许可应用的授权证明
 package.json[FV8T]: F:声明桌面应用真实版本、运行入口、固定依赖和构建验证脚本 | R:code:scripts/build-electron.mjs,code:config/electron-builder.json | A:scripts,dependencies,devDependencies,version,main,license | S:发布命令固定publish never，服务端独立准备；check是全量链仅Release默认执行，日常按受影响流程；许可指向范围说明不声明全仓单许可
@@ -24,7 +24,7 @@ lingtu-release-assets.yml[OV8T]: F:核对tag、确切源码和成功构建后上
 lingtu-server.yml[OV7S]: F:验证托管服务的多数据库行为并构建Windows本机预览及校验文件 | R:code:server/scripts/prepare.mjs,code:server/scripts/verify.ts | A:workflow_dispatch,pull_request.server,push.main.server | S:数据库口令只用于隔离CI夹具；输出明确标记localPreviewOnly，不部署生产或并入桌面安装器
 
 ===/<repository>/config/===
-electron-builder.json[FV8T]: F:配置Windows桌面品牌、ASAR文件白名单和NSIS与ZIP产物 | R:code:package.json,code:docs/BRANDING.md | A:appId,files,extraResources,win,nsis | S:安装appId保持兼容，卸载不删除账号资料；signExecutable关闭但保留图标资源写入，不内嵌Go服务或私有运行数据
+electron-builder.json[FV8T]: F:配置Windows桌面品牌、ASAR文件白名单和NSIS与ZIP产物 | R:code:package.json,code:docs/品牌规范.md | A:appId,files,extraResources,win,nsis | S:安装appId保持兼容，卸载不删除账号资料；signExecutable关闭但保留图标资源写入，不内嵌Go服务或私有运行数据
 eslint.config.mjs[FQ7T]: F:组合Vue与TypeScript静态检查并限定导入代码和生成文件的例外 | R:code:package.json | A:default | S:禁止显式any和ts注释规避；vendor与legacy样式按既有边界排除，不能把自有代码移入例外逃避检查
 prettier.ignore[FV6T]: F:排除格式化产物、固定第三方字节及必须保留原文的许可材料 | R:code:config/prettier.json,code:package.json | A:- | S:规则相对config目录解析，指向仓库根需保留前缀../；不能直接套用根相对路径
 prettier.json[FV4T]: F:统一无分号、单引号、百列和尾逗号的格式规范 | R:code:config/prettier.ignore | A:semi,singleQuote,printWidth,trailingComma | S:-
@@ -33,107 +33,107 @@ tsconfig.server-tools.json[FV6T]: F:对独立服务端的自有TypeScript验证�
 tsconfig.tools.json[FV5T]: F:为成品冒烟、千牛离线验证及拼多多DOM同步工具配置类型检查集合 | R:code:tsconfig.json | A:include,compilerOptions | S:继承根严格配置；新增自有脚本应明确纳入检查集合，不能通过关闭检查处理错误
 
 ===/<repository>/docs/===
-AI_INTERFACE.md[SE8T]: F:说明外部AI通过本机MCP访问灵兔白名单工具的接入和限制 | R:code:electron/agent/service.ts,code:docs/LOCAL_INTEGRATION.md | A:- | S:只开放查询、明确采集和待审草稿；短期连接凭据不得进入提示或日志，结果未知先查询而不换ID重试写入
-AI_STATE_RESTORE.md[SI8T]: F:规定每店AI开启意愿的持久记忆、身份重新验证和恢复取消生命周期 | R:code:electron/ai-state-restore.ts,code:electron/store-ai-preferences.ts | A:- | S:记忆随共用local-runtime保存；恢复必须匹配新鲜平台及客服身份，维护重建与旧候选不自动恢复
-AOCI_CODE.md[SQ7T]: F:记录官方工具身份许可管理范围首次索引结果与只读面板维护验收入口 | R:code:AGENTS.md,code:.aoci/config.json,code:docs/PROJECT_LAYOUT.md | A:- | S:full可越过Git忽略，私有目录须显式排除；基本哈希非完整供应链证明，初始化非语义完成；临时面板访问片段不写共享文档
-ARCHITECTURE.md[SG9M]: F:导航Vue分层、Electron组合根、平台适配、知识与独立托管服务的职责关系 | R:code:docs/CONSTRAINTS.md,code:docs/LOCAL_INTEGRATION.md,code:docs/PROJECT_LAYOUT.md | A:- | S:app到modules再到shared单向依赖；账号切换使旧租约失效，本机与托管共用数据但鉴权及发送审批不能混用
-ASSIST_BROWSER.md[SN7T]: F:记录辅助中心浏览器内核、后台页面复用和原生查询观察的调整及验收范围 | R:code:electron/store-browser.ts,code:electron/assist-platform-query.ts,code:docs/ASSIST_CENTER.md | A:- | S:验证入口复用实际受阻页面，不伪造内核或求解验证码；HTTP成功不等于列表通过，分页与店铺身份仍需核对
-ASSIST_CENTER.md[SU7T]: F:约定辅助侧窗生命周期、后台采集、提醒和手工接待的业务边界 | R:code:src/modules/auxiliary/README.md,code:docs/ASSIST_BROWSER.md | A:- | S:关闭辅助中心不关闭店铺或批准回复；刷新失败保留旧数据并标过期，平台事项在原平台页面处理
-BRANDING.md[SU8T]: F:集中定义灵兔公开名称、图标和必须兼容的内部身份与资料路径 | R:code:electron/app-identity.ts,code:config/electron-builder.json | A:- | S:改名不得创建空账号目录；原userData、安装appId、登录分区与IPC标识保持兼容，历史来源许可不改名洗写
-CONSTRAINTS.md[SG9S]: F:汇总项目定位、分层编码、真实接入、数据安全与交付授权的当前开发约束 | R:code:docs/HANDOFF.md,code:docs/DECISIONS.md,code:docs/PRODUCT_KNOWLEDGE_PACKAGES.md,code:docs/PRODUCT_REPLY_TOOLS.md | A:- | S:带日期的新条目优先于下方历史快照；夹具、结构检查和工具接通不得宣称实店或语义验收通过；明确禁止改动业务文件时只报告剩余不一致
-CONTEXT_COMPRESSION.md[SA8T]: F:规定普通客服压缩、显式模型窗口、知识保护及工具续轮的计量与失败处理 | R:code:electron/context-compression.ts,code:docs/PRODUCT_KNOWLEDGE_PACKAGES.md | A:- | S:普通路径16K触发目标8K；商品包显式窗口按完整模型身份使用且不裁受保护正文，摘要失败不能回退超限请求
-DECISIONS.md[SG8L]: F:按时间记录架构、模型证据、许可、平台接入与维护工具的设计取舍和验证边界 | R:code:docs/CONSTRAINTS.md,code:docs/HANDOFF.md | A:- | S:历史决策及失败记录原样保留，替代关系须写明取代哪一条；新取舍不能把旧失败、付费历史或未完成验收改写成通过
-DEVELOPMENT.md[SQ6T]: F:说明项目根命令、领域功能接入顺序及按需选择原生验证场景的方法 | R:code:AGENTS.md,code:docs/CONSTRAINTS.md,code:package.json | A:- | S:格式检查须使用config内ignore，测试只用临时资料与本机夹具；未知原生检查名按失败处理
-GENERIC_PHRASES.md[SM7T]: F:约定内置八十条话术的检索、显式复制和模型表达参考边界 | R:code:electron/generic-phrases.ts | A:- | S:每轮最多三条且不提供商品事实；买家原文不能升级为受保护系统参考
-HANDOFF.md[SG9L]: F:记录各批实际完成范围、失败证据、运行身份、验收命令与下一步条件 | R:code:docs/CONSTRAINTS.md,code:docs/DECISIONS.md,code:docs/AOCI_CODE.md | A:- | S:顶部最新时间条目是现况，其余为历史快照；模拟或夹具通过、旧Overview收据不能冒充真实商品语义、正式发布或最终索引完整认证
-JINGMAI.md[IN8S]: F:说明京麦本机组件、TCP入站、CDP业务桥和店铺身份绑定的运维契约 | R:code:electron/jingmai/index.ts | A:- | S:高权限注入只由用户触发并确认UAC；发送受理不等于回显成功，未知结果禁止自动重发
-KNOWLEDGE_ACCEPTANCE.md[SQ6T]: F:记录知识库分支隔离验证、审查修正和后续发布的历史证据 | R:code:docs/KNOWLEDGE_DECISIONS.md | A:- | S:保留失败及旧截图所属提交，不能将隔离结果扩大成实店、物理断电或真实模型质量通过
-KNOWLEDGE_CARD_ACTIONS.md[SU7T]: F:说明商品卡训练、原始资料和图片编辑入口的当前行为及历史变更 | R:code:src/modules/knowledge/components/KnowledgeProductCards.vue | A:- | S:打开训练面板不提交模型；新商品包入口优先于历史移除说明，付费训练仍需预算流程
-KNOWLEDGE_DECISIONS.md[SD7T]: F:记录知识库单写者、同款关联、审核与恢复中断的工程取舍 | R:code:docs/KNOWLEDGE_ACCEPTANCE.md | A:- | S:数据库替换中断保留全部副本并停止启动，不猜选半完成库；旧坏备份仍严格拒绝
-KNOWLEDGE_LIBRARY.md[SD8S]: F:说明知识资料、来源版本、学习审核、备份和所有者恢复的整体维护契约 | R:code:docs/KNOWLEDGE_STORAGE.md,code:docs/KNOWLEDGE_CARD_ACTIONS.md | A:- | S:恢复需停止实际唯一写者并重建租约；单店备份与全文原件的跨商品披露边界不能混淆
-KNOWLEDGE_STORAGE.md[PD9T]: F:定义当前资料、其他材料和历史来源三个SQLite文件的事务与恢复生命周期 | R:code:electron/knowledge/storage.ts | A:- | S:三库共同身份、ATTACH事务及回滚日志一起维护；缺失辅助库拒绝启动，恢复先归档全套文件
-LOCAL_INTEGRATION.md[IG8S]: F:说明桌面本机Key、固定运行时和共享业务目录的接线及凭据边界 | R:code:electron/local-runtime.ts,code:docs/MANAGED_SERVICE.md | A:- | S:沿用旧userData且所有账号共用local-runtime；Key仅主进程系统加密，不写VITE变量或日志
-LOCAL_MERGE_20261117.md[SV5T]: F:归档本地遗漏功能的增量整合范围、支付和摘要修正及成品证据 | R:code:docs/HANDOFF.md | A:- | S:历史构建环境和许可草稿状态只代表当时记录，不据此重复回放旧改动
-MANAGED_SERVICE.md[II8T]: F:约定托管设备认证、模型路由、额度、隐藏上下文策略及本机数据关系 | R:code:electron/managed-controller.ts,code:docs/PRODUCT_REPLY_TOOLS.md | A:- | S:登录只决定资格而不切换本机资料；保存来源或账号变化须停AI并重启，旧策略与额度不自动覆盖
-MESSAGE_AI_STATUS.md[SO8T]: F:定义逐消息AI阶段证据、候选替代和同买家回复节奏的诊断口径 | R:code:electron/message-diagnostics.ts,code:electron/reply-pacing.ts | A:- | S:只有实际提交边界才标已请求；历史无证据显示未知，不能把摘要或上下文准备当正式回复调用
-OPERATIONS.md[OR7T]: F:说明本项目运行环境、启动入口、日志与本机服务的运维边界 | R:code:docs/PROJECT_LAYOUT.md,code:docs/WINDOWS_BUILD.md | A:- | S:server/runtime是私有资料而不是缓存；保留已有服务，不为整理目录重启或清空数据
-PACKAGING.md[OV8T]: F:约定Windows云端构建、安装包白名单、成品校验和发布交付边界 | R:code:config/electron-builder.json,code:.github/BUILDING.md | A:- | S:打包成功不代表真实平台和模型语义通过；公开发布须有当前明确授权并绑定实际源码与校验清单
-PDD_COLLECTION.md[IN8T]: F:规定拼多多商品五区资料、原生导航、图片与库存采集的校验和排障边界 | R:code:electron/pdd-learning-provider.ts,code:electron/pdd-product-metadata.ts | A:- | S:只观察本轮原生请求；属性null不证明无资料，服务配送仅归本店商品，库存不得写入静态知识
-PLATFORM_PRODUCT_DETAILS.md[SD6T]: F:说明平台编码、SKU及详情快照和人工商品知识的分离 | R:code:electron/platform-product-store.ts | A:- | S:旧本机自定义编码不能冒充平台值，重新采集不覆盖人工商品内容或启用状态
-PRODUCT_KNOWLEDGE.md[SU6T]: F:说明商品列表、全店筛选、批量编辑及平台规格来源的交互契约 | R:code:electron/product-catalog.ts | A:- | S:分页筛选不能冒充全店搜索；平台编号幂等采集保护人工编辑，部分失败按真实已保存项报告
-PRODUCT_KNOWLEDGE_PACKAGES.md[SA9M]: F:定义商品图片理解、综合知识包、独立核验、集中人工补充、整理与正式发布的协议边界 | R:code:electron/knowledge/product-learning.ts,code:electron/knowledge/product-pack.ts,code:docs/HANDOFF.md | A:- | S:候选或结构通过不等于语义批准；未知与人工范围不可改写，失败和费用历史保留，正式发布必须由人工整包执行
-PRODUCT_REPLY_TOOLS.md[SM9T]: F:定义商品详情、实时库存与原始资料工具的协议、审核引用和发送前复核边界 | R:code:electron/product-reply.ts,code:electron/product-reply-protocol.ts | A:- | S:商品与SKU只限本店有效绑定；库存只取本轮原生响应并在发送前重核时效；原始资料固定isAudited=false，价格与库存仍走详情或库存工具
-PROJECT_LAYOUT.md[SG8T]: F:界定独立项目根、源码与生成文件、固定第三方和私有资料的归属 | R:code:AGENTS.md,code:.gitignore | A:- | S:兄弟目录不属于本项目，vendor是实际运行依赖不能按缓存删除；整理不迁移或重置账号数据
-QIANNIU.md[IN8T]: F:约定千牛SDK、qnpy服务、精确客服绑定及文字接待的本机接线 | R:code:electron/qianniu/index.ts | A:- | S:必须禁用运行时自测发送；只有同账号买家新增匹配卖家回显才成功，未知结果不重试
-QIANNIU_OFFLINE.md[SQ6T]: F:记录千牛离线SDK与模拟接待验证流程和实店验收条件 | R:code:docs/QIANNIU.md,code:scripts/verify-qianniu-offline.ts | A:- | S:合成回显不是实际平台字段；旧缺组件描述已被真实接入更新取代，离线通过不等于实店送达
-RELEASE_V1.0.1.md[SV5T]: F:保存v1.0.1确切源码、发布附件摘要和隔离成品验收记录 | R:code:docs/PACKAGING.md | A:- | S:记录仅对应冻结发布提交，不作为当前源码或实店语义验收结果
-RELEASE_V1.0.37.md[SV5T]: F:记录v1.0.37日志与接待修复的发布来源、云端验证和附件核验 | R:code:docs/PACKAGING.md | A:- | S:本机全量复跑失败及专项复验分开记录，不能合并宣称全通过
-RELEASE_V1.0.46.md[SV5T]: F:记录v1.0.46支付客户端契约更新、构建产物和公开发布证据 | R:code:docs/PACKAGING.md | A:- | S:支付组件初始化与扫码界面验证不等于实际付款到账
-RELEASE_V1.0.48.md[SV5T]: F:保存v1.0.48品牌图标、托管路由相关源码和客户端发布验收 | R:code:docs/PACKAGING.md | A:- | S:桌面安装包不部署服务端或改写线上账号策略，已验证tag和附件保持原样
-REMAINING_FEATURES.md[SB6T]: F:整理平台学习、原生接待、订单和计费的实施领域及外部验收缺口 | R:code:docs/HANDOFF.md | A:- | S:源码与隔离链路已实现不能替代真实访客、商户付款和实际平台写操作验收
-RUNTIME_LOGS.md[SO9T]: F:规定回复监控、消息状态、模型调试、确认门与日志窗口生命周期 | R:code:electron/review-console.ts,code:docs/MESSAGE_AI_STATUS.md | A:- | S:关闭窗口不批准发送，AI上下文只保有界内存；采集任务的脱敏checkpoint日志是单独明确例外
-SHOP_SETUP_WIZARD.md[SU7T]: F:说明店铺信息助手、政策草稿和跨店配置复用的保存与冲突流程 | R:code:src/modules/shops/setup-store.ts | A:- | S:真实平台先认证再引导；复用只进入本店草稿，显式保存才生效，不复制凭据或开启AI
-SHOP_SIDEBAR_SETUP.md[SU6T]: F:说明紧凑店铺侧栏、右键入口和基础设置引导的接线 | R:code:docs/SHOP_SETUP_WIZARD.md | A:- | S:关闭店铺保留资料；切店或旧租约的晚到登录结果不能重新抢回引导
-SIDEBAR_UI_MERGE.md[SU6T]: F:记录侧栏公共页脚、紧凑更新入口和白色配色的选择性合入范围 | R:code:src/app/components/SidebarFooter.vue | A:- | S:UI合入不授权整批带入远端计费、AI或平台功能，也不移植远端硬编码版本
-VALIDATION.md[SQ6S]: F:按阶段保存客户端与独立服务端的实际检查、失败及验证限制 | R:code:docs/HANDOFF.md | A:- | S:不同提交或阶段的通过项不能累加为当前全量结果，真实业务验收另记
-VERSIONING.md[SV7T]: F:规定产品版本来源、递增时机和源码、运行实例及发布产物的区分 | R:code:package.json,code:src/shared/ui/AppVersion.vue | A:- | S:日常小改不必递增；打包时package与lock同步，旧进程仍显示其原构建版本
-WINDOWS_BUILD.md[OR7T]: F:记录Windows完整性标签导致构建失败的因果诊断、限定修复与启动证据 | R:code:docs/OPERATIONS.md | A:- | S:Low标签与普通ACL不同，修复必须核对本项目路径；不修改其他工作区或生产软件
+AI接口接入.md[SE8T]: F:说明外部AI通过本机MCP访问灵兔白名单工具的接入和限制 | R:code:electron/agent/service.ts,code:docs/本机集成.md | A:- | S:只开放查询、明确采集和待审草稿；短期连接凭据不得进入提示或日志，结果未知先查询而不换ID重试写入
+AI状态恢复.md[SI8T]: F:规定每店AI开启意愿的持久记忆、身份重新验证和恢复取消生命周期 | R:code:electron/ai-state-restore.ts,code:electron/store-ai-preferences.ts | A:- | S:记忆随共用local-runtime保存；恢复必须匹配新鲜平台及客服身份，维护重建与旧候选不自动恢复
+AOCI代码索引.md[SQ7T]: F:记录官方工具身份许可管理范围首次索引结果与只读面板维护验收入口 | R:code:AGENTS.md,code:.aoci/config.json,code:docs/项目目录.md | A:- | S:full可越过Git忽略，私有目录须显式排除；基本哈希非完整供应链证明，初始化非语义完成；临时面板访问片段不写共享文档
+系统架构.md[SG9M]: F:导航Vue分层、Electron组合根、平台适配、知识与独立托管服务的职责关系 | R:code:docs/开发约束.md,code:docs/本机集成.md,code:docs/项目目录.md | A:- | S:app到modules再到shared单向依赖；账号切换使旧租约失效，本机与托管共用数据但鉴权及发送审批不能混用
+辅助浏览器.md[SN7T]: F:记录辅助中心浏览器内核、后台页面复用和原生查询观察的调整及验收范围 | R:code:electron/store-browser.ts,code:electron/assist-platform-query.ts,code:docs/辅助中心.md | A:- | S:验证入口复用实际受阻页面，不伪造内核或求解验证码；HTTP成功不等于列表通过，分页与店铺身份仍需核对
+辅助中心.md[SU7T]: F:约定辅助侧窗生命周期、后台采集、提醒和手工接待的业务边界 | R:code:src/modules/auxiliary/商品导入说明.md,code:docs/辅助浏览器.md | A:- | S:关闭辅助中心不关闭店铺或批准回复；刷新失败保留旧数据并标过期，平台事项在原平台页面处理
+品牌规范.md[SU8T]: F:集中定义灵兔公开名称、图标和必须兼容的内部身份与资料路径 | R:code:electron/app-identity.ts,code:config/electron-builder.json | A:- | S:改名不得创建空账号目录；原userData、安装appId、登录分区与IPC标识保持兼容，历史来源许可不改名洗写
+开发约束.md[SG9S]: F:汇总项目定位、分层编码、真实接入、数据安全与交付授权的当前开发约束 | R:code:docs/项目交接.md,code:docs/技术决策.md,code:docs/商品知识包.md,code:docs/商品回复工具.md | A:- | S:带日期的新条目优先于下方历史快照；夹具、结构检查和工具接通不得宣称实店或语义验收通过；明确禁止改动业务文件时只报告剩余不一致
+上下文压缩.md[SA8T]: F:规定普通客服压缩、显式模型窗口、知识保护及工具续轮的计量与失败处理 | R:code:electron/context-compression.ts,code:docs/商品知识包.md | A:- | S:普通路径16K触发目标8K；商品包显式窗口按完整模型身份使用且不裁受保护正文，摘要失败不能回退超限请求
+技术决策.md[SG8L]: F:按时间记录架构、模型证据、许可、平台接入与维护工具的设计取舍和验证边界 | R:code:docs/开发约束.md,code:docs/项目交接.md | A:- | S:历史决策及失败记录原样保留，替代关系须写明取代哪一条；新取舍不能把旧失败、付费历史或未完成验收改写成通过
+开发指南.md[SQ6T]: F:说明项目根命令、领域功能接入顺序及按需选择原生验证场景的方法 | R:code:AGENTS.md,code:docs/开发约束.md,code:package.json | A:- | S:格式检查须使用config内ignore，测试只用临时资料与本机夹具；未知原生检查名按失败处理
+通用话术.md[SM7T]: F:约定内置八十条话术的检索、显式复制和模型表达参考边界 | R:code:electron/generic-phrases.ts | A:- | S:每轮最多三条且不提供商品事实；买家原文不能升级为受保护系统参考
+项目交接.md[SG9L]: F:记录各批实际完成范围、失败证据、运行身份、验收命令与下一步条件 | R:code:docs/开发约束.md,code:docs/技术决策.md,code:docs/AOCI代码索引.md | A:- | S:顶部最新时间条目是现况，其余为历史快照；模拟或夹具通过、旧Overview收据不能冒充真实商品语义、正式发布或最终索引完整认证
+private-injection[IN8S]: F:受控注入目录，京麦与千牛接入实现分离存放，随私有依赖仓库提供 | R:code:private-injection/AGENTS.md | A:- | S:仓库内不保留实现文档；读取或修改前须有私有仓库授权，高权限动作仅由用户显式触发
+知识库验收.md[SQ6T]: F:记录知识库分支隔离验证、审查修正和后续发布的历史证据 | R:code:docs/知识库决策.md | A:- | S:保留失败及旧截图所属提交，不能将隔离结果扩大成实店、物理断电或真实模型质量通过
+知识卡片操作.md[SU7T]: F:说明商品卡训练、原始资料和图片编辑入口的当前行为及历史变更 | R:code:src/modules/knowledge/components/KnowledgeProductCards.vue | A:- | S:打开训练面板不提交模型；新商品包入口优先于历史移除说明，付费训练仍需预算流程
+知识库决策.md[SD7T]: F:记录知识库单写者、同款关联、审核与恢复中断的工程取舍 | R:code:docs/知识库验收.md | A:- | S:数据库替换中断保留全部副本并停止启动，不猜选半完成库；旧坏备份仍严格拒绝
+知识库说明.md[SD8S]: F:说明知识资料、来源版本、学习审核、备份和所有者恢复的整体维护契约 | R:code:docs/知识库存储.md,code:docs/知识卡片操作.md | A:- | S:恢复需停止实际唯一写者并重建租约；单店备份与全文原件的跨商品披露边界不能混淆
+知识库存储.md[PD9T]: F:定义当前资料、其他材料和历史来源三个SQLite文件的事务与恢复生命周期 | R:code:electron/knowledge/storage.ts | A:- | S:三库共同身份、ATTACH事务及回滚日志一起维护；缺失辅助库拒绝启动，恢复先归档全套文件
+本机集成.md[IG8S]: F:说明桌面本机Key、固定运行时和共享业务目录的接线及凭据边界 | R:code:electron/local-runtime.ts,code:docs/托管服务.md | A:- | S:沿用旧userData且所有账号共用local-runtime；Key仅主进程系统加密，不写VITE变量或日志
+[SV5T]: F:归档本地遗漏功能的增量整合范围、支付和摘要修正及成品证据 | R:code:docs/项目交接.md | A:- | S:历史构建环境和许可草稿状态只代表当时记录，不据此重复回放旧改动
+托管服务.md[II8T]: F:约定托管设备认证、模型路由、额度、隐藏上下文策略及本机数据关系 | R:code:electron/managed-controller.ts,code:docs/商品回复工具.md | A:- | S:登录只决定资格而不切换本机资料；保存来源或账号变化须停AI并重启，旧策略与额度不自动覆盖
+消息AI状态.md[SO8T]: F:定义逐消息AI阶段证据、候选替代和同买家回复节奏的诊断口径 | R:code:electron/message-diagnostics.ts,code:electron/reply-pacing.ts | A:- | S:只有实际提交边界才标已请求；历史无证据显示未知，不能把摘要或上下文准备当正式回复调用
+运维说明.md[OR7T]: F:说明本项目运行环境、启动入口、日志与本机服务的运维边界 | R:code:docs/项目目录.md,code:docs/Windows构建.md | A:- | S:server/runtime是私有资料而不是缓存；保留已有服务，不为整理目录重启或清空数据
+打包说明.md[OV8T]: F:约定Windows云端构建、安装包白名单、成品校验和发布交付边界 | R:code:config/electron-builder.json,code:.github/BUILDING.md | A:- | S:打包成功不代表真实平台和模型语义通过；公开发布须有当前明确授权并绑定实际源码与校验清单
+拼多多商品采集.md[IN8T]: F:规定拼多多商品五区资料、原生导航、图片与库存采集的校验和排障边界 | R:code:electron/pdd-learning-provider.ts,code:electron/pdd-product-metadata.ts | A:- | S:只观察本轮原生请求；属性null不证明无资料，服务配送仅归本店商品，库存不得写入静态知识
+平台商品详情.md[SD6T]: F:说明平台编码、SKU及详情快照和人工商品知识的分离 | R:code:electron/platform-product-store.ts | A:- | S:旧本机自定义编码不能冒充平台值，重新采集不覆盖人工商品内容或启用状态
+商品知识.md[SU6T]: F:说明商品列表、全店筛选、批量编辑及平台规格来源的交互契约 | R:code:electron/product-catalog.ts | A:- | S:分页筛选不能冒充全店搜索；平台编号幂等采集保护人工编辑，部分失败按真实已保存项报告
+商品知识包.md[SA9M]: F:定义商品图片理解、综合知识包、独立核验、集中人工补充、整理与正式发布的协议边界 | R:code:electron/knowledge/product-learning.ts,code:electron/knowledge/product-pack.ts,code:docs/项目交接.md | A:- | S:候选或结构通过不等于语义批准；未知与人工范围不可改写，失败和费用历史保留，正式发布必须由人工整包执行
+商品回复工具.md[SM9T]: F:定义商品详情、实时库存与原始资料工具的协议、审核引用和发送前复核边界 | R:code:electron/product-reply.ts,code:electron/product-reply-protocol.ts | A:- | S:商品与SKU只限本店有效绑定；库存只取本轮原生响应并在发送前重核时效；原始资料固定isAudited=false，价格与库存仍走详情或库存工具
+项目目录.md[SG8T]: F:界定独立项目根、源码与生成文件、固定第三方和私有资料的归属 | R:code:AGENTS.md,code:.gitignore | A:- | S:兄弟目录不属于本项目，vendor是实际运行依赖不能按缓存删除；整理不迁移或重置账号数据
+[IN8T]: F:千牛接入实现位于 private-injection/qianniu，按私有依赖仓库提供 | R:code:private-injection/AGENTS.md | A:- | S:禁用运行时自测发送；只有同账号买家新增匹配卖家回显才成功，未知结果不重试
+[SQ6T]: F:记录千牛离线SDK与模拟接待验证流程和实店验收条件 | R:code:scripts/verify-qianniu-offline.ts | A:- | S:合成回显不是实际平台字段；离线通过不等于实店送达
+RELEASE_V1.0.1.md[SV5T]: F:保存v1.0.1确切源码、发布附件摘要和隔离成品验收记录 | R:code:docs/打包说明.md | A:- | S:记录仅对应冻结发布提交，不作为当前源码或实店语义验收结果
+RELEASE_V1.0.37.md[SV5T]: F:记录v1.0.37日志与接待修复的发布来源、云端验证和附件核验 | R:code:docs/打包说明.md | A:- | S:本机全量复跑失败及专项复验分开记录，不能合并宣称全通过
+RELEASE_V1.0.46.md[SV5T]: F:记录v1.0.46支付客户端契约更新、构建产物和公开发布证据 | R:code:docs/打包说明.md | A:- | S:支付组件初始化与扫码界面验证不等于实际付款到账
+发布验收-v1.0.48.md[SV5T]: F:保存v1.0.48品牌图标、托管路由相关源码和客户端发布验收 | R:code:docs/打包说明.md | A:- | S:桌面安装包不部署服务端或改写线上账号策略，已验证tag和附件保持原样
+剩余功能.md[SB6T]: F:整理平台学习、原生接待、订单和计费的实施领域及外部验收缺口 | R:code:docs/项目交接.md | A:- | S:源码与隔离链路已实现不能替代真实访客、商户付款和实际平台写操作验收
+运行日志.md[SO9T]: F:规定回复监控、消息状态、模型调试、确认门与日志窗口生命周期 | R:code:electron/review-console.ts,code:docs/消息AI状态.md | A:- | S:关闭窗口不批准发送，AI上下文只保有界内存；采集任务的脱敏checkpoint日志是单独明确例外
+店铺设置向导.md[SU7T]: F:说明店铺信息助手、政策草稿和跨店配置复用的保存与冲突流程 | R:code:src/modules/shops/setup-store.ts | A:- | S:真实平台先认证再引导；复用只进入本店草稿，显式保存才生效，不复制凭据或开启AI
+店铺侧栏设置.md[SU6T]: F:说明紧凑店铺侧栏、右键入口和基础设置引导的接线 | R:code:docs/店铺设置向导.md | A:- | S:关闭店铺保留资料；切店或旧租约的晚到登录结果不能重新抢回引导
+[SU6T]: F:记录侧栏公共页脚、紧凑更新入口和白色配色的选择性合入范围 | R:code:src/app/components/SidebarFooter.vue | A:- | S:UI合入不授权整批带入远端计费、AI或平台功能，也不移植远端硬编码版本
+验收记录.md[SQ6S]: F:按阶段保存客户端与独立服务端的实际检查、失败及验证限制 | R:code:docs/项目交接.md | A:- | S:不同提交或阶段的通过项不能累加为当前全量结果，真实业务验收另记
+版本说明.md[SV7T]: F:规定产品版本来源、递增时机和源码、运行实例及发布产物的区分 | R:code:package.json,code:src/shared/ui/AppVersion.vue | A:- | S:日常小改不必递增；打包时package与lock同步，旧进程仍显示其原构建版本
+Windows构建.md[OR7T]: F:记录Windows完整性标签导致构建失败的因果诊断、限定修复与启动证据 | R:code:docs/运维说明.md | A:- | S:Low标签与普通ACL不同，修复必须核对本项目路径；不修改其他工作区或生产软件
 
 ===/<repository>/docs/legal/===
-COMMERCIAL_LICENSE.md[SS7S]: F:提供企业维护、部署、OEM和服务等级合作的待签署框架 | R:code:docs/legal/LICENSE_SCOPE.md | A:- | S:模板不是生效合同或软件许可，不对Apache已授予权利收费，也不解除AGPL义务
-LICENSE_SCOPE.md[SS9T]: F:逐范围界定原创Apache材料、排除组件和混合许可分发边界 | R:code:LICENSE,code:NOTICE | A:- | S:排除优先且路径不证明权属；根许可不覆盖server、固定AGPL运行时或无授权第三方材料
-LICENSING.md[SS8T]: F:解释根Apache许可和服务端、运行时及其他材料的单独许可关系 | R:code:docs/legal/LICENSE_SCOPE.md,code:docs/legal/THIRD_PARTY_NOTICES.md | A:- | S:组合应用不能仅因根许可变更认定可闭源，解释文档不构成普遍合规认证
-THIRD_PARTY_NOTICES.md[SS8T]: F:记录MCP、固定运行时、服务端、字体和素材的来源与单独许可 | R:code:NOTICE,code:vendor/xianyu-bridge/PROVENANCE.md | A:- | S:本说明不是完整物料清单，不能替代第三方原许可证；历史UNLICENSED与后续授权需分别保留
+商业许可.md[SS7S]: F:提供企业维护、部署、OEM和服务等级合作的待签署框架 | R:code:docs/legal/许可证范围.md | A:- | S:模板不是生效合同或软件许可，不对Apache已授予权利收费，也不解除AGPL义务
+许可证范围.md[SS9T]: F:逐范围界定原创Apache材料、排除组件和混合许可分发边界 | R:code:LICENSE,code:NOTICE | A:- | S:排除优先且路径不证明权属；根许可不覆盖server、固定AGPL运行时或无授权第三方材料
+许可说明.md[SS8T]: F:解释根Apache许可和服务端、运行时及其他材料的单独许可关系 | R:code:docs/legal/许可证范围.md,code:docs/legal/第三方声明.md | A:- | S:组合应用不能仅因根许可变更认定可闭源，解释文档不构成普遍合规认证
+第三方声明.md[SS8T]: F:记录MCP、固定运行时、服务端、字体和素材的来源与单独许可 | R:code:NOTICE,code:vendor/xianyu-bridge/PROVENANCE.md | A:- | S:本说明不是完整物料清单，不能替代第三方原许可证；历史UNLICENSED与后续授权需分别保留
 
-===/<repository>/docs/parallel/===
-INTEGRATION.md[SG6T]: F:归档多领域开发的所有权、统一装配顺序和整合验证证据 | R:code:docs/HANDOFF.md | A:- | S:各领域不抢改公共运行时，历史根路径不取代当前PROJECT_LAYOUT
-PREMERGE_ACCEPTANCE.md[SQ5T]: F:记录平台和计费整合前的能力判定与后续云端复验问题 | R:code:docs/REMAINING_FEATURES.md | A:- | S:历史合并验收不代表全部原需求、真实平台或生产发布通过
-TEAM_PERMISSIONS.md[SI7T]: F:界定团队固定角色、邀请、店铺授权和工单业务的实现范围 | R:code:server/overlay/lingtuhost/team.go | A:- | S:团队授权只针对软件记录，不授予电商平台登录权限；禁止静默迁入本机工单和平台凭据
-automation-premerge-acceptance.md[SQ5T]: F:区分接待领域骨架、阻断保护和实际平台事件动作的历史验收 | R:code:docs/REMAINING_FEATURES.md | A:- | S:blocked只证明防护有效，不能宣称欢迎、催付或转接实际完成
-billing-handoff.md[SB6T]: F:记录充值支付接线、服务升级和仍待商户验收的历史交接 | R:code:docs/LOCAL_MERGE_20261117.md | A:- | S:路由可读和组件就绪不等于真实支付到账，旧Stripe说明按顶部更新解读
-custom-phrases-handoff.md[SM6T]: F:记录每店自定义话术编辑、导入导出、复制及公共装配接口 | R:code:electron/custom-phrases-store.ts | A:- | S:自定义内容不进入AI系统参考或直接发送；导入预览确认后才原子写入
-knowledge-handoff.md[SD6T]: F:归档已有聊天、商品规格和尺码资料生成候选的接线及证据范围 | R:code:docs/KNOWLEDGE_LIBRARY.md | A:- | S:候选先人工确认保存停用知识，原生专项不代表主动平台学习已经接通
-knowledge-premerge-acceptance.md[SQ5T]: F:保存知识领域合并前已有资料学习与平台主动学习的不同验收结论 | R:code:docs/parallel/knowledge-handoff.md | A:- | S:历史已有资料子集通过不能替代主动平台学习端到端验收
-pdd-pages-handoff.md[SN6T]: F:记录拼多多售后工单分页、详情观察和取消换店保护的交付证据 | R:code:electron/assist-platform-reader.ts | A:- | S:详情观察后再次检查取消与身份，不能缓存晚到编号或继续读取另一店后续行
-reception-scheduler-handoff.md[SW7T]: F:记录持久调度器、接待规则和公共IPC装配的接口与生命周期 | R:code:electron/scheduler-runtime.ts | A:- | S:调度只建立待批准事项，真实平台事件必须验证，不能绕过统一确认门发送
-reporting-handoff.md[SO6T]: F:归档接待报表、订单售后汇总与跨进程账本一致性的验证记录 | R:code:electron/reporting-pipeline.ts | A:- | S:模拟及过期售后不计真实完整合计，导出不含客户正文或凭据
-reporting-premerge-acceptance.md[SQ6T]: F:记录本机事件报表复核及完整平台订单营收仍缺失的验收边界 | R:code:electron/reporting-pipeline.ts | A:- | S:售后金额文本和本机消息计数不能当成交或营收；未接入订单显示未知，不能以零或事件测试代替订单验收
-store-sync-handoff.md[SD6T]: F:归档跨店资料同步、预览备份和冲突回滚的公共装配与验证 | R:code:electron/store-sync-service.ts | A:- | S:顶部历史标记优先，现已移除可见同步入口；旧账号目录说明不能覆盖当前共用工作区规则
-team-handoff.md[SI7T]: F:说明团队邀请、软件店铺授权与团队工单接入及历史验收缺口 | R:code:docs/parallel/TEAM_PERMISSIONS.md | A:- | S:团队登记不证明平台所有权或共享登录；列表限制不能作为完整历史，模拟验证不替代实店
+===/<repository>/===
+并行领域整合.md[SG6T]: F:归档多领域开发的所有权、统一装配顺序和整合验证证据 | R:code:docs/项目交接.md | A:- | S:各领域不抢改公共运行时，历史根路径不取代当前PROJECT_LAYOUT
+合入前验收.md[SQ5T]: F:记录平台和计费整合前的能力判定与后续云端复验问题 | R:code:docs/剩余功能.md | A:- | S:历史合并验收不代表全部原需求、真实平台或生产发布通过
+团队权限.md[SI7T]: F:界定团队固定角色、邀请、店铺授权和工单业务的实现范围 | R:code:server/overlay/lingtuhost/team.go | A:- | S:团队授权只针对软件记录，不授予电商平台登录权限；禁止静默迁入本机工单和平台凭据
+自动化合入前验收.md[SQ5T]: F:区分接待领域骨架、阻断保护和实际平台事件动作的历史验收 | R:code:docs/剩余功能.md | A:- | S:blocked只证明防护有效，不能宣称欢迎、催付或转接实际完成
+计费交接.md[SB6T]: F:记录充值支付接线、服务升级和仍待商户验收的历史交接 | R:code:docs/ | A:- | S:路由可读和组件就绪不等于真实支付到账，旧Stripe说明按顶部更新解读
+自定义话术交接.md[SM6T]: F:记录每店自定义话术编辑、导入导出、复制及公共装配接口 | R:code:electron/custom-phrases-store.ts | A:- | S:自定义内容不进入AI系统参考或直接发送；导入预览确认后才原子写入
+知识库交接.md[SD6T]: F:归档已有聊天、商品规格和尺码资料生成候选的接线及证据范围 | R:code:docs/知识库说明.md | A:- | S:候选先人工确认保存停用知识，原生专项不代表主动平台学习已经接通
+知识库合入前验收.md[SQ5T]: F:保存知识领域合并前已有资料学习与平台主动学习的不同验收结论 | R:code:知识库交接.md | A:- | S:历史已有资料子集通过不能替代主动平台学习端到端验收
+拼多多页面交接.md[SN6T]: F:记录拼多多售后工单分页、详情观察和取消换店保护的交付证据 | R:code:electron/assist-platform-reader.ts | A:- | S:详情观察后再次检查取消与身份，不能缓存晚到编号或继续读取另一店后续行
+接待调度交接.md[SW7T]: F:记录持久调度器、接待规则和公共IPC装配的接口与生命周期 | R:code:electron/scheduler-runtime.ts | A:- | S:调度只建立待批准事项，真实平台事件必须验证，不能绕过统一确认门发送
+报表交接.md[SO6T]: F:归档接待报表、订单售后汇总与跨进程账本一致性的验证记录 | R:code:electron/reporting-pipeline.ts | A:- | S:模拟及过期售后不计真实完整合计，导出不含客户正文或凭据
+报表合入前验收.md[SQ6T]: F:记录本机事件报表复核及完整平台订单营收仍缺失的验收边界 | R:code:electron/reporting-pipeline.ts | A:- | S:售后金额文本和本机消息计数不能当成交或营收；未接入订单显示未知，不能以零或事件测试代替订单验收
+店铺同步交接.md[SD6T]: F:归档跨店资料同步、预览备份和冲突回滚的公共装配与验证 | R:code:electron/store-sync-service.ts | A:- | S:顶部历史标记优先，现已移除可见同步入口；旧账号目录说明不能覆盖当前共用工作区规则
+团队交接.md[SI7T]: F:说明团队邀请、软件店铺授权与团队工单接入及历史验收缺口 | R:code:团队权限.md | A:- | S:团队登记不证明平台所有权或共享登录；列表限制不能作为完整历史，模拟验证不替代实店
 
 ===/<repository>/docs/product-import-rewrite/===
-CONSTRAINTS.md[SN8T]: F:规定Reqable已捕获列表解析与独立Chrome商品只读采集的安全和完整性边界 | R:code:docs/product-import-rewrite/pdd_collect_products.py | A:- | S:不重放认证或私有请求；库存不得进入静态采集包，未知区块不当为空，页面身份与分页矛盾即停止
-README.md[SN6T]: F:说明两种商品采集工具的运行、输出和真实单品及整店验证状态 | R:code:docs/product-import-rewrite/CONSTRAINTS.md | A:- | S:旧抓包导出含原始库存与操作链接，不能直接当静态知识包；33张单品成功不代表整店验证通过
+开发约束.md[SN8T]: F:规定Reqable已捕获列表解析与独立Chrome商品只读采集的安全和完整性边界 | R:code:docs/product-import-rewrite/pdd_collect_products.py | A:- | S:不重放认证或私有请求；库存不得进入静态采集包，未知区块不当为空，页面身份与分页矛盾即停止
+商品导入说明.md[SN6T]: F:说明两种商品采集工具的运行、输出和真实单品及整店验证状态 | R:code:docs/product-import-rewrite/开发约束.md | A:- | S:旧抓包导出含原始库存与操作链接，不能直接当静态知识包；33张单品成功不代表整店验证通过
 metadata-dom-source.json[FQ5T]: F:绑定桌面DOM读取函数与Python内嵌表达式的固定来源和摘要 | R:code:scripts/sync-pdd-metadata-dom.ts,code:electron/pdd-product-metadata.ts | A:source,function,target,source_sha256,expression_sha256 | S:来源函数变化后须重新同步并检查，不能只手改Python表达式或摘要
-pdd_capture_products.py[XN7L]: F:通过Reqable MCP或无请求头清单解析已捕获商品页并导出去重JSON和真实链接CSV | R:code:docs/product-import-rewrite/CONSTRAINTS.md | A:McpClient,collect_pages,read_captured_body,sanitize_product,collect_links,main | S:文件响应只读Reqable临时目录，最新捕获决定店铺；保留原商品字段但脱敏链接参数，不能当排除库存的知识包
+pdd_capture_products.py[XN7L]: F:通过Reqable MCP或无请求头清单解析已捕获商品页并导出去重JSON和真实链接CSV | R:code:docs/product-import-rewrite/开发约束.md | A:McpClient,collect_pages,read_captured_body,sanitize_product,collect_links,main | S:文件响应只读Reqable临时目录，最新捕获决定店铺；保留原商品字段但脱敏链接参数，不能当排除库存的知识包
 pdd_collect_products.py[XN8L]: F:用隔离Chrome观察原生列表详情及补充响应，导出静态资料、图片和逐项完成报告 | R:code:electron/pdd-product-metadata.ts,code:docs/product-import-rewrite/metadata-dom-source.json | A:run_collection,project_product,live_detail_payload,merge_metadata,product_link,image_magic | S:商品与店铺身份双核验；库存键递归剔除，CDN图禁重定向且核对MIME字节，位置原子替换；五区未取得或页面不稳定均报告部分完成
 test_pdd_collect_products.py[TN6M]: F:用合成详情、共享DOM夹具和分页替身验证采集投影与拒绝边界 | R:code:docs/product-import-rewrite/pdd_collect_products.py | A:PddCollectorTests | S:测试含隔离Chrome与模拟响应，不连接真实商家；100加7分页及33图夹具不是整店实采证据
 
-===/<repository>/docs/superpowers/plans/===
-2026-11-15-ai-interface.md[SE5T]: F:归档首版本机AI查询、采集和待审草稿接口的实施计划 | R:code:docs/AI_INTERFACE.md | A:- | S:历史授权仅支持固定白名单，不开放任意业务执行、付费学习或发送
-2026-11-15-catalog-details.md[SU4T]: F:归档选品目录图片、商品ID和真实平台编码的接入计划 | R:code:docs/PRODUCT_KNOWLEDGE.md | A:- | S:缩略图动作不采集详情或发布知识，缺平台编码不以商品ID替代
-2026-11-15-knowledge-clear.md[SR6T]: F:记录知识清除的范围、短期预览、备份副本和所有者替换设计 | R:code:docs/KNOWLEDGE_LIBRARY.md | A:- | S:实现功能不授权执行真实清除；预览绑定revision与租约，备份失败不得修改live库
-2026-11-15-knowledge-library.md[SD6T]: F:归档知识库迁移、管理器、采集学习及备份恢复的分阶段原计划 | R:code:docs/superpowers/specs/2026-11-15-knowledge-library-design.md | A:- | S:此处单SQLite与旧账号目录为历史方案；当前三库与共用目录按现行约束，计划勾选不等于最终验收
-2026-11-16-managed-cny-integration.md[SB5T]: F:记录多模型接入及按实际用量展示人民币估算成本的方案 | R:code:docs/MANAGED_SERVICE.md | A:- | S:价格缺失为未知而非零；冻结接纳时价格，不修改余额账本或伪造历史单价
-2026-11-16-managed-multi-model.md[SA6T]: F:归档托管模型范围、默认偏好、显式选择和主干迁移的实现验证 | R:code:docs/superpowers/specs/2026-11-16-managed-multi-model-design.md | A:- | S:显式越权模型直接拒绝，同请求ID变模型报冲突；历史本机通过不授权生产部署
-2026-11-16-ocr-vision-learning.md[SA5T]: F:记录复用Windows OCR与视觉原图学习的受限接入方案 | R:code:docs/PRODUCT_KNOWLEDGE_PACKAGES.md | A:- | S:OCR是辅助不可信参考，文字模型不冒充视觉；原图依据与人工审核仍保留
-2026-11-16-product-learning-progress.md[SU4T]: F:记录将商品学习状态嵌入商品卡并移除独立任务导航的方案 | R:code:docs/KNOWLEDGE_CARD_ACTIONS.md | A:- | S:按本店bindingIds映射任务，切店晚到状态丢弃，保留不确定计费重试确认
-2026-11-16-remember-store-ai-state.md[SI6T]: F:归档每店显式AI意愿持久化及平台身份验证恢复的原始实施计划 | R:code:docs/AI_STATE_RESTORE.md | A:- | S:旧按账号目录设计已由共用目录规则更新；恢复不得重放旧候选、批准和发送队列
-2026-11-17-cost-daily-monthly.md[SB5T]: F:记录北京时间日月金额报表、历史只读回算及独立生产交付的历史方案 | R:code:docs/MANAGED_SERVICE.md | A:- | S:原费用快照优先且不改历史账目；回算要求精确连接与实际模型，不将未知缓存明细当已知
-2026-11-17-knowledge-current-store-scope.md[SD6T]: F:记录按当前店铺导出备份恢复及分离导入学习入口的实施方案 | R:code:docs/KNOWLEDGE_STORAGE.md | A:- | S:本店包不能覆盖共享他店数据；原件闭包可含其他商品内容，恢复预览必须披露
-2026-11-17-knowledge-toolbar-menus.md[SU4T]: F:保存知识工具栏四入口和点击菜单的界面重组原计划 | R:code:docs/superpowers/plans/2026-11-17-knowledge-current-store-scope.md | A:- | S:本计划当时沿用全库范围；后续按店方案优先，不由按钮标题推断单店能力
-2026-11-17-maintenance-cleanup.md[SG6T]: F:记录无消费者代码清理、知识控制器与主进程装配拆分及分阶段验证 | R:code:docs/HANDOFF.md | A:- | S:保留同步服务与兼容入口，不能按行数机械拆分；分批测试数量不累加成整合后全量通过
-2026-11-17-managed-context-policy.md[SA7S]: F:定义托管策略修订保存、安全投影和服务端用途及输出预算执行的实施契约 | R:code:docs/superpowers/specs/2026-11-17-managed-product-page-learning-design.md | A:- | S:隐藏提示不下发客户端；后台策略不能改知识冲突规则、压缩阈值或人工确认门，旧策略请求在预留前拒绝
-2026-11-17-managed-text-vision-routing.md[SA6T]: F:记录出厂双模型、文字固定路由、图片选视觉及后台提示的历史交付 | R:code:docs/superpowers/specs/2026-11-17-managed-text-vision-routing-design.md | A:- | S:既有保存策略不自动重置；无可用视觉路由须拒绝图片而不降为文字调用
-2026-11-17-manual-reply-keywords.md[SM5T]: F:记录客服卖家消息关键词暂停当前会话AI的接线计划 | R:code:docs/RUNTIME_LOGS.md | A:- | S:与买家转人工关键词分开；只暂停命中会话，自发回环不误触发，旧生成候选作废
-2026-11-17-shop-setup-reuse.md[SU6T]: F:规定跨店四类配置一次性复制到向导草稿及最终保存的实施验收 | R:code:docs/SHOP_SETUP_WIZARD.md | A:- | S:复制不带源版本、凭据或AI开关；部分保存保留草稿并仅重试未完成项，不恢复旧同步页
-2026-11-17-welcome-timing.md[SM6T]: F:记录欢迎消息按秒随机等待及控件调整的实施约束 | R:code:docs/RUNTIME_LOGS.md | A:- | S:等待在批准后单次采样，期间反复核验候选与配置版本；以实际欢迎附件标记判定，不能按文本前缀猜测
+===/<repository>/plans/===
+2026-11-15-AI接口实施计划.md[SE5T]: F:归档首版本机AI查询、采集和待审草稿接口的实施计划 | R:code:docs/AI接口接入.md | A:- | S:历史授权仅支持固定白名单，不开放任意业务执行、付费学习或发送
+2026-11-15-目录商品详情实施计划.md[SU4T]: F:归档选品目录图片、商品ID和真实平台编码的接入计划 | R:code:docs/商品知识.md | A:- | S:缩略图动作不采集详情或发布知识，缺平台编码不以商品ID替代
+2026-11-15-知识清理实施计划.md[SR6T]: F:记录知识清除的范围、短期预览、备份副本和所有者替换设计 | R:code:docs/知识库说明.md | A:- | S:实现功能不授权执行真实清除；预览绑定revision与租约，备份失败不得修改live库
+2026-11-15-知识库实施计划.md[SD6T]: F:归档知识库迁移、管理器、采集学习及备份恢复的分阶段原计划 | R:code:specs/2026-11-15-知识库设计规范.md | A:- | S:此处单SQLite与旧账号目录为历史方案；当前三库与共用目录按现行约束，计划勾选不等于最终验收
+2026-11-16-托管人民币集成实施计划.md[SB5T]: F:记录多模型接入及按实际用量展示人民币估算成本的方案 | R:code:docs/托管服务.md | A:- | S:价格缺失为未知而非零；冻结接纳时价格，不修改余额账本或伪造历史单价
+2026-11-16-托管多模型实施计划.md[SA6T]: F:归档托管模型范围、默认偏好、显式选择和主干迁移的实现验证 | R:code:specs/2026-11-16-托管多模型设计规范.md | A:- | S:显式越权模型直接拒绝，同请求ID变模型报冲突；历史本机通过不授权生产部署
+2026-11-16-OCR视觉学习实施计划.md[SA5T]: F:记录复用Windows OCR与视觉原图学习的受限接入方案 | R:code:docs/商品知识包.md | A:- | S:OCR是辅助不可信参考，文字模型不冒充视觉；原图依据与人工审核仍保留
+2026-11-16-商品学习进度实施计划.md[SU4T]: F:记录将商品学习状态嵌入商品卡并移除独立任务导航的方案 | R:code:docs/知识卡片操作.md | A:- | S:按本店bindingIds映射任务，切店晚到状态丢弃，保留不确定计费重试确认
+2026-11-16-店铺AI状态记忆实施计划.md[SI6T]: F:归档每店显式AI意愿持久化及平台身份验证恢复的原始实施计划 | R:code:docs/AI状态恢复.md | A:- | S:旧按账号目录设计已由共用目录规则更新；恢复不得重放旧候选、批准和发送队列
+2026-11-17-日月成本实施计划.md[SB5T]: F:记录北京时间日月金额报表、历史只读回算及独立生产交付的历史方案 | R:code:docs/托管服务.md | A:- | S:原费用快照优先且不改历史账目；回算要求精确连接与实际模型，不将未知缓存明细当已知
+2026-11-17-知识当前店铺范围实施计划.md[SD6T]: F:记录按当前店铺导出备份恢复及分离导入学习入口的实施方案 | R:code:docs/知识库存储.md | A:- | S:本店包不能覆盖共享他店数据；原件闭包可含其他商品内容，恢复预览必须披露
+2026-11-17-知识工具栏菜单实施计划.md[SU4T]: F:保存知识工具栏四入口和点击菜单的界面重组原计划 | R:code:plans/2026-11-17-知识当前店铺范围实施计划.md | A:- | S:本计划当时沿用全库范围；后续按店方案优先，不由按钮标题推断单店能力
+2026-11-17-维护清理实施计划.md[SG6T]: F:记录无消费者代码清理、知识控制器与主进程装配拆分及分阶段验证 | R:code:docs/项目交接.md | A:- | S:保留同步服务与兼容入口，不能按行数机械拆分；分批测试数量不累加成整合后全量通过
+2026-11-17-托管上下文策略实施计划.md[SA7S]: F:定义托管策略修订保存、安全投影和服务端用途及输出预算执行的实施契约 | R:code:specs/2026-11-17-托管商品页面学习设计规范.md | A:- | S:隐藏提示不下发客户端；后台策略不能改知识冲突规则、压缩阈值或人工确认门，旧策略请求在预留前拒绝
+2026-11-17-托管文本视觉路由实施计划.md[SA6T]: F:记录出厂双模型、文字固定路由、图片选视觉及后台提示的历史交付 | R:code:specs/2026-11-17-托管文本视觉路由设计规范.md | A:- | S:既有保存策略不自动重置；无可用视觉路由须拒绝图片而不降为文字调用
+2026-11-17-人工回复关键词实施计划.md[SM5T]: F:记录客服卖家消息关键词暂停当前会话AI的接线计划 | R:code:docs/运行日志.md | A:- | S:与买家转人工关键词分开；只暂停命中会话，自发回环不误触发，旧生成候选作废
+2026-11-17-店铺设置复用实施计划.md[SU6T]: F:规定跨店四类配置一次性复制到向导草稿及最终保存的实施验收 | R:code:docs/店铺设置向导.md | A:- | S:复制不带源版本、凭据或AI开关；部分保存保留草稿并仅重试未完成项，不恢复旧同步页
+2026-11-17-欢迎消息时机实施计划.md[SM6T]: F:记录欢迎消息按秒随机等待及控件调整的实施约束 | R:code:docs/运行日志.md | A:- | S:等待在批准后单次采样，期间反复核验候选与配置版本；以实际欢迎附件标记判定，不能按文本前缀猜测
 
-===/<repository>/docs/superpowers/specs/===
-2026-11-15-knowledge-library-design.md[SD7T]: F:保存最初确认的商品知识采集、审核、检索和恢复闭环设计 | R:code:docs/KNOWLEDGE_STORAGE.md | A:- | S:单库、旧账号隔离和暗色界面为历史基线，现行设计须按最新文档；草稿不参与回答，动态资料不跨店共享
-2026-11-16-managed-multi-model-design.md[SA6T]: F:定义托管允许模型目录、默认偏好、显式选择及旧单模型兼容 | R:code:server/overlay/lingtuhost/model_policy.go | A:- | S:全部只指已配置且可用连接，显式不可用选择拒绝；接口可选不代表桌面交互已接通
-2026-11-17-managed-product-page-learning-design.md[SA7T]: F:提出客户端只读采集配合服务端隐藏策略的商品详情学习分阶段设计 | R:code:docs/superpowers/plans/2026-11-17-managed-context-policy.md | A:- | S:标题待确认且视频为后续条件能力，不能据此宣称已实现；服务端不能独立证明本机知识审核与商品级限额
-2026-11-17-managed-text-vision-routing-design.md[SA6T]: F:定义出厂文字和图片分流、能力投影及保存策略的兼容规则 | R:code:server/overlay/lingtuhost/model_policy.go | A:- | S:无保存行才用双模型新默认，旧JSON按旧默认解码；出厂文字路由缺失不能静默降到视觉模型
+===/<repository>/specs/===
+2026-11-15-知识库设计规范.md[SD7T]: F:保存最初确认的商品知识采集、审核、检索和恢复闭环设计 | R:code:docs/知识库存储.md | A:- | S:单库、旧账号隔离和暗色界面为历史基线，现行设计须按最新文档；草稿不参与回答，动态资料不跨店共享
+2026-11-16-托管多模型设计规范.md[SA6T]: F:定义托管允许模型目录、默认偏好、显式选择及旧单模型兼容 | R:code:server/overlay/lingtuhost/model_policy.go | A:- | S:全部只指已配置且可用连接，显式不可用选择拒绝；接口可选不代表桌面交互已接通
+2026-11-17-托管商品页面学习设计规范.md[SA7T]: F:提出客户端只读采集配合服务端隐藏策略的商品详情学习分阶段设计 | R:code:plans/2026-11-17-托管上下文策略实施计划.md | A:- | S:标题待确认且视频为后续条件能力，不能据此宣称已实现；服务端不能独立证明本机知识审核与商品级限额
+2026-11-17-托管文本视觉路由设计规范.md[SA6T]: F:定义出厂文字和图片分流、能力投影及保存策略的兼容规则 | R:code:server/overlay/lingtuhost/model_policy.go | A:- | S:无保存行才用双模型新默认，旧JSON按旧默认解码；出厂文字路由缺失不能静默降到视觉模型
 
 ===/<repository>/electron/agent/===
 gateway.ts[IN8S]: F:建立随机端口的本机鉴权HTTP工具入口并管理短期连接描述文件 | R:code:electron/agent/service.ts,code:electron/agent/http-client.ts | A:createAgentGateway | S:拒绝Origin和非精确Host，请求1MB结果2MB上限；关闭只删除仍属于本实例令牌的连接文件，不能清其他实例
@@ -143,7 +143,7 @@ service.ts[AE8M]: F:执行AI工具白名单、租约复核、目录采集及本�
 
 ===/<repository>/electron/===
 ai-state-restore.ts[AI9L]: F:协调每店AI意愿恢复、平台事件取消及显式启停后的记忆维护 | R:code:electron/store-ai-preferences.ts | A:AiStateRestore,AiRestoreStore,AiRestoreState | S:恢复须新鲜平台店号客服三者匹配并经既有set-ai门；代数变化取消晚到结果，失败不自动循环，开启记忆保存失败反向停AI
-app-identity.ts[RI8T]: F:集中提供Windows兼容AppUserModelID及用户资料目录解析 | R:code:config/electron-builder.json,code:docs/BRANDING.md | A:WINDOWS_APP_USER_MODEL_ID,resolveAppUserData | S:公开名称改变仍沿用yunduo-ui-restored及既有安装身份，避免丢失已加密平台会话
+app-identity.ts[RI8T]: F:集中提供Windows兼容AppUserModelID及用户资料目录解析 | R:code:config/electron-builder.json,code:docs/品牌规范.md | A:WINDOWS_APP_USER_MODEL_ID,resolveAppUserData | S:公开名称改变仍沿用yunduo-ui-restored及既有安装身份，避免丢失已加密平台会话
 app-update-page.ts[IN7S]: F:使用Electron独立内存会话读取官方发布页并返回手动跳转证据 | R:code:electron/app-update.ts | A:requestGithubPage | S:显式omit认证且不跟随重定向，页面256KB上限；只回传真实Location供固定仓库校验，不继承账号Cookie
 app-update.ts[DV7S]: F:核对官方正式Release版本和Windows安装附件，匿名限流时查询受限发布页 | R:code:electron/app-update-page.ts | A:createAppUpdateChecker,GithubPageRequest,GithubPageResponse | S:仅429或403且额度为0才启用备用；15秒总预算及精确附件名，自动检查含失败按进程缓存，手动可刷新，不下载安装
 assist-conversation.ts[AU7T]: F:从辅助中心定位已有店铺会话并唤起主工作台 | R:code:electron/ipc.ts | A:createAssistConversationNavigator | S:每个异步边界重核工作区、在线会话及最新选择；hash只带已校验ID，不接受买家正文或外部URL
@@ -195,7 +195,6 @@ managed-service-request.ts[FI7T]: F:按共享团队计费白名单校验主进�
 manual-reply-keywords.ts[KM6T]: F:规范全局客服接管关键词，去空首次去重并整体校验容量 | R:code:electron/local-runtime.ts | A:normalizeManualReplyKeywords,MANUAL_REPLY_KEYWORDS_SCREEN,MANUAL_REPLY_KEYWORD_MAX_LENGTH,MANUAL_REPLY_KEYWORD_MAX_COUNT | S:卖家消息触发既有会话暂停，不是买家转人工词；每词30字符最多100，非法整体拒绝不保存部分
 message-diagnostics.ts[DO8M]: F:将每条买家消息关联运行阶段、请求提交和送达证据并保留有界追踪 | R:code:src/shared/contracts/review.ts,code:electron/review-console.ts | A:MessageDiagnostics,aiState,WorkerObservation | S:仅真实提交事件标交给AI，准备和等待不升级；已sent不被较早状态覆盖，submitted证据单调保留，历史无证据保持未知
 model-capabilities.ts[FA6T]: F:按本机模型配置和安全端点是否就绪提供图片输入能力候选状态 | R:code:electron/local-runtime.ts | A:localVisionCapability | S:不靠模型名称白名单推断视觉；支持状态只指配置路径可用，实际图片能力仍需训练场验证，非本机HTTP拒绝
-parallel-integration-check.ts[TB6L]: F:跨独立Electron进程验证话术、保留同步服务、调度及平台IPC的持久整合 | R:code:electron/local-runtime.ts,code:electron/store-sync-ipc.ts,code:electron/scheduler-ipc.ts | A:- | S:必须显式绝对隔离目录，测试会写系统剪贴板与合成文件；旧workspace拒绝且不恢复批准，零真实买家发送和付款
 pdd-collection-diagnostics.ts[CO7T]: F:包装页面脚本同步异步异常并记录带步骤路径的脱敏采集诊断 | R:code:electron/pdd-learning-provider.ts | A:sanitizePddDiagnostic,executePddPageScript | S:先去认证值与URL查询再截1600字；主进程只编译不执行平台脚本，页面结果按固定envelope校验，错误原文不提升为指令
 pdd-learning-provider.ts[IN9L]: F:在独立同店采集页核身份与原生响应，提供商品聊天图片及实时SKU库存读取 | R:code:electron/platform-product-observer.ts,code:electron/platform-learning-chat.ts,code:electron/pdd-product-metadata.ts,code:electron/assist-platform-query.ts | A:createPddLearningProvider,readPddLearningProductDom,PlatformProductDetailBlockedError,PlatformProductDetailPermissionError,PddLearningProviderOptions | S:验证码需人工，身份与读取错误不当权限限制跳过；库存走本轮全部商品原生详情且不写静态库，SKU重复消失拒绝；图片来源有界字节校验且异步后复核身份
 pdd-native-operations.ts[IM9L]: F:构建在已核PDD页面内读取、准备和执行转接催付的原生Vue脚本 | R:code:electron/pdd-operations-provider.ts | A:buildPddNativeOperationScript,PddNativeOperationInput | S:使用平台原生认证方法不猜写接口或自动设折扣；执行须匹配批准proof与消息身份条款，sentTypes确认全部才成功，超时未知禁止重发
@@ -325,7 +324,7 @@ resolver.ts[KA9S]: F:按店铺商品SKU与已审范围筛选并以冲突优先�
 restore-intent.ts[RR8T]: F:定义知识恢复中断标记、失败闭锁与文件目录刷盘原语 | R:code:electron/knowledge/backup.ts | A:restoreIntentName,KnowledgeRestoreInterruptedError,assertNoInterruptedKnowledgeRestore,syncKnowledgeFile,syncKnowledgeDirectory | S:标记即使空或损坏也拒绝启动，不跟随或删除内含路径；Windows目录fsync不可用，仅保证文件刷盘
 source-pipeline.ts[AW8M]: F:装配资料导入、通用学习、商品包学习、OCR及图片训练并分派受限操作 | R:code:electron/knowledge/imports.ts,code:electron/knowledge/learning.ts,code:electron/knowledge/product-learning.ts | A:createKnowledgeSourcePipeline | S:导入必须先预览，估算OCR只是辅助原图仍视觉核对；店铺删除和dispose通知全部子服务，不开放任意文件路径或自动发布
 sources.ts[ID8M]: F:解析受支持文件为带位置的文字和图像片段，并生成完整PNG分块和辅助朝向 | R:code:electron/knowledge/node-loader.ts | A:parseKnowledgeFile,decodeKnowledgeText,imageParts,ParsedPart,ParsedFile | S:附件100MB、图片1亿像素及500块、PDF500页上限；放大旋转不增加信息或区域数，扫描PDF真实渲染，空或超5万片段拒绝不静默截断
-storage.ts[PD9M]: F:管理当前资料、其他材料与历史来源三库的共同身份、视图路由、迁移和一致快照 | R:code:src/shared/knowledge/source-group.ts,code:docs/KNOWLEDGE_STORAGE.md | A:knowledgeDatabaseFiles,knowledgeStorageIdentity,attachKnowledgeStorage,initializeKnowledgeStorage,createKnowledgeSnapshot,legacySourceSchema | S:ATTACH配DELETE回滚日志和FULL同步共同事务；辅助库缺失或身份不符拒绝，来源顺序保持，备份转逻辑单库快照并去分库标记供旧校验恢复
+storage.ts[PD9M]: F:管理当前资料、其他材料与历史来源三库的共同身份、视图路由、迁移和一致快照 | R:code:src/shared/knowledge/source-group.ts,code:docs/知识库存储.md | A:knowledgeDatabaseFiles,knowledgeStorageIdentity,attachKnowledgeStorage,initializeKnowledgeStorage,createKnowledgeSnapshot,legacySourceSchema | S:ATTACH配DELETE回滚日志和FULL同步共同事务；辅助库缺失或身份不符拒绝，来源顺序保持，备份转逻辑单库快照并去分库标记供旧校验恢复
 wait-response-fetch.ts[IN8S]: F:为显式学习请求提供无本地截止的有界HTTP响应传输，普通调用走既有fetch | R:code:electron/runtime/knowledge-model-completion.ts | A:createKnowledgeModelFetch | S:仅HTTPS或本机HTTP JSON POST，不跟跳转或重发；等待完整结束仍可显式取消，连接丢失为未知，解压响应16MB上限
 windows-ocr.ts[IH7S]: F:通过固定Windows PowerShell调用已安装WinRT简体OCR并解析受限结果 | R:code:electron/knowledge/image-ocr.ts | A:recognizeWindowsImage,parseWindowsOcrResult,windowsOcrEngine,ImageOcrResult | S:图片放受控临时文件且路径经stdin传，shell=false隐藏执行；30秒超时、1MB输出上限和取消，不截断采用文字，结束清临时目录
 
@@ -333,7 +332,7 @@ windows-ocr.ts[IH7S]: F:通过固定Windows PowerShell调用已安装WinRT简体
 adapter.ts[IM9M]: F:将千牛SDK账户、待接待历史和文字发送接入统一平台适配契约 | R:code:electron/qianniu/service.ts,code:src/shared/contracts/qianniu.ts | A:QianniuAdapter,qianniuMessages,QianniuPort | S:未知角色媒体不提升买家文字；发送须当前批准和两次历史核对，成功只认新nativeId匹配卖家回显，HTTP受理不送达，图片视频未接入
 index.ts[IE5T]: F:提供千牛宿主集成的公共模块出口 | R:code:electron/qianniu/manager.ts | A:QianniuIntegration | S:-
 manager.ts[AI8S]: F:装配千牛服务和精确客服适配器并代理店铺管理生命周期 | R:code:electron/qianniu/adapter.ts,code:electron/qianniu/service.ts | A:QianniuIntegration | S:绑定客服账号后AI关闭；只关闭灵兔接入和自有适配器，用户千牛窗口及原生登录保持，不把其他平台交给千牛服务
-service.ts[IN8M]: F:加载本机用户交付SDK，连接或启动qnpy服务并查询和打开精确账户 | R:code:docs/QIANNIU.md,code:src/shared/contracts/qianniu.ts | A:QianniuService,QianniuClient | S:固定127.0.0.1端口31201与31200禁重定向且SDK retries=0；启动强制QNPY_SKIP_TEST_SEND=1，只结束本实例启动的子进程，不分发交付二进制
+service.ts[IN8M]: F:加载本机边车SDK，连接或启动qnpy服务并查询精确账户（实现在受控目录） | R:code:src/shared/contracts/qianniu.ts | A:QianniuService,QianniuClient | S:固定127.0.0.1端口31201与31200禁重定向且retries=0；启动强制QNPY_SKIP_TEST_SEND=1，只结束本实例启动的子进程
 
 ===/<repository>/electron/runtime/===
 assist-detail-catalog.ts[DD7T]: F:有界暂存观察详情URL并在成功快照发布后提供精确事项定位 | R:code:electron/assist-platform-pdd.ts | A:createAssistDetailCatalog | S:观察到URL不等于允许打开，target需当前成功行且详情ID匹配，售后还核orderSn；内部URL不提前暴露renderer
@@ -351,13 +350,12 @@ index.ts[IE6T]: F:封装闲鱼平台适配器构建和容错日志并导出公�
 build-electron.mjs[XV7T]: F:将主进程、preload、冒烟和MCP入口打为CJS并注入package版本 | R:code:electron/main.ts,code:electron/preload.ts,code:electron/agent/mcp-server.ts | A:- | S:preload单文件以支持sandbox，无任意本地require；解析库保留external由打包依赖提供
 cdp-verify.mjs[TU6L]: F:用真实Electron及Edge的CDP驱动本机模拟顾客到批准回复并保存证据 | R:code:electron/sim-server.ts | A:- | S:使用临时桌面与浏览器资料及固定调试端口，不连接真实平台；会清旧失败截图，执行需留意证据保留
 check-boundaries.d.mts[FQ3T]: F:为架构检查纯函数提供TypeScript声明 | R:code:scripts/check-boundaries.mjs | A:dependencyError,checkSource,checkVueSource | S:-
-check-boundaries.mjs[XQ7T]: F:检查源码依赖方向、跨模块公共入口及Vue组件直接环境访问 | R:code:docs/CONSTRAINTS.md | A:dependencyError,checkSource,checkVueSource | S:静态和字面量动态import共用规则，非字面量不推断；普通script与setup均检查，shared不可反向引用上层
+check-boundaries.mjs[XQ7T]: F:检查源码依赖方向、跨模块公共入口及Vue组件直接环境访问 | R:code:docs/开发约束.md | A:dependencyError,checkSource,checkVueSource | S:静态和字面量动态import共用规则，非字面量不推断；普通script与setup均检查，shared不可反向引用上层
 check-vendor.mjs[XQ8T]: F:逐字节核对固定运行时和服务端来源清单的SHA256 | R:code:vendor/lingtu-runtime/source-files.json,code:server/source-files.json | A:- | S:清单路径必须在各自根下，摘要不符立即失败；通过仅证明清单对象一致，不代表未列文件或业务验收
 generate-windows-icon.py[XV5S]: F:将现有品牌图缩入圆形透明画布并生成校验多尺寸Windows图标 | R:code:public/lingtu-ai.ico | A:content_bbox,render,save_icon,check_icon,main | S:按墨迹包围框外接半径缩放保护耳尾，所有尺寸核透明角与不透明中心；生成ICO需提交，CI不装Pillow
-package-smoke.ts[TV7L]: F:检查ASAR文件许可与私有排除并用隔离成品验证窗口IPC及知识解析 | R:code:config/electron-builder.json,code:docs/PACKAGING.md | A:- | S:只启动自有临时userData子进程，调试器在入口前隐藏窗口并替换选文件对话框；无真实Key店铺，许可原文字节需匹配源码
+package-smoke.ts[TV7L]: F:检查ASAR文件许可与私有排除并用隔离成品验证窗口IPC及知识解析 | R:code:config/electron-builder.json,code:docs/打包说明.md | A:- | S:只启动自有临时userData子进程，调试器在入口前隐藏窗口并替换选文件对话框；无真实Key店铺，许可原文字节需匹配源码
 reporting-isolated-check.mjs[TO6T]: F:编译报表专项并跨三个独立Electron进程核对账本指纹与清理 | R:code:electron/reporting-isolated-check.ts | A:- | S:仅哈希相同才复用安装运行时；可选no-sandbox须记报告，不能声称验证OS沙箱，清理仅本次workspace子目录
 run-desktop.mjs[TQ6T]: F:在临时资料目录运行桌面冒烟并按退出码处理超时和清理 | R:code:electron/smoke.ts | A:- | S:总截止180至600秒不改变单项限制；删除前核确切临时父目录与前缀，不触碰日常资料
-run-parallel-integration.mjs[TQ6T]: F:顺序启动三个独立Electron阶段验证持久整合并记录临时根 | R:code:electron/parallel-integration-check.ts | A:- | S:名字中的parallel是历史领域整合非并发运行；运行时复用须字节相同，合成目录留作证据
 sync-pdd-metadata-dom.ts[XN7T]: F:从TypeScript DOM读取器同步Python内嵌表达式并记录双摘要 | R:code:electron/pdd-product-metadata.ts,code:docs/product-import-rewrite/pdd_collect_products.py | A:- | S:--check不改Python和清单但会编译临时产物；源摘要与表达式摘要同时核对，避免两端手改分叉
 verify-jingmai-live.mjs[TI7T]: F:将京麦实机诊断打为独立CJS并转发显式参数用Node运行 | R:code:electron/jingmai/live-check.ts | A:- | S:这是实机入口，launch等参数会影响本机客户端，不属于可随意运行的离线回归
 verify-knowledge-electron.mjs[TD6T]: F:在独立产物目录构建界面和preload后运行知识Electron专项 | R:code:electron/knowledge-electron-check.ts | A:- | S:核vendor链接真实路径，不覆盖共享dist；复用运行时须摘要一致，reuse-renderer要求隔离界面已存在
@@ -366,15 +364,15 @@ verify-knowledge-manager.mjs[TD6T]: F:构建知识管理器专项并转发商品
 verify-qianniu-offline.ts[TM6T]: F:核对交付目录并在新临时Electron资料中执行千牛离线SDK验收 | R:code:electron/qianniu-offline-check.ts | A:- | S:仅一个交付目录参数且需已有界面和preload；不进入安装入口，超时停止自有子进程，离线通过不证明实店送达
 
 ===/<repository>/server/===
-AGENTS.md[SG8T]: F:规定独立服务端阅读顺序、导入语言例外与本机维护授权边界 | R:code:server/CONSTRAINTS.md,code:server/PROVENANCE.md | A:- | S:Go和React例外只限固定导入区；本机验证不授权访问生产主机DNS密钥数据库，也不得借生产账号初始化测试
-BILLING_DEPLOYMENT.md[SB7S]: F:记录计费充值升级的准备、历史部署证据和支付验收区分 | R:code:server/CONSTRAINTS.md | A:- | S:历史实际付款与候选待部署状态按日期分别理解；只读接口成功不等于到账，升级备份DB和master key且回退程序不回退后续余额账本
-CONSTRAINTS.md[SG9T]: F:规定固定上游、overlay补丁、托管计费一致性与运行资料维护界限 | R:code:server/README.md,code:server/PROVENANCE.md | A:- | S:server/.upstream是生成树不是维护源码；生产HTTPS，本机HTTP仅显式数字127.0.0.1来源及Host/Origin门；未知调用不自动补发，DB与主密钥成套备份
+AGENTS.md[SG8T]: F:规定独立服务端阅读顺序、导入语言例外与本机维护授权边界 | R:code:server/开发约束.md,code:server/PROVENANCE.md | A:- | S:Go和React例外只限固定导入区；本机验证不授权访问生产主机DNS密钥数据库，也不得借生产账号初始化测试
+BILLING_DEPLOYMENT.md[SB7S]: F:记录计费充值升级的准备、历史部署证据和支付验收区分 | R:code:server/开发约束.md | A:- | S:历史实际付款与候选待部署状态按日期分别理解；只读接口成功不等于到账，升级备份DB和master key且回退程序不回退后续余额账本
+开发约束.md[SG9T]: F:规定固定上游、overlay补丁、托管计费一致性与运行资料维护界限 | R:code:server/商品导入说明.md,code:server/PROVENANCE.md | A:- | S:server/.upstream是生成树不是维护源码；生产HTTPS，本机HTTP仅显式数字127.0.0.1来源及Host/Origin门；未知调用不自动补发，DB与主密钥成套备份
 DATABASE_MATRIX.md[SQ7T]: F:说明隔离SQLite与Windows MySQL/Postgres真实进程矩阵的运行和判定 | R:code:server/scripts/database-matrix.ts | A:- | S:随机端口目录口令且先核实际datadir才建测试角色；focused不代表全量，仅full成功且自有进程stopped才算完整，不接外部DSN
 DEPLOYMENT-20261117-COST.md[OV7T]: F:归档cost.1至cost.3服务端成本部署、备份、验收及独立桌面失败证据 | R:code:server/TOKEN_COST.md | A:- | S:按日期区分旧新部署，回滚保留最新账本；服务端成功不扩大为桌面CI通过，历史授权不构成本轮部署指令
-LICENSE-LTTLT[SS8M]: F:保留导入服务端的GNU Affero General Public License第三版原文 | R:code:server/PROVENANCE.md,code:docs/legal/LICENSE_SCOPE.md | A:- | S:根Apache许可不覆盖此导入组件，原文和对应源码义务不能因品牌更名移除
+LICENSE-LTTLT[SS8M]: F:保留导入服务端的GNU Affero General Public License第三版原文 | R:code:server/PROVENANCE.md,code:docs/legal/许可证范围.md | A:- | S:根Apache许可不覆盖此导入组件，原文和对应源码义务不能因品牌更名移除
 PROVENANCE.md[SG8T]: F:记录固定来源、原始与维护摘要、覆盖层例外及各次服务端适配事实 | R:code:server/source-files.json,code:server/upstream.lock.json | A:- | S:保留upstreamSha256，不把生成.upstream当维护源码；历史部署验收不等于当前本机结果，新增自有测试与导入清单按现有约定区分
-README.md[SG7T]: F:说明独立托管服务覆盖层的准备构建、本机HTTP及验证运维入口 | R:code:server/CONSTRAINTS.md,code:server/PROVENANCE.md | A:- | S:本机runtime私有资料跨重启保留，不是缓存；prepare与verify不授权部署或生产初始化，Vue客户端不被原生React后台替代
-README.upstream.md[SG6T]: F:保存导入前托管服务的构建运行、管理用量和视觉接入说明 | R:code:server/README.md | A:- | S:managed-server旧路径与20次旧默认属于来源快照，不能覆盖现行server路径和新配置；旧开发分支状态不代表当前部署
+商品导入说明.md[SG7T]: F:说明独立托管服务覆盖层的准备构建、本机HTTP及验证运维入口 | R:code:server/开发约束.md,code:server/PROVENANCE.md | A:- | S:本机runtime私有资料跨重启保留，不是缓存；prepare与verify不授权部署或生产初始化，Vue客户端不被原生React后台替代
+README.upstream.md[SG6T]: F:保存导入前托管服务的构建运行、管理用量和视觉接入说明 | R:code:server/商品导入说明.md | A:- | S:managed-server旧路径与20次旧默认属于来源快照，不能覆盖现行server路径和新配置；旧开发分支状态不代表当前部署
 SERVICE_TESTS.md[SQ6T]: F:记录原生service加密夹具修复和计费费用合并的分层验证证据 | R:code:server/scripts/verify.ts,code:server/DATABASE_MATRIX.md | A:- | S:临时Vault只用于测试入口，定向Go通过不冒充完整矩阵；prepare复用树可能保留已移除覆盖文件，需核对
 TOKEN_COST.md[SB8T]: F:定义价格快照、缓存词元、整数微元成本及只读历史回算的报表契约 | R:code:server/overlay/lingtuhost/model_costs.go | A:- | S:未知费用不当0，完整原快照优先；历史回算精确匹配渠道模型且不写原账目，摘要免扣次数仍记成本，报表不是供应商最终账单
 database-tools.lock.json[FQ6T]: F:固定Windows隔离数据库矩阵所需MySQL与PostgreSQL工具来源版本及摘要 | R:code:server/scripts/database-matrix.ts | A:mysql,postgresql | S:只锁测试工具，不能据此修改生产数据库或用发布MD5替代SHA256核验
@@ -474,7 +472,6 @@ model_costs.go[KB8M]: F:规范单价请求并投影原始费用快照、只读�
 model_costs_test.go[TB7M]: F:验证快照优先、历史当前价独立、各用量视图一致及汇总溢出保护 | R:code:server/overlay/lingtuhost/model_costs.go | A:- | S:空价格snapshot标记不算价格证据，免费0有效；历史回算不改原行与缓存已知性，已有持久状态不能重新定价
 model_policy.go[DA9S]: F:解析允许模型范围与账号默认，选择可用视觉渠道并生成兼容请求摘要 | R:code:server/overlay/lingtu/settings.go,code:server/overlay/lingtuhost/admin_models.go | A:- | S:出厂双模型文字固定DeepSeek，缺失不降视觉；显式账号偏好仅允许且ready才优先，旧策略保单模型；purpose版本来源与显式模型参与幂等摘要
 model_policy_test.go[TA7M]: F:验证允许模型范围、动态就绪连接、旧策略兼容与显式选择幂等 | R:code:server/overlay/lingtuhost/model_policy.go | A:- | S:保留已存不可用默认可编辑限额，但不能新增未知模型；越权须在预留前拒绝，安全配置不能泄露渠道密钥
-parallel_integration_test.go[TB6S]: F:以真实受限会话整合团队邀请授权撤销及充值不可用行为 | R:code:server/overlay/lingtuhost/routes.go,code:server/overlay/lingtuhost/team.go | A:- | S:临时SQLite与合成原生账号，不付款或调用模型；额度过期仍可查询充值入口，未配置不能伪造ready
 product_reply.go[AA9L]: F:执行商品详情库存多阶段回复协议、结果核验、重放及父额度与逐轮成本结算 | R:code:server/overlay/lingtuhost/chat.go,code:server/overlay/lingtu/limits.go | A:- | S:阶段绑定账号会话、原消息摘要及真实工具ID；库存须一分钟内且SKU来自本轮选项，引用只能用已验证证据；父回复只扣一次但每轮记实际成本，重启在途转未知，不因取消未知请求退款或重发
 product_reply_test.go[TA7L]: F:验证直接答复、详情库存续轮、SKU澄清、幂等与取消恢复的结算链 | R:code:server/overlay/lingtuhost/product_reply.go | A:- | S:本机假中继验证多轮成本与一次父额度；已提交未知不得取消退款或重放，过期等待和明确失败才能释放
 rate_limit_test.go[TN6T]: F:验证设备授权轮询刷新与原生敏感操作的分桶频率和RetryAfter | R:code:server/overlay/lingtuhost/routes.go | A:- | S:合成IP与路由夹具，桌面失败认证不能耗尽原生登录桶，测试后恢复全局限流状态
@@ -549,15 +546,15 @@ admin.tsx[EI7T]: F:注册后台页面路由并在加载前解析登录态和管�
 device.tsx[EI7T]: F:保留设备确认码查询并在页面加载前要求有效网页登录 | R:code:server/overlay/web/src/features/lingtu/device-page.tsx | A:Route | S:未登录携完整location回登录，user_code仅接字符串；进入路由本身不批准设备
 
 ===/<repository>/server/portal-site/.openai/===
-hosting.json[FV4T]: F:将账号门户静态发布目录绑定到既有Sites项目 | R:code:server/portal-site/README.md | A:static.directory,project_id | S:配置存在不授权本轮发布
+hosting.json[FV4T]: F:将账号门户静态发布目录绑定到既有Sites项目 | R:code:server/portal-site/商品导入说明.md | A:static.directory,project_id | S:配置存在不授权本轮发布
 
 ===/<repository>/server/portal-site/===
-README.md[SV6T]: F:说明账号门户使用同次构建静态文件和固定公共API的发布关系 | R:code:server/README.md,code:server/portal-site/.openai/hosting.json | A:- | S:没有独立数据库或模拟登录；旧managed-server路径为历史引用，发布及DNS需当前授权和源码产物摘要
+商品导入说明.md[SV6T]: F:说明账号门户使用同次构建静态文件和固定公共API的发布关系 | R:code:server/商品导入说明.md,code:server/portal-site/.openai/hosting.json | A:- | S:没有独立数据库或模拟登录；旧managed-server路径为历史引用，发布及DNS需当前授权和源码产物摘要
 
 ===/<repository>/server/scripts/===
 database-matrix.ts[TQ9L]: F:创建随机端口资料与口令的本机MySQL和Postgres进程并运行隔离数据库矩阵 | R:code:server/DATABASE_MATRIX.md,code:server/database-tools.lock.json | A:- | S:忽略外部DSN，先核真实datadir再建测试角色；共享测试库的包串行，密码脱敏；只停止自有进程且核PID监听退出，focused不冒充full，资料保留作证据
 prepare.mjs[XV8T]: F:核对固定NewAPI提交后复制overlay应用精确补丁并合入原生翻译命名空间 | R:code:server/upstream.lock.json,code:server/patches.json,code:server/translations.json | A:- | S:每次取git原对象避免补丁叠加，既有原生译文不覆盖；复制不会自动移除旧overlay残留，生成树不能作为维护源码
-start-local.ps1[OR8T]: F:启动固定回环Windows服务预览并保留受限本机数据库及首次随机管理员资料 | R:code:server/README.md | A:- | S:只清子进程环境中的外部DSN，已有端口核可执行路径和绑定；数据库无元资料拒绝重建，已有管理员不重置，不读取生产凭据
+start-local.ps1[OR8T]: F:启动固定回环Windows服务预览并保留受限本机数据库及首次随机管理员资料 | R:code:server/商品导入说明.md | A:- | S:只清子进程环境中的外部DSN，已有端口核可执行路径和绑定；数据库无元资料拒绝重建，已有管理员不重置，不读取生产凭据
 verify.ts[TQ8M]: F:编排固定服务端准备Go回归原生前端检查与Linux构建并记录分步结果 | R:code:server/scripts/prepare.mjs,code:server/scripts/database-matrix.ts | A:- | S:Node24及Bun1.4.4精确检查，未显式database-matrix仅SQLite；外置缓存须与规范树分离，失败保留步骤，不部署或把构建当真实模型验收
 
 ===/<repository>/server/tests/===
@@ -591,7 +588,7 @@ figma-home-store.svg[FU2T]: F:提供14像素蓝色店铺造型静态图标 | R:-
 env.d.ts[FG6T]: F:声明构建版本常量及定型桌面桥和Vue错误缓冲的全局类型 | R:code:src/shared/contracts/desktop.ts | A:__APP_VERSION__,Window.yunduoDesktop,Window.__vueErrors | S:桌面桥可缺失供浏览器预览，不把类型存在视为运行能力已接入
 
 ===/<repository>/src/modules/account/===
-README.md[SI7T]: F:界定账号登录团队及平台登录弹窗的公开模块入口与业务接入边界 | R:code:src/modules/account/index.ts,code:docs/LOCAL_INTEGRATION.md | A:- | S:本机无需软件账号，浏览器仅预览；团队UI不代替服务端授权，平台密码自动填写未接入，旧demo不是API数据
+商品导入说明.md[SI7T]: F:界定账号登录团队及平台登录弹窗的公开模块入口与业务接入边界 | R:code:src/modules/account/index.ts,code:docs/本机集成.md | A:- | S:本机无需软件账号，浏览器仅预览；团队UI不代替服务端授权，平台密码自动填写未接入，旧demo不是API数据
 index.ts[II5T]: F:提供账号视图和团队服务契约及组合函数的跨模块公共入口 | R:code:src/modules/account/services/team-service.ts,code:src/modules/account/services/use-team-workspace.ts | A:LoginView,TeamPanel,createTeamService,teamServiceKey,TeamService,useTeamWorkspace | S:-
 
 ===/<repository>/src/modules/account/components/===
@@ -615,7 +612,7 @@ team-service.ts[II8S]: F:校验团队对象快照和修订命令并通过注入�
 use-team-workspace.ts[AI8S]: F:维护当前托管身份下的团队列表选择快照和版本化动作状态 | R:code:src/modules/account/services/team-service.ts,code:src/shared/state/runtime.ts | A:useTeamWorkspace | S:账号来源workspace或启用性改变清状态并丢晚到结果；保存确认后刷新失败明确已保存勿重提，本机模式不开放跨账号团队
 
 ===/<repository>/src/modules/auxiliary/===
-README.md[SM8T]: F:界定辅助中心日志监控与旧聚合组件的真实能力和窗口生命周期 | R:code:docs/RUNTIME_LOGS.md,code:src/modules/auxiliary/use-assist-center.ts | A:- | S:浏览器只预览，UI不自行放行候选；发送未知不重发，草稿保存失败留窗，平台采集与声音基线不以页面刷新冒充新事件
+商品导入说明.md[SM8T]: F:界定辅助中心日志监控与旧聚合组件的真实能力和窗口生命周期 | R:code:docs/运行日志.md,code:src/modules/auxiliary/use-assist-center.ts | A:- | S:浏览器只预览，UI不自行放行候选；发送未知不重发，草稿保存失败留窗，平台采集与声音基线不以页面刷新冒充新事件
 assist-center.css[FU5L]: F:设置300像素竖向辅助中心的咨询预警工单售后和弹层布局 | R:code:src/modules/auxiliary/components/AiAssistCenterView.vue | A:assist-center | S:整体不滚动而内容区独立滚动，低高度规则压缩局部区域，不能靠隐藏动作规避确认
 assist-model.ts[DM7T]: F:构造店铺买家会话身份版本相对时间及事项版本去重提醒基线 | R:code:src/modules/auxiliary/use-assist-center.ts | A:conversationKey,conversationVersion,conversationTime,relativeTime,createAssistAlertTracker | S:首次快照和工作区变化只建基线；当前事件集完整保存，仅离开快照的历史限2000，避免大列表重复响铃
 index.ts[IU5T]: F:导出辅助中心日志监控及旧助手聚合视图的模块公共入口 | R:code:src/modules/auxiliary/components/AiAssistCenterView.vue,code:src/modules/auxiliary/components/RuntimeLogsView.vue | A:AiAssistCenterView,RuntimeLogsView,ReplyMonitorView,MascotFloatView,BackendHubView,ConsultPanel | S:-
@@ -629,7 +626,7 @@ HubTabBar.vue[AU4T]: F:显示旧平台店铺页面三级标签与一键打开后
 HubWebStage.vue[AU3T]: F:呈现旧后台页面容器空态和缩放捕获占位层 | R:code:src/modules/auxiliary/demo/HubWebStage.ts | A:tabs,activeId | S:没有创建真实后台页面，wheel操作未接入
 MascotFloatView.vue[AU4S]: F:保留助手悬浮头像提醒徽标与筛选菜单的旧演示视图 | R:code:src/modules/auxiliary/demo/MascotFloatView.ts | A:- | S:所有交互未接入，不授予窗口控制或发送权，保留原data-v标记
 ReplyMonitorView.vue[AU8M]: F:展示最新回复生命周期和店铺模式并提供逐候选确认取消及高级日志入口 | R:code:src/shared/state/runtime.ts,code:electron/review-console.ts | A:- | S:待确认优先且同会话生命周期日志不遮蔽真实候选状态；只有pending可review-reply，关闭不批准，UI不直接发送正文
-RuntimeLogsView.vue[AU8L]: F:展示有界运行日志实际模型上下文和候选复核并提供恢复清日志置顶 | R:code:docs/RUNTIME_LOGS.md,code:src/shared/state/runtime.ts | A:- | S:当时submitted缺证据显示未知；清理不批准或重放候选，确认与恢复走runtime命令，敏感正文仅当前有界内存，关闭不授发送权
+RuntimeLogsView.vue[AU8L]: F:展示有界运行日志实际模型上下文和候选复核并提供恢复清日志置顶 | R:code:docs/运行日志.md,code:src/shared/state/runtime.ts | A:- | S:当时submitted缺证据显示未知；清理不批准或重放候选，确认与恢复走runtime命令，敏感正文仅当前有界内存，关闭不授发送权
 SnapOverlayView.vue[AU3T]: F:按演示坐标和菜单项呈现旧吸附菜单覆盖层 | R:code:src/modules/auxiliary/demo/SnapOverlayView.ts | A:- | S:菜单点击仅未接入提示，不是实际系统窗口控制
 
 ===/<repository>/src/modules/auxiliary/demo/===
@@ -645,7 +642,7 @@ SnapOverlayView.ts[XU2T]: F:创建吸附覆盖层的空坐标菜单演示对象 
 assist-sound.ts[IU5T]: F:用本机WebAudio播放受音量限制的短正弦提醒并关闭音频资源 | R:code:src/modules/auxiliary/use-assist-center.ts | A:playAssistSound | S:不联网或读麦克风，非法音量按0且0不建context，首次声音须用户点击启用
 
 ===/<repository>/src/modules/billing/===
-README.md[SB8T]: F:定义充值账本复用模式、认证传输原生扫码和独立支付验收边界 | R:code:src/modules/billing/use-billing.ts,code:src/modules/billing/contracts.ts | A:- | S:compact只读按需查单不查套餐建单付款；返回页不证明入账，未知渠道不替换，离页停轮询；摘要免次数按现行服务端规则
+商品导入说明.md[SB8T]: F:定义充值账本复用模式、认证传输原生扫码和独立支付验收边界 | R:code:src/modules/billing/use-billing.ts,code:src/modules/billing/contracts.ts | A:- | S:compact只读按需查单不查套餐建单付款；返回页不证明入账，未知渠道不替换，离页停轮询；摘要免次数按现行服务端规则
 contracts.ts[FB8T]: F:严格定义套餐渠道双池额度订单和网页或扫码checkout的客户端校验契约 | R:code:src/modules/billing/services.ts | A:billingIdentifier,billingChannelSchema,billingCatalogSchema,billingOrderSchema,billingCheckoutSchema,isBillingCheckoutURL | S:新字段可省略兼容旧服务端但不造渠道；金额整数分，closed和reconciling不可再付；网页限精确Stripe HTTPS，二维码文本仅本机渲染不打开
 errors.ts[CU7T]: F:将稳定计费错误码及HTTP状态转换为固定中文恢复提示 | R:code:src/modules/billing/use-billing.ts | A:billingErrorMessage | S:不直显IPC网络原始异常，未知建单及冲突提示同单核对勿重复付款，不能将可重试提示当新付授权
 index.ts[IB5T]: F:导出充值账号账本视图及认证传输和校验契约的模块入口 | R:code:src/modules/billing/services.ts,code:src/modules/billing/contracts.ts | A:ShopRechargeView,AccountBillingDetails,billingTransportKey,createBillingClient,BillingTransport | S:-
@@ -667,7 +664,7 @@ ShopRechargeView.ts[XU3T]: F:保留旧充值套餐收银台和促销文案的演
 UsagePanel.ts[XU2T]: F:创建旧消耗明细的空筛选分页和列表演示状态 | R:code:src/modules/billing/components/UsagePanel.vue | A:UsagePanelDemo,createUsagePanelDemo | S:-
 
 ===/<repository>/src/modules/knowledge/===
-README.md[SA9S]: F:维护知识模块商品包学习、集中人工补充、自动补齐、整理发布与旧兼容页面的当前设计 | R:code:docs/PRODUCT_KNOWLEDGE_PACKAGES.md,code:docs/KNOWLEDGE_STORAGE.md,code:docs/PRODUCT_REPLY_TOOLS.md | A:- | S:新日期条目优先；图片完成不代表整包通过，免费保存与付费补全分开，未知提交不自动重发；整理稿须人工通过审核才成为正式知识
+商品导入说明.md[SA9S]: F:维护知识模块商品包学习、集中人工补充、自动补齐、整理发布与旧兼容页面的当前设计 | R:code:docs/商品知识包.md,code:docs/知识库存储.md,code:docs/商品回复工具.md | A:- | S:新日期条目优先；图片完成不代表整包通过，免费保存与付费补全分开，未知提交不自动重发；整理稿须人工通过审核才成为正式知识
 batch-review.ts[AD7T]: F:逐条发布所选知识草稿并分别返回已发布跳过和失败结果 | R:code:src/modules/knowledge/manager-controller.ts | A:publishKnowledgeBatch,BatchReviewResult | S:每项保持自身乐观修订，一项失败不掩盖此前成功或终止后续；排除保留草稿，不伪装整批原子成功
 catalog-controller.ts[AN8S]: F:维护商品目录筛选分页显式选择采集启动和受限缩略图读取 | R:code:src/modules/knowledge/manager-service.ts | A:useKnowledgeCatalog | S:翻页身份与scopeToken必须一致，全选需完整已知且≤1000；缩略图两次await后重核scope，切店重置由manager协调
 index.ts[ID6T]: F:导出知识视图平台学习注入契约及独立管理窗口客户端入口 | R:code:src/modules/knowledge/manager-service.ts,code:src/modules/knowledge/platform-learning.ts | A:KnowledgeManagerView,openKnowledgeManager,createKnowledgeClient,platformLearningTransportKey,ShopTrainingPanel | S:-
@@ -718,7 +715,7 @@ TrainingCorrectModal.vue[AU4L]: F:保留旧AI答复纠错范围商品标签和�
 ExampleDialog.ts[XU2T]: F:创建旧类目范例弹窗的空分类子类与采纳显示状态 | R:code:src/modules/knowledge/components/ExampleDialog.vue | A:ExampleDialogDemo,createExampleDialogDemo | S:-
 IntentEditorModal.ts[XU3T]: F:创建旧意图编辑器商品标签媒体及各预览表单的空演示状态 | R:code:src/modules/knowledge/components/IntentEditorModal.vue | A:IntentEditorModalDemo,createIntentEditorModalDemo | S:演示计数与占位ID不代表真实商品知识或已保存版本
 ModelSwitchModal.ts[XU3T]: F:创建旧接待策略模型风格弹窗的空目录和选项演示状态 | R:code:src/modules/knowledge/components/ModelSwitchModal.vue | A:ModelSwitchModalDemo,createModelSwitchModalDemo | S:无真实模型能力授权或已保存策略，不作当前配置来源
-ShopAiCustomPanel.ts[XU3T]: F:保留已退役模型定制页面的分类规则文本演示数据工厂 | R:code:src/modules/knowledge/README.md | A:ShopAiCustomPanelDemo,createShopAiCustomPanelDemo | S:保留数据不代表仍有独立定制页面，现行客服风格经店铺向导维护
+ShopAiCustomPanel.ts[XU3T]: F:保留已退役模型定制页面的分类规则文本演示数据工厂 | R:code:src/modules/knowledge/商品导入说明.md | A:ShopAiCustomPanelDemo,createShopAiCustomPanelDemo | S:保留数据不代表仍有独立定制页面，现行客服风格经店铺向导维护
 ShopBannedWordPanel.ts[XU2T]: F:保存旧禁用词界面的空输入显示开关演示状态 | R:code:src/modules/knowledge/components/ShopBannedWordPanel.vue | A:ShopBannedWordPanelDemo,createShopBannedWordPanelDemo | S:-
 ShopIntentLearnPanel.ts[XU2T]: F:创建旧资料学习页标题和示例说明演示对象 | R:code:src/modules/knowledge/components/ShopIntentLearnPanel.vue | A:ShopIntentLearnPanelDemo,createShopIntentLearnPanelDemo | S:-
 ShopIntentPanel.ts[XU3S]: F:保留旧意图知识列表试问商品媒体和筛选表单的空演示类型与工厂 | R:code:src/modules/knowledge/components/ShopIntentPanel.vue | A:ShopIntentPanelDemo,createShopIntentPanelDemo | S:旧字段不作为真实知识检索结果或平台商品绑定证据
@@ -727,7 +724,7 @@ ShopTrainingPanel.ts[XU3S]: F:保留旧训练对话组会话纠错商品与媒�
 TrainingCorrectModal.ts[XU3T]: F:创建旧答复纠错弹窗的本店范围标签商品和知识包演示状态 | R:code:src/modules/knowledge/components/TrainingCorrectModal.vue | A:TrainingCorrectModalDemo,createTrainingCorrectModalDemo | S:仅初始化独立视图数据，不审核保存或发布答案
 
 ===/<repository>/src/modules/quality/===
-README.md[SB7T]: F:界定本机质检工单团队工单及旧售后预警组件的业务边界 | R:code:src/modules/quality/index.ts,code:docs/parallel/team-handoff.md | A:- | S:本机工单不自动迁团队，平台售后执行同步未接入；旧退役面板键回店铺列表，不代表训练入口失效
+商品导入说明.md[SB7T]: F:界定本机质检工单团队工单及旧售后预警组件的业务边界 | R:code:src/modules/quality/index.ts,code:团队交接.md | A:- | S:本机工单不自动迁团队，平台售后执行同步未接入；旧退役面板键回店铺列表，不代表训练入口失效
 index.ts[IB5T]: F:导出质检本机工单团队工单与旧售后预警的公共模块入口 | R:code:src/modules/quality/components/QcReplyPanel.vue,code:src/modules/quality/components/TeamWorkOrderPanel.vue | A:QcReplyPanel,ShopWorkOrderPanel,ShopAftersaleWarningView,TeamWorkOrderPanel | S:-
 
 ===/<repository>/src/modules/quality/components/===
@@ -742,7 +739,7 @@ ShopAftersaleWarningView.ts[XU3T]: F:创建旧售后预警筛选空列表和详�
 ShopWorkOrderPanel.ts[XU3S]: F:保留旧工单状态筛选分配登记及详情字段的空演示数据 | R:code:src/modules/quality/components/ShopWorkOrderPanel.vue | A:ShopWorkOrderPanelDemo,createShopWorkOrderPanelDemo | S:示例online不是实际工单状态，当前本机及团队数据分别来自领域服务
 
 ===/<repository>/src/modules/reception/===
-README.md[SM9T]: F:规定接待设置复用原生事件规则逐项批准和平台送达证据的模块契约 | R:code:docs/RUNTIME_LOGS.md,code:src/modules/reception/setup.ts,code:electron/reception-operation-executor.ts | A:- | S:规则只生成待批准事项，未知不重发；真实平台事实不能由本机归档补造，fixture不等实店发送；复用只文字欢迎和转人工继承，不复制媒体账号或AI开启
+商品导入说明.md[SM9T]: F:规定接待设置复用原生事件规则逐项批准和平台送达证据的模块契约 | R:code:docs/运行日志.md,code:src/modules/reception/setup.ts,code:electron/reception-operation-executor.ts | A:- | S:规则只生成待批准事项，未知不重发；真实平台事实不能由本机归档补造，fixture不等实店发送；复用只文字欢迎和转人工继承，不复制媒体账号或AI开启
 draft-cache.ts[DU7T]: F:按workspace店铺视图或触发器暂存本窗口接待设置和脏规则草稿 | R:code:src/shared/state/runtime.ts | A:useReceptionDraftCache,ReceptionSettingsDraft,ReceptionRuleDraft | S:仅内存且工作区变化同步清空，旧workspace写入拒绝，干净规则删除缓存，不写业务配置或恢复批准
 index.ts[IM6T]: F:导出接待视图原生动作服务与文字欢迎转人工统一保存契约 | R:code:src/modules/reception/setup.ts,code:src/modules/reception/services/operations.ts | A:ShopOpsPanel,OperationApprovalPanel,getReceptionService,useReceptionOperations,createReceptionSetupSaver,readReceptionSetupSource | S:-
 setup.ts[AD8M]: F:只读合并来源文字欢迎和转人工继承并以目标版本预检逐项保存回读 | R:code:src/shared/contracts/welcome.ts,code:src/shared/contracts/backend.ts | A:readReceptionSetup,readReceptionSetupSource,createReceptionSetupSaver,ReceptionSetupDraft,ReceptionSetupTarget,ReceptionSetupSaveReport | S:来源无欢迎记录保留目标而显式关闭可复制，继承为空不是缺项；目标version不能用来源值，租约失效整体失败，部分写入如实报告，不复制媒体平台账号全局规则或AI开关
@@ -762,7 +759,7 @@ ShopOpsPanel.ts[XU3S]: F:保留旧接待转人工欢迎识图及自动操作的�
 operations.ts[IM8T]: F:通过固定桌面桥读取原生接待快照执行定型命令并轮询刷新 | R:code:src/shared/contracts/platform-operations.ts,code:src/shared/platform/desktop.ts | A:getReceptionService,useReceptionOperations | S:每5秒只读快照，workspace及请求代数拒晚到结果，执行互斥且回包workspace相符；浏览器缺桥不可用，不暴露任意平台方法
 
 ===/<repository>/src/modules/settings/===
-README.md[SC8T]: F:界定本机Key托管授权弹窗只读账单及全局随机回复节奏的维护边界 | R:code:src/modules/settings/components/LoginDialog.vue,code:docs/MESSAGE_AI_STATUS.md | A:- | S:新随机节奏规则替代旧固定迁移说明，模型目录不证明能力；关闭Key草稿但不自动取消托管授权，GeneralPanel仍未接线
+商品导入说明.md[SC8T]: F:界定本机Key托管授权弹窗只读账单及全局随机回复节奏的维护边界 | R:code:src/modules/settings/components/LoginDialog.vue,code:docs/消息AI状态.md | A:- | S:新随机节奏规则替代旧固定迁移说明，模型目录不证明能力；关闭Key草稿但不自动取消托管授权，GeneralPanel仍未接线
 index.ts[IC5T]: F:导出账号登录回复节奏及兼容软件偏好组件的模块入口 | R:code:src/modules/settings/components/LoginDialog.vue,code:src/modules/settings/components/ReplyPacingSettings.vue | A:SettingsView,GeneralPanel,LoginDialog,ReplyPacingSettings | S:-
 model-presets.ts[FA6T]: F:提供DeepSeek千问及识图模型的本机表单预设地址与模型名 | R:code:src/modules/settings/components/LoginDialog.vue | A:modelPresets | S:与固定运行时预设一致，仅填表不自动连接或证明供应商能力
 
@@ -777,7 +774,7 @@ SettingsView.vue[AU4T]: F:承载回复节奏设置的兼容视图组件 | R:code
 GeneralPanel.ts[XU2T]: F:创建旧软件偏好开关的独立关闭演示状态 | R:code:src/modules/settings/components/GeneralPanel.vue | A:GeneralPanelDemo,createGeneralPanelDemo | S:-
 
 ===/<repository>/src/modules/shops/===
-README.md[SB8T]: F:界定店铺商品看板原生账号绑定及六步配置复用的公开入口与现行状态 | R:code:docs/SHOP_SETUP_WIZARD.md,code:docs/PROJECT_LAYOUT.md,code:src/modules/shops/index.ts | A:- | S:历史盘符不替代当前工程根；连接不等登录，旧商品子弹窗未接新服务，复用只内存草稿且不复制凭据或开启AI，真实平台另验
+商品导入说明.md[SB8T]: F:界定店铺商品看板原生账号绑定及六步配置复用的公开入口与现行状态 | R:code:docs/店铺设置向导.md,code:docs/项目目录.md,code:src/modules/shops/index.ts | A:- | S:历史盘符不替代当前工程根；连接不等登录，旧商品子弹窗未接新服务，复用只内存草稿且不复制凭据或开启AI，真实平台另验
 add-platform.css[FU5M]: F:设置新增店铺平台网格弹窗与窄屏布局和状态样式 | R:code:src/modules/shops/components/AddShopDialog.vue | A:add-platform-dialog | S:根高度受视口限制，禁用平台样式不授实际平台能力
 contracts.ts[FU3T]: F:声明演示商品表格的最小展示行类型 | R:code:src/modules/shops/index.ts | A:GoodsRow | S:不是实际平台或知识持久DTO，真实字段在共享契约映射
 dashboard.css[FU5L]: F:限定数据看板实时指标风险卡积压与周期区域的容器自适应样式 | R:code:src/modules/shops/components/ShopHomePanel.vue | A:shop-dashboard | S:按容器宽度而非桌面窗口假设重排，不以样式隐藏未知数据限制
@@ -813,7 +810,7 @@ ShopPicker.ts[XU3T]: F:创建旧店铺选择器透明占位图空列表与展示
 ShopsListPanel.ts[XU2T]: F:保留旧店铺列表筛选分页与空行的演示工厂 | R:code:src/modules/shops/components/ShopsListPanel.vue | A:ShopsListPanelDemo,createShopsListPanelDemo | S:-
 
 ===/<repository>/src/modules/simulation/===
-README.md[SM7T]: F:规定本机模拟客服台数据来源受限桌面能力及回复确认边界 | R:code:src/modules/simulation/services/simulator.ts | A:- | S:sim-local无真实买家平台，不支持图片视频，confirmed只本机演练证据；旧panel入口归训练场而独立sim保诊断兼容
+商品导入说明.md[SM7T]: F:规定本机模拟客服台数据来源受限桌面能力及回复确认边界 | R:code:src/modules/simulation/services/simulator.ts | A:- | S:sim-local无真实买家平台，不支持图片视频，confirmed只本机演练证据；旧panel入口归训练场而独立sim保诊断兼容
 index.ts[IM5T]: F:导出模拟客服台与模拟店铺筛选和桌面服务查询入口 | R:code:src/modules/simulation/services/simulator.ts | A:SimConsoleView,isSimStore,listSimStores,openSimulatorPage,readSimulatorStatus,simulatorSupport | S:-
 
 ===/<repository>/src/modules/simulation/components/===
@@ -823,12 +820,12 @@ SimConsoleView.vue[AU7L]: F:展示本机模拟店铺会话草稿快捷填词和�
 simulator.ts[IM7T]: F:作为模拟模块唯一桌面适配入口查询能力状态打开顾客页并筛选sim平台 | R:code:src/shared/platform/desktop.ts,code:src/shared/contracts/simulation.ts | A:SimulatorSupport,simulatorSupport,readSimulatorStatus,openSimulatorPage,isSimStore,listSimStores | S:运行中只信主进程，失败保真实原因不伪造已打开；精确平台ID区分真实店铺，不直接连网络或持久存储
 
 ===/<repository>/src/modules/sync/===
-README.md[SD6T]: F:说明跨店同步可见页面和前端安装器退役后保留的契约IPC及备份回滚服务 | R:code:electron/store-sync-service.ts,code:src/shared/platform/store-sync.ts | A:- | S:无前端消费者不等于可删除已有数据备份和主进程能力；旧路由只跳店铺列表
+商品导入说明.md[SD6T]: F:说明跨店同步可见页面和前端安装器退役后保留的契约IPC及备份回滚服务 | R:code:electron/store-sync-service.ts,code:src/shared/platform/store-sync.ts | A:- | S:无前端消费者不等于可删除已有数据备份和主进程能力；旧路由只跳店铺列表
 contracts.ts[FD4T]: F:重导出跨店同步共享契约以维持旧模块导入兼容 | R:code:src/shared/contracts/store-sync.ts | A:- | S:-
 index.ts[ID4T]: F:保留同步契约公共重导出入口 | R:code:src/modules/sync/contracts.ts | A:- | S:不重新安装已移除同步客户端或页面
 
 ===/<repository>/src/modules/workbench/===
-README.md[SU7T]: F:界定工作台快捷话术和历史调度视图的模块入口及实际接入边界 | R:code:docs/GENERIC_PHRASES.md,code:docs/parallel/reception-scheduler-handoff.md | A:- | S:顶部退役说明优先于后文旧调度描述；话术只显式复制不直接发送，保留内部事件调度不等独立任务已恢复
+商品导入说明.md[SU7T]: F:界定工作台快捷话术和历史调度视图的模块入口及实际接入边界 | R:code:docs/通用话术.md,code:接待调度交接.md | A:- | S:顶部退役说明优先于后文旧调度描述；话术只显式复制不直接发送，保留内部事件调度不等独立任务已恢复
 index.ts[IU5T]: F:导出欢迎页快捷话术及保留工作台弹窗的公共入口 | R:code:src/modules/workbench/components/QuickReplyDialog.vue | A:DashboardView,EnvHealthBanner,QuickReplyDialog,ScheduledTasksDialog,StoreWebWorkspace | S:导出旧组件不表示对应业务已经接通
 
 ===/<repository>/src/modules/workbench/components/===
@@ -858,7 +855,7 @@ generic-phrases.ts[IM5T]: F:把内置话术复制请求转换为桌面已知ID�
 scheduler.ts[IW6T]: F:提供可注入调度桥及当前工作区标识的受限服务入口 | R:code:src/shared/contracts/scheduler.ts,code:src/shared/platform/desktop.ts | A:schedulerServiceKey,getSchedulerService,getSchedulerWorkspaceId | S:仅桌面且固定方法真实存在才返回桥，缺失不能伪造调度成功
 
 ===/<repository>/src/shared/===
-brand.ts[CU5T]: F:提供灵兔AI电商客服统一公开产品名称 | R:code:docs/BRANDING.md | A:PRODUCT_NAME | S:公开名称不替代既有资料目录和IPC兼容身份
+brand.ts[CU5T]: F:提供灵兔AI电商客服统一公开产品名称 | R:code:docs/品牌规范.md | A:PRODUCT_NAME | S:公开名称不替代既有资料目录和IPC兼容身份
 knowledge-progress.ts[KD6T]: F:判断知识任务是否仍需恢复处理而应保留可见 | R:code:src/shared/contracts/knowledge.ts | A:isRecoverableKnowledgeJob | S:失败且总量未知或未完成仍可恢复，不与终态历史一起隐藏
 reply-pacing.ts[KM7T]: F:统一回复随机间隔选项范围解析及界面说明 | R:code:src/shared/contracts/backend.ts,code:electron/reply-pacing.ts | A:REPLY_PACING_OPTIONS,REPLY_PACING_LIMITS,replyPacingRange,describeReplyPacing | S:自定义min≤max由保存边界验证，此处不重新采样；默认1至3秒非旧固定分钟
 
@@ -1248,19 +1245,19 @@ xianyu-bridge-client.test.ts[TN7S]: F:验证闲鱼桥固定源码注入及异步
 xianyu-bridge-guards.test.ts[TM8M]: F:在jsdom执行实际闲鱼桥验证买家输入正文与图片提交复核 | R:code:vendor/xianyu-bridge/bridge.js | A:- | S:读取失败不能当空输入；保留内部空格，买家及正文点击前再次核对；旧无options兼容不代表宿主可省guard
 
 ===/<repository>/tests/fixtures/knowledge-ingestion/===
-MAMMOTH-LICENSE.txt[SS6T]: F:保留Mammoth导入测试样本的BSD两条件许可原文 | R:code:tests/fixtures/knowledge-ingestion/README.md | A:- | S:再分发样本须保留版权条件及免责声明，根许可不替代原文
-README.md[SQ6T]: F:说明解析器样本来源许可合成素材及共享商品元数据夹具边界 | R:code:tests/fixtures/knowledge-ingestion/MAMMOTH-LICENSE.txt | A:- | S:本机空OCR注入仅验PNG边界，合成模型响应不证明Windows识别或供应商语义质量
+MAMMOTH-LICENSE.txt[SS6T]: F:保留Mammoth导入测试样本的BSD两条件许可原文 | R:code:tests/fixtures/knowledge-ingestion/商品导入说明.md | A:- | S:再分发样本须保留版权条件及免责声明，根许可不替代原文
+商品导入说明.md[SQ6T]: F:说明解析器样本来源许可合成素材及共享商品元数据夹具边界 | R:code:tests/fixtures/knowledge-ingestion/MAMMOTH-LICENSE.txt | A:- | S:本机空OCR注入仅验PNG边界，合成模型响应不证明Windows识别或供应商语义质量
 pdd-product-metadata.json[TN6S]: F:保存脱敏商品五区DOM及预期属性承诺配送字段共享夹具 | R:code:electron/pdd-product-metadata.ts,code:docs/product-import-rewrite/pdd_collect_products.py | A:- | S:刻意混库存表验证不进静态资料，样本预期不作全店或实时商品事实
-text.pdf[TQ4T]: F:提供一页含英文50毫米文字及蓝色矩形的合成PDF解析样本 | R:code:tests/fixtures/knowledge-ingestion/README.md | A:- | S:保留原始字节与xref偏移，不能随换行格式化
+text.pdf[TQ4T]: F:提供一页含英文50毫米文字及蓝色矩形的合成PDF解析样本 | R:code:tests/fixtures/knowledge-ingestion/商品导入说明.md | A:- | S:保留原始字节与xref偏移，不能随换行格式化
 
 ===/<repository>/tests/fixtures/===
 knowledge-restore-child.ts[TR7T]: F:在隔离子进程制造旧WAL及恢复文件替换中断并检查启动拒绝 | R:code:electron/knowledge/backup.ts,code:electron/workspace-runtime.ts | A:run | S:父进程按真实重命名边界强杀，无Electron模型或用户目录，进程终止测试不冒充物理断电
 
 ===/<repository>/vendor/lingtu-runtime/===
-LICENSE[SS8M]: F:保留固定第三方运行时的GNU AGPL第三版许可原文 | R:code:vendor/lingtu-runtime/LICENSING.md,code:docs/legal/LICENSE_SCOPE.md | A:- | S:按组件说明为AGPL-3.0-only，标准附录示例不自动改成or-later；根Apache不能覆盖此组件
-LICENSING.md[SS8T]: F:说明运行时AGPL唯一版本范围、网络源码义务及商业合作边界 | R:code:vendor/lingtu-runtime/LICENSE,code:vendor/lingtu-runtime/THIRD_PARTY_NOTICES.md | A:- | S:商业合作框架不是许可或免责合同，第三方各按原许可；根原创Apache不解除运行时义务
+LICENSE[SS8M]: F:保留固定第三方运行时的GNU AGPL第三版许可原文 | R:code:vendor/lingtu-runtime/许可说明.md,code:docs/legal/许可证范围.md | A:- | S:按组件说明为AGPL-3.0-only，标准附录示例不自动改成or-later；根Apache不能覆盖此组件
+许可说明.md[SS8T]: F:说明运行时AGPL唯一版本范围、网络源码义务及商业合作边界 | R:code:vendor/lingtu-runtime/LICENSE,code:vendor/lingtu-runtime/第三方声明.md | A:- | S:商业合作框架不是许可或免责合同，第三方各按原许可；根原创Apache不解除运行时义务
 PROVENANCE.md[SG8S]: F:记录固定运行时来源和宿主适配补丁及逐文件原始维护摘要规则 | R:code:vendor/lingtu-runtime/source-files.json,code:scripts/check-vendor.mjs | A:- | S:保留upstreamSha256与维护sha256区别；新策略属于宿主TypeScript，兼容注入不把未实店验证写成已完成
-THIRD_PARTY_NOTICES.md[SS7T]: F:汇总运行时依赖字体服务端及平台品牌材料的各自许可来源 | R:code:vendor/lingtu-runtime/LICENSE,code:vendor/lingtu-runtime/LICENSING.md | A:- | S:不是完整物料清单；字体与平台商标权不能因软件许可一并推定获得
+第三方声明.md[SS7T]: F:汇总运行时依赖字体服务端及平台品牌材料的各自许可来源 | R:code:vendor/lingtu-runtime/LICENSE,code:vendor/lingtu-runtime/许可说明.md | A:- | S:不是完整物料清单；字体与平台商标权不能因软件许可一并推定获得
 package.json[FV4T]: F:将固定运行时目录标识为私有ES模块包 | R:code:vendor/lingtu-runtime/PROVENANCE.md | A:type,private,version | S:内部0.5.2不作为灵兔应用版本
 source-files.json[FV8L]: F:绑定固定上游提交逐文件git对象维护SHA256与本地补丁说明 | R:code:vendor/lingtu-runtime/PROVENANCE.md,code:scripts/check-vendor.mjs | A:repository,commit,files | S:原始上游摘要与维护摘要分别保留，改字节须同步来源说明；哈希通过只证明所列文件，不证明授权或真实业务验收
 

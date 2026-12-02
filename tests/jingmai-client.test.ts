@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { verifiedJingmaiClientPath } from '../electron/jingmai-client'
+import { verifiedJingmaiClientPath } from '../message-addons/jingmai-message-addon/client'
 
 let fixture: string
 beforeEach(async () => {

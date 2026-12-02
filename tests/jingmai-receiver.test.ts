@@ -1,7 +1,7 @@
 import net from 'node:net'
 import { describe, expect, it } from 'vitest'
-import { JingmaiReceiver } from '../electron/jingmai/receiver'
-import type { JingmaiAssembledPush } from '../electron/jingmai/protocol'
+import { JingmaiReceiver } from '../message-addons/jingmai-message-addon/receiver'
+import type { JingmaiAssembledPush } from '../message-addons/jingmai-message-addon/protocol'
 
 function waitFor(check: () => boolean, timeoutMs = 3_000): Promise<void> {
   return new Promise((resolve, reject) => {
