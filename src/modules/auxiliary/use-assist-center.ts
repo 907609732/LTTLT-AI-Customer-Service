@@ -305,6 +305,17 @@ export function useAssistCenter() {
         })
       })
   }
+  async function acceptHandoff() {
+    const row = current.value
+    if (row)
+      await runTask(async () => {
+        await runtime.run({
+          action: 'accept-handoff',
+          storeId: row.storeId,
+          conversationId: row.uid,
+        })
+      })
+  }
   async function resume() {
     const row = current.value
     if (row)
@@ -717,6 +728,7 @@ export function useAssistCenter() {
     clearReplied,
     selectTab,
     focusCurrent,
+    acceptHandoff,
     resume,
     updatePreferences,
     soundTest,

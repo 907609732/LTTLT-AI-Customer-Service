@@ -53,13 +53,13 @@ export function provideServices(app: App, services?: AppServices): void {
     return total
       ? {
           title: `本机已添加 ${total} 家店铺`,
-          desc: `${online} 家已连接，AI 接待由你逐店开启`,
+          desc: '',
           mode: 'ready',
           offline: total - online,
         }
       : {
           title: '添加店铺，开始 AI 接待',
-          desc: '先配置自己的模型密钥，再打开店铺完成平台登录',
+          desc: '',
           mode: 'empty',
           offline: 0,
         }

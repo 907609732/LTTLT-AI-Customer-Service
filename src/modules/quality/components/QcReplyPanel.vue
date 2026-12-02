@@ -1,7 +1,20 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch, onBeforeUnmount, onMounted } from 'vue'
+import { priorityReasons } from '../priority'
+import { readUiPreference, writeUiPreference } from '@/shared/platform/ui-preferences'
+import { AddShopDialog } from '@/modules/shops'
+import { platformBrand } from '@/shared/ui/platform-brand'
+import { buildQcProductIndex, qcConversationProduct, useQcCatalog } from '../qc-products'
+import QcTurns from './QcTurns.vue'
+import {
+  defaults,
+  dateLabel,
+  shiftDay,
+  windowBounds,
+  restoreFilters,
+  persistFilters,
+} from '../filters'
 import RuntimePanel from '@/shared/ui/RuntimePanel.vue'
-import StoreSelect from '@/shared/ui/StoreSelect.vue'
 import { useRuntimeStore } from '@/shared/state/runtime'
 import { useTask } from '@/shared/ui/use-task'
 import { qualitySchema, type QualityRecord } from '@/shared/contracts/backend'
@@ -9,28 +22,192 @@ const runtime = useRuntimeStore(),
   task = useTask()
 const selected = ref<QualityRecord | null>(null),
   status = ref<'pending' | 'passed' | 'problem'>('pending'),
-  note = ref(''),
-  messageTs = ref(0),
-  answer = ref(''),
-  confirmed = ref(false)
-const records = computed(() =>
-  runtime.snapshot.quality.filter(
-    (x) => !runtime.selectedStoreId || x.storeId === runtime.selectedStoreId,
-  ),
+  note = ref('')
+const shop = ref('')
+const catalog = useQcCatalog(shop)
+const productIndex = computed(() => buildQcProductIndex(runtime.snapshot.review))
+const addingShop=ref(false)
+const draft = ref(defaults()),
+  filters = ref(defaults()),
+  page = ref(1)
+const today = () => dateLabel(new Date())
+function search() {
+  if (
+    draft.value.days === -1 &&
+    (!draft.value.from ||
+      !draft.value.to ||
+      draft.value.from > draft.value.to ||
+      draft.value.to > today() ||
+      draft.value.to > shiftDay(draft.value.from, 89))
+  ) {
+    task.error.value = '请选择不超过 90 天的日期范围，结束日期最晚为今天'
+    return
+  }
+  task.error.value = ''
+  filters.value = { ...draft.value }
+  page.value = 1
+  persistFilters(shop.value, filters.value)
+}
+function reset() {
+  draft.value = defaults()
+  search()
+}
+watch(
+  () => draft.value.days,
+  (d) => {
+    if (d === -1 && !draft.value.from) {
+      draft.value.from = shiftDay(today(), -6)
+      draft.value.to = today()
+    }
+  },
 )
-const messages = computed(
-  () =>
-    runtime.snapshot.conversations
-      .find((x) => x.storeId === selected.value?.storeId && x.uid === selected.value?.uid)
-      ?.messages.filter((x) => x.from === 'buyer' && (x.type || 'text') === 'text') || [],
+watch(
+  [() => runtime.snapshot.workspaceId, () => runtime.snapshot.stores.map((s) => s.id)],
+  ([ws, ids], previous) => {
+    if (previous?.[0] === ws && ids.includes(shop.value)) return
+    const last = readUiPreference('lingtu:qc:shop') || ''
+    shop.value = ids.includes(last)
+      ? last
+      : ids.includes(runtime.selectedStoreId)
+        ? runtime.selectedStoreId
+        : ids[0] || ''
+  },
+  { immediate: true },
 )
-function edit(row: QualityRecord) {
+watch(
+  [shop, () => runtime.snapshot.workspaceId],
+  ([id]) => {
+    selected.value = null
+    filters.value = restoreFilters(id)
+    draft.value = { ...filters.value }
+    page.value = 1
+    if (id) writeUiPreference('lingtu:qc:shop', id)
+  },
+  { immediate: true },
+)
+const productOptions = computed(() => {
+  const options = new Map(rows.value.filter(r => r.productKey).map(r => [r.productKey,r.product || r.productKey]))
+  for (const p of catalog.products.value) options.set(p.productId, p.title || p.productId)
+  return Array.from(options, ([value,label]) => ({value,label}))
+})
+const rows = computed(() => {
+  const conversations = new Map(
+    runtime.snapshot.conversations.filter((c) => c.storeId === shop.value).map((c) => [c.uid, c]),
+  )
+  return runtime.snapshot.quality
+    .filter((q) => q.storeId === shop.value)
+    .map((q) => {
+      const chat = conversations.get(q.uid)
+      const list = [...(chat?.messages || [])].sort((a, b) => a.ts - b.ts)
+      const ai = list.filter((m) => m.replySource === 'ai').length
+      const human = list.filter((m) => m.replySource === 'human').length
+      const linked = qcConversationProduct(productIndex.value, q.storeId, q.uid, list)
+      const product = linked?.title || list.find((m) => ['product', 'goods'].includes(m.type || ''))?.content || ''
+      const start = list[0]?.ts || 0
+      const end = list.at(-1)?.ts || 0
+      return {
+        q,
+        list,
+        ai,
+        human,
+        product,
+        productKey: linked?.productId || product,
+        start,
+        end,
+        first: list.find((m) => m.from === 'buyer')?.content || '',
+        reviewed: q.status !== 'pending' || Boolean(q.markedReviewed),
+        reasons: priorityReasons(list, q.riskSignals),
+      }
+    })
+    .sort((a, b) => b.end - a.end)
+})
+const visible = computed(() => {
+  const f = filters.value
+  const [from, to] = windowBounds(f)
+  return rows.value.filter(
+    (r) =>
+      r.end >= from &&
+      r.start < to &&
+      r.q.name.includes(f.buyer.trim()) &&
+      (!f.keyword.trim() || r.list.some((m) => m.content.includes(f.keyword.trim()))) &&
+      (!f.product || r.productKey === f.product) &&
+      (!f.priority || r.reasons.length > 0) &&
+      (!f.source || (f.source === 'ai' ? r.ai : r.human)) &&
+      (!f.state || f.state === (r.q.turnState || (r.reviewed ? 'done' : 'pending'))),
+  )
+})
+const detail = computed(() => rows.value.find((r) => r.q.id === selected.value?.id))
+const time = (ts: number) =>
+  ts
+    ? new Date(ts).toLocaleString('zh-CN', {
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+    : '—'
+const paged = computed(() => visible.value.slice((page.value - 1) * 20, page.value * 20))
+watch(
+  () => visible.value.length,
+  (n) => {
+    page.value = Math.min(page.value, Math.max(1, Math.ceil(n / 20)))
+  },
+)
+const detailIds = ref<string[]>([])
+const index = computed(() => detailIds.value.indexOf(selected.value?.id || ''))
+function move(delta: number) {
+  const row = rows.value.find((r) => r.q.id === detailIds.value[index.value + delta])
+  if (row) edit(row.q, false)
+}
+function keyboard(e: KeyboardEvent) {
+  if (
+    !selected.value ||
+    e.defaultPrevented ||
+    (e.target instanceof Element &&
+      e.target.closest('input,textarea,select,[contenteditable=true],[role=combobox]'))
+  )
+    return
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault()
+    move(e.key === 'ArrowDown' ? 1 : -1)
+  }
+}
+onMounted(() => document.addEventListener('keydown', keyboard))
+onBeforeUnmount(() => document.removeEventListener('keydown', keyboard))
+async function markAll() {
+  await task.run(async () => {
+    const result = await runtime.run({ action: 'mark-shop-reviewed', storeId: shop.value })
+    task.message.value = result.message
+  })
+}
+function openTableRow(row: {q:QualityRecord}) {edit(row.q)}
+const marking = new Set<string>()
+async function markViewed(row: QualityRecord) {
+  const workspace = runtime.snapshot.workspaceId
+  const key = JSON.stringify([workspace, row.storeId, row.id])
+  if (marking.has(key)) return
+  marking.add(key)
+  try {
+    await runtime.run({
+      action: 'mark-one-reviewed',
+      storeId: row.storeId,
+      conversationId: row.uid,
+      values: { id: row.id },
+    })
+  } catch (error) {
+    if (runtime.snapshot.workspaceId === workspace && shop.value === row.storeId)
+      task.error.value = error instanceof Error ? error.message : '标记已检失败，请重新打开对话'
+  } finally {
+    marking.delete(key)
+  }
+}
+function edit(row: QualityRecord, capture = true) {
+  if (capture) detailIds.value = paged.value.map((r) => r.q.id)
   selected.value = qualitySchema.parse(row)
   status.value = row.status
   note.value = row.note
-  messageTs.value = 0
-  answer.value = ''
-  confirmed.value = false
+  if (!row.markedReviewed && row.status === 'pending')
+    void markViewed(row)
 }
 async function review() {
   await task.run(async () => {
@@ -44,62 +221,140 @@ async function review() {
     task.message.value = result.message
   })
 }
-async function correct() {
-  await task.run(async () => {
-    const row = selected.value,
-      message = messages.value.find((x) => x.ts === messageTs.value)
-    if (!row || !message) throw new Error('请选择保留的买家原始文字消息')
-    const result = await runtime.run({
-      action: 'learn-conversation-correction',
-      storeId: row.storeId,
-      conversationId: row.uid,
-      values: {
-        recordId: row.id,
-        version: row.version,
-        question: message.content,
-        messageTs: message.ts,
-        answer: answer.value,
-        confirmed: confirmed.value,
-      },
-    })
-    task.message.value = result.message
-    confirmed.value = false
-    answer.value = ''
-  })
-}
 </script>
 <template>
-  <RuntimePanel
-    title="客服质检与纠错学习"
-    description="质检与纠错都需要明确保存；保存标准答案不会发送给买家或自动恢复 AI。"
-    :error="task.error.value"
-    :message="task.message.value"
-    ><StoreSelect :disabled="task.pending.value" /><el-table
-      :data="records"
-      row-key="id"
-      empty-text="采集到真实会话后显示质检记录"
-      ><el-table-column prop="storeName" label="店铺" /><el-table-column
-        prop="name"
-        label="顾客"
-      /><el-table-column prop="status" label="质检状态" /><el-table-column label="操作"
+  <RuntimePanel class="qc-workspace" title="对话质检" :error="task.error.value" :message="task.message.value">
+    <AddShopDialog v-if="addingShop" v-model="addingShop"/>
+    <el-tabs v-if="runtime.snapshot.stores.length" v-model="shop"
+      ><el-tab-pane
+        v-for="s in runtime.snapshot.stores"
+        :key="s.id"
+        :name="s.id"
+        :label="s.storeName"
+    ><template #label><span class="qc-tab"><img :src="platformBrand(s.platform).icon" alt=""/>{{s.storeName}}</span></template></el-tab-pane></el-tabs>
+    <section class="qc-surface" aria-label="筛选对话">
+    <form class="qc-filters" @submit.prevent="search">
+      <label>买家昵称<el-input v-model="draft.buyer" placeholder="输入买家昵称" clearable /></label>
+      <label>内容关键词<el-input v-model="draft.keyword" placeholder="例如：退货、尺码" clearable /></label>
+      <label
+        >商品<el-select v-model="draft.product"
+          ><el-option label="全部" value="" /><el-option
+            v-for="p in productOptions"
+            :key="p.value" :label="p.label"
+            :value="p.value" /></el-select
+      ></label>
+      <label
+        >对话时间<el-select v-model="draft.days"
+          ><el-option
+            v-for="n in [1, 7, 30, -1]"
+            :key="n"
+            :value="n"
+            :label="n === -1 ? '自定义' : n === 1 ? '今天' : '近' + n + '天'" /></el-select
+      ></label>
+      <template v-if="draft.days === -1"
+        ><label>开始日期<input type="date" v-model="draft.from" :max="draft.to || today()" /></label
+        ><label
+          >结束日期<input type="date" v-model="draft.to" :min="draft.from" :max="today()" /></label
+      ></template>
+      <label
+        >回复来源<el-select v-model="draft.source"
+          ><el-option label="全部" value="" /><el-option label="AI" value="ai" /><el-option
+            label="人工"
+            value="human" /></el-select
+      ></label>
+      <label
+        >质检状态<el-select v-model="draft.state"
+          ><el-option label="全部" value="" /><el-option label="未质检" value="pending" /><el-option
+            label="已质检"
+            value="done" /><el-option label="已改写" value="edited" /><el-option
+            label="已存知识库"
+            value="saved" /></el-select
+      ></label>
+      <div class="qc-priority"><span>只看建议优先</span><el-switch v-model="draft.priority" aria-label="只看建议优先"/></div><div class="qc-filter-actions"
+      ><el-button native-type="submit" type="primary">搜索</el-button
+      ><el-button @click="reset">重置</el-button></div>
+    </form></section>
+    <section class="qc-surface qc-records"><div class="qc-list-head">
+      <h3>对话记录 <small>共 {{ visible.length }} 条</small></h3>
+      <el-button
+        :disabled="!visible.length || task.pending.value"
+        title="标记当前店铺全部对话，包括筛选范围外的记录"
+        @click="markAll"
+        >全部已检</el-button
+      >
+    </div>
+    <el-table @row-click="openTableRow" :data="paged" row-key="q.id" empty-text="没有符合条件的对话">
+      <el-table-column prop="q.name" label="买家" min-width="136" show-overflow-tooltip><template #default="{row}"><span class="qc-buyer"><i aria-hidden="true">{{Array.from(String(row.q.name || row.q.uid))[0]}}</i>{{row.q.name || row.q.uid}}</span></template></el-table-column><el-table-column label="商品" min-width="230" show-overflow-tooltip
+        ><template #default="{ row }">{{ row.product || '未识别商品' }}</template></el-table-column
+      >
+      <el-table-column prop="first" label="买家首句" min-width="225" show-overflow-tooltip />
+      <el-table-column label="对话时间" min-width="160"
         ><template #default="{ row }"
-          ><el-button link @click="edit(row)">查看与纠错</el-button></template
+          >{{ time(row.start) }} – {{ time(row.end) }}</template
         ></el-table-column
-      ></el-table
-    >
+      >
+      <el-table-column label="消息数" width="70" align="center"
+        ><template #default="{ row }">{{ row.list.length }}</template></el-table-column
+      >
+      <el-table-column label="回复" width="88"
+        ><template #default="{ row }">{{
+          [row.ai ? 'AI ' + row.ai : '', row.human ? '人工 ' + row.human : '']
+            .filter(Boolean)
+            .join(' / ') || '—'
+        }}</template></el-table-column
+      >
+      <el-table-column label="质检状态" width="112"
+        ><template #default="{ row }"><span class="qc-status" :class="{pending: !row.reviewed, problem: row.q.status==='problem'}">{{
+          row.q.turnState === 'saved'
+            ? '已存知识库'
+            : row.q.turnState === 'edited'
+              ? '已改写'
+              : !row.reviewed
+                ? '未质检'
+                : row.q.status === 'problem'
+                  ? '已质检 · 有问题'
+                  : '已质检'
+        }}</span></template></el-table-column
+      >
+      <el-table-column label="操作" width="85"
+        ><template #default="{ row }"
+          ><el-button link @click.stop="edit(row.q)">查看对话</el-button></template
+        ></el-table-column
+      >
+      <template #empty><div v-if="!runtime.snapshot.stores.length" class="qc-empty"><strong>还没有店铺</strong><el-button type="primary" @click="addingShop=true">添加店铺</el-button></div><div v-else>没有符合条件的对话</div><el-button v-if="shop && filters.days!==30" link @click="draft={...filters,days:30};search()">看近 30 天</el-button><el-button v-if="shop" link @click="reset">重置筛选</el-button></template>
+    </el-table>
+    <el-pagination
+      v-if="visible.length > 20"
+      v-model:current-page="page"
+      :page-size="20"
+      :total="visible.length"
+      layout="total, prev, pager, next"
+    />
+    </section>
     <el-dialog
       :model-value="Boolean(selected)"
-      title="质检与标准答案"
+      title="对话详情与质检"
       width="720px"
       append-to-body
       @update:model-value="$event || (selected = null)"
       ><template v-if="selected"
-        ><el-alert
+        ><p v-if="detail?.reasons.length">建议优先查看：{{ detail.reasons.join('、') }}</p>
+        <el-alert
           v-if="task.error.value"
           :title="task.error.value"
           type="error"
           :closable="false"
         />
+        <div class="qc-list-head">
+          <strong>{{ detail?.q.name }}</strong
+          ><span
+            ><el-button :disabled="index <= 0" @click="move(-1)">上一条</el-button
+            ><el-button :disabled="index >= detailIds.length - 1" @click="move(1)"
+              >下一条</el-button
+            ></span
+          >
+        </div>
+        <QcTurns v-if="detail" :key="detail.q.id" :record="detail.q" :messages="detail.list" :catalog="catalog.products.value" />
         <div
           v-for="event in selected.events"
           :key="event.code + event.buyerMessage"
@@ -118,27 +373,38 @@ async function correct() {
           ><label>质检备注<el-input v-model="note" type="textarea" maxlength="2000" /></label
           ><el-button native-type="submit" :loading="task.pending.value">保存质检</el-button>
         </form>
-        <form class="runtime-form" @submit.prevent="correct">
-          <h2>保存为本店知识</h2>
-          <label
-            >买家原始问题<el-select v-model="messageTs" placeholder="选择原始消息"
-              ><el-option
-                v-for="message in messages"
-                :key="message.ts"
-                :value="message.ts"
-                :label="message.content" /></el-select></label
-          ><label
-            >标准答案<el-input v-model="answer" type="textarea" :rows="4" maxlength="4000" /></label
-          ><el-checkbox v-model="confirmed">确认保存为本店纠错知识，不发送消息</el-checkbox
-          ><el-button
-            type="primary"
-            native-type="submit"
-            :disabled="!confirmed || !messageTs || !answer.trim()"
-            :loading="task.pending.value"
-            >保存标准答案</el-button
-          >
-        </form></template
-      ></el-dialog
+      </template></el-dialog
     >
   </RuntimePanel>
 </template>
+
+<style scoped>
+
+.qc-workspace{background:#f5f6f4;color:#202c38;padding:clamp(16px,2vw,30px);container-type:inline-size}
+.qc-workspace :deep(.runtime-page__head){margin-bottom:12px}.qc-workspace :deep(.el-tabs__nav-wrap::after){display:none}
+.qc-workspace :deep(.el-tabs__active-bar){display:none}.qc-workspace :deep(.el-tabs__item){padding:0 15px!important;border:1px solid #dce2e8;border-radius:10px;background:white;height:38px;margin-right:7px}.qc-workspace :deep(.el-tabs__item.is-active){background:#eaf1ff;color:#2453d8;border-color:#9bb7fa}
+.qc-tab,.qc-list-head,.qc-filter-actions{display:flex;align-items:center;gap:9px}.qc-tab img{width:19px;height:19px;object-fit:contain}
+.qc-surface{background:white;border:1px solid #dfe4e8;border-radius:16px;padding:20px;margin:0 0 16px;box-shadow:0 2px 8px #29323d08}
+.qc-surface h2,.qc-list-head h3{font-size:18px;color:#202c38;margin:0}.qc-list-head{justify-content:space-between;margin-bottom:16px}
+.qc-filters{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px;margin-top:16px}
+.qc-filters>label{display:grid;gap:6px;color:#48566a;font-size:13px;min-width:0}.qc-filters :deep(.el-select){width:100%}
+.qc-filter-actions{grid-column:1/-1;justify-content:flex-end}.qc-filter-actions :deep(.el-checkbox){margin-right:auto}.qc-filter-actions :deep(.el-button){margin:0}
+.qc-records :deep(.el-table){--el-table-header-bg-color:#f4f6f9;--el-table-row-hover-bg-color:#f2f6ff;--el-table-border-color:#e8edf1}.qc-records :deep(.el-table__cell){padding:12px 0}.qc-records :deep(.el-table__row){cursor:pointer}
+.qc-status{display:inline-block;padding:2px 8px;border-radius:6px;background:#e9f5ef;color:#267052;white-space:nowrap}.qc-status.pending{background:#fff3d9;color:#815b11}.qc-status.problem{background:#fceae8;color:#9a382d}
+.qc-empty{display:grid;justify-items:center;gap:12px;padding:28px 0;line-height:1.6}.qc-empty strong{font-weight:600;color:#59697a}
+@container(max-width:1080px){.qc-filters{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@container(max-width:600px){.qc-filters{grid-template-columns:repeat(2,minmax(0,1fr))}.qc-surface{padding:12px}}
+
+.qc-workspace :deep(.runtime-page__head h1){font-size:26px;letter-spacing:-.025em;color:#172438}
+.qc-workspace :deep(.el-tabs__item){border:0;border-radius:0;background:transparent;height:46px;color:#626975}
+.qc-workspace :deep(.el-tabs__item.is-active){background:transparent;color:#183c74;font-weight:700}
+.qc-workspace :deep(.el-tabs__active-bar){display:block;background:#3676e8;height:3px}
+.qc-workspace :deep(.el-tabs__nav-wrap){border-bottom:1px solid #dce1e5}
+.qc-filters{margin:0;grid-template-columns:repeat(6,minmax(0,1fr)) minmax(90px,.8fr);column-gap:16px}
+.qc-priority{display:grid;gap:6px;align-content:start;font-size:13px;font-weight:600;color:#354358}.qc-filters>label{font-weight:600;color:#354358}
+.qc-filters :deep(.el-input__wrapper),.qc-filters :deep(.el-select__wrapper){background:#f2f4f6;box-shadow:none;border-radius:8px;min-height:38px}.qc-filters :deep(.el-input__wrapper:focus-within),.qc-filters :deep(.el-select__wrapper:focus-within){outline:2px solid #4979d0}
+.qc-records{padding:0;overflow:hidden}.qc-records>.qc-list-head{margin:0;padding:15px 20px}.qc-list-head h3 small{font-size:13px;font-weight:400;color:#657488;margin-left:6px}.qc-records :deep(.el-table__cell){padding:13px 0}.qc-records :deep(.el-pagination){padding:10px 18px}.qc-buyer{white-space:nowrap}.qc-buyer i{display:inline-grid;place-items:center;vertical-align:middle;width:26px;height:26px;border-radius:50%;margin-right:8px;background:#eaf0fb;color:#315ea7;font-style:normal;font-weight:600}
+.qc-status.pending{background:#f0f1f2;color:#565e67}.qc-status{border-radius:20px}
+@container(max-width:1000px){.qc-filters{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@container(max-width:620px){.qc-filters{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>

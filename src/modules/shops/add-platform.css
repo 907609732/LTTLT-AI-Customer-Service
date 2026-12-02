@@ -265,3 +265,16 @@
   display: grid;
   gap: 4px;
 }
+
+.platform-guide-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+}
+.platform-guide-card > a {
+  align-self: center;
+  font-size: 12px;
+  color: #2459be;
+  padding: 4px 8px;
+}

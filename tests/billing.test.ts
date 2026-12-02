@@ -1,3 +1,4 @@
+import { routes } from '../src/app/router'
 import { describe, expect, it, vi } from 'vitest'
 import { defineComponent } from 'vue'
 import { mount, flushPromises } from '@vue/test-utils'
@@ -10,7 +11,6 @@ import ShopAccountPanel from '../src/modules/billing/components/ShopAccountPanel
 import ShopRechargeView from '../src/modules/billing/components/ShopRechargeView.vue'
 import { createRouter, createMemoryHistory } from 'vue-router'
 import { createBillingClient, type BillingTransport } from '../src/modules/billing/services'
-import { getDesktop } from '../src/shared/platform/desktop'
 
 describe('billing transport boundary', () => {
   it.each(['orders', 'usage'] as const)(
@@ -62,31 +62,6 @@ describe('billing transport boundary', () => {
       wrapper.unmount()
     },
   )
-  it('uses the real native window controls on the direct recharge route', async () => {
-    const close = vi.fn(async () => {}),
-      minimize = vi.fn(async () => {}),
-      toggleMaximize = vi.fn(async () => true)
-    window.yunduoDesktop = { ...getDesktop(), isElectron: true, close, minimize, toggleMaximize }
-    const router = createRouter({
-      history: createMemoryHistory(),
-      routes: [{ path: '/shop/recharge', component: ShopRechargeView }],
-    })
-    await router.push('/shop/recharge')
-    const wrapper = mount(ShopRechargeView, {
-      global: { plugins: [createPinia(), router], stubs: { BillingDashboard: true } },
-    })
-    try {
-      await wrapper.get('[aria-label="最小化"]').trigger('click')
-      await wrapper.get('[aria-label="最大化或还原"]').trigger('click')
-      await wrapper.get('[aria-label="关闭"]').trigger('click')
-      expect(minimize).toHaveBeenCalledOnce()
-      expect(toggleMaximize).toHaveBeenCalledOnce()
-      expect(close).toHaveBeenCalledOnce()
-    } finally {
-      wrapper.unmount()
-      delete window.yunduoDesktop
-    }
-  })
   it('retains an actionable expired-login state when the account snapshot expires', () => {
     const pinia = createPinia()
     setActivePinia(pinia)
@@ -110,37 +85,12 @@ describe('billing transport boundary', () => {
     expect(wrapper.text()).toContain('主页登录入口')
     wrapper.unmount()
   })
-  it('provides fixed destinations when recharge is the first route and hides native controls in preview', async () => {
-    const router = createRouter({
-      history: createMemoryHistory(),
-      routes: [
-        { path: '/shop/recharge', component: ShopRechargeView },
-        { path: '/', component: { template: '<div />' } },
-        { path: '/shop/manage', component: { template: '<div />' } },
-      ],
-    })
-    await router.push('/shop/recharge')
-    const wrapper = mount(ShopRechargeView, {
-      global: {
-        plugins: [createPinia(), router],
-        stubs: {
-          BillingDashboard: true,
-        },
-      },
-    })
-    const home = wrapper.findAll('button').find((button) => button.text().includes('返回工作台'))
-    expect(home, 'direct recharge route needs a visible destination').toBeDefined()
-    await home?.trigger('click')
-    await flushPromises()
-    expect(router.currentRoute.value.path).toBe('/')
-    await router.push('/shop/recharge')
-    const settings = wrapper
-      .findAll('button')
-      .find((button) => button.text().includes('返回配置中心'))
-    await settings?.trigger('click')
-    await flushPromises()
-    expect(router.currentRoute.value.path).toBe('/shop/manage')
-    expect(wrapper.find('[aria-label="关闭"]').exists()).toBe(false)
+  it('renders recharge inside the same main layout as the workbench', () => {
+    const router = createRouter({ history: createMemoryHistory(), routes })
+    expect(router.resolve('/shop/recharge').matched[0]).toBe(router.resolve('/').matched[0])
+    const wrapper = mount(ShopRechargeView, { global: { stubs: { BillingDashboard: true } } })
+    expect(wrapper.findComponent({ name: 'BillingDashboard' }).exists()).toBe(true)
+    expect(wrapper.find('button').exists()).toBe(false)
     wrapper.unmount()
   })
   it('loads the ledger and recharge orders even if the catalog route is not deployed', async () => {

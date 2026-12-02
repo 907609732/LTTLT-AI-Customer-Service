@@ -20,6 +20,7 @@ export const knowledgeProductProfileStoredSchema = z
     /** Optional for sources written before the store-local title moved out of the binding. */
     title: z.string().trim().min(1).max(500).optional(),
     price: z.string().max(60),
+    specifications: z.string().max(4000).optional(),
     notes: z.string().max(4000),
     copy: z.string().max(20000),
     imageAssetIds: z.array(assetId).max(KNOWLEDGE_PRODUCT_PROFILE_MAX_IMAGES),
@@ -36,6 +37,7 @@ export const knowledgeProductProfileSaveSchema = z
     expectedManualSourceRevision: z.number().int().positive().nullable(),
     title: z.string().trim().min(1, '请填写商品标题').max(500),
     manualPrice: z.string().max(60),
+    specifications: z.string().max(4000).optional(),
     notes: z.string().max(4000),
     copy: z.string().max(20000),
     imageTokens: z.array(imageToken).max(KNOWLEDGE_PRODUCT_PROFILE_MAX_IMAGES).default([]),
@@ -82,6 +84,7 @@ export interface KnowledgeProductProfile {
   storeId: string
   copy: string
   copySource: 'manual' | 'platform' | 'empty'
+  specifications?: string
   manualPrice: string
   notes: string
   manualSourceId: string | null
@@ -98,6 +101,7 @@ export interface KnowledgeProductProfile {
 }
 export interface KnowledgeProductProfileForm {
   title: string
+  specifications?: string
   manualPrice: string
   notes: string
   copy: string

@@ -2,6 +2,7 @@ import type { Component } from 'vue'
 import { ShopHomePanel, ShopGoodsPanel, ShopsListPanel } from '@/modules/shops'
 import { ShopOpsPanel } from '@/modules/reception'
 import {
+  MediaLibrary,
   ShopKbPanel,
   ShopIntentPanel,
   ShopIntentLearnPanel,
@@ -11,6 +12,7 @@ import { QcReplyPanel } from '@/modules/quality'
 
 /** 标题、面板和菜单共用此注册表；不再维护三份相互漂移的映射。 */
 export const panelRegistry = {
+  media: { title: '素材库', component: MediaLibrary },
   home: { title: '数据看板', component: ShopHomePanel },
   shops: { title: '店铺与商品', component: ShopsListPanel },
   goods: { title: '店铺商品', component: ShopGoodsPanel },
@@ -22,7 +24,7 @@ export const panelRegistry = {
   'intent-chat': { title: '聊天转意图', component: ShopIntentLearnPanel },
   kb: { title: '尺码规格', component: ShopKbPanel },
   banned: { title: 'AI禁用词', component: ShopBannedWordPanel },
-  qc: { title: '客服质检', component: QcReplyPanel },
+  qc: { title: '对话质检', component: QcReplyPanel },
 } satisfies Record<string, { title: string; component: Component }>
 
 export type PanelKey = keyof typeof panelRegistry
@@ -44,15 +46,8 @@ const item = (key: PanelKey, children?: PanelKey[]): NavItem => ({
   title: panelRegistry[key].title,
   children: children?.map((key) => item(key)),
 })
-export const navGroups: { label: string; items: NavItem[] }[] = [
-  { label: '数据中心', items: [item('home')] },
-  {
-    label: '开店准备',
-    items: [item('shops', ['auto', 'image'])],
-  },
-  {
-    label: '教AI回答',
-    items: [item('intent', ['intent-doc', 'intent-chat']), item('kb'), item('banned')],
-  },
+export const navGroups: { label?: string; items: NavItem[] }[] = [
+  { items: [item('home'), item('shops')] },
+  { items: [item('media')] },
   { label: '接待质量', items: [item('qc')] },
 ]

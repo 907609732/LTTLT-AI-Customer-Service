@@ -228,3 +228,12 @@ it('本机模拟店铺按名称创建后打开设置，不打开平台登录或�
   expect(useShopSetupStore().visible).toBe(true)
   wrapper.unmount()
 })
+
+it('仅京麦和千牛展示平台设置教程', async () => {
+  const { wrapper } = await fixture()
+  expect(wrapper.findAll('.platform-guide-card a').map(link => link.attributes('href'))).toEqual([
+    'https://lttlt.top/guides/store/jd/',
+    'https://lttlt.top/guides/store/qianniu/',
+  ])
+  wrapper.unmount()
+})

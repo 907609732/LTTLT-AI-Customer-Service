@@ -51,13 +51,6 @@ export const routes: RouteRecordRaw[] = [
     meta: { title: '模拟客服台' },
   },
   {
-    path: '/shop/recharge',
-    name: 'shop-recharge',
-    component: /* lazy module entry */ () =>
-      import('@/modules/billing').then((m) => m.ShopRechargeView),
-    meta: { public: true, title: '充值选购', shop: true },
-  },
-  {
     path: '/shop/login',
     name: 'shop-login',
     component: /* lazy module entry */ () => import('@/modules/account').then((m) => m.LoginView),
@@ -100,6 +93,13 @@ export const routes: RouteRecordRaw[] = [
     path: '/',
     component: () => import('@/app/layouts/MainLayout.vue'),
     children: [
+      {
+        path: 'shop/recharge',
+        name: 'shop-recharge',
+        component: /* lazy module entry */ () =>
+          import('@/modules/billing').then((m) => m.ShopRechargeView),
+        meta: { public: true, title: '充值选购', shop: true },
+      },
       {
         path: 'knowledge',
         name: 'knowledge-manager',

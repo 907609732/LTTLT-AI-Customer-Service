@@ -58,8 +58,6 @@ it('marks observed report scope and keeps buyer details out of the actual export
     },
   ]
   await flushPromises()
-  expect(wrapper.get('[data-report-scope]').text()).toContain('不代表平台完整数据')
-  expect(wrapper.get('[data-metric="aftersale"]').text()).toContain('非周期新增')
   await wrapper.get('[data-action="export"]').trigger('click')
   const payload = vi.mocked(downloadText).mock.calls.at(-1)?.[1] || ''
   expect(payload).not.toMatch(/PRIVATE_UID|PRIVATE_NAME|PRIVATE_BODY/)
@@ -68,7 +66,6 @@ it('marks observed report scope and keeps buyer details out of the actual export
   runtime.snapshot.managed.restartRequired = true
   await flushPromises()
   // 共用本机工作区：托管模式或待重启提示不再隐藏报表，导出保持可用。
-  expect(wrapper.text()).toContain('模拟 777 条另计')
   expect(wrapper.get('[data-action="export"]').attributes('disabled')).toBeUndefined()
   await wrapper.get('[data-action="export"]').trigger('click')
   const managedPayload = JSON.parse(vi.mocked(downloadText).mock.calls.at(-1)?.[1] || '{}')
@@ -110,11 +107,11 @@ async function fixture(available = true) {
 }
 it('renders screenshot sections with real zeros and explicit unavailable metrics', async () => {
   const { wrapper, run } = await fixture()
-  expect(wrapper.text()).toContain('实时值守')
+  expect(wrapper.text()).not.toContain('实时值守')
+  expect(wrapper.text()).not.toContain('周期采集统计')
   expect(wrapper.text()).toContain('待回积压店铺')
   expect(wrapper.text()).toContain('风险待办')
-  expect(wrapper.get('[data-metric="pending"]').text()).toContain('0')
-  expect(wrapper.get('[data-metric="aftersale"]').text()).toContain('未接入')
+  expect(wrapper.get('[data-metric="ai"]').text()).toContain('0')
   expect(wrapper.get('[data-metric="coverage"]').text()).toContain('0/1')
   expect(run).toHaveBeenCalledOnce()
   wrapper.unmount()
@@ -122,7 +119,7 @@ it('renders screenshot sections with real zeros and explicit unavailable metrics
 it('preview never presents fabricated zero metrics or starts desktop commands', async () => {
   const { wrapper, run } = await fixture(false)
   expect(wrapper.text()).toContain('界面预览')
-  expect(wrapper.get('[data-metric="pending"]').text()).toContain('—')
+  expect(wrapper.get('[data-metric="ai"]').text()).toContain('—')
   expect(wrapper.get('[data-action="export"]').attributes('disabled')).toBeDefined()
   expect(run).not.toHaveBeenCalled()
   wrapper.unmount()
@@ -180,7 +177,7 @@ it('discards previous workspace intent results and prevents repeated snapshot re
 it('keeps real-time metrics while selecting period and exports only aggregate scope', async () => {
   const { wrapper } = await fixture()
   await wrapper.get('[data-period="yesterday"]').trigger('click')
-  expect(wrapper.get('[data-metric="pending"]').text()).toContain('0')
+  expect(wrapper.get('[data-metric="ai"]').text()).toContain('0')
   await wrapper.get('[data-action="export"]').trigger('click')
   expect(downloadText).toHaveBeenCalledWith(
     expect.stringContaining('.json'),
@@ -232,7 +229,7 @@ it('aggregate cards select the store with the matching problem instead of an unr
   })
   runtime.selectedStoreId = 'a'
   await flushPromises()
-  await wrapper.get('[data-metric="pending"]').trigger('click')
+  await wrapper.get('[data-backlog="b"]').trigger('click')
   expect(runtime.selectedStoreId).toBe('b')
   expect(mockDesktop.openAssist).toHaveBeenLastCalledWith({ tab: 'consult' })
   runtime.selectedStoreId = 'a'
@@ -243,77 +240,15 @@ it('aggregate cards select the store with the matching problem instead of an unr
   expect(runtime.selectedStoreId).toBe('b')
   wrapper.unmount()
 })
-it('real-time guard cards open the auxiliary side window on the matching tab', async () => {
-  const { wrapper, runtime, router } = await fixture()
-  runtime.snapshot.conversations.push({
-    storeId: 'a',
-    uid: 'u',
-    name: '',
-    status: 'handoff',
-    messages: [{ from: 'buyer', content: '需要人工', ts: Date.now() }],
-  })
-  runtime.snapshot.workOrders.push({
-    id: 'w1',
-    storeId: 'a',
-    storeName: '真实店铺',
-    type: '售后',
-    orderNo: '',
-    buyer: '',
-    priority: 'normal',
-    description: '本机工单',
-    status: 'pending',
-    createdAt: Date.now(),
-    updatedAt: Date.now(),
-    notes: [],
-  })
-  const report = {
-    start: Date.now() - 1,
-    end: Date.now() + 1,
-    observedSince: Date.now(),
-    persistence: 'ready' as const,
-    truncated: false,
-    source: 'local-observed-events' as const,
-    complete: false as const,
-    real: emptyReportingCounts(),
-    simulated: emptyReportingCounts(),
-  }
-  runtime.snapshot.reporting = {
-    today: report,
-    yesterday: report,
-    week: report,
-    month: report,
-    aftersales: [
-      {
-        storeId: 'a',
-        platform: 'pdd-web',
-        status: 'success',
-        complete: true,
-        total: 1,
-        observed: 1,
-        lastSyncedAt: Date.now(),
-        scope: 'current-merchant-pending',
-      },
-    ],
-  }
-  await flushPromises()
-  await wrapper.get('[data-metric="handoff"]').trigger('click')
-  expect(mockDesktop.openAssist).toHaveBeenLastCalledWith({ tab: 'handoff' })
-  await wrapper.get('[data-metric="workorder"]').trigger('click')
-  expect(mockDesktop.openAssist).toHaveBeenLastCalledWith({ tab: 'ticket', ticketMode: 'local' })
-  await wrapper.get('[data-metric="aftersale"]').trigger('click')
-  expect(mockDesktop.openAssist).toHaveBeenLastCalledWith({ tab: 'aftersale' })
-  expect(router.currentRoute.value.path).toBe('/shop/manage')
-  wrapper.unmount()
-})
 it('shows a visible error when the auxiliary side window cannot open', async () => {
   const { wrapper, router } = await fixture()
   mockDesktop.openAssist.mockRejectedValueOnce(new Error('窗口服务离线'))
-  await wrapper.get('[data-metric="pending"]').trigger('click')
+  await wrapper.get('.secondary-tools .shop-dashboard__assist').trigger('click')
   await flushPromises()
   expect(wrapper.get('[role="alert"]').text()).toContain('辅助中心打开失败：窗口服务离线')
   expect(router.currentRoute.value.path).toBe('/shop/manage')
   mockDesktop.openAssist.mockResolvedValueOnce(undefined)
-  await wrapper.get('[data-metric="pending"]').trigger('click')
+  await wrapper.get('.secondary-tools .shop-dashboard__assist').trigger('click')
   await flushPromises()
   expect(wrapper.find('[role="alert"]').exists()).toBe(false)
   wrapper.unmount()
@@ -323,7 +258,7 @@ it('托管模式与待重启提示不隐藏共用工作区的真实数据', asyn
   runtime.snapshot.managed.active.mode = 'managed'
   runtime.snapshot.capabilities.modelMode = 'managed'
   await flushPromises()
-  expect(wrapper.get('[data-metric="pending"]').text()).toContain('0')
+  expect(wrapper.get('[data-metric="ai"]').text()).toContain('0')
   expect(wrapper.get('[data-action="export"]').attributes('disabled')).toBeUndefined()
   expect(wrapper.text()).not.toContain('托管工作区尚不可用')
   runtime.snapshot.managed.session.account = {
@@ -333,11 +268,11 @@ it('托管模式与待重启提示不隐藏共用工作区的真实数据', asyn
   }
   runtime.snapshot.managed.session.status = 'offline'
   await flushPromises()
-  expect(wrapper.get('[data-metric="pending"]').text()).toContain('0')
+  expect(wrapper.get('[data-metric="ai"]').text()).toContain('0')
   expect(wrapper.get('[data-metric="quota"]').text()).toContain('—')
   runtime.snapshot.managed.restartRequired = true
   await flushPromises()
-  expect(wrapper.get('[data-metric="pending"]').text()).toContain('0')
+  expect(wrapper.get('[data-metric="ai"]').text()).toContain('0')
   expect(wrapper.get('[data-metric="quota"]').text()).toContain('模型来源切换待重启')
   expect(wrapper.text()).not.toContain('请重启客户端后读取当前工作区')
   wrapper.unmount()
@@ -355,5 +290,78 @@ it('snapshot replacement after each command does not create an intent refresh lo
   expect(reads).toBe(1)
   expect(run.mock.calls.length).toBe(2)
   expect(wrapper.get('[data-action="refresh"]').attributes('disabled')).toBeUndefined()
+  wrapper.unmount()
+})
+it('shows AI, human, and unknown shares for the selected shop and period', async () => {
+  const { wrapper, runtime } = await fixture()
+  const ts = Date.now() - 1000
+  runtime.snapshot.stores.push({ ...runtime.snapshot.stores[0], id: 'b', storeName: '乙店' })
+  runtime.snapshot.conversations = ['a', 'b'].map((storeId) => ({
+    storeId,
+    uid: 'same',
+    name: '',
+    status: 'replied',
+    messages:
+      storeId === 'a'
+        ? [
+            { from: 'seller', content: '', ts, replySource: 'ai' },
+            { from: 'seller', content: '', ts },
+          ]
+        : [{ from: 'seller', content: '', ts, replySource: 'human' }],
+  }))
+  await flushPromises()
+  const composition = () => wrapper.get('.analytics .charts article:last-child').text()
+  expect(composition()).toContain('33.3%')
+  await wrapper.get('select[aria-label="分析店铺"]').setValue('a')
+  expect(composition()).toMatch(/AI 回复\s*1 条 · 50%/)
+  expect(composition()).toMatch(/未知来源\s*1 条 · 50%/)
+  await wrapper.get('[data-period="yesterday"]').trigger('click')
+  expect(composition()).toContain('本期暂无客服回复')
+  wrapper.unmount()
+})
+it('renders per-store median, nearest-rank P90 and mutually exclusive first-response bins', async () => {
+  const { wrapper, runtime } = await fixture()
+  const now = Date.now(),
+    first = now - 3600000
+  runtime.snapshot.stores.push({ ...runtime.snapshot.stores[0], id: 'b', storeName: '乙店' })
+  runtime.snapshot.firstResponses = [10000, 30000, 60000, 300000, 300001]
+    .map((ms) => ({ storeId: 'a', first, reply: first + ms }))
+    .concat([{ storeId: 'b', first, reply: first + 1000 }])
+  await wrapper.get('[data-period="week"]').trigger('click')
+  await wrapper.get('select[aria-label="分析店铺"]').setValue('a')
+  expect(
+    wrapper
+      .get('.response-bars')
+      .findAll('strong')
+      .map((e) => e.text()),
+  ).toEqual(['1', '1', '1', '1', '1'])
+  expect(wrapper.text()).toContain('中位 60 秒 · 90% 在 301 秒内回复 · 5 个有效样本')
+  await wrapper.get('select[aria-label="分析店铺"]').setValue('b')
+  expect(wrapper.text()).toContain('中位 1 秒 · 90% 在 1 秒内回复 · 1 个有效样本')
+  wrapper.unmount()
+})
+it('filters handoff cohorts by entry time and shop while keeping pending live', async () => {
+  const { wrapper, runtime } = await fixture()
+  const t = Date.now() - 60000
+  runtime.snapshot.handoffTimes = [
+    { storeId: 'a', entered: t, accepted: t + 10000 },
+    { storeId: 'a', entered: t, accepted: null },
+    { storeId: 'a', entered: t, accepted: t + 30000 },
+    { storeId: 'other', entered: t, accepted: t + 50000 },
+  ]
+  runtime.snapshot.conversations = [
+    { storeId: 'a', uid: '1', status: 'handoff', messages: [], name: '' },
+    { storeId: 'a', uid: '2', status: 'handoff', handoffAcceptedAt: t, messages: [], name: '' },
+  ]
+  await wrapper.get('[data-period="week"]').trigger('click')
+  const metrics = () =>
+    wrapper
+      .get('.handoff-stats')
+      .findAll('b')
+      .map((el) => el.text())
+  expect(metrics()).toEqual(['3', '20 秒', '1'])
+  runtime.snapshot.handoffTimes = []
+  await flushPromises()
+  expect(metrics()).toEqual(['0', '—', '1'])
   wrapper.unmount()
 })

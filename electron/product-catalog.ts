@@ -66,6 +66,7 @@ export function createProductCatalog(options: Options) {
     throw Error('商品列表超出单次读取容量')
   }
   return {
+    allProducts,
     async list(storeId: string, values: unknown) {
       const query = productCatalogQuerySchema.parse(values)
       const products = await allProducts(storeId)

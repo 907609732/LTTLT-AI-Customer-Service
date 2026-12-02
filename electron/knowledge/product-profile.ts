@@ -235,6 +235,7 @@ export function createKnowledgeProductProfileService(options: {
       storeId: binding.storeId,
       copy: current ? current.stored.copy : platformDescription,
       copySource: current ? 'manual' : platformDescription ? 'platform' : 'empty',
+      specifications: current?.stored.specifications ?? '',
       manualPrice: current?.stored.price ?? '',
       notes: current?.stored.notes ?? '',
       manualSourceId: current?.source.id ?? null,
@@ -386,6 +387,7 @@ export function createKnowledgeProductProfileService(options: {
         const stored = knowledgeProductProfileStoredSchema.parse({
           version: 1,
           title: value.title,
+          specifications: value.specifications ?? current?.stored.specifications,
           price: value.manualPrice.trim(),
           notes: value.notes,
           copy: value.copy,

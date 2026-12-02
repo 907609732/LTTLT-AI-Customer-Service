@@ -6,6 +6,20 @@ import { useShopSetupStore } from '../setup-store'
 import { useTask } from '@/shared/ui/use-task'
 import { SIM_PLATFORM_ID } from '@/shared/contracts/simulation'
 import { platformBrand } from '@/shared/ui/platform-brand'
+import { getDesktop } from '@/shared/platform/desktop'
+async function openGuide(id: string, event: MouseEvent) {
+  const desktop = getDesktop()
+  if (!desktop.isElectron) return
+  event.preventDefault()
+  try {
+    await desktop.openExternal(guideUrl(id))
+  } catch {
+    task.error.value = '无法打开教程，请检查默认浏览器后重试'
+  }
+}
+function guideUrl(id: string) {
+  return 'https://lttlt.top/guides/store/' + encodeURIComponent(id) + '/'
+}
 const props = withDefaults(defineProps<{ modelValue?: boolean }>(), { modelValue: false })
 const emit = defineEmits<{ 'update:modelValue': [visible: boolean] }>()
 const runtime = useRuntimeStore(),
@@ -174,29 +188,38 @@ async function save() {
         </div>
         <h3>平台选择</h3>
         <div class="add-platform-grid" role="group" aria-label="店铺平台选择">
-          <button
-            v-for="item in platforms"
-            :key="item.id"
-            type="button"
-            :data-platform="item.id"
-            :class="['add-platform-card', { selected: platform === item.id }]"
-            :aria-pressed="platform === item.id"
-            :title="item.reason || undefined"
-            :disabled="!item.available || task.pending.value || Boolean(createdId)"
-            @click="choose(item.id)"
-          >
-            <img :src="item.icon" alt="" /><span class="add-platform-name">{{ item.label }}</span>
-            <span :class="['add-platform-mode', { client: item.mode === '客户端' }]">{{
-              item.mode
-            }}</span>
-            <span
-              :class="[
-                'add-platform-status',
-                { available: item.available, developing: item.availability === 'not-ready' },
-              ]"
-              >{{ statusText(item) }}</span
+          <div v-for="item in platforms" :key="item.id" class="platform-guide-card">
+            <button
+              type="button"
+              :data-platform="item.id"
+              :class="['add-platform-card', { selected: platform === item.id }]"
+              :aria-pressed="platform === item.id"
+              :title="item.reason || undefined"
+              :disabled="!item.available || task.pending.value || Boolean(createdId)"
+              @click="choose(item.id)"
             >
-          </button>
+              <img :src="item.icon" alt="" /><span class="add-platform-name">{{ item.label }}</span>
+              <span :class="['add-platform-mode', { client: item.mode === '客户端' }]">{{
+                item.mode
+              }}</span>
+              <span
+                :class="[
+                  'add-platform-status',
+                  { available: item.available, developing: item.availability === 'not-ready' },
+                ]"
+                >{{ statusText(item) }}</span
+              >
+            </button>
+            <a
+              v-if="item.id === 'qianniu' || item.id === 'jd'"
+              :href="guideUrl(item.id)"
+              target="_blank"
+              rel="noopener noreferrer"
+              :aria-label="item.label + item.mode + '设置教程'"
+              @click="openGuide(item.id, $event)"
+              >设置教程 ↗</a
+            >
+          </div>
         </div>
         <p v-if="selected?.reason" class="add-platform-hint">
           {{ selected.reason }}

@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { mount } from '@vue/test-utils'
 import ElementPlus from 'element-plus'
 import SidebarFooter from '../src/app/components/SidebarFooter.vue'
 import AppVersion from '../src/shared/ui/AppVersion.vue'
@@ -33,7 +33,7 @@ it('移除算力充值卡，保留待确认数、帮助入口和构建注入版�
   expect(wrapper.find('.quota-card').exists()).toBe(false)
   expect(wrapper.text()).toContain('3')
   expect(wrapper.text()).toContain('添加客服')
-  expect(wrapper.text()).toContain('使用教程')
+  expect(wrapper.text()).not.toContain('使用教程')
   expect(wrapper.text()).toContain('检查更新')
   expect(wrapper.text()).toMatch(/当前版本 v\d+\.\d+\.\d+/)
   expect(wrapper.text()).not.toContain('0.2.13')
@@ -57,17 +57,6 @@ it('快捷回复、回复监控和客服只抛出父层动作', async () => {
   expect(wrapper.emitted('quick-reply')).toHaveLength(1)
   expect(wrapper.emitted('reply-monitor')).toHaveLength(1)
   expect(wrapper.emitted('contact')).toHaveLength(1)
-})
-
-it('教程走固定应用服务；失败显示本组件的真实反馈', async () => {
-  const wrapper = render()
-  await button(wrapper, '使用教程').trigger('click')
-  await flushPromises()
-  expect(tutorial).toHaveBeenCalledTimes(1)
-  tutorial.mockRejectedValueOnce(Error('无法打开使用教程'))
-  await button(wrapper, '使用教程').trigger('click')
-  await flushPromises()
-  expect(wrapper.get('[role="alert"]').text()).toContain('无法打开使用教程')
 })
 
 it('保留首页的监控忙碌与错误，不隐藏待确认入口', async () => {

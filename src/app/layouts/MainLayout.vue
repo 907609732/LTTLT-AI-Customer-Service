@@ -59,7 +59,7 @@ async function changeZoom(event: Event) {
     })
   })
 }
-const isConfiguration = computed(() => route.name === 'shop-manage')
+const showShopSidebar = computed(() => route.name !== 'shop-manage' && route.name !== 'shop-recharge')
 const navigation = [
   { label: '店铺首页', path: '/', icon: IconHomeFilled },
   { label: '配置中心', path: '/shop/manage', icon: IconShop },
@@ -314,7 +314,7 @@ async function navigate(path: string) {
     </header>
     <div class="workbench-body">
       <aside
-        v-show="!isConfiguration"
+        v-show="showShopSidebar"
         :class="['store-sidebar my-platform', { 'is-collapsed': sidebarCollapsed }]"
       >
         <el-alert
