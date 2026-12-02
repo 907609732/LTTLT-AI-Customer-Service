@@ -2,16 +2,21 @@
 /**
  * 私有依赖预检（构建期）。
  *
- * 契约：千牛与京麦的接入组件只来自私有仓库 LTTLT-AI-Customer-Service-Private-Deps，
- * 客户端仓库不分发、不缓存、不提交这些二进制。清单见 config/private-deps.json。
+ * 契约：千牛与京麦的消息加载项只来自私有仓库 LTTLT-AI-Customer-Service-Private-Deps，
+ * 客户端仓库不分发、不缓存这些二进制与源码。清单见 config/private-deps.json。
  *
  * 用法：
  *   node scripts/prepare-private-deps.mjs                 # 只检查（缺失即失败）
  *   node scripts/prepare-private-deps.mjs --warn           # 只检查，缺失仅告警（日常 vite 构建）
- *   node scripts/prepare-private-deps.mjs --stage          # 检查 + 复制到 .local/private-deps
- *   node scripts/prepare-private-deps.mjs --stage --warn   # 尝试复制，缺失仍只告警
+ *   node scripts/prepare-private-deps.mjs --stage          # 检查 + 恢复加载项源码 + 暂存二进制
+ *   node scripts/prepare-private-deps.mjs --save-source    # 把本地 message-addons 写回私有仓库
  *
- * 查找顺序：LINGTU_PRIVATE_DEPS_DIR → <client>/../<候选目录名> → <client>/private-deps
+ * 查找顺序：LINGTU_PRIVATE_DEPS_DIR → <client>/../<候选目录名> → <client>/../../<候选目录名>
+ *
+ * 三条纪律：
+ *   1. 干净工作树也必须能恢复加载项：仓库里有 source/message-addons 就先恢复，再判断要不要校验。
+ *   2. 本地改过的加载项不被覆盖：同路径内容不同视为本地新改动，保留并提示先 --save-source。
+ *   3. 私有源码不进安装包：清单条目 stage:false 的只恢复、不暂存。
  */
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -19,19 +24,19 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const clientRoot = fileURLToPath(new URL('..', import.meta.url))
-const manifestPath = path.join(clientRoot, 'config', 'private-deps.json')
+const manifestPath = path.join(clientRoot, 'config/private-deps.json')
 const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
+const addonsDir = path.join(clientRoot, 'message-addons')
 
 const args = new Set(process.argv.slice(2))
 // 逃生门：仅本地临时构建用。默认严格，缺件一律拒绝出包。
 const allowPartial = process.env.LINGTU_PRIVATE_DEPS_ALLOW_PARTIAL === '1'
 const warnOnly = args.has('--warn') || allowPartial
 const stage = args.has('--stage')
-// 反向同步：把本地改过的 message-addons 写回私有仓库（改动加载项后必须执行）。
 const saveSource = args.has('--save-source')
 
 function exists(target) {
-  return fs.existsSync(target)
+  return Boolean(target) && fs.existsSync(target)
 }
 
 function sha256Of(file) {
@@ -44,8 +49,7 @@ function resolveRoot() {
   const explicit = process.env.LINGTU_PRIVATE_DEPS_DIR
   if (explicit) {
     const resolved = path.resolve(explicit)
-    if (exists(resolved)) return resolved
-    return { missing: resolved }
+    return exists(resolved) ? resolved : { missing: resolved }
   }
   // 依赖仓库既可能放在工程上一级（AI电商客服软件/xxx），也可能与其同级（Plastic SCM/xxx）。
   const bases = [path.resolve(clientRoot, '..'), path.resolve(clientRoot, '..', '..'), clientRoot]
@@ -142,13 +146,85 @@ function report(problems, blocking) {
   console[blocking ? 'error' : 'warn'](lines.join('\n'))
 }
 
+/**
+ * 把私有仓库的加载项源码同步到本地。
+ *
+ * 默认保护本地改动：目标文件已存在且内容不同时保留本地版本并提示，
+ * 只有显式 --force-restore 才覆盖。返回 { copied, kept }。
+ */
+function restoreSource(sourceDir, { force = false } = {}) {
+  const summary = { copied: 0, kept: [] }
+  const walk = (current) => {
+    for (const item of fs.readdirSync(current, { withFileTypes: true })) {
+      const from = path.join(current, item.name)
+      const rel = path.relative(sourceDir, from)
+      const to = path.join(addonsDir, rel)
+      if (item.isDirectory()) {
+        fs.mkdirSync(to, { recursive: true })
+        walk(from)
+        continue
+      }
+      if (!item.isFile()) continue
+      if (exists(to) && !force) {
+        const same = fs.readFileSync(from).equals(fs.readFileSync(to))
+        if (!same) {
+          summary.kept.push(rel)
+          continue
+        }
+        continue
+      }
+      fs.mkdirSync(path.dirname(to), { recursive: true })
+      fs.copyFileSync(from, to)
+      summary.copied += 1
+    }
+  }
+  walk(sourceDir)
+  return summary
+}
+
 function main() {
-  const addonsDir = path.join(clientRoot, 'message-addons')
-  if (!exists(addonsDir)) {
-    console.log('· 当前工作树未启用平台消息加载项（message-addons/ 不存在），跳过私有依赖校验。')
+  const root = resolveRoot()
+
+  // ---- 反向同步优先：本地改动写回私有仓库 ----
+  if (saveSource) {
+    if (typeof root !== 'string') {
+      console.error('✗ 找不到私有依赖仓库，无法写回。')
+      process.exit(1)
+    }
+    if (!exists(addonsDir)) {
+      console.error('✗ 本地没有 message-addons/，无法反向同步。')
+      process.exit(1)
+    }
+    fs.cpSync(addonsDir, path.join(root, 'source', 'message-addons'), {
+      recursive: true,
+      force: true,
+    })
+    console.log(`✓ 已把 message-addons/ 写回 ${path.join(root, 'source')}`)
     return
   }
-  const root = resolveRoot()
+
+  // ---- 干净工作树必须先能恢复加载项 ----
+  const sourceDir =
+    typeof root === 'string' ? path.join(root, 'source', 'message-addons') : undefined
+  if (exists(sourceDir) && (stage || !exists(addonsDir))) {
+    const restored = restoreSource(sourceDir, { force: args.has('--force-restore') })
+    if (restored.copied) console.log(`✓ 已从私有仓库恢复加载项源码（${restored.copied} 个文件）`)
+    if (restored.kept.length)
+      console.warn(
+        `⚠ 本地有 ${restored.kept.length} 个加载项文件与仓库不同，未覆盖：` +
+          `${restored.kept.slice(0, 3).join(', ')}${restored.kept.length > 3 ? ' …' : ''}。` +
+          '确认改动后用 npm run private:save 写回仓库。',
+      )
+  }
+
+  // ---- 两边都没有加载项：干净的公开工作树（含 CI），直接跳过 ----
+  if (!exists(addonsDir)) {
+    console.log(
+      '· 本工作树未启用平台消息加载项（无 message-addons/，私有仓库也没有源码），跳过校验。',
+    )
+    return
+  }
+
   if (typeof root === 'object' && root.missing) {
     report(
       [
@@ -179,20 +255,6 @@ function main() {
   const results = manifest.entries.map((entry) => ({ entry, result: inspect(root, entry) }))
   const problems = results.filter((item) => item.result.state !== 'ok')
 
-  if (saveSource) {
-    const local = path.join(clientRoot, 'message-addons')
-    if (!exists(local)) {
-      console.error('✗ 本地没有 message-addons/，无法反向同步。')
-      process.exit(1)
-    }
-    fs.cpSync(local, path.join(root, 'source', 'message-addons'), {
-      recursive: true,
-      force: true,
-    })
-    console.log(`✓ 已把 message-addons/ 写回 ${path.join(root, 'source')}`)
-    return
-  }
-
   if (problems.length) {
     report(problems, !warnOnly)
     if (!warnOnly) process.exit(1)
@@ -202,22 +264,14 @@ function main() {
 
   if (!stage) return
 
-  // 消息加载项源码同样来自私有仓库：覆盖复制到 client/message-addons（该目录被 .gitignore 忽略）。
-  const sourceDir = path.join(root, 'source', 'message-addons')
-  if (exists(sourceDir)) {
-    fs.cpSync(sourceDir, path.join(clientRoot, 'message-addons'), {
-      recursive: true,
-      force: true,
-    })
-    console.log('✓ 已同步消息加载项源码到 message-addons/')
-  }
-
+  // ---- 暂存：只放二进制，stage:false 的（源码）不进安装包 ----
   const stageDir = path.join(clientRoot, manifest.stageDir)
   fs.rmSync(stageDir, { recursive: true, force: true })
   fs.mkdirSync(stageDir, { recursive: true })
   const manifestOut = { generatedAt: new Date().toISOString(), source: root, items: [] }
   for (const { entry, result } of results) {
     if (result.state !== 'ok') continue
+    if (entry.stage === false) continue
     const target = path.join(stageDir, entry.path)
     fs.mkdirSync(path.dirname(target), { recursive: true })
     fs.cpSync(result.target, target, { recursive: true })
@@ -240,7 +294,7 @@ function main() {
         (allowPartial ? '（LINGTU_PRIVATE_DEPS_ALLOW_PARTIAL=1）。' : '。'),
     )
   } else {
-    console.log(`✓ 已暂存到 ${path.relative(clientRoot, stageDir)}（${staged} 项）`)
+    console.log(`✓ 已暂存到 ${path.relative(clientRoot, stageDir)}（${staged} 项二进制）`)
   }
   if (problems.length && !warnOnly) process.exit(1)
 }
