@@ -2,7 +2,7 @@
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { ElMessageBox } from 'element-plus'
 import { ShopOpsPanel, readReceptionSetup } from '@/modules/reception'
-import { openKnowledgeManager } from '@/modules/knowledge'
+import { openKnowledgeManager, ShopBannedWordPanel } from '@/modules/knowledge'
 import { ReplyPacingSettings } from '@/modules/settings'
 import { useRoute, useRouter } from 'vue-router'
 import { useRuntimeStore } from '@/shared/state/runtime'
@@ -610,6 +610,7 @@ const afterSales = [
                 @update:handoff="setup.updateReceptionPart('handoff', $event)"
                 @busy="receptionPending.transfer = $event"
               />
+              <ShopBannedWordPanel />
               <ShopOpsPanel
                 view-key="welcome"
                 :store-id="setup.storeId"
