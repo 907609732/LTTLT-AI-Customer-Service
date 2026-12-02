@@ -109,7 +109,13 @@ export type BackendCommand = z.infer<typeof commandSchema>
  * 不是模型生成耗时保证；旧版固定秒数（config.reply.perUidMinIntervalMs）
  * 继续保留在配置文件中用于审计与回退，但不再决定新的等待时长。
  */
-export const replyPacingModeSchema = z.enum(['random-1-3', 'random-2-3', 'random-3-6', 'custom', 'fixed-1'])
+export const replyPacingModeSchema = z.enum([
+  'random-1-3',
+  'random-2-3',
+  'random-3-6',
+  'custom',
+  'fixed-1',
+])
 export type ReplyPacingMode = z.infer<typeof replyPacingModeSchema>
 export const replyPacingSchema = z
   .object({
@@ -289,18 +295,25 @@ export const workOrderSchema = z.object({
 export type WorkOrder = z.infer<typeof workOrderSchema>
 export const RECEPTION_KEYWORDS_SCREEN = 'RECEPTION_KEYWORDS'
 export const SHOP_RECEPTION_KEYWORDS_SCREEN = 'SHOP_RECEPTION_KEYWORDS'
-export const shopReceptionKeywordsSchema = z.object({
-  keywordGroups: z.array(z.object({
-    name: z.string().trim().min(1).max(60),
-    enabled: z.boolean(),
-    words: z.array(z.string().trim().min(1).max(30)).max(100),
-    reply: z.string().trim().max(2000),
-  })).max(100).optional(),
-  handoffEnabled: z.boolean(),
-  keywords: z.array(z.string()),
-  manualEnabled: z.boolean(),
-  manualKeywords: z.array(z.string()),
-}).strict()
+export const shopReceptionKeywordsSchema = z
+  .object({
+    keywordGroups: z
+      .array(
+        z.object({
+          name: z.string().trim().min(1).max(60),
+          enabled: z.boolean(),
+          words: z.array(z.string().trim().min(1).max(30)).max(100),
+          reply: z.string().trim().max(2000),
+        }),
+      )
+      .max(100)
+      .optional(),
+    handoffEnabled: z.boolean(),
+    keywords: z.array(z.string()),
+    manualEnabled: z.boolean(),
+    manualKeywords: z.array(z.string()),
+  })
+  .strict()
 export type ShopReceptionKeywords = z.infer<typeof shopReceptionKeywordsSchema>
 export type ReceptionKeywordKind = 'handoff' | 'manual'
 

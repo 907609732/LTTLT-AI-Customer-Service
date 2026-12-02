@@ -172,7 +172,9 @@ async function finish() {
       >
     </div>
     <h1 v-if="!catalogStage">导入商品与学习</h1>
-    <p v-if="simulationStore && setup.shop?.developerSimulation">模拟验收店将读取本店固定的本机样例。</p>
+    <p v-if="simulationStore && setup.shop?.developerSimulation">
+      模拟验收店将读取本店固定的本机样例。
+    </p>
     <p v-else-if="!simulationStore && setup.shop?.platform !== 'pdd-web'">
       此平台暂不支持自动导入，可选择资料文件或稍后导入。
     </p>
@@ -210,12 +212,20 @@ async function finish() {
               : readPercent + '%'
           }}</b>
         </div>
-        <el-button type="primary" :disabled="importing.busy" data-onboarding-start @click="importing.loadCatalog">{{
-          importing.busy ? '正在读取…' : '读取在售商品'
-        }}</el-button>
+        <el-button
+          type="primary"
+          :disabled="importing.busy"
+          data-onboarding-start
+          @click="importing.loadCatalog"
+          >{{ importing.busy ? '正在读取…' : '读取在售商品' }}</el-button
+        >
         <span v-if="importing.error" role="alert">{{ importing.error }}</span>
       </div>
-      <el-button v-if="!catalogStage && !importing.preview" :disabled="importing.busy" data-onboarding-start @click="simulationStore ? importing.loadSimulation() : importing.chooseFiles()"
+      <el-button
+        v-if="!catalogStage && !importing.preview"
+        :disabled="importing.busy"
+        data-onboarding-start
+        @click="simulationStore ? importing.loadSimulation() : importing.chooseFiles()"
         >{{ simulationStore ? '读取模拟样例' : '选择资料文件' }}</el-button
       >
       <div v-if="visibleCatalog" class="import-selection catalog-picker">
@@ -320,7 +330,8 @@ async function finish() {
       <el-button
         :disabled="importing.busy"
         type="primary"
-        data-onboarding-skip @click="setup.startOnboardingSettings(importing.activeJob)"
+        data-onboarding-skip
+        @click="setup.startOnboardingSettings(importing.activeJob)"
         >{{
           importing.activeJob
             ? '后台执行并继续设置'

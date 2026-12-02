@@ -566,7 +566,9 @@ export function createLocalRuntime(options: {
     })
     if (backendRef.current) shopKeywords.migrate(snapshot)
     const visibleStore = (storeId: string) => !purgedStoreIds.has(storeId)
-    const pacingIds = snapshot.stores.filter(store => visibleStore(store.id)).map(store => store.id)
+    const pacingIds = snapshot.stores
+      .filter((store) => visibleStore(store.id))
+      .map((store) => store.id)
     if (backendRef.current) replyPacing.initializeStores(pacingIds)
     const visibleRows = <T extends { storeId: string }>(rows: T[]) =>
       rows.filter((row) => visibleStore(row.storeId))
@@ -574,8 +576,12 @@ export function createLocalRuntime(options: {
       Object.fromEntries(Object.entries(record).filter(([storeId]) => visibleStore(storeId)))
     return {
       ...snapshot,
-      pacingByStore: Object.fromEntries(pacingIds.map(id => [id, replyPacing.snapshot(id)])),
-      receptionKeywordsByStore: Object.fromEntries(snapshot.stores.filter(store => visibleStore(store.id)).map(store => [store.id,shopKeywords.read(store.id)])),
+      pacingByStore: Object.fromEntries(pacingIds.map((id) => [id, replyPacing.snapshot(id)])),
+      receptionKeywordsByStore: Object.fromEntries(
+        snapshot.stores
+          .filter((store) => visibleStore(store.id))
+          .map((store) => [store.id, shopKeywords.read(store.id)]),
+      ),
       capabilities: {
         ...snapshot.capabilities,
         sourcePlatformDevelopment: !app.isPackaged,
@@ -1012,7 +1018,7 @@ export function createLocalRuntime(options: {
     ),
     safeStorage,
     // 每次等待按买家当前模式抽取一次间隔；厂商侧缓存同一次等待的值。
-    resolveUidIntervalMs: createUidIntervalResolver(storeId => replyPacing.snapshot(storeId)),
+    resolveUidIntervalMs: createUidIntervalResolver((storeId) => replyPacing.snapshot(storeId)),
     modelMode: managed.active.mode,
     managedChat: (
       payload: { client_request_id: string; messages: unknown },
@@ -1096,7 +1102,10 @@ export function createLocalRuntime(options: {
       safety: { handoffKeywords: string[]; manualReplyKeywords: string[] },
       customKeywords: string[] | undefined,
       storeId?: string,
-    ) => storeId ? shopKeywords.effective(storeId) : resolveReceptionKeywordSafety(safety, customKeywords, keywordSettings.snapshot()),
+    ) =>
+      storeId
+        ? shopKeywords.effective(storeId)
+        : resolveReceptionKeywordSafety(safety, customKeywords, keywordSettings.snapshot()),
     prepareModelContext: (input: Parameters<typeof assistedContext>[0]) => {
       // 托管模式把摘要交给服务端免费内部接口；本机 Key 模式仍走当前模型完成器。
       const prepared = knowledge.preparePackageContext(input)
@@ -1208,8 +1217,10 @@ export function createLocalRuntime(options: {
     },
   })
   backendRef.current = backend
-  const initialPacingStores = snapshotSchema.pick({stores: true}).parse(backend.snapshot()).stores
-  replyPacing.initializeStores(initialPacingStores.filter(store => !purgedStoreIds.has(store.id)).map(store => store.id))
+  const initialPacingStores = snapshotSchema.pick({ stores: true }).parse(backend.snapshot()).stores
+  replyPacing.initializeStores(
+    initialPacingStores.filter((store) => !purgedStoreIds.has(store.id)).map((store) => store.id),
+  )
   let profileWriteTail = Promise.resolve()
   const localBackend = backend
   read() // Freeze existing shops before a legacy global setting can change.
@@ -1223,25 +1234,43 @@ export function createLocalRuntime(options: {
     )
     return next
   }
-  function saveScopedKeywords(storeId: string | undefined, values: Record<string,unknown>): BackendResult {
+  function saveScopedKeywords(
+    storeId: string | undefined,
+    values: Record<string, unknown>,
+  ): BackendResult {
     assertActive()
     const snap = read()
-    if (!storeId || !snap.stores.some(store => store.id === storeId)) throw Error('请选择当前工作区的店铺')
-    const data = shopKeywords.save(storeId,values)
+    if (!storeId || !snap.stores.some((store) => store.id === storeId))
+      throw Error('请选择当前工作区的店铺')
+    const data = shopKeywords.save(storeId, values)
     notifyKeywordSettingsChanged()
-    return {status:'ok',message:'本店关键词已保存',data}
+    return { status: 'ok', message: '本店关键词已保存', data }
   }
   // Older sync backups refer only to buyer handoff. Restore that part as an independent copy.
-  function saveLegacyShopHandoff(storeId:string|undefined, values:Record<string,unknown>) {
+  function saveLegacyShopHandoff(storeId: string | undefined, values: Record<string, unknown>) {
     const snap = read()
-    if (!storeId || !snap.stores.some(store => store.id === storeId)) throw Error('请选择当前工作区的店铺')
+    if (!storeId || !snap.stores.some((store) => store.id === storeId))
+      throw Error('请选择当前工作区的店铺')
     const current = shopKeywords.read(storeId)
-    if(values.mode !== 'custom' && values.mode !== 'inherit')throw Error('本店关键词模式无效')
-    const keywords = values.mode === 'custom' ? normalizeReceptionKeywords(values.keywords,'handoff') : snap.config.safety.handoffKeywords
-    const handoffEnabled = values.mode === 'custom' ? values.enabled !== false : snap.config.safety.handoffKeywordsEnabled
-    const { keywordGroups: _previousGroups, ...rest } = current
-    const groups = values.mode === 'custom' && values.keywordGroups !== undefined ? { keywordGroups: values.keywordGroups } : {}
-    return saveScopedKeywords(storeId,{expected:current,next:{...rest,...groups,keywords,handoffEnabled}})
+    if (values.mode !== 'custom' && values.mode !== 'inherit') throw Error('本店关键词模式无效')
+    const keywords =
+      values.mode === 'custom'
+        ? normalizeReceptionKeywords(values.keywords, 'handoff')
+        : snap.config.safety.handoffKeywords
+    const handoffEnabled =
+      values.mode === 'custom'
+        ? values.enabled !== false
+        : snap.config.safety.handoffKeywordsEnabled
+    const rest = { ...current }
+    delete rest.keywordGroups
+    const groups =
+      values.mode === 'custom' && values.keywordGroups !== undefined
+        ? { keywordGroups: values.keywordGroups }
+        : {}
+    return saveScopedKeywords(storeId, {
+      expected: current,
+      next: { ...rest, ...groups, keywords, handoffEnabled },
+    })
   }
   function notifyKeywordSettingsChanged() {
     if (!closed) for (const listener of listeners) listener({ type: 'backend:changed' })
@@ -1550,7 +1579,8 @@ export function createLocalRuntime(options: {
         if (command.workspaceId !== workspaceId) throw new Error('工作区已改变，请刷新')
         if (['save-product', 'remove-product', 'import-products'].includes(command.action))
           throw Error('商品跨店同步请在知识库明确关联目标商品；旧复制及回滚不再改写共享知识')
-        if (command.action === 'save-store-handoff') return saveLegacyShopHandoff(command.storeId,command.values)
+        if (command.action === 'save-store-handoff')
+          return saveLegacyShopHandoff(command.storeId, command.values)
         const { workspaceId: _workspaceId, ...raw } = command
         void _workspaceId
         const result = resultSchema.parse(await localBackend.execute(raw))
@@ -1720,6 +1750,10 @@ export function createLocalRuntime(options: {
       const first = firstMessages(current.conversations)
       return snapshotSchema.parse({
         ...current,
+        stores: current.stores.map((store) => {
+          const meta = developerOnboardingProjection(store.id)
+          return meta ? { ...store, developerSimulation: meta } : store
+        }),
         quality: current.quality.map((row) => ({
           ...row,
           turnState: turnStates.get(row.storeId)?.get(row.id) || undefined,
@@ -1881,7 +1915,8 @@ export function createLocalRuntime(options: {
           data: {},
         }
       }
-      if (command.action === 'save-store-handoff') return saveLegacyShopHandoff(command.storeId, command.values)
+      if (command.action === 'save-store-handoff')
+        return saveLegacyShopHandoff(command.storeId, command.values)
       if (command.action === 'save-config' && command.screenId === SHOP_RECEPTION_KEYWORDS_SCREEN) {
         return saveScopedKeywords(command.storeId, command.values)
       }
@@ -1889,14 +1924,17 @@ export function createLocalRuntime(options: {
         return saveReceptionKeywordCommand(command.values)
       if (command.action === 'save-config' && command.screenId === 'REPLY_PACING') {
         // 只写本机随机节奏文件：不碰店铺、账号、Key、AI 开关、发送审批或旧固定间隔。
-        if (!command.storeId || !read().stores.some(store => store.id === command.storeId))
+        if (!command.storeId || !read().stores.some((store) => store.id === command.storeId))
           throw Error('当前工作区不存在该店铺')
-        const saved = replyPacing.save({
-          mode: command.values.mode,
-          customMinSeconds: command.values.customMinSeconds,
-          customMaxSeconds: command.values.customMaxSeconds,
-          expected: command.values.expected,
-        }, command.storeId)
+        const saved = replyPacing.save(
+          {
+            mode: command.values.mode,
+            customMinSeconds: command.values.customMinSeconds,
+            customMaxSeconds: command.values.customMaxSeconds,
+            expected: command.values.expected,
+          },
+          command.storeId,
+        )
         notifyReview()
         return {
           status: 'ok' as const,
@@ -2034,7 +2072,9 @@ export function createLocalRuntime(options: {
               }),
             }
           }
-        } else if (['save-model-profile', 'bind-model-profile', 'remove-model-profile'].includes(raw.action)) {
+        } else if (
+          ['save-model-profile', 'bind-model-profile', 'remove-model-profile'].includes(raw.action)
+        ) {
           const write = profileWriteTail.then(async () => {
             assertActive()
             if (storeSync.isBusy()) throw Error('正在跨店同步，请稍后重试')
@@ -2044,14 +2084,25 @@ export function createLocalRuntime(options: {
               )
               assertActive()
               const owner = raw.storeId
-              if (!owner || !managed.canAccessWorkspace() || !read().stores.some((s) => s.id === owner))
+              if (
+                !owner ||
+                !managed.canAccessWorkspace() ||
+                !read().stores.some((s) => s.id === owner)
+              )
                 throw Error('请选择当前店铺')
-              const values = guardedProfileValues(profilesSchema.parse(response.data), owner, raw.values)
+              const values = guardedProfileValues(
+                profilesSchema.parse(response.data),
+                owner,
+                raw.values,
+              )
               return aiRestore.userExecute({ ...raw, values })
             }
             return aiRestore.userExecute(raw)
           })
-          profileWriteTail = write.then(() => undefined, () => undefined)
+          profileWriteTail = write.then(
+            () => undefined,
+            () => undefined,
+          )
           result = resultSchema.parse(await write)
         } else result = resultSchema.parse(await aiRestore.userExecute(raw))
       } catch (error) {

@@ -79,7 +79,9 @@ it('源码启动允许选择待就绪平台并发起真实添加请求', async (
   const { wrapper, runtime, run } = await fixture()
   runtime.snapshot.capabilities.sourcePlatformDevelopment = true
   runtime.snapshot.capabilities.platforms.push({
-    id: 'qianniu', label: '千牛', availability: 'not-ready',
+    id: 'qianniu',
+    label: '千牛',
+    availability: 'not-ready',
   })
   await flushPromises()
   const card = wrapper.get('[data-platform="qianniu"]')

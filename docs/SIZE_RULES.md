@@ -16,7 +16,7 @@
 | `electron/size-rules/guard.ts`                                  | 选码请求直接生成表内确定性结果；未知码不能靠正则绕过。                                                                      |
 | `electron/size-rules/request-state.ts`                          | 用 `AsyncLocalStorage` 把一次请求的提示证据与最终回复守卫绑定；训练在外层复用同一状态。                                     |
 | `electron/size-rules/candidate-guard.ts`                        | 按生成 trace 绑定候选到规则版本/商品/会话；规则变化时与 knowledge/PDD 当前性检查组合失效。                                  |
-| `electron/size-rules/training-output.ts`                        | 对训练按店铺字数上限截断后的回复只校验、不重写；违规明确失败。                                                             |
+| `electron/size-rules/training-output.ts`                        | 对训练按店铺字数上限截断后的回复只校验、不重写；违规明确失败。                                                              |
 | `electron/size-rules/runtime-assembly.ts`                       | 承载尺码文件损坏/不可用错误，只禁用尺码域，不阻断普通客服启动。                                                             |
 | `src/modules/knowledge/size-rules-service.ts`                   | 渲染层窄服务，只经现有 `runtime.run()` 业务命令。                                                                           |
 | `src/modules/knowledge/components/use-size-rules-controller.ts` | 草稿与所有异步请求的 workspace/存活/请求/草稿 owner；迟到成功、失败和导出均不应用。                                         |

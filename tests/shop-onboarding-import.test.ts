@@ -112,7 +112,10 @@ it('读取后保留原商品选择与确认导入', async () => {
   expect(wrapper.find('[data-onboarding-start]').exists()).toBe(false)
   expect(wrapper.text()).toContain('已选 1 件')
   expect(wrapper.text()).toContain('样例商品')
-  await wrapper.findAll('.import-selection button').find(button => button.text().includes('确认导入'))!.trigger('click')
+  await wrapper
+    .findAll('.import-selection button')
+    .find((button) => button.text().includes('确认导入'))!
+    .trigger('click')
   expect(startImport).toHaveBeenCalledWith('collect')
 })
 
@@ -135,7 +138,10 @@ it('模拟样例读取后仍在原预览页确认导入资料', async () => {
   expect(wrapper.find('[data-onboarding-start]').exists()).toBe(false)
   expect(wrapper.text()).toContain('预览：1 个文件')
   expect(wrapper.text()).not.toContain('此平台暂不支持自动导入')
-  await wrapper.findAll('.import-selection button').find(button => button.text().includes('确认导入'))!.trigger('click')
+  await wrapper
+    .findAll('.import-selection button')
+    .find((button) => button.text().includes('确认导入'))!
+    .trigger('click')
   expect(startImport).toHaveBeenCalledWith('import')
 })
 

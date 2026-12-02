@@ -200,7 +200,10 @@ async function save() {
               <span
                 :class="[
                   'add-platform-status',
-                  { available: item.fullyIntegrated, developing: item.availability === 'not-ready' },
+                  {
+                    available: item.fullyIntegrated,
+                    developing: item.availability === 'not-ready',
+                  },
                 ]"
                 >{{ statusText(item) }}</span
               >

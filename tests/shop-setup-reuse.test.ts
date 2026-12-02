@@ -130,11 +130,20 @@ describe('复用其他店铺配置的四类选择', () => {
     const target = targetDraft()
     const source = { ...sourceDraft(), customPrompt: '来源需核对规格' }
     const merged = mergePolicyReuse({
-      target, source, sourceConfigured: false, sourceStyleOnly: true, selection: defaultReuseSelection(),
+      target,
+      source,
+      sourceConfigured: false,
+      sourceStyleOnly: true,
+      selection: defaultReuseSelection(),
     })
     expect(merged.missing).toEqual(['logistics', 'afterSales'])
-    expect(merged.draft).toEqual({ ...target, style: source.style,
-      customPrompt: [replyStylePrompts.practical, '来源需核对规格', '本店要求先确认型号'].join('\n\n') })
+    expect(merged.draft).toEqual({
+      ...target,
+      style: source.style,
+      customPrompt: [replyStylePrompts.practical, '来源需核对规格', '本店要求先确认型号'].join(
+        '\n\n',
+      ),
+    })
   })
 
   it('只应用勾选类别，未勾选类别的目标值完全不变', () => {

@@ -110,7 +110,10 @@ export function mergePolicyReuse(options: {
     const style = currentReplyStyle(draft.style)
     const template = replyStylePrompts[style]
     const supplements = [source.customPrompt, target.customPrompt].flatMap((prompt) =>
-      withReplyStylePrompt(prompt ?? '', style).slice(template.length).trim().split(/\n\s*\n/),
+      withReplyStylePrompt(prompt ?? '', style)
+        .slice(template.length)
+        .trim()
+        .split(/\n\s*\n/),
     )
     draft.customPrompt = [template, ...new Set(supplements.filter(Boolean))].join('\n\n')
   }

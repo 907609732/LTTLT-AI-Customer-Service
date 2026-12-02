@@ -102,11 +102,7 @@ it('persists all three AI config groups through real native stores and reloads a
       'native-welcome',
     )
     const vision = await apply('vision', { enabled: true }, 'native-vision')
-    const interval = await apply(
-      'reply-pacing',
-      { mode: 'random-3-6' },
-      'native-pacing',
-    )
+    const interval = await apply('reply-pacing', { mode: 'random-3-6' }, 'native-pacing')
     expect(snapshot().stores[0]!.aiEnabled).toBe(false)
     backend.dispose()
     backend = makeBackend()

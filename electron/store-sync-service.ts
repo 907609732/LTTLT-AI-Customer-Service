@@ -176,7 +176,11 @@ export function createStoreSync({ directory, port }: { directory: string; port: 
             mode: 'custom',
             keywords: [...snap.receptionKeywordsByStore[storeId].keywords],
             ...(snap.receptionKeywordsByStore[storeId].keywordGroups
-              ? { keywordGroups: structuredClone(snap.receptionKeywordsByStore[storeId].keywordGroups) }
+              ? {
+                  keywordGroups: structuredClone(
+                    snap.receptionKeywordsByStore[storeId].keywordGroups,
+                  ),
+                }
               : {}),
             ...(snap.receptionKeywordsByStore[storeId].handoffEnabled ? {} : { enabled: false }),
           }
