@@ -147,6 +147,11 @@ export const storeSchema = z.object({
       message: z.string().max(200),
     })
     .optional(),
+  // 仅源码 GM 创建的模拟验收店会带这个标记；真实店铺没有，也不参与登录/认证判断。
+  developerSimulation: z
+    .object({ platform: z.string().max(64), fixture: z.string().max(64) })
+    .strict()
+    .optional(),
   runtime: z.object({
     open: z.boolean().default(false),
     online: z.boolean().default(false),

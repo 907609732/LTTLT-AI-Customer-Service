@@ -80,6 +80,8 @@ Windows 深层账号目录通过 Node 内置 `path.toNamespacedPath` 交给 SQLi
 
 TXT/MD/CSV/JSON支持BOM、严格UTF8、可验证UTF16或GB18030；预览显示编码。CSV按显式商品编号逐项映射，商品行不会变成一个巨型资料；其他列仍保留原件。导入的启用/审核标记不受信，结果均未审核。聊天可导入JSON消息，或显式选择日期后导入本店现有归档；每会话最多现有100条，媒体只计数，不主动抓平台全部历史，不自动把店铺服务承诺提升为共享商品知识。
 
+2026-11-22 模拟新店“开始读取”：源码 GM 登记的 `developerSimulation` 店铺仍使用同一知识仓储、importer、`preview-import` 和导入任务；新增的 `simulation-sources` 只在主进程确认 `!app.isPackaged`、店铺仍为 `sim-local` 且存在 onboarding 元数据后返回固定 fixture，不打开文件选择，也不访问真实平台 provider 或模型。读取时按现有仓储幂等绑定 fixture 固定商品，使意图 JSON 能映射到本店；随后照常预览、确认导入并显示进度/结果。未登记 `sim-local`、真实店铺与打包版都拒绝；重复读取和导入由既有 importer 去重跳过，不重复生成草稿。GM 的 seed/verify/export 仍只存在于回复监控 owner gate，导出格式未变。
+
 PDF/DOCX不在业务preload页面执行。图片/扫描页分块不超过1400×1400送当前视觉模型，GIF仅首帧。图片展示仅使用主进程验证的位图资产。原文件可能包含多商品行，原件始终完整保存。
 
 同名文件在相同目标代表更新：逻辑文件/页/图片/分块/行位置决定来源身份，内容hash只标识版本。消失的位置写 `removed: true` 历史版本、使旧审核结果stale，不删除审计。独立 `original-file` 元数据保存原文件名/扩展名/MIME；`import-item` 与 `import-document` 身份/租约保存于同一SQLite。图片文字或直接可见的位置/箭头关系候选保存 `modelEvidence`（本次实际图片资产与page/image/tile），编辑/审核可打开依据；这不等于真实模型语义正确。

@@ -83,6 +83,32 @@ it('源码监控展开 GM 后 Enter 只执行命令，不触发回复批准', as
   })
   expect(run).not.toHaveBeenCalled()
   expect(wrapper.text()).toContain('help output')
+  expect(wrapper.find('[data-gm-sim-tools]').exists()).toBe(true)
+  await wrapper.get('[data-gm-sim-create]').trigger('click')
+  await flushPromises()
+  expect(gm).toHaveBeenLastCalledWith({
+    workspaceId: runtime.snapshot.workspaceId,
+    storeId: 'shop',
+    input: 'onboarding create pdd-web normal',
+  })
+  await wrapper.get('[data-gm-sim-export]').trigger('click')
+  await flushPromises()
+  expect(gm).toHaveBeenLastCalledWith({
+    workspaceId: runtime.snapshot.workspaceId,
+    storeId: 'shop',
+    input: 'onboarding export json',
+  })
+  runtime.snapshot.stores.push({
+    id: 'sim-new',
+    storeName: '模拟验收店',
+    platform: 'sim-local',
+    group: '',
+    aiEnabled: false,
+    sendMode: 'review',
+    runtime: { open: false, online: false },
+  })
+  await flushPromises()
+  expect((wrapper.get('[data-gm-store]').element as HTMLSelectElement).value).toBe('sim-new')
   await wrapper.get('[data-action="approve"]').trigger('click')
   await flushPromises()
   expect(run).toHaveBeenLastCalledWith({

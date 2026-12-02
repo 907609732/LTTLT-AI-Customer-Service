@@ -1297,12 +1297,6 @@ const afterSales = [
   padding: 8px 10px;
   border-radius: 2px 12px 12px;
 }
-.conversation-preview p {
-  font-size: 11px;
-  line-height: 1.7;
-  color: #8795a8;
-  margin: 12px 0 0;
-}
 .field-section {
   margin: 0 0 26px;
 }

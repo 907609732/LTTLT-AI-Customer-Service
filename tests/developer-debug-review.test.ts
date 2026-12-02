@@ -119,6 +119,49 @@ describe('developer debug lifecycle regression', () => {
       registration![1],
     )
   })
+  it('rejects GM requests after owner or workspace changes before onboarding runs', async () => {
+    const window = (id: number) =>
+      Object.assign(new EventEmitter(), {
+        id,
+        isDestroyed: () => false,
+        webContents: { id, send: vi.fn() },
+      })
+    const first = window(1)
+    const second = window(2)
+    let current = first
+    const onboarding = { list: vi.fn(() => ({ platforms: [], fixtures: [], stores: [] })) }
+    const controller = createDeveloperDebugController({
+      workspaceId: 'w',
+      appVersion: 'test',
+      monitor: {
+        window: () => current as never,
+        isExpanded: () => false,
+        setExpanded: () => ({}) as never,
+      },
+      isWorkspaceActive: () => true,
+      stores: () => [],
+      logs: () => [],
+      onboarding: onboarding as never,
+      getStoreWebContents: () => null,
+      openExternal: async () => {},
+      ptyCwd: () => '.',
+    })
+    controller.attach(first as never)
+    await expect(
+      controller.gm(2, { workspaceId: 'w', storeId: 'sim-1', input: 'onboarding list' }),
+    ).rejects.toThrow('只允许当前回复监控窗口')
+    await expect(
+      controller.gm(1, { workspaceId: 'other', storeId: 'sim-1', input: 'onboarding list' }),
+    ).rejects.toThrow('工作区已变化')
+    current = second
+    controller.attach(second as never)
+    await expect(
+      controller.gm(1, { workspaceId: 'w', storeId: 'sim-1', input: 'onboarding list' }),
+    ).rejects.toThrow('只允许当前回复监控窗口')
+    expect(onboarding.list).not.toHaveBeenCalled()
+    controller.dispose()
+  })
+
   it('suppresses output from a previous controller host after owner replacement', () => {
     const hosts: Parameters<typeof createTerminalHost>[0][] = []
     const factory = vi.spyOn(terminalModule, 'createTerminalHost').mockImplementation((options) => {

@@ -84,6 +84,7 @@ export function createKnowledgePipelineAssembly(options: {
   changed(): void
   recognizeImage?: KnowledgeImageRecognizer
   pipeline?: KnowledgePipelineCoordinator
+  simulationSources?: Parameters<typeof createKnowledgeSourcePipeline>[0]['simulationSources']
 }) {
   const pipeline = options.pipeline ?? createKnowledgePipelineCoordinator()
   pipeline.register(
@@ -111,6 +112,7 @@ export function createKnowledgePipelineAssembly(options: {
       assertActive: options.assertActive,
       changed: options.changed,
       chats: options.conversations,
+      simulationSources: options.simulationSources,
       chooseFiles: async () => {
         const result = await dialog.showOpenDialog({
           title: '选择知识资料',

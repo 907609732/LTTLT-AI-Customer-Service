@@ -20,6 +20,16 @@ export function createKnowledgeSourcePipeline(options: {
   assertActive(): void
   changed(): void
   chooseFiles(): Promise<{ name: string; bytes: Uint8Array }[]>
+  /**
+   * 源码 GM 登记的模拟店固定样例。调用方必须先校验源码模式与登记元数据，
+   * 这里只负责复用现有 importer 登记来源，不打开文件选择或访问真实平台。
+   */
+  simulationSources?(storeId: string): {
+    platform: string
+    fixture: string
+    label: string
+    files: { name: string; bytes: Uint8Array }[]
+  }
   chats(): Conversation[]
   imageOcr?: ReturnType<typeof createKnowledgeImageOcr>
 }): KnowledgePipelineHandler {
@@ -36,6 +46,7 @@ export function createKnowledgeSourcePipeline(options: {
     handles(input) {
       return (
         [
+          'simulation-sources',
           'choose-sources',
           'product-estimate',
           'product-start',
@@ -122,6 +133,21 @@ export function createKnowledgeSourcePipeline(options: {
         )
           return productLearning.trainSingle(input.bindingId, input.sourceId)
         return imageTraining.train(input.bindingId, input.sourceId)
+      }
+      if (input.action === 'simulation-sources') {
+        if (!options.simulationSources) throw Error('模拟样例读取仅在源码调试模式可用')
+        const sample = options.simulationSources(input.storeId)
+        active()
+        if (!sample.files.length) throw Error('模拟样例没有可导入资料')
+        const sourceIds = importer.registerFiles(input.storeId, sample.files)
+        active()
+        return {
+          sourceIds,
+          platform: sample.platform,
+          fixture: sample.fixture,
+          label: sample.label,
+          files: sample.files.length,
+        }
       }
       if (input.action === 'choose-sources') {
         const files = await options.chooseFiles()

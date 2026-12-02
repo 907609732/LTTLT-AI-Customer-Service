@@ -126,6 +126,8 @@ export const knowledgePipelineInputSchema = z.discriminatedUnion('action', [
       bindingId: identity.optional(),
     })
     .strict(),
+  // 源码 GM 登记的模拟验收店固定样例；主进程额外校验源码模式与登记元数据。
+  z.object({ action: z.literal('simulation-sources'), storeId: identity }).strict(),
   z
     .object({ action: z.literal('estimate'), storeId: identity, bindingIds: ids, sourceIds })
     .strict(),
@@ -394,6 +396,13 @@ export interface KnowledgePipelineResults {
   capabilities: KnowledgePipelineCapabilities
   catalog: KnowledgeCatalogPage
   'choose-sources': { sourceIds: string[] }
+  'simulation-sources': {
+    sourceIds: string[]
+    platform: string
+    fixture: string
+    label: string
+    files: number
+  }
   estimate: KnowledgeEstimate
   start: { jobId: string }
   pause: { jobId: string }

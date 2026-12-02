@@ -156,6 +156,7 @@ async function openShop(shop: LocalStore) {
     if (isNavigationFailure(navigation) && route.path !== '/') return
     if (route.path !== '/' || workspace !== runtime.snapshot.workspaceId) return
     runtime.selectedStoreId = shop.id
+    const firstOpen = !shop.runtime.open
     await runtime.run({ action: 'open-store', storeId: shop.id })
     if (isMerchantWebPlatform(shop.platform)) return
     if (
@@ -164,6 +165,8 @@ async function openShop(shop: LocalStore) {
       !runtime.snapshot.stores.some((item) => item.id === shop.id)
     )
       return
+    // 仅首次点击源码 GM 创建的模拟验收店时进入正常新店引导；真实店铺不受影响。
+    if (firstOpen && shop.developerSimulation && !setup.visible) setup.queueAfterLogin(shop.id)
     if (route.path !== '/') {
       await runtime.presentStore(shop.id, false)
       return

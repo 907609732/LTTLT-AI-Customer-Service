@@ -38,7 +38,47 @@ const logs: LogEntry[] = [
     text: 'Authorization: Bearer secret-token apiKey=sk-secretsecretsecret',
   },
 ]
-function fixture() {
+function fixture(withOnboarding = false) {
+  const onboarding = {
+    list: vi.fn(() => ({
+      platforms: [{ id: 'pdd-web', label: '拼多多' }],
+      fixtures: [{ id: 'normal', label: '普通商品' }],
+      stores: [
+        {
+          storeId: 'sim-1',
+          storeName: '模拟店',
+          platform: 'pdd-web',
+          fixture: 'normal',
+          createdAt: 1,
+          seededAt: 2,
+        },
+      ],
+    })),
+    create: vi.fn(async (_platform: string, _fixture: string) => ({
+      storeId: 'sim-1',
+      storeName: '模拟店',
+      platform: 'pdd-web',
+      fixture: 'normal',
+    })),
+    seed: vi.fn(async (_storeId: string) => ({
+      imported: 0,
+      skipped: 3,
+      message: '3 条样例已存在并跳过',
+    })),
+    verify: vi.fn((_storeId: string) => ({
+      ok: true,
+      count: 3,
+      expected: 3,
+      missing: [],
+      message: '样例问答与店铺导出一致',
+    })),
+    export: vi.fn((_storeId: string, _format: 'csv' | 'json') => ({
+      file: 'C:\\temp\\knowledge.json',
+      bytes: 128,
+      count: 3,
+      message: '兼容导出',
+    })),
+  }
   const popup = {
     status: vi.fn(() => ({
       mode: 'block' as const,
@@ -59,9 +99,10 @@ function fixture() {
     stores: () => stores,
     logs: () => logs,
     popup,
+    onboarding: withOnboarding ? onboarding : undefined,
     terminal: () => ({ connected: false, cwd: 'C:\\project', sessionId: '' }),
   })
-  return { gm, popup }
+  return { gm, popup, onboarding }
 }
 const run = (gm: ReturnType<typeof fixture>['gm'], input: string, storeId?: string) =>
   gm.run({ workspaceId, storeId, input })
@@ -129,6 +170,71 @@ describe('GM registry', () => {
     expect(block.ok).toBe(true)
     expect(popup.set).toHaveBeenLastCalledWith('pdd-1', 'block')
     expect((await run(gm, 'pdd-popup maybe', 'pdd-1')).ok).toBe(false)
+  })
+})
+
+describe('GM simulated onboarding', () => {
+  it('lists fixtures and only creates through the fixed platform/fixture registry', async () => {
+    const { gm, onboarding } = fixture(true)
+    const help = await run(gm, 'help')
+    expect(help.text).toContain('onboarding create <platform> <fixture>')
+    const list = await run(gm, 'onboarding list')
+    expect(list.ok).toBe(true)
+    expect(list.text).toContain('pdd-web')
+    expect(list.text).toContain('normal')
+    expect(list.text).toContain('仅这些模拟店')
+    expect(onboarding.list).toHaveBeenCalled()
+    const created = await run(gm, 'onboarding create pdd-web normal')
+    expect(created.ok).toBe(true)
+    expect(onboarding.create).toHaveBeenCalledWith('pdd-web', 'normal')
+    expect(created.text).toContain('实际平台: sim-local')
+    expect(created.text).toContain('尚未写入')
+    expect(created.text).toContain('onboarding seed')
+    for (const input of [
+      'onboarding create',
+      'onboarding create pdd-web',
+      'onboarding create pdd-web normal extra',
+      'onboarding create taobao normal',
+      'onboarding export zip',
+      'onboarding seed extra',
+    ]) {
+      const result = await run(gm, input)
+      expect(result.ok).toBe(false)
+      expect(result.text.length).toBeGreaterThan(0)
+    }
+  })
+
+  it('rejects real stores before seed/verify/export and never passes them to the port', async () => {
+    const { gm, onboarding } = fixture(true)
+    for (const input of ['onboarding seed', 'onboarding verify', 'onboarding export json']) {
+      const result = await run(gm, input, 'pdd-1')
+      expect(result.ok).toBe(false)
+      expect(result.text).toContain('真实店铺')
+    }
+    expect(onboarding.seed).not.toHaveBeenCalled()
+    expect(onboarding.verify).not.toHaveBeenCalled()
+    expect(onboarding.export).not.toHaveBeenCalled()
+    const selected = await run(gm, 'onboarding export json', 'sim-1')
+    expect(selected.ok).toBe(true)
+    expect(onboarding.export).toHaveBeenCalledWith('sim-1', 'json')
+    expect(selected.text).toContain('knowledge.json')
+    expect(selected.text).not.toContain('sk-')
+  })
+
+  it('propagates port rejection for a sim store that was not created by GM', async () => {
+    const { gm, onboarding } = fixture(true)
+    onboarding.seed.mockRejectedValueOnce(new Error('拒绝：该店铺不是 onboarding 创建的模拟验收店'))
+    const result = await run(gm, 'onboarding seed', 'sim-1')
+    expect(result.ok).toBe(false)
+    expect(result.text).toContain('不是 onboarding 创建')
+  })
+
+  it('keeps onboarding unavailable when the source runtime did not inject the port', async () => {
+    const { gm } = fixture(false)
+    expect((await run(gm, 'help')).text).not.toContain('onboarding create')
+    const result = await run(gm, 'onboarding list')
+    expect(result.ok).toBe(false)
+    expect(result.text).toContain('未启用模拟新店验收')
   })
 })
 
