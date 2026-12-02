@@ -237,7 +237,11 @@ it.each([
       locator: f.source.locator,
       assetIds: [thumbnail.id],
     })
-    const recognize = vi.fn(async () => ({ text: '文字', lines: ['文字'], language: 'zh-Hans-CN' }))
+    const recognize = vi.fn(async () => ({
+      text: '文字',
+      lines: ['文字'],
+      language: 'zh-Hans-CN' as const,
+    }))
     const pipeline = createKnowledgeSourcePipeline({
       repository: f.repo,
       model: managed ? f.port : { complete: f.port.complete, vision: f.port.vision },
