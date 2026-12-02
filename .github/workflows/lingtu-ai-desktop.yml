@@ -45,7 +45,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node scripts/verify-knowledge-ingestion.mjs
       - name: Verify private dependency contract
-        run: node scripts/prepare-private-deps.mjs --warn
+        run: node scripts/prepare-private-deps.mjs --stage
       - name: Package NSIS installer and ZIP in the cloud
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
