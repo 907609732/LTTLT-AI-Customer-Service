@@ -1273,21 +1273,26 @@ export class KnowledgeRepository {
     const entries = this.rows<KnowledgeEntry>('entries')
     const bindingIds = bindings.map((row) => (JSON.parse(row.body) as ProductBinding).id)
     const placeholders = bindingIds.map(() => '?').join(',')
+    const sourceCopy = `CASE WHEN json_valid(json_extract(s.body,'$.text')) THEN
+      CASE WHEN json_extract(s.body,'$.kind')='manual' AND json_extract(s.body,'$.label')='${KNOWLEDGE_PRODUCT_PROFILE_SOURCE_LABEL}'
+        THEN json_extract(json_extract(s.body,'$.text'),'$.copy')
+        ELSE json_extract(json_extract(s.body,'$.text'),'$.description') END END`
     const sourceRows = bindingIds.length
       ? (this.db
           .prepare(
             `SELECT s.binding_id AS bindingId,
                     json_extract(s.body,'$.kind') AS kind,
                     json_extract(s.body,'$.label') AS label,
-                    json_extract(s.body,'$.assetIds[0]') AS asset0,
-                    json_extract(s.body,'$.assetIds[1]') AS asset1,
-                    json_extract(s.body,'$.assetIds[2]') AS asset2,
+                    (SELECT json_group_array(id) FROM (
+                       SELECT a.id FROM json_each(s.body,'$.assetIds') ref JOIN assets a ON a.id=ref.value
+                       WHERE json_extract(a.body,'$.mimeType') IN ('image/png','image/jpeg','image/gif','image/webp')
+                         AND json_extract(a.body,'$.size') BETWEEN 1 AND 20000000
+                       GROUP BY a.id ORDER BY MIN(ref.key) LIMIT 6
+                     )) AS images,
+                    substr(${sourceCopy},1,200) AS copyPreview,
+                    length(${sourceCopy}) AS copyLength,
                     CASE WHEN json_valid(json_extract(s.body,'$.text'))
-                      THEN substr(json_extract(json_extract(s.body,'$.text'),'$.copy'),1,200) END AS manualCopy,
-                    CASE WHEN json_valid(json_extract(s.body,'$.text'))
-                      THEN substr(json_extract(json_extract(s.body,'$.text'),'$.title'),1,500) END AS manualTitle,
-                    CASE WHEN json_valid(json_extract(s.body,'$.text'))
-                      THEN substr(json_extract(json_extract(s.body,'$.text'),'$.description'),1,200) END AS platformDescription
+                      THEN substr(json_extract(json_extract(s.body,'$.text'),'$.title'),1,500) END AS manualTitle
              FROM sources s
              WHERE s.binding_id IN (${placeholders}) AND COALESCE(json_extract(s.body,'$.removed'),0)=0
                AND NOT EXISTS(SELECT 1 FROM metadata m WHERE m.key='cleared-source:'||s.id AND m.value='1')
@@ -1297,12 +1302,10 @@ export class KnowledgeRepository {
           bindingId: string
           kind: KnowledgeSource['kind']
           label: string
-          asset0: string | null
-          asset1: string | null
-          asset2: string | null
-          manualCopy: string | null
+          images: string
+          copyPreview: string | null
+          copyLength: number | null
           manualTitle: string | null
-          platformDescription: string | null
         }[])
       : []
     const sourcesByBinding = new Map<string, typeof sourceRows>()
@@ -1311,21 +1314,6 @@ export class KnowledgeRepository {
       list.push(row)
       sourcesByBinding.set(row.bindingId, list)
     }
-    const candidateAssets = new Set<string>()
-    for (const list of sourcesByBinding.values())
-      for (const row of list)
-        for (const id of [row.asset0, row.asset1, row.asset2]) if (id) candidateAssets.add(id)
-    const imageAssets = new Set(
-      candidateAssets.size
-        ? (
-            this.db
-              .prepare(
-                `SELECT id FROM assets WHERE id IN (${[...candidateAssets].map(() => '?').join(',')}) AND json_extract(body,'$.mimeType') LIKE 'image/%'`,
-              )
-              .all(...candidateAssets) as { id: string }[]
-          ).map((row) => row.id)
-        : [],
-    )
     const items = bindings.map((row) => {
       const binding = JSON.parse(row.body) as ProductBinding
       // SQL extracts bounded list data for this page; full source text and image bytes stay on demand.
@@ -1338,25 +1326,19 @@ export class KnowledgeRepository {
       const catalogSource = sources.find((source) => source.label === '平台目录快照')
       // Once a manual source exists, an intentionally cleared copy must stay empty instead of
       // falling back to old platform text (the detail reader uses the same rule).
-      const summary = (
-        manual
-          ? manual.manualCopy
-          : staticSource?.platformDescription || catalogSource?.platformDescription
-      )
-        ?.replace(/\s+/g, ' ')
-        .trim()
-      const imageAssetIds: string[] = []
-      const addImage = (id: string | null) => {
-        if (id && imageAssets.has(id) && !imageAssetIds.includes(id) && imageAssetIds.length < 3)
-          imageAssetIds.push(id)
-      }
-      if (manual) [manual.asset0, manual.asset1, manual.asset2].forEach(addImage)
+      const copySource = manual ?? (staticSource?.copyPreview ? staticSource : catalogSource)
+      const summary = copySource?.copyPreview?.replace(/\s+/g, ' ').trim()
       const platformImages = sources.find((source) => source.label === '平台图片资料')
-      if (platformImages)
-        [platformImages.asset0, platformImages.asset1, platformImages.asset2].forEach(addImage)
-      const catalog = catalogSource
-      if (catalog) addImage(catalog.asset0)
-      for (const source of sources) [source.asset0, source.asset1, source.asset2].forEach(addImage)
+      const visibleImages = new Set<string>()
+      for (const source of [manual, platformImages, catalogSource, ...sources]) {
+        if (visibleImages.size >= 6) break
+        if (!source) continue
+        for (const id of JSON.parse(source.images) as string[]) {
+          visibleImages.add(id)
+          if (visibleImages.size >= 6) break
+        }
+      }
+      const imageAssetIds = [...visibleImages]
       const knowledge = this.productKnowledgeCounts(binding),
         canonical = this.getCanonical(binding.canonicalId)!
       // The card gets status/path metadata only; image bytes remain behind the asset API.
@@ -1444,6 +1426,7 @@ export class KnowledgeRepository {
         binding,
         displayTitle: manual?.manualTitle || binding.title || canonical.title,
         summary: summary || '',
+        copyLength: copySource?.copyLength ?? 0,
         imageAssetIds,
         productSummary: this.productSummary(binding),
         sources: sources.length,

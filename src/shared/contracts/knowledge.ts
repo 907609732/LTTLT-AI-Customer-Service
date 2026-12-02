@@ -208,7 +208,9 @@ export interface KnowledgeProductCard {
   displayTitle?: string
   /** List-only bounded projection; full copy stays in the dedicated editor read. */
   summary?: string
-  /** At most three visible thumbnails from manual/platform sources, in that order. */
+  /** Number of Unicode code points in the full store-local copy, including whitespace. */
+  copyLength?: number
+  /** Up to six distinct previewable images, with manual and platform sources first. */
   imageAssetIds?: string[]
   productSummary?: {
     skuCount: number
