@@ -19,8 +19,6 @@ export type ReplyPacingSettings = ReplyPacing
 export interface WelcomeSettings {
   text: string
   enabled: boolean
-  delayMinSeconds: number
-  delayMaxSeconds: number
 }
 export interface VisionSettings {
   enabled: boolean
@@ -86,8 +84,6 @@ function readState(snapshot: BackendSnapshot, target: AgentConfigTarget): AgentC
     const settings: WelcomeSettings = {
       text: raw.text,
       enabled: raw.enabled,
-      delayMinSeconds: raw.delayMinSeconds,
-      delayMaxSeconds: raw.delayMaxSeconds,
     }
     return {
       view: {
@@ -145,18 +141,8 @@ function mergeConfig(
     const merged: WelcomeSettings = {
       text: String(patch.text ?? current.text ?? '').trim(),
       enabled: patch.enabled ?? Boolean(current.enabled),
-      delayMinSeconds: Number(patch.delayMinSeconds ?? current.delayMinSeconds),
-      delayMaxSeconds: Number(patch.delayMaxSeconds ?? current.delayMaxSeconds),
     }
     if (merged.text.length > 200) throw Error('欢迎文字最多200字')
-    if (
-      !Number.isInteger(merged.delayMinSeconds) ||
-      !Number.isInteger(merged.delayMaxSeconds) ||
-      merged.delayMinSeconds < 1 ||
-      merged.delayMaxSeconds > 3600
-    )
-      throw Error('欢迎延迟请填写1～3600的整数秒')
-    if (merged.delayMinSeconds > merged.delayMaxSeconds) throw Error('欢迎延迟下限不能大于上限')
     if (merged.enabled && !merged.text) throw Error('启用欢迎语前请先填写欢迎文字')
     return { ...merged }
   }

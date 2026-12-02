@@ -6,7 +6,6 @@ import ElementPlus from 'element-plus'
 import ShopOpsPanel from '../src/modules/reception/components/ShopOpsPanel.vue'
 import { useRuntimeStore } from '../src/shared/state/runtime'
 import { emptySnapshot } from '../src/shared/contracts/backend'
-import type { ReceptionWelcome } from '../src/modules/reception/setup'
 
 const knowledge = vi.hoisted(() => ({ open: vi.fn(async () => {}) }))
 vi.mock('../src/modules/knowledge/manager-service', () => ({
@@ -116,22 +115,10 @@ describe('ShopOpsPanel', () => {
     )
     expect(wrapper.text()).toContain('最后统一保存')
     await wrapper.get('textarea[aria-label="文字欢迎语"]').setValue('导入后修改')
-    expect(wrapper.emitted('update:welcome')?.at(-1)).toEqual([
-      { text: '导入后修改', enabled: true, delayMinSeconds: 1, delayMaxSeconds: 3 },
-    ])
-    await wrapper.get('input[aria-label="欢迎延迟上限（秒）"]').setValue('9')
-    expect(wrapper.emitted('update:welcome')?.at(-1)).toEqual([
-      { text: '导入后修改', enabled: true, delayMinSeconds: 1, delayMaxSeconds: 9 },
-    ])
-    await wrapper.get('input[aria-label="欢迎延迟上限（秒）"]').setValue('')
-    const cleared = wrapper.emitted('update:welcome')?.at(-1)?.[0] as ReceptionWelcome
-    expect(cleared.delayMaxSeconds).toBeNull()
-    await wrapper.setProps({
-      setupDraft: { welcome: cleared, handoff: { inherited: true, keywords: [] } },
+    expect(wrapper.emitted('update:welcome')?.at(-1)?.[0]).toMatchObject({
+      text: '导入后修改', enabled: true,
     })
-    expect(
-      (wrapper.get('input[aria-label="欢迎延迟上限（秒）"]').element as HTMLInputElement).value,
-    ).toBe('')
+    expect(wrapper.find('input[aria-label^="欢迎延迟"]').exists()).toBe(false)
     await wrapper.get('form').trigger('submit')
     expect(run).not.toHaveBeenCalled()
     wrapper.unmount()

@@ -53,8 +53,8 @@ beforeEach(async () => {
           text: String(command.values.text),
           enabled: Boolean(command.values.enabled),
           version: (old?.version ?? 0) + 1,
-          delayMinSeconds: Number(command.values.delayMinSeconds),
-          delayMaxSeconds: Number(command.values.delayMaxSeconds),
+          delayMinSeconds: old?.delayMinSeconds ?? 1,
+          delayMaxSeconds: old?.delayMaxSeconds ?? 3,
         }
       }
       return {
@@ -73,7 +73,7 @@ const flush = async () => {
 }
 
 describe('进店欢迎设置界面', () => {
-  it('文字独占整行、延迟在左媒体在右，无保存配置/保存接待规则/空事项提示', async () => {
+  it('欢迎语提供启用、文字及媒体设置，页面不再提供独立延迟', async () => {
     const wrapper = mount(ShopOpsPanel, options)
     await flush()
     expect(wrapper.get('h1').text()).toBe('进店欢迎')
@@ -86,31 +86,24 @@ describe('进店欢迎设置界面', () => {
     expect(wrapper.text()).not.toContain('配置独立保存')
     const layout = wrapper.get('.welcome-layout')
     expect(layout.get('.welcome-text-form textarea').attributes('rows')).toBe('2')
-    expect(layout.get('.welcome-lower .welcome-delay-card').text()).toContain('欢迎延迟')
-    expect(layout.get('.welcome-lower .welcome-media .reception-rules').classes()).toContain(
+    expect(layout.text()).not.toContain('欢迎延迟')
+    expect(layout.get('.welcome-media .reception-rules').classes()).toContain(
       'media-only',
     )
     expect(wrapper.findAll('button').some((button) => button.text() === '保存配置')).toBe(false)
     expect(wrapper.findAll('button').some((button) => button.text() === '保存接待规则')).toBe(false)
     expect(wrapper.text()).not.toContain('暂无平台操作事项')
-    const range = wrapper.findAllComponents(ElInputNumber)
-    expect(range).toHaveLength(2)
-    expect(range[0]!.props('modelValue')).toBe(1)
-    expect(range[1]!.props('modelValue')).toBe(3)
-    expect(wrapper.text()).toContain('秒随机')
+    expect(wrapper.findAllComponents(ElInputNumber)).toHaveLength(0)
     wrapper.unmount()
   })
 
-  it('默认缺失延迟字段的旧记录按 1～3 秒显示，文字失焦后自动保存且不带运行时 enabledAt', async () => {
+  it('缺失旧延迟字段的记录仍可编辑，文字失焦后自动保存', async () => {
     snapshot.welcomeByStore = {
       'store-a': { text: '旧欢迎', enabled: true, version: 2 },
     }
     await useRuntimeStore().refresh()
     const wrapper = mount(ShopOpsPanel, options)
     await flush()
-    const range = wrapper.findAllComponents(ElInputNumber)
-    expect(range[0]!.props('modelValue')).toBe(1)
-    expect(range[1]!.props('modelValue')).toBe(3)
     await wrapper.get('textarea').setValue('新的欢迎语')
     await wrapper.get('textarea').trigger('blur')
     await flush()
@@ -122,42 +115,9 @@ describe('进店欢迎设置界面', () => {
         text: '新的欢迎语',
         enabled: true,
         version: 2,
-        delayMinSeconds: 1,
-        delayMaxSeconds: 3,
       },
     })
     expect(bridge.execute.mock.calls[0]?.[0].values).not.toHaveProperty('enabledAt')
-    wrapper.unmount()
-  })
-
-  it('延迟反序时不保存，修正为有效范围后自动保存同一份文字、开关和范围', async () => {
-    const wrapper = mount(ShopOpsPanel, options)
-    await flush()
-    const textarea = wrapper.get('textarea')
-    const range = wrapper.findAllComponents(ElInputNumber)
-    await textarea.setValue('合并保存的欢迎语')
-    range[0]!.vm.$emit('update:modelValue', 9)
-    range[0]!.vm.$emit('change', 9)
-    range[1]!.vm.$emit('update:modelValue', 2)
-    range[1]!.vm.$emit('change', 2)
-    await flush()
-    expect(bridge.execute).not.toHaveBeenCalled()
-    expect(wrapper.text()).toContain('下限')
-    expect(wrapper.get('textarea').element.value).toBe('合并保存的欢迎语')
-
-    range[0]!.vm.$emit('update:modelValue', 5)
-    range[0]!.vm.$emit('change', 5)
-    range[1]!.vm.$emit('update:modelValue', 9)
-    range[1]!.vm.$emit('change', 9)
-    await flush()
-    expect(bridge.execute).toHaveBeenCalledTimes(1)
-    expect(bridge.execute.mock.calls[0]?.[0].values).toMatchObject({
-      text: '合并保存的欢迎语',
-      enabled: true,
-      delayMinSeconds: 5,
-      delayMaxSeconds: 9,
-      version: 2,
-    })
     wrapper.unmount()
   })
 

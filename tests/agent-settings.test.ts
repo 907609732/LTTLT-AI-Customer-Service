@@ -88,8 +88,6 @@ describe('configuration discovery', () => {
     expect(schema.groups[1]!.fields).toMatchObject({
       text: { type: 'string', maxLength: 200 },
       enabled: { type: 'boolean' },
-      delayMinSeconds: { type: 'integer', min: 1, max: 3600, default: 1 },
-      delayMaxSeconds: { type: 'integer', min: 1, max: 3600, default: 3 },
     })
     expect(schema.groups[2]!.fields).toEqual({
       enabled: { type: 'boolean', default: false },
@@ -114,14 +112,12 @@ describe('configuration discovery', () => {
       group: 'welcome',
       scope: 'store',
       storeId: 'a',
-      settings: { text: '旧欢迎', enabled: true, delayMinSeconds: 2, delayMaxSeconds: 5 },
+      settings: { text: '旧欢迎', enabled: true },
     })
     const absent = await get(f, 'welcome', 'b')
     expect(absent.settings).toEqual({
       text: '',
       enabled: false,
-      delayMinSeconds: 1,
-      delayMaxSeconds: 3,
     })
     const vision = await get(f, 'vision', 'a')
     expect(vision).toMatchObject({ storeId: 'a', settings: { enabled: false } })
@@ -181,16 +177,15 @@ describe('preview', () => {
   it('shows field changes without executing or mutating any stored setting', async () => {
     const f = fixture()
     const before = structuredClone(f.state)
-    const result = await preview(f, 'welcome', { text: ' 新欢迎 ', delayMaxSeconds: 8 }, 'a')
+    const result = await preview(f, 'welcome', { text: ' 新欢迎 ' }, 'a')
     expect(result).toMatchObject({
       group: 'welcome',
       scope: 'store',
       storeId: 'a',
-      settings: { text: '旧欢迎', enabled: true, delayMinSeconds: 2, delayMaxSeconds: 5 },
-      effective: { text: '新欢迎', enabled: true, delayMinSeconds: 2, delayMaxSeconds: 8 },
+      settings: { text: '旧欢迎', enabled: true },
+      effective: { text: '新欢迎', enabled: true },
       changes: {
         text: { from: '旧欢迎', to: '新欢迎' },
-        delayMaxSeconds: { from: 5, to: 8 },
       },
     })
     expect(f.writes).toHaveLength(0)
@@ -242,6 +237,7 @@ describe('apply', () => {
 
   it('saves welcome on an absent record without replacing other fields or neighboring stores', async () => {
     const f = fixture()
+    await expect(preview(f, 'welcome', { delayMinSeconds: 2 }, 'b')).rejects.toThrow()
     const other = structuredClone(f.state.welcomeByStore.a)
     const before = await get(f, 'welcome', 'b')
     const result = await apply(f, {
@@ -254,8 +250,6 @@ describe('apply', () => {
     expect(result.settings).toEqual({
       text: '欢迎光临',
       enabled: false,
-      delayMinSeconds: 1,
-      delayMaxSeconds: 3,
     })
     expect(f.writes[0]).toMatchObject({
       action: 'save-welcome',
@@ -264,8 +258,6 @@ describe('apply', () => {
         text: '欢迎光临',
         enabled: false,
         version: 0,
-        delayMinSeconds: 1,
-        delayMaxSeconds: 3,
       },
     })
     expect(f.state.welcomeByStore.a).toEqual(other)
@@ -284,8 +276,6 @@ describe('apply', () => {
     expect(result.settings).toEqual({
       text: '旧欢迎',
       enabled: false,
-      delayMinSeconds: 2,
-      delayMaxSeconds: 5,
     })
     expect(f.writes[0]).toMatchObject({ values: { version: 4, text: '旧欢迎' } })
   })

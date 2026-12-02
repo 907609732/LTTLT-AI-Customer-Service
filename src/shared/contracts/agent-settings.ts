@@ -1,6 +1,5 @@
 import { z } from 'zod'
 import { replyPacingModeSchema } from './backend'
-import { defaultWelcomeDelay, welcomeDelayLimits } from './welcome'
 
 /**
  * Only the three approved configuration groups are reachable through the agent
@@ -8,11 +7,6 @@ import { defaultWelcomeDelay, welcomeDelayLimits } from './welcome'
  * commands intentionally have no schema here.
  */
 const id = z.string().trim().min(1).max(200)
-const seconds = z
-  .number()
-  .int()
-  .min(welcomeDelayLimits.minSeconds)
-  .max(welcomeDelayLimits.maxSeconds)
 const nonEmpty = (value: object) => Object.keys(value).length > 0
 
 export const agentConfigGroups = ['reply-pacing', 'welcome', 'vision'] as const
@@ -33,8 +27,6 @@ export const welcomeConfigPatchSchema = z
   .object({
     text: z.string().trim().max(200).optional(),
     enabled: z.boolean().optional(),
-    delayMinSeconds: seconds.optional(),
-    delayMaxSeconds: seconds.optional(),
   })
   .strict()
   .refine(nonEmpty, { message: '至少提供一个要修改的字段' })
@@ -132,20 +124,9 @@ export const agentConfigDescription = {
       fields: {
         text: { type: 'string', maxLength: 200 },
         enabled: { type: 'boolean', default: false },
-        delayMinSeconds: {
-          type: 'integer',
-          min: welcomeDelayLimits.minSeconds,
-          max: welcomeDelayLimits.maxSeconds,
-          default: defaultWelcomeDelay.delayMinSeconds,
-        },
-        delayMaxSeconds: {
-          type: 'integer',
-          min: welcomeDelayLimits.minSeconds,
-          max: welcomeDelayLimits.maxSeconds,
-          default: defaultWelcomeDelay.delayMaxSeconds,
-        },
+
       },
-      note: '缺失记录按文字为空、关闭、1～3秒延迟读取；启用前必须有欢迎文字。',
+      note: '启用前请填写欢迎文字；回复间隔在 reply-pacing 设置。',
     },
     {
       group: 'vision',

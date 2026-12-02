@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { createWelcomeDelayGate, waitWelcomeDelay } from '../electron/welcome-delay'
+import { createReplyValidityGate, waitWelcomeDelay } from '../electron/welcome-delay'
 import type { SendProposal } from '../electron/review-console'
 
 it('final asynchronous page verification cannot approve a welcome invalidated while awaiting it', async () => {
@@ -35,7 +35,7 @@ it('welcome validity remains in the proposal guard after the delay until the act
     isCurrent: () => true,
     getHistory: async () => ({ known: true, messages: [] }),
   }
-  const gate = createWelcomeDelayGate({
+  const gate = createReplyValidityGate({
     readWelcome: () => setting,
     readStore: () => ({ online: true, aiEnabled: true }),
     conversation: () => ({ fingerprint: 'same', lastFrom: 'buyer' }),

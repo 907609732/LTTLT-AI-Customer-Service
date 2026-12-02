@@ -5,7 +5,7 @@ import {
   welcomeDelayIssue,
 } from '../src/shared/contracts/welcome'
 import {
-  createWelcomeDelayGate,
+  createReplyValidityGate,
   parseWelcomeDelay,
   sampleWelcomeDelayMs,
   waitWelcomeDelay,
@@ -146,7 +146,7 @@ describe('欢迎延迟发送门', () => {
     isCurrent: () => true,
     getHistory: async () => ({ known: true, messages: [] }),
   })
-  const fixture = (overrides: Partial<Parameters<typeof createWelcomeDelayGate>[0]> = {}) => {
+  const fixture = (overrides: Partial<Parameters<typeof createReplyValidityGate>[0]> = {}) => {
     const clock = { now: 0 }
     const sleeps: number[] = []
     const welcome = {
@@ -163,7 +163,7 @@ describe('欢迎延迟发送门', () => {
     }
     const cancel = vi.fn()
     const release = vi.fn()
-    const gate = createWelcomeDelayGate({
+    const gate = createReplyValidityGate({
       readWelcome: () => state.welcome,
       readStore: () => state.store,
       conversation: () => state.conversation,
@@ -184,7 +184,7 @@ describe('欢迎延迟发送门', () => {
     const f = fixture()
     const random = vi.fn(() => 0)
     const read = vi.fn()
-    const gate = createWelcomeDelayGate({
+    const gate = createReplyValidityGate({
       readWelcome: read,
       readStore: () => ({ online: true, aiEnabled: true }),
       conversation: () => ({ fingerprint: 'same', lastFrom: 'buyer' }),

@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createWelcomeDelayGate } from '../electron/welcome-delay'
+import { createReplyValidityGate } from '../electron/welcome-delay'
 import { normalizeWelcomeSetting } from '../src/shared/contracts/welcome'
 import type { SendProposal } from '../electron/review-console'
 
@@ -69,7 +69,7 @@ async function fixture(options: { hook?: boolean; approve?: boolean; onSleep?: (
   const cancelled: string[] = []
   const released: string[] = []
   const random = vi.fn(() => 0)
-  const gate = createWelcomeDelayGate({
+  const gate = createReplyValidityGate({
     readWelcome: (storeId) => {
       const setting = welcome.snapshot()[storeId]
       return setting ? normalizeWelcomeSetting(setting) : undefined
@@ -243,7 +243,7 @@ describe('真实厂商欢迎装饰与 TypeScript 延迟门', () => {
     let cached: string | undefined
     const readWelcome = vi.fn(() => undefined)
     const cancelled: string[] = []
-    const gate = createWelcomeDelayGate({
+    const gate = createReplyValidityGate({
       beginRead: () => {
         cached = live
       },

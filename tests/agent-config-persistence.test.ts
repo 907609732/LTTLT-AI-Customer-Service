@@ -98,7 +98,7 @@ it('persists all three AI config groups through real native stores and reloads a
     }
     const welcome = await apply(
       'welcome',
-      { text: '本机隔离测试', enabled: true, delayMinSeconds: 2, delayMaxSeconds: 4 },
+      { text: '本机隔离测试', enabled: true },
       'native-welcome',
     )
     const vision = await apply('vision', { enabled: true }, 'native-vision')

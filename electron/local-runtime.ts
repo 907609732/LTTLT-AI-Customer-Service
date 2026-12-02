@@ -24,7 +24,7 @@ import { CustomPhraseStore } from './custom-phrases-store'
 import { SendModeAuthorizations } from './send-mode-authorizations'
 import { createRequire } from 'node:module'
 import { ReplyPacingStore, createUidIntervalResolver } from './reply-pacing'
-import { createWelcomeDelayGate } from './welcome-delay'
+import { createReplyValidityGate } from './welcome-delay'
 import { normalizeWelcomeSetting } from '../src/shared/contracts/welcome'
 import { describeReplyPacing } from '../src/shared/reply-pacing'
 import { MANUAL_REPLY_KEYWORDS_SCREEN, normalizeManualReplyKeywords } from './manual-reply-keywords'
@@ -659,7 +659,7 @@ export function createLocalRuntime(options: {
       sizeRulesRef.current?.candidateCurrent(evidence) ??
       '尺码规则服务不可用，旧候选已失效；请重新生成。',
   })
-  const welcomeDelayGate = createWelcomeDelayGate({
+  const replyValidityGate = createReplyValidityGate({
     beginRead: () => {
       welcomeCheckSnapshot = read()
     },
@@ -1093,7 +1093,7 @@ export function createLocalRuntime(options: {
       // 统一确认门放行后才进入欢迎延迟；普通回复没有 welcome 元数据，立即返回。
       const decide = async () => {
         const approved = await review.propose(proposal)
-        return approved ? welcomeDelayGate(proposal, true) : false
+        return approved ? replyValidityGate(proposal, true) : false
       }
       const decision =
         read().stores.find((store) => store.id === proposal.storeId)?.platform === 'pdd-web'

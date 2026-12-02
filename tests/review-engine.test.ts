@@ -11,7 +11,7 @@ import { createConversationThread } from '../electron/conversation-context'
 import { configureDomTextAdapter } from '../electron/dom-text-adapter'
 import { PlatformWriteCoordinator } from '../electron/platform-write-coordinator'
 import { SendModeAuthorizations } from '../electron/send-mode-authorizations'
-import { createWelcomeDelayGate } from '../electron/welcome-delay'
+import { createReplyValidityGate } from '../electron/welcome-delay'
 
 interface Worker {
   start(): void
@@ -215,7 +215,7 @@ function approvalHarness(
     },
   }
   const authorizations = new SendModeAuthorizations(() => ({ mode: 'review', revision: 0 }))
-  const gate = createWelcomeDelayGate({
+  const gate = createReplyValidityGate({
     readWelcome: () => ({
       text: '',
       enabled: true,

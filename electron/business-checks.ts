@@ -1098,7 +1098,7 @@ export async function businessChecks(options: {
       const previousStoreId = (await snapshot()).selection.storeId
       const fixture = await execute({
         action: 'add-store',
-        values: { platform: 'pdd-web', storeName: '欢迎延迟验证店' },
+        values: { platform: 'pdd-web', storeName: '欢迎设置验证店' },
       })
       const storeId = String(fixture.data.id)
       try {
@@ -1138,18 +1138,18 @@ export async function businessChecks(options: {
           ),
           true,
         )
-        assert.deepEqual(
+        assert.equal(
           await win.webContents.executeJavaScript(
-            `['欢迎延迟下限（秒）','欢迎延迟上限（秒）'].map((label) => document.querySelector('input[aria-label="' + label + '"]').value)`,
+            `document.querySelector('.welcome-panel').querySelectorAll('input[aria-label^="欢迎延迟"]').length`,
           ),
-          ['1', '3'],
+          0,
         )
-        await setInput('文字欢迎语', '欢迎延迟夹具')
+        await setInput('文字欢迎语', '文字欢迎夹具')
         await win.webContents.executeJavaScript(
           `(() => {const input=document.querySelector('textarea[aria-label="文字欢迎语"]'); input.focus(); input.blur()})()`,
         )
         await wait(
-          `window.yunduoDesktop.backendSnapshot().then((s) => s.welcomeByStore[${JSON.stringify(storeId)}]?.text === '欢迎延迟夹具')`,
+          `window.yunduoDesktop.backendSnapshot().then((s) => s.welcomeByStore[${JSON.stringify(storeId)}]?.text === '文字欢迎夹具')`,
         )
         await win.webContents.executeJavaScript(
           `document.querySelector('.welcome-toggle input[aria-label="启用本店新会话欢迎"]').click()`,
@@ -1157,23 +1157,10 @@ export async function businessChecks(options: {
         await wait(
           `window.yunduoDesktop.backendSnapshot().then((s) => s.welcomeByStore[${JSON.stringify(storeId)}]?.enabled === true)`,
         )
-        for (const [label, value, field] of [
-          ['欢迎延迟下限（秒）', '2', 'delayMinSeconds'],
-          ['欢迎延迟上限（秒）', '4', 'delayMaxSeconds'],
-        ] as const) {
-          await setInput(label, value)
-          await win.webContents.executeJavaScript(
-            `document.querySelector(${JSON.stringify(`input[aria-label="${label}"]`)}).dispatchEvent(new Event('change',{bubbles:true}))`,
-          )
-          await wait(
-            `window.yunduoDesktop.backendSnapshot().then((s) => s.welcomeByStore[${JSON.stringify(storeId)}]?.[${JSON.stringify(field)}] === ${value})`,
-          )
-        }
         const saved = await snapshot()
         const welcome = saved.welcomeByStore[storeId]
         assert.equal(welcome?.enabled, true)
-        assert.equal(welcome?.delayMinSeconds, 2)
-        assert.equal(welcome?.delayMaxSeconds, 4)
+        assert.equal(welcome?.text, '文字欢迎夹具')
         assert.ok(
           await win.webContents.executeJavaScript(
             `Array.from(document.querySelectorAll('.el-message')).some((el)=>el.textContent.includes('保存成功'))`,
@@ -1203,7 +1190,7 @@ export async function businessChecks(options: {
           await win.webContents.executeJavaScript(
             `${panel}.querySelector('textarea[aria-label="文字欢迎语"]').value`,
           ),
-          '欢迎延迟夹具',
+          '文字欢迎夹具',
         )
         assert.equal(
           await win.webContents.executeJavaScript(
@@ -1216,12 +1203,6 @@ export async function businessChecks(options: {
         )
         await wait(
           `${panel}.querySelector('textarea[aria-label="文字欢迎语"]').value === '外部更新欢迎'`,
-        )
-        assert.deepEqual(
-          await win.webContents.executeJavaScript(
-            `['欢迎延迟下限（秒）','欢迎延迟上限（秒）'].map((label) => ${panel}.querySelector('input[aria-label="' + label + '"]').value)`,
-          ),
-          ['5', '9'],
         )
         // 只验证规则保存，不准备、批准或执行任何媒体发送。
         const mediaSnapshot = `window.yunduoDesktop.receptionSnapshot(${JSON.stringify(saved.workspaceId)})`
@@ -1240,12 +1221,6 @@ export async function businessChecks(options: {
         )
         await wait(
           `${mediaSnapshot}.then(s=>!s.rules.some(rule=>rule.storeId===${JSON.stringify(storeId)}&&rule.trigger==='visitor'))`,
-        )
-        assert.ok(
-          await win.webContents.executeJavaScript(
-            `(() => {const root=${panel}; const delay=root.querySelector('.welcome-delay').getBoundingClientRect(); const range=root.querySelector('.welcome-range').getBoundingClientRect(); const media=root.querySelector('.reception-rules').getBoundingClientRect(); return media.left>=delay.right && range.right<=delay.right+1 && Math.abs(media.top-delay.top)<30})()`,
-          ),
-          '欢迎媒体应位于欢迎延迟右侧并排展示',
         )
         await win.webContents.executeJavaScript(
           `${panel}.scrollIntoView({block:'center'}); new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))`,
