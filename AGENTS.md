@@ -55,3 +55,9 @@ Windows本机构建环境：主目录曾因可执行文件继承Low完整性标�
 - 组件与源码由 `config/private-deps.json` 声明，`npm run deps:check` / `deps:stage` 负责校验与暂存；`pack:win` / `dist:win` 缺件即中止，不产出半成品包。
 - 当前工作树未启用加载项（没有 `message-addons/`）时，校验脚本直接跳过，打包流程不受影响。
 - 本仓库不再保留这两个平台的实现文档；需要对接细节走私有仓库。
+
+### 已知组件版本约束（2026-12-02）
+
+- **京麦**：`Inject.exe` / `JmMsg.dll` 在 13.4.6.0 上验收。13.12.0.0 实测注入未生效 —— 目标进程只加载了京麦自带的 `MWInjectCheck.dll`，`JmMsg.dll` 未加载，19995 无回连、工作台也未开放 CDP。拿到 13.12 适配组件前，京麦在客户端里保持「已安装 / 待就绪」，不得宣称已接通。
+- **千牛**：组件与 qnpy 服务契约已实测（`control.health` / `control.accounts` 通过），运行时接线仍待真实登录后验收。
+
