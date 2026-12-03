@@ -55,6 +55,7 @@ it('辅助窗口与离屏验收不会自动最大化', () => {
   createWindow({ auxiliary: true, startMaximized: true })
   createWindow({ smoke: true, startMaximized: true })
   expect(windows.map((win) => win.ready)).toEqual([undefined, undefined])
+  expect(windows[0]!.options?.frame).toBe(false)
   expect(windows.map((win) => win.calls)).toEqual([['removeMenu'], []])
 })
 it('源码窗口使用 public 中存在的圆形图标，不依赖可能缺失的 dist', () => {
