@@ -26,13 +26,17 @@ it('delivers the stored FAQ text and exact picture to the same isolated PDD test
   try {
     const image = repo.addAsset(png, { name: 'warehouse.png', mimeType: 'image/png' })
     const saved = repo.saveDraft({
-        scope: { kind: 'store', storeId },
-        question: '从哪里发货？',
-        keywords: ['仓库在哪里'],
-        answer: '从广东发货。',
-        answerImageIds: [image.id],
+      scope: { kind: 'store', storeId },
+      question: '从哪里发货？',
+      keywords: ['仓库在哪里'],
+      answer: '从广东发货。',
+      answerImageIds: [image.id],
     })
-    repo.publish({ entryId: saved.id, expectedDraftRevision: saved.revision, expectedSourceRevisions: {} })
+    repo.publish({
+      entryId: saved.id,
+      expectedDraftRevision: saved.revision,
+      expectedSourceRevisions: {},
+    })
     const message = {
       msgId: 'question-1',
       from: 'buyer',
@@ -76,15 +80,17 @@ it('delivers the stored FAQ text and exact picture to the same isolated PDD test
         if (e.type === 'keyDown') inbox.push({ uid: buyer, type: 'text', body: draft })
       },
     })
-    pdd._callHook = async (method: string, [uid, data]: [string, any]) => {
+    pdd._callHook = async (method: string, [uid, data]: [string, string | { payload: string }]) => {
       expect(uid).toBe(buyer)
       if (method === 'prepareNativeTextSend') {
+        if (typeof data !== 'string') throw Error('expected text body')
         draft = data
         return { ok: true, token: 'test-token' }
       }
       if (method === 'confirmNativeTextSend') return { ok: true, msgId: 'text-1' }
       if (method === 'cancelNativeTextSend') return true
       if (method === 'sendImage') {
+        if (typeof data === 'string') throw Error('expected image payload')
         inbox.push({ uid, type: 'image', body: data.payload })
         return { ok: true, msgId: 'image-2' }
       }

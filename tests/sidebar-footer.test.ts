@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import ElementPlus from 'element-plus'
 import SidebarFooter from '../src/app/components/SidebarFooter.vue'
-import AppVersion from '../src/shared/ui/AppVersion.vue'
+import { appVersionLabel } from '../src/shared/ui/app-version-label'
 
 const tutorial = vi.hoisted(() => vi.fn(async () => {}))
 vi.mock('../src/app/sidebar-footer', () => ({ openOfficialTutorial: tutorial }))
@@ -36,19 +36,25 @@ it('移除算力充值卡，保留待确认数、帮助入口和构建注入版�
   expect(wrapper.text()).toContain('添加客服')
   expect(wrapper.text()).not.toContain('使用教程')
   expect(wrapper.text()).toContain('检查更新')
-  expect(wrapper.text()).toMatch(/当前版本 v\d+\.\d+\.\d+/)
+  expect(wrapper.text()).toMatch(/源码运行 v\d+\.\d+\.\d+/)
   expect(wrapper.text()).not.toContain('0.2.13')
   expect(wrapper.text()).not.toContain('6,436')
 })
 
-it('AppVersion 默认仍只显示 v版本，可选 prefix 不改变构建注入来源', () => {
-  const plain = mount(AppVersion)
-  const prefixed = mount(AppVersion, { props: { prefix: '当前版本 v' } })
-  wrappers.push(plain, prefixed)
-  expect(plain.text()).toMatch(/^v\d+\.\d+\.\d+$/)
-  expect(prefixed.text()).toMatch(/^当前版本 v\d+\.\d+\.\d+$/)
-  expect(plain.attributes('title')).toContain('当前软件版本 v')
-})
+it.each([
+  ['1.2.3', false, false, '源码运行'],
+  ['1.2.3-alpha.1', false, true, '源码运行'],
+  ['1.2.3', true, true, '测试版'],
+  ['1.2.3-alpha.1', true, false, '测试版'],
+  ['1.2.3-rc.1+build.2', true, false, '测试版'],
+  ['1.2.3+win-x64', true, false, '正式版'],
+  ['1.2.3', true, false, '正式版'],
+] as const)(
+  '版本标识 %s packaged=%s testBuild=%s 显示%s',
+  (version, packaged, testBuild, label) => {
+    expect(appVersionLabel(version, packaged, testBuild)).toBe(`${label} v${version}`)
+  },
+)
 
 it('回复监控和客服只抛出父层动作', async () => {
   const wrapper = render()

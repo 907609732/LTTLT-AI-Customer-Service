@@ -101,17 +101,19 @@ export const routes: RouteRecordRaw[] = [
         meta: { public: true, title: '充值选购', shop: true },
       },
       {
-        path: 'knowledge',
-        name: 'knowledge-manager',
-        component: () => import('@/modules/knowledge').then((m) => m.KnowledgeManagerView),
-        props: { embedded: true },
-        meta: { title: '知识库' },
-      },
-      {
         path: 'shop/manage',
         name: 'shop-manage',
         component: () => import('@/app/layouts/ShopManageView.vue'),
         meta: { public: true, title: '配置中心', shop: true },
+        children: [
+          {
+            path: '/knowledge',
+            name: 'knowledge-manager',
+            component: () => import('@/modules/knowledge').then((m) => m.KnowledgeManagerView),
+            props: { embedded: true },
+            meta: { public: false, title: '知识库' },
+          },
+        ],
       },
 
       {

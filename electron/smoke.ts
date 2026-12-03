@@ -175,10 +175,14 @@ app
         win.webContents.executeJavaScript(
           `({ nodes: document.querySelectorAll('#app *').length, text: document.body.innerText, errors: window.__vueErrors || [] })`,
         ) as Promise<PageInfo>
+      const expectsText = !['/snap-overlay', '/float/mascot'].includes(route)
       let info = await inspectPage()
-      // Lazy route chunks can mount after did-finish-load, especially during parallel native builds.
-      // Wait for actual app content within a bound; retain all original error/empty-page assertions.
-      for (let attempt = 0; attempt < 100 && info.nodes === 0; attempt++) {
+      // The layout can mount before a redirected lazy route has any visible content.
+      for (
+        let attempt = 0;
+        attempt < 100 && (info.nodes === 0 || (expectsText && info.text.trim().length <= 2));
+        attempt++
+      ) {
         await new Promise((resolve) => setTimeout(resolve, 50))
         await ready()
         info = await inspectPage()
@@ -186,8 +190,7 @@ app
       assert.deepEqual(info.errors, [], `${route} Vue 渲染错误`)
       assert.deepEqual(consoleErrors, [], `${route} 控制台错误`)
       assert.ok(info.nodes > 0, `${route} 缺少主体`)
-      if (!['/snap-overlay', '/float/mascot'].includes(route))
-        assert.ok(info.text.trim().length > 2, `${route} 空白页面`)
+      if (expectsText) assert.ok(info.text.trim().length > 2, `${route} 空白页面`)
     }
     for (const [name, route] of routes)
       await check(name, route, async () => {
@@ -346,6 +349,11 @@ app
         `document.querySelector('[aria-label="添加店铺"]').click()`,
       )
       await ready()
+      const qianniuAvailability = runtime
+        .snapshot()
+        .capabilities.platforms.find((item) => item.id === 'qianniu')?.availability
+      assert.ok(qianniuAvailability === 'ready' || qianniuAvailability === 'addon-missing')
+      const qianniuStatus = qianniuAvailability === 'ready' ? '已开通' : '缺少加载项'
       assert.ok(
         await win.webContents.executeJavaScript(
           `(() => {
@@ -355,7 +363,8 @@ app
               && card('pdd-web').textContent.includes('已开通') && !card('pdd-web').disabled
               && !card('doudian-client') && !card('pdd-client')
               && card('xianyu').textContent.includes('已开通') && !card('xianyu').disabled
-              && card('qianniu').textContent.includes('千牛客户端') && card('qianniu').disabled
+              && card('qianniu').textContent.includes('千牛客户端')
+              && card('qianniu').textContent.includes(${JSON.stringify(qianniuStatus)}) && !card('qianniu').disabled
               && card('doudian-web').textContent.includes('网页后台') && !card('doudian-web').disabled
               && dialog.querySelector('button[type="submit"]').disabled
               && !dialog.querySelector('[aria-pressed="true"]')
@@ -615,15 +624,17 @@ app
           { x: 300, y: 72, width: contentWidth - 300, height: contentHeight - 72 },
           '退出引导后登录页应恢复普通布局',
         )
-        assert.equal(
-          await win.webContents.executeJavaScript(
-            `document.querySelector('.shop-setup-resume')?.textContent.includes('继续店铺引导') === true`,
-          ),
-          true,
-          '退出引导后应保留继续店铺引导入口',
+        const more = JSON.stringify(`[data-store="${storeId}"] .store-more`)
+        await win.webContents.executeJavaScript(`document.querySelector(${more}).click()`)
+        await waitFor(
+          () =>
+            win.webContents.executeJavaScript(
+              `Boolean(Array.from(document.querySelectorAll('.el-dropdown__popper[aria-hidden="false"] [role="menuitem"]')).find(item => item.textContent.trim() === '新手引导'))`,
+            ),
+          '退出引导后店铺菜单应保留新手引导入口',
         )
         await win.webContents.executeJavaScript(
-          `document.querySelector('.shop-setup-resume').click()`,
+          `Array.from(document.querySelectorAll('.el-dropdown__popper[aria-hidden="false"] [role="menuitem"]')).find(item => item.textContent.trim() === '新手引导').click()`,
         )
         await waitFor(() => view.getBounds().y === 216, '继续引导后八步布局未恢复')
       } finally {
@@ -671,7 +682,7 @@ app
         const bounds = monitor.getBounds(),
           parent = win.getContentBounds()
         assert.equal(bounds.width, 340)
-        assert.equal(bounds.height, 300)
+        assert.equal(bounds.height, Math.min(600, parent.height - 24))
         assert.ok(Math.abs(bounds.x - parent.x - 12) <= 2)
         assert.ok(Math.abs(bounds.y + bounds.height - parent.y - parent.height + 12) <= 2)
         const image = await monitor.webContents.capturePage()

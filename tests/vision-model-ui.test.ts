@@ -111,8 +111,7 @@ describe('图片模型设置组件', () => {
     expect(wrapper.text()).toContain('未独立验证')
     expect(fixture.probe).not.toHaveBeenCalled()
     expect(fixture.verify).not.toHaveBeenCalled()
-    expect(wrapper.text()).toContain('保存、连接测试和图片验证都需要手动点击')
-    expect(wrapper.text()).toContain('连接成功只表示服务可访问')
+    expect(wrapper.text()).toContain('验证模型能否识别图片')
     wrapper.unmount()
   })
 

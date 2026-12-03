@@ -125,7 +125,7 @@ describe('configuration discovery', () => {
     const vision = await get(f, 'vision', 'a')
     expect(vision).toMatchObject({ storeId: 'a', settings: { enabled: false } })
     expect(await get(f, 'vision', 'b')).toMatchObject({
-      settings: { enabled: false },
+      settings: { enabled: true },
     })
     expect((await get(f, 'welcome', 'a')).version).toBe(welcome.version)
     expect((await get(f, 'reply-pacing', 'a')).version).toBe(pacing.version)

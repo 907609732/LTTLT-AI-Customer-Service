@@ -60,7 +60,7 @@ async function close() {
     @close="close"
   >
     <span class="gallery-caption" aria-live="polite">
-      {{ current + 1 }} / {{ preview.urls.length }}　{{ preview.labels[current] }}
+      {{ current + 1 }} / {{ preview.urls.length }}&emsp;{{ preview.labels[current] }}
     </span>
   </ElImageViewer>
 </template>

@@ -229,7 +229,7 @@ Codex 最终回执：源码 28b0103 同时保留 cbd1d89 与 bc6a863 父历史�
 
 ## 2026-11-18：1.0.58 最终回归与产物验收
 
-验收基线 fadc03d，详见 [1.0.58-acceptance.md](1.0.58-acceptance.md)。本机 DeepSeek 执行并提交退出 0/completed 证据，Codex 独立复核代码、报告和实际应用。[CI 44137539038](https://github.com/907609732/LTTLT-AI-Customer-Service/actions/runs/44137539038) 全部成功：169 文件/1268 项、原生桌面 91/91、知识库与来源学习、打包程序 10 项检查。主目录独立原生检查 3/3（自定义 PROMPT），真实键盘/ConPTY、旧首页与紧凑回复监控通过。初次 cwd 测试误报及未采用的备选补丁保留为历史，不冒充最终产品修复。
+验收基线 fadc03d，详见 [1.0.58-acceptance.md](https://github.com/907609732/LTTLT-AI-Customer-Service/blob/494637d006b7504e668845d500ad26b88e5ad126/docs/1.0.58-acceptance.md)。本机 DeepSeek 执行并提交退出 0/completed 证据，Codex 独立复核代码、报告和实际应用。[CI 44137539038](https://github.com/907609732/LTTLT-AI-Customer-Service/actions/runs/44137539038) 全部成功：169 文件/1268 项、原生桌面 91/91、知识库与来源学习、打包程序 10 项检查。主目录独立原生检查 3/3（自定义 PROMPT），真实键盘/ConPTY、旧首页与紧凑回复监控通过。初次 cwd 测试误报及未采用的备选补丁保留为历史，不冒充最终产品修复。
 
 下载的 release/ci-fadc03d 清单版本/提交与三份 SHA256 匹配，同一便携 ZIP 本机首次 10 项验收通过，报告 artifacts/packaged/report.json。正常主目录实例已重开，实际版本 1.0.58、可见 UI v1.0.58，原 userData 不变，临时调试端口已关闭。没有发现该整理范围内的功能回归；真实平台操作、付费模型、真实买家发送不在此次自动化范围，未公开发布或部署。
 

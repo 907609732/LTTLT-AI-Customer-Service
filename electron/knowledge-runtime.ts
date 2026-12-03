@@ -47,11 +47,14 @@ import type {
 } from '../src/shared/contracts/knowledge-pipeline'
 
 function isActiveShopPolicyAnswer(entry: KnowledgeEntry, storeId?: string) {
-  return entry.status === 'approved' &&
-    entry.approved?.origin === 'setup' && entry.approved.scope.kind === 'store' &&
+  return (
+    entry.status === 'approved' &&
+    entry.approved?.origin === 'setup' &&
+    entry.approved.scope.kind === 'store' &&
     entry.draft.scope.kind === 'store' &&
     entry.draft.scope.storeId === entry.approved.scope.storeId &&
     (!storeId || entry.approved.scope.storeId === storeId)
+  )
 }
 
 /** Registered by collection/learning services. start/resume must return jobId before worker I/O. */
@@ -77,12 +80,17 @@ export interface KnowledgeLearningRequest {
    * Called exactly once after all local policy/source checks and immediately
    * before the paid request. A checkpoint must not claim submission earlier.
    */
-  beforeSubmit(approval: { maxTokens: number; maxCallsPerProduct: number }): void
+  beforeSubmit(approval: {
+    maxTokens: number
+    maxCallsPerProduct: number
+    maxConcurrency: number
+  }): void
 }
 
 /** Main-process only. Neither keys, arbitrary URLs nor publication are part of this model port. */
 export interface KnowledgeLearningPolicy {
   version: number
+  maxConcurrency?: number
   maxCallsPerProduct: number
   maxOutputTokens: number
   visionEnabled: boolean
@@ -106,7 +114,7 @@ export interface KnowledgeModelPort {
     withImages: boolean
     signal?: AbortSignal
     isCurrent?: () => boolean
-  }): Promise<{ maxTokens: number; maxCallsPerProduct: number }>
+  }): Promise<{ maxTokens: number; maxCallsPerProduct: number; maxConcurrency?: number }>
   complete(input: {
     messages: ModelMessages
     maxTokens?: number
@@ -123,6 +131,7 @@ export interface KnowledgeModelPort {
      * Internal forwarding fields populated only by the managed adapter after
      * its preflight. Existing reply/trial calls omit all three.
      */
+    managedLearningConcurrency?: number
     purpose?: 'reply' | 'learning'
     /** 仅已接通相应协议的本机适配器显式请求非思考模式；不进入托管协议。 */
     thinking?: { type: 'disabled' }
@@ -170,8 +179,11 @@ export function createKnowledgeRuntime(options: {
   stores(): { id: string; storeName: string; platform: string }[]
   changed(): void
   chooseRestore?(): Promise<string | undefined>
+  productReplyRequests?(
+    storeId: string,
+    productId: string,
+  ): import('../src/shared/contracts/knowledge-client').ProductReplyRequestPreview[]
   /** Native file picker owned by the knowledge runtime; renderer receives only staged previews/tokens. */
-  chooseProductImages?(): Promise<{ name: string; bytes: Uint8Array }[]>
   resolveSku?(storeId: string, productId: string, question: string): string
   /**
    * Managed reception reads the current safe projection from the main-process
@@ -242,10 +254,8 @@ export function createKnowledgeRuntime(options: {
   }
   const productProfile = createKnowledgeProductProfileService({
     repository: repo,
-    workspaceId: options.workspaceId,
     assertActive: active,
     assertStore: store,
-    chooseProductImages: options.chooseProductImages,
   })
   const skuIdentity = (storeId: string, productId: string, query: string, requested = '') =>
     requested ||
@@ -268,6 +278,7 @@ export function createKnowledgeRuntime(options: {
     return {
       version: policy.policy_version,
       maxCallsPerProduct: policy.learning.max_calls_per_product,
+      maxConcurrency: policy.learning.max_concurrency,
       maxOutputTokens: policy.learning.max_output_tokens,
       visionEnabled: policy.learning.vision_enabled,
       allowedSources: policy.learning.allowed_sources,
@@ -362,10 +373,12 @@ export function createKnowledgeRuntime(options: {
    * budget with whole citations in the configured stage order; binding stays
    * first, template last, and order within each stage is never re-ranked.
    */
+  type ProductContextRow = { source: 'product-ai-context'; productId: string; text: string }
   async function applyReceptionBudget(
     resolution: KnowledgeResolution,
     policy: ManagedContextPolicy['runtime_context'],
-  ): Promise<KnowledgeResolution> {
+    productRows: ProductContextRow[],
+  ) {
     const grouped = new Map<string, KnowledgeCitation[]>()
     for (const citation of resolution.citations) {
       const rows = grouped.get(citation.scope.kind) ?? []
@@ -384,7 +397,7 @@ export function createKnowledgeRuntime(options: {
     controllers.add(controller)
     try {
       const costs = await estimateKnowledgeCitationTokens(
-        ordered.map((citation) => JSON.stringify(citation)),
+        [...ordered, ...productRows].map((row) => JSON.stringify(row)),
         controller.signal,
       )
       let used = 0,
@@ -401,7 +414,13 @@ export function createKnowledgeRuntime(options: {
         characters += citation.question.length + citation.answer.length
         citations.push(citation)
       })
-      return { ...resolution, citations, characters, omitted }
+      const contextRows = productRows.filter((_, index) => {
+        const cost = costs[ordered.length + index] ?? Infinity
+        if (used + cost > policy.retrieval_budget) return false
+        used += cost
+        return true
+      })
+      return { budgeted: { ...resolution, citations, characters, omitted }, contextRows }
     } finally {
       controllers.delete(controller)
     }
@@ -540,11 +559,13 @@ export function createKnowledgeRuntime(options: {
       const thread = z
         .array(z.object({ from: z.string(), content: z.string() }))
         .parse(input.thread)
-      const query = currentBuyerMessage(input.reviewContext) ??
+      const query =
+        currentBuyerMessage(input.reviewContext) ??
         thread
           .slice()
           .reverse()
-          .find((row) => row.from === 'buyer')?.content ?? ''
+          .find((row) => row.from === 'buyer')?.content ??
+        ''
       const rows = repo.replyProducts(context.data.storeId)
       const explicit = rows.filter((row) => {
         const escaped = row.productId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -677,7 +698,10 @@ export function createKnowledgeRuntime(options: {
       const thread = z
         .array(z.object({ from: z.string(), content: z.string() }))
         .parse(input.thread)
-      const query = currentBuyerMessage(input.reviewContext) ?? [...thread].reverse().find((m) => m.from === 'buyer')?.content ?? ''
+      const query =
+        currentBuyerMessage(input.reviewContext) ??
+        [...thread].reverse().find((m) => m.from === 'buyer')?.content ??
+        ''
       // Titles are used only when exactly one active physical product has this exact title.
       const titles = input.goodsTitle
         ? repo
@@ -707,9 +731,24 @@ export function createKnowledgeRuntime(options: {
         query,
         ...(managedBudget ? { limit: 50, maxCharacters: 60000 } : { maxCharacters: 24000 }),
       })
-      const budgeted = managedBudget
-        ? await applyReceptionBudget(resolution, managedBudget)
-        : resolution
+      const productRows: ProductContextRow[] = productId
+        ? productProfile
+            .replyContext(context.storeId, productId)
+            .map((text) => ({ source: 'product-ai-context', productId, text }))
+        : []
+      let remaining = 24000 - resolution.characters
+      const { budgeted, contextRows } = managedBudget
+        ? await applyReceptionBudget(resolution, managedBudget, productRows)
+        : {
+            budgeted: resolution,
+            contextRows: productRows.filter((row) => {
+              const length = JSON.stringify(row).length
+              if (length > remaining) return false
+              remaining -= length
+              return true
+            }),
+          }
+      active()
       const substantive =
         query.trim() &&
         !/^(你好|您好|在吗|谢谢|谢谢你|好的|好|嗯|哦|收到|辛苦了|再见|hello|hi|thanks)[\s！!。，,.？?~～]*$/iu.test(
@@ -747,8 +786,9 @@ export function createKnowledgeRuntime(options: {
           source: 'reviewed-knowledge',
           resolutionId,
           ...budgeted,
-          rule: '仅采用已审核、仍有效且能直接回答买家当前问题的依据。检索候选可能只与问题有相同词语；不相关的问答请忽略。问候只回应问候，不主动介绍返现或补偿。运费险不能说明寄出运费，发货时间不能说明到货时间。没有对应商品资料不能断言支持或不支持某个型号。质保、营业时间及商品成色须有对应资料；确认已经收到订单或完成操作须有实际业务回执。未命中或动态过期时说明需要核实。原始资料和草稿不得用于确定承诺。',
+          rule: '当前商品的 product-ai-context 可用于回答商品分类、属性和说明；与已审核知识冲突时以仍有效的审核依据为准。检索候选可能只与问题有相同词语；不相关的问答请忽略。问候只回应问候，不主动介绍返现或补偿。运费险不能说明寄出运费，发货时间不能说明到货时间。没有对应商品资料不能断言支持或不支持某个型号。质保、营业时间及商品成色须有对应资料；确认已经收到订单或完成操作须有实际业务回执。未命中或动态过期时说明需要核实。原始资料和草稿不得用于确定承诺。',
         },
+        ...contextRows,
       ]
     },
     captureTrace(traceId: string, knowledge: unknown) {
@@ -825,6 +865,12 @@ export function createKnowledgeRuntime(options: {
         const result = repo.productPacks.request(request.input)
         if (!['read', 'history'].includes(request.input.action)) options.changed()
         return result
+      }
+      if (request.operation === 'product-reply-requests') {
+        const binding = repo.getBinding(request.bindingId)
+        if (!binding?.active) throw Error('商品关联已移除')
+        store(binding.storeId)
+        return options.productReplyRequests?.(binding.storeId, binding.productId) ?? []
       }
       if (request.operation === 'entry-history') return repo.entryVersions(request.entryId)
       if (request.operation === 'recommendations') {
@@ -994,14 +1040,18 @@ export function createKnowledgeRuntime(options: {
             '将停止当前账号运行服务与任务，保留恢复点，再重建服务；AI按原启动规则保持关闭，店铺发送模式不变。学习中已提交或已收到响应不会自动重发。原件可能含其他商品行，按完整原件保存。',
         }
       }
-      if (request.operation === 'reassociate-product') {
-        const result = repo.transaction(() => {
-          active()
-          const root = repo.getBinding(request.input.rootBindingId)
+      if (
+        request.operation === 'reassociate-product' ||
+        request.operation === 'associate-title-pairs'
+      ) {
+        const moveFamily = (
+          input: import('../src/shared/contracts/knowledge-client').KnowledgeReassociateInput,
+        ) => {
+          const root = repo.getBinding(input.rootBindingId)
           if (!root?.active || root.skuId) throw Error('整体同款关联必须选择当前根商品')
           store(root.storeId)
-          const target = repo.getCanonical(request.input.canonicalId)
-          if (!target || target.revision !== request.input.expectedCanonicalRevision)
+          const target = repo.getCanonical(input.canonicalId)
+          if (!target || target.revision !== input.expectedCanonicalRevision)
             throw Error('目标共享商品已变化，请重新预览')
           const family = repo
             .listBindings()
@@ -1009,10 +1059,10 @@ export function createKnowledgeRuntime(options: {
               (binding) => binding.storeId === root.storeId && binding.productId === root.productId,
             )
           const expected = new Map(
-            request.input.bindings.map((binding) => [binding.id, binding.expectedRevision]),
+            input.bindings.map((binding) => [binding.id, binding.expectedRevision]),
           )
           if (
-            expected.size !== request.input.bindings.length ||
+            expected.size !== input.bindings.length ||
             expected.size !== family.length ||
             family.some((binding) => expected.get(binding.id) !== binding.revision)
           )
@@ -1028,6 +1078,34 @@ export function createKnowledgeRuntime(options: {
               canonicalId: target.id,
             }),
           )
+        }
+        const result = repo.transaction(() => {
+          active()
+          if (request.operation === 'reassociate-product') return moveFamily(request.input)
+          store(request.storeId)
+          store(request.targetStoreId)
+          if (request.storeId === request.targetStoreId) throw Error('请选择其他店铺')
+          const applied = new Set<string>()
+          for (const pair of request.pairs) {
+            const source = repo.getBinding(pair.rootBindingId)
+            const target = repo.getBinding(pair.targetBindingId)
+            if (
+              !source?.active ||
+              source.storeId !== request.storeId ||
+              !target?.active ||
+              target.skuId ||
+              target.storeId !== request.targetStoreId ||
+              target.canonicalId !== pair.canonicalId ||
+              target.revision !== pair.targetBindingRevision ||
+              source.canonicalId === pair.canonicalId ||
+              applied.has(source.id)
+            ) {
+              throw Error('店铺商品关联已变化，请重新匹配')
+            }
+            moveFamily(pair)
+            applied.add(source.id)
+          }
+          return []
         })
         options.changed()
         return { bindings: result }
@@ -1082,18 +1160,21 @@ export function createKnowledgeRuntime(options: {
         const needle = search?.toLocaleLowerCase() || ''
         const entries = repo.rows<KnowledgeEntry>('entries').filter((entry) => {
           const scope = entry.draft.scope
-          const eligible = request.kind === 'setup'
-            ? Boolean(storeId && isActiveShopPolicyAnswer(entry, storeId))
-            : entry.status !== 'withdrawn' &&
-              (request.kind !== 'custom' || !isShopPolicyEntry(entry)) &&
-              (scope.kind === 'template' || (scope.kind === 'store' && (!storeId || scope.storeId === storeId)))
+          const eligible =
+            request.kind === 'setup'
+              ? Boolean(storeId && isActiveShopPolicyAnswer(entry, storeId))
+              : entry.status !== 'withdrawn' &&
+                (request.kind !== 'custom' || !isShopPolicyEntry(entry)) &&
+                (scope.kind === 'template' ||
+                  (scope.kind === 'store' && (!storeId || scope.storeId === storeId)))
           if (!eligible || !needle) return eligible
           if (!request.kind) return JSON.stringify(entry.draft).toLocaleLowerCase().includes(needle)
           const version = request.kind === 'setup' ? entry.approved : entry.draft
           return Boolean(
-            version && [version.question, version.answer, ...version.keywords].some((value) =>
-              value.toLocaleLowerCase().includes(needle),
-            ),
+            version &&
+              [version.question, version.answer, ...version.keywords].some((value) =>
+                value.toLocaleLowerCase().includes(needle),
+              ),
           )
         })
         return {
@@ -1122,8 +1203,11 @@ export function createKnowledgeRuntime(options: {
           if (query.storeId) await options.syncShopPolicy?.(query.storeId)
           active()
           const summary = repo.summary(query.storeId)
-          const entries = repo.rows<KnowledgeEntry>('entries')
-            .filter((entry) => Boolean(query.storeId && isActiveShopPolicyAnswer(entry, query.storeId)))
+          const entries = repo
+            .rows<KnowledgeEntry>('entries')
+            .filter((entry) =>
+              Boolean(query.storeId && isActiveShopPolicyAnswer(entry, query.storeId)),
+            )
           return {
             ...summary,
             products: repo
@@ -1212,9 +1296,14 @@ export function createKnowledgeRuntime(options: {
             usage.set(id, list)
           }
         }
-        for (const entry of repo.rows<import('../src/shared/contracts/knowledge').KnowledgeEntry>('entries')) {
+        for (const entry of repo.rows<import('../src/shared/contracts/knowledge').KnowledgeEntry>(
+          'entries',
+        )) {
           if (entry.status === 'withdrawn') continue
-          const ids = new Set([...(entry.draft.answerImageIds ?? []), ...(entry.approved?.answerImageIds ?? [])])
+          const ids = new Set([
+            ...(entry.draft.answerImageIds ?? []),
+            ...(entry.approved?.answerImageIds ?? []),
+          ])
           for (const id of ids) {
             const list = usage.get(id) ?? []
             list.push(entry.draft.question)
@@ -1298,16 +1387,6 @@ export function createKnowledgeRuntime(options: {
       }
       if (request.operation === 'product-profile')
         return productProfile.read(request.storeId, request.bindingId)
-      if (request.operation === 'product-image-stage')
-        return productProfile.stage({
-          storeId: request.storeId,
-          bindingId: request.bindingId,
-          expectedBindingRevision: request.expectedBindingRevision,
-          expectedManualSourceId: request.expectedManualSourceId,
-          expectedManualSourceRevision: request.expectedManualSourceRevision,
-        })
-      if (request.operation === 'product-image-discard')
-        return productProfile.discard(request.tokens)
       if (request.operation === 'product-profile-save') {
         const result = await productProfile.save(request.input)
         options.changed()
@@ -1440,7 +1519,6 @@ export function createKnowledgeRuntime(options: {
       }
       // In-memory staged images and citations are also store data; keep other stores'
       // pending edits and traces intact.
-      productProfile.removeStore(storeId)
       for (const map of [resolutions, traces])
         for (const [id, citations] of map)
           if (citations.some((citation) => citation.context.storeId === storeId)) map.delete(id)
@@ -1461,7 +1539,6 @@ export function createKnowledgeRuntime(options: {
       controllers.clear()
       resolutions.clear()
       traces.clear()
-      productProfile.clear()
       productBindings.clear()
       packageTraces.clear()
       pipeline?.dispose()

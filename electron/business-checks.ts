@@ -1,6 +1,6 @@
 import { hasNativeFrame } from './windows'
 import { execFile } from 'node:child_process'
-import { BrowserWindow, dialog, safeStorage } from 'electron'
+import { BrowserWindow, safeStorage } from 'electron'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -517,11 +517,11 @@ export async function businessChecks(options: {
           `document.querySelectorAll('.wizard-step')[3].click()`,
         )
         await wait(`Boolean(document.querySelector('textarea[aria-label="文字欢迎语"]'))`)
-        assert.equal(
+        assert.deepEqual(
           await win.webContents.executeJavaScript(
-            `document.querySelectorAll('.reception-settings > .runtime-page').length`,
+            `Array.from(document.querySelectorAll('.reception-settings > .runtime-page h1'), heading => heading.textContent.trim())`,
           ),
-          3,
+          ['进店欢迎', '转人工设置'],
         )
         assert.equal(
           await win.webContents.executeJavaScript(
@@ -541,14 +541,10 @@ export async function businessChecks(options: {
           '隔离接待欢迎语',
         )
         await win.webContents.executeJavaScript(
-          `document.querySelectorAll('.reception-settings .runtime-form')[0].requestSubmit()`,
-        )
-        await wait(`!document.querySelector('[data-next]').disabled`)
-        await win.webContents.executeJavaScript(
-          `document.querySelector('[aria-label="文字欢迎语"]').closest('.runtime-page').querySelector('.runtime-form').requestSubmit()`,
+          `document.querySelector('.reception-settings .welcome-text-form').requestSubmit()`,
         )
         await wait(
-          `!document.querySelector('[data-next]').disabled && document.querySelector('.reception-settings').innerText.includes('已保存')`,
+          `window.yunduoDesktop.backendSnapshot().then(state => state.welcomeByStore[${JSON.stringify(storeId)}]?.text === '隔离接待欢迎语')`,
         )
         assert.equal((await snapshot()).welcomeByStore[storeId]?.text, '隔离接待欢迎语')
         fs.mkdirSync(path.resolve('.local/artifacts/desktop'), { recursive: true })
@@ -674,6 +670,7 @@ export async function businessChecks(options: {
         await win.webContents.executeJavaScript(
           `document.querySelector('[data-style="practical"]').click()`,
         )
+        await wait(`document.querySelectorAll('.wizard-step')[2]?.disabled === false`)
         await win.webContents.executeJavaScript(
           `document.querySelectorAll('.wizard-step')[2].click()`,
         )
@@ -1020,6 +1017,8 @@ export async function businessChecks(options: {
       await monitor.webContents.executeJavaScript(
         `document.querySelector('[data-action="logs"]').click()`,
       )
+      const traceIds = (await snapshot()).review.traces.map((trace) => trace.id)
+      assert.ok(traceIds.length > 0, '日志悬浮窗需要已有的隔离训练记录')
       let popup: BrowserWindow | undefined
       for (let i = 0; i < 400; i++) {
         popup = BrowserWindow.getAllWindows().find(
@@ -1043,19 +1042,13 @@ export async function businessChecks(options: {
         }
         assert.equal(popup.isVisible(), true, '日志悬浮窗应在20秒内显示')
         assert.equal(popup.isAlwaysOnTop(), true, '日志悬浮窗必须保持置顶')
+        const ready = `document.querySelector('.logs-header h1')?.textContent.trim() === '接待日志' && Array.from(document.querySelectorAll('[role="tab"]')).some(tab => tab.textContent.startsWith('发送确认（'))`
         for (let i = 0; i < 400; i++) {
-          if (
-            await popup.webContents.executeJavaScript(
-              `document.body.innerText.includes('AI 发送确认')`,
-            )
-          )
-            break
+          if (await popup.webContents.executeJavaScript(ready)) break
           await new Promise((resolve) => setTimeout(resolve, 50))
         }
         assert.equal(
-          await popup.webContents.executeJavaScript(
-            `document.body.innerText.includes('AI 发送确认')`,
-          ),
+          await popup.webContents.executeJavaScript(ready),
           true,
           '日志悬浮窗应在20秒内挂载AI发送确认页面',
         )
@@ -1073,7 +1066,11 @@ export async function businessChecks(options: {
       } finally {
         popup.destroy()
       }
-      assert.ok((await snapshot()).review.traces.length > 0, '关窗不应清除本次运行日志')
+      const remainingTraces = new Set((await snapshot()).review.traces.map((trace) => trace.id))
+      assert.ok(
+        traceIds.every((id) => remainingTraces.has(id)),
+        '关窗不应清除本次运行日志',
+      )
     })
     await check('business:generic-phrases-in-actual-model-context', '/shop/manage', async () => {
       const before = calls.length
@@ -1318,7 +1315,9 @@ export async function businessChecks(options: {
       assert.equal(s.stores.find((row) => row.id === storeA)?.aiEnabled, false)
       assert.equal(s.welcomeByStore[storeA].version, 1)
       await load('/shop/manage?panel=image')
-      await wait(`document.body.innerText.includes('不限制模型名称')`)
+      await wait(
+        `document.querySelector('.model-facts')?.textContent.includes('fixture-custom-multimodal')`,
+      )
       assert.equal(
         await win.webContents.executeJavaScript(
           `document.body.innerText.includes('请在模型设置连接 Qwen3-VL')`,
@@ -1326,7 +1325,7 @@ export async function businessChecks(options: {
         false,
       )
       const visionSwitch = await win.webContents.executeJavaScript(
-        `Boolean(document.querySelector('.runtime-form .el-switch:not(.is-disabled)'))`,
+        `Boolean(document.querySelector('.image-settings .el-switch:not(.is-disabled)'))`,
       )
       assert.equal(visionSwitch, true)
       const shot = await win.webContents.capturePage()
@@ -1374,12 +1373,6 @@ export async function businessChecks(options: {
       const originalBounds = win.getBounds()
       const wasMaximized = win.isMaximized()
       const originalZoom = win.webContents.getZoomFactor()
-      const png = Buffer.from(
-        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAFgQIAK6mS4QAAAABJRU5ErkJggg==',
-        'base64',
-      )
-      const imagePath = path.join(dataDir, 'fixture-product-profile.png')
-      fs.writeFileSync(imagePath, png)
       const callsBefore = calls.length
       try {
         await load('/knowledge')
@@ -1405,54 +1398,51 @@ export async function businessChecks(options: {
         )
         await wait(`Boolean(document.querySelector('.knowledge-product-profile'))`)
         const opened = (await win.webContents.executeJavaScript(`(()=>{
-          const dialog=document.querySelector('.knowledge-product-profile');
+          const dialog=document.querySelector('.product-editor-workspace');
           const rect=dialog.getBoundingClientRect();
-          return {width:rect.width,height:rect.height,maxWidth:getComputedStyle(dialog).maxWidth,
+          return {width:rect.width,height:rect.height,innerWidth:window.innerWidth,innerHeight:window.innerHeight,
             focus:document.activeElement?.getAttribute('aria-label')||''}
-        })()`)) as { width: number; height: number; maxWidth: string; focus: string }
-        assert.equal(opened.focus, '商品标题')
-        assert(opened.width <= 980)
-        assert(opened.height <= Math.min(win.getContentBounds().height * 0.88, 900) + 1)
-        await setInput('商品标题', '本店保存后的商品标题')
-        await setInput('手工价格', '18.80')
-        await setInput('备注', '仅用于隔离验收的备注')
-        await setInput('商品文案', '隔离验收商品文案，包含尺码与材质说明。')
-        const originalPicker = dialog.showOpenDialog
-        dialog.showOpenDialog = (async () => ({
-          canceled: false,
-          filePaths: [imagePath],
-        })) as typeof dialog.showOpenDialog
-        try {
-          await win.webContents.executeJavaScript(
-            `document.querySelector('[data-testid="add-product-images"]').click()`,
-          )
-          await wait(`Boolean(document.querySelector('[data-testid="remove-staged-image"]'))`)
-        } finally {
-          dialog.showOpenDialog = originalPicker
+        })()`)) as {
+          width: number
+          height: number
+          innerWidth: number
+          innerHeight: number
+          focus: string
         }
+        assert.equal(opened.focus, 'AI上下文')
+        assert(opened.width <= Math.min(1280, opened.innerWidth - 16) + 1)
+        assert(opened.height <= Math.min(860, opened.innerHeight - 16) + 1)
+        assert.equal(
+          await win.webContents.executeJavaScript(
+            `document.querySelector('[aria-label="商品标题"]').readOnly`,
+          ),
+          true,
+        )
+        await setInput('AI上下文', '隔离验收商品文案，包含尺码与材质说明。')
+        assert.equal(
+          await win.webContents.executeJavaScript(
+            `document.querySelector('.knowledge-product-profile-gallery').textContent.includes('暂无平台商品图')
+            && !document.querySelector('[data-testid="add-product-images"]')`,
+          ),
+          true,
+        )
         await win.webContents.executeJavaScript(
           `(()=>{const button=Array.from(document.querySelectorAll('.knowledge-product-profile-footer button')).find(node=>node.textContent.trim()==='保存');button.click()})()`,
         )
         await wait(`!document.querySelector('.knowledge-product-profile')`)
-        assert.equal(
-          await win.webContents.executeJavaScript(
-            `document.activeElement?.getAttribute('data-testid') || ''`,
-          ),
-          'product-edit',
-        )
+        await wait(`document.activeElement?.getAttribute('data-testid') === 'product-edit'`)
         const saved = (await options.knowledge({
           workspaceId: current.workspaceId,
           operation: 'product-profile',
           storeId: shop,
           bindingId: binding.id,
         })) as import('../src/shared/contracts/knowledge-product-profile').KnowledgeProductProfile
-        assert.equal(saved.title, '本店保存后的商品标题')
+        assert.equal(saved.title, '商品资料编辑隔离标题')
         assert.equal(saved.binding.title, '商品资料编辑隔离标题')
         assert.equal(saved.binding.revision, binding.revision)
-        assert.equal(saved.manualPrice, '18.80')
-        assert.equal(saved.notes, '仅用于隔离验收的备注')
+        assert.equal(saved.manualPrice, '')
         assert.equal(saved.copy, '隔离验收商品文案，包含尺码与材质说明。')
-        assert.equal(saved.images.length, 1)
+        assert.equal(saved.images.length, 0)
         assert.equal(saved.copySource, 'manual')
         assert.equal(calls.length, callsBefore, '商品资料保存不能调用模型')
         win.setSize(1280, 900)
@@ -1479,7 +1469,7 @@ export async function businessChecks(options: {
           true,
         )
         await win.webContents.executeJavaScript(
-          `(()=>{const button=document.querySelector('[aria-label="关闭商品编辑"]');button.click()})()`,
+          `(()=>{const button=Array.from(document.querySelectorAll('.knowledge-product-profile-footer button')).find(node=>node.textContent.trim()==='取消');button.click()})()`,
         )
         await wait(`!document.querySelector('.knowledge-product-profile')`)
         if (win.isMaximized()) win.unmaximize()
@@ -1505,15 +1495,10 @@ export async function businessChecks(options: {
           (await win.webContents.capturePage()).toPNG(),
         )
         await win.webContents.executeJavaScript(
-          `document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))`,
+          `document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))`,
         )
         await wait(`!document.querySelector('.knowledge-product-profile')`)
-        assert.equal(
-          await win.webContents.executeJavaScript(
-            `document.activeElement?.getAttribute('data-testid') || ''`,
-          ),
-          'product-edit',
-        )
+        await wait(`document.activeElement?.getAttribute('data-testid') === 'product-edit'`)
       } finally {
         win.webContents.setZoomFactor(originalZoom)
         win.setBounds(originalBounds)
@@ -1802,13 +1787,8 @@ export async function businessChecks(options: {
           (await win.webContents.capturePage()).toPNG(),
         )
         log('workorder-fallback')
-        await load('/shop/manage?panel=shops')
-        for (const selector of ['.top-compute-trigger', '.simple-login-dialog .api-entry button']) {
-          const button = `document.querySelector(${JSON.stringify(selector)})`
-          await wait(`Boolean(${button}?.getClientRects().length && !${button}.disabled)`)
-          await win.webContents.executeJavaScript(`${button}.click()`)
-        }
-        await wait(`Boolean(document.querySelector('.vision-model-settings'))`)
+        await load('/shop/manage?panel=image')
+        await wait(`Boolean(document.querySelector('[aria-label="图片模型 API Key"]'))`)
         assert.equal(
           await win.webContents.executeJavaScript(
             `document.querySelector('[aria-label="图片模型 API Key"]')?.value`,
@@ -1826,10 +1806,10 @@ export async function businessChecks(options: {
         )
         await new Promise((resolve) => setTimeout(resolve, 300))
         fs.writeFileSync(
-          path.resolve('.local/artifacts/desktop/login-vision-safe-key.png'),
+          path.resolve('.local/artifacts/desktop/image-settings-safe-key.png'),
           (await win.webContents.capturePage()).toPNG(),
         )
-        log('login-vision-mounted')
+        log('image-settings-mounted')
         fs.writeFileSync(visionFile, '{broken')
         visionDirty = true
         await restart()
@@ -2037,18 +2017,25 @@ export async function businessChecks(options: {
       )
     })
     await check('business:buyer-message-ai-status', '/logs', async () => {
-      const buyer = (await snapshot()).review.logs.find(
-        (log) => log.kind === '买家消息' && log.uid === 'fixture-buyer',
+      const state = await snapshot()
+      assert.ok(
+        state.conversations.some(
+          (row) =>
+            row.storeId === storeA &&
+            row.uid === 'fixture-buyer' &&
+            row.messages.some((message) => message.ts === 100000),
+        ),
       )
-      assert.ok(buyer)
-      assert.equal(buyer?.ai?.submitted, null)
-      assert.equal(buyer.ai?.code, 'historical_unknown')
+      assert.ok(
+        !state.review.logs.some((log) => log.kind === '买家消息' && log.uid === 'fixture-buyer'),
+        '重启前的历史消息不应进入本次实时日志',
+      )
       await load('/logs')
       await win.webContents.executeJavaScript(
         `Array.from(document.querySelectorAll('[role="tab"]')).find(n=>n.textContent.includes('消息与运行日志')).click()`,
       )
       await wait(
-        `Array.from(document.querySelectorAll('[role="tab"]')).some(n=>n.textContent.includes('消息与运行日志')&&n.getAttribute('aria-selected')==='true')&&document.querySelector('.message-ai-state')?.textContent.includes('无记录')`,
+        `Array.from(document.querySelectorAll('[role="tab"]')).some(n=>n.textContent.includes('消息与运行日志')&&n.getAttribute('aria-selected')==='true')&&Boolean(document.querySelector('[data-log-console]'))`,
       )
       await win.webContents.executeJavaScript(
         `new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))`,

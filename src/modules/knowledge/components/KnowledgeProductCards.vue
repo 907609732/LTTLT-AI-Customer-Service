@@ -119,7 +119,10 @@ function toggleDescription(sourceId: string) {
           {{ productTitle(row) }}</b
         >
         <span v-if="row.productSummary?.price" class="card-tag card-price" title="采集时的规格价格">
-          {{ row.productSummary.priceExpired ? '历史价 ' : '' }}¥{{ row.productSummary.price }}
+          {{ row.productSummary.priceExpired ? '历史价 ' : '' }}¥{{ row.productSummary.price
+          }}<template v-if="row.productSummary.priceMax"
+            >–¥{{ row.productSummary.priceMax }}</template
+          >
         </span>
         <span v-if="row.binding.productId" class="card-tag card-id" title="商品 ID">{{
           row.binding.productId
@@ -215,7 +218,7 @@ function toggleDescription(sourceId: string) {
           </details>
         </details>
         <small v-if="row.copyLength" class="card-copy-count"
-          >商品文案 {{ row.copyLength }} 字</small
+          >AI上下文 · 说明 {{ row.copyLength }} 字</small
         >
       </div>
     </div>

@@ -2,7 +2,7 @@
 
 ## 2026-11-15：v1.0.1 发布授权与验证
 
-**已完成发布**：[v1.0.1 下载页](https://github.com/907609732/LTTLT-AI-Customer-Service/releases/tag/v1.0.1)，确切源码 `4bfdb7a`。同次云端构建、本机下载校验与真实成品复验均通过，详见 [发布验收记录](RELEASE_V1.0.1.md)。本次使用 `latest=false` 保留旧v0.5.1自动更新入口，当前新版从明确版本链接手动下载。
+**已完成发布**：[v1.0.1 下载页](https://github.com/907609732/LTTLT-AI-Customer-Service/releases/tag/v1.0.1)，确切源码 `4bfdb7a`。同次云端构建、本机下载校验与真实成品复验均通过，详见 [发布验收记录](https://github.com/907609732/LTTLT-AI-Customer-Service/blob/494637d006b7504e668845d500ad26b88e5ad126/docs/RELEASE_V1.0.1.md)。本次使用 `latest=false` 保留旧v0.5.1自动更新入口，当前新版从明确版本链接手动下载。
 
 用户已在本次会话明确要求合入主干并打包发布新版本，授权本次 `v1.0.1` 的main推送、Windows构建与GitHub Release发布；不包含服务端部署、实店操作或真实消息发送。后文“尚未授权Release”为历史约束，本次按此明确授权执行。下载文件使用GitHub Release，不在业务服务器镜像大文件。客户端目前没有软件内自动更新配置，使用安装包手动升级。
 
@@ -18,7 +18,7 @@
 
 Windows + Node/npm，先 npm ci，然后 npm run check、npm run test:desktop。执行 npm run dist:win 生成 release 下的 Windows x64 NSIS 安装程序与 ZIP；npm run pack:win 仅生成解压目录。桌面打包配置位于 config/electron-builder.json，npm 脚本与云端构建显式传入该文件；electron-builder 固定版本并保存锁文件，Electron按锁文件固定为43.8.9。
 
-ZIP 解压后运行 LingtuAI.exe；NSIS 为当前用户安装，可选择目录并创建快捷方式。安装包无代码签名，没有自动更新与发布服务器配置，不得宣称已签名或自动升级。卸载不删除原用户数据。显示名称为灵兔AI电商客服，npm 名称为 lingtu-ai；main 在单实例锁前显式保留原 yunduo-ui-restored 数据目录，显式 --user-data-dir 仍优先。安装 appId 保留旧值以兼容已有安装，品牌与兼容标识见 BRANDING.md。
+ZIP 解压后运行 LingtuAI.exe；NSIS 为当前用户安装，可选择目录并创建快捷方式。安装包无代码签名，没有自动更新与发布服务器配置，不得宣称已签名或自动升级。交互卸载默认保留本机数据，也可勾选删除默认的 `%APPDATA%\yunduo-ui-restored` 数据目录。安装升级与静默卸载保留数据；显式指定的 `--user-data-dir` 和云端数据不由卸载器清理。显示名称为灵兔AI电商客服，npm 名称为 lingtu-ai；main 在单实例锁前显式保留原 yunduo-ui-restored 数据目录，显式 --user-data-dir 仍优先。安装 appId 保留旧值以兼容已有安装，品牌与兼容标识见 BRANDING.md。
 
 ## 打包边界
 

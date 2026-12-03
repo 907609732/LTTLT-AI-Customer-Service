@@ -58,6 +58,50 @@ function publish(
   })
 }
 describe('durable SQLite knowledge repository', () => {
+  it('待审核问答显示本店关联商品和精确 SKU，不混入其他店铺', () => {
+    const { repository } = fixture()
+    const { canonical, binding } = product(repository, 'a', '123', undefined, '红色')
+    const second = product(repository, 'a', '456', canonical.id)
+    product(repository, 'b', '789', canonical.id)
+    const image = repository.addAsset(Buffer.from('fixture'), {
+      name: '商品.png',
+      mimeType: 'image/png',
+    })
+    repository.saveSource({
+      kind: 'platform',
+      storeId: 'a',
+      bindingId: binding.id,
+      label: '平台图片资料',
+      assetIds: [image.id],
+      text: '商品图片',
+    })
+    const shared = repository.saveDraft({
+      scope: { kind: 'canonical', canonicalId: canonical.id },
+      question: '材质',
+      answer: '棉',
+    })
+    const specific = repository.saveDraft({
+      scope: { kind: 'binding', bindingId: binding.id },
+      question: '颜色',
+      answer: '红',
+    })
+    const rows = repository.listEntries({ status: 'draft', storeId: 'a' }).items
+    expect(
+      rows
+        .find((row) => row.id === shared.id)
+        ?.reviewProducts?.map((item) => item.id)
+        .sort(),
+    ).toEqual([binding.id, second.binding.id].sort())
+    expect(rows.find((row) => row.id === specific.id)?.reviewProducts).toEqual([
+      {
+        id: binding.id,
+        title: '棉衬衫',
+        productId: '123',
+        skuId: '红色',
+        thumbnailAssetId: image.id,
+      },
+    ])
+  })
   it('recollects a removed family without reviving withdrawn knowledge or old source material', () => {
     const { repository: r } = fixture()
     const { binding, canonical } = product(r)
@@ -332,14 +376,36 @@ describe('durable SQLite knowledge repository', () => {
       text: '未审核图片提取',
       assetIds: [asset.id],
     })
+    expect(
+      repository.listProducts({ storeId: 'a', limit: 1 }).items[0]?.sourceSummary.thumbnailAssetId,
+    ).toBeNull()
+    repository.saveSource({
+      kind: 'platform',
+      storeId: 'a',
+      bindingId: first.binding.id,
+      label: '平台图片资料',
+      text: '平台详情图',
+      assetIds: [asset.id],
+    })
     const page = repository.listProducts({ storeId: 'a', limit: 1 })
     expect(page.total).toBe(2)
     expect(page.items[0]?.sourceSummary.thumbnailAssetId).toBe(asset.id)
     expect(
       repository.listProducts({ storeId: 'a', offset: 1, limit: 1 }).items[0]?.binding.productId,
     ).toBe('second')
+    expect(
+      repository
+        .listCanonicals({ search: '棉衬衫' })
+        .items.find((item) => item.id === first.canonical.id)?.thumbnailAssetId,
+    ).toBe(asset.id)
     repository.unlinkBinding(first.binding.id, first.binding.revision)
     expect(repository.listCanonicals({ search: '棉衬衫' }).total).toBe(2)
+    expect(
+      repository
+        .listCanonicals({ search: '棉衬衫' })
+        .items.find((item) => item.id === first.canonical.id)?.thumbnailAssetId,
+    ).toBeUndefined()
+
     expect(
       repository.resolveKnowledge({ storeId: 'a', productId: 'p', query: '未审核图片提取' })
         .citations,
@@ -648,3 +714,24 @@ it.each(['paused', 'failed'] as const)(
     expect(repo.listJobs({ storeId: 's', limit: 100 }).items[0]!.id).toBe(pending.id)
   },
 )
+
+it('validates version batches including missing, duplicate, and stale sources', () => {
+  const { repository } = fixture()
+  const a = repository.saveSource({ storeId: 'a', kind: 'manual', label: 'A', text: '一' })
+  const b = repository.saveSource({ storeId: 'a', kind: 'document', label: 'B', text: '二' })
+  const refs = [a, b].map(({ id, revision }) => ({ sourceId: id, revision }))
+  expect(repository.sourceRevisionsMatch([])).toBe(true)
+  expect(repository.sourceRevisionsMatch([...refs, refs[0]!])).toBe(true)
+  expect(repository.sourceRevisionsMatch([...refs, { sourceId: 'absent', revision: 1 }])).toBe(
+    false,
+  )
+  repository.saveSource({
+    id: b.id,
+    expectedRevision: b.revision,
+    storeId: 'a',
+    kind: 'document',
+    label: 'B',
+    text: '已更新',
+  })
+  expect(repository.sourceRevisionsMatch(refs)).toBe(false)
+})

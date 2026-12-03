@@ -8,7 +8,7 @@
 
 **Tech Stack:** 既有 Vue 3、TypeScript 5.7、Vitest 2、Electron 43。分析复用 rg 和临时 npm 缓存中的 Knip 6.39.0，无项目新增依赖。
 
-**Spec:** 用户本聊天要求及 AGENTS.md、docs/CONSTRAINTS.md；基线 1e041f1 / 1.0.58。此前整理及验收见 2026-11-17-maintenance-cleanup.md、docs/1.0.58-acceptance.md。
+**Spec:** 用户本聊天要求及 AGENTS.md、docs/CONSTRAINTS.md；基线 1e041f1 / 1.0.58。此前整理及验收见 2026-11-17-maintenance-cleanup.md、[1.0.58 验收记录](https://github.com/907609732/LTTLT-AI-Customer-Service/blob/494637d006b7504e668845d500ad26b88e5ad126/docs/1.0.58-acceptance.md)。
 
 ## Global Constraints
 

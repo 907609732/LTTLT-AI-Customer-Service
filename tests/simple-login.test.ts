@@ -7,22 +7,47 @@ import SettingsView from '../src/modules/settings/components/SettingsView.vue'
 import { useRuntimeStore } from '../src/shared/state/runtime'
 import { listCustomModels } from '../electron/list-custom-models'
 import { defaultVisionModelSnapshot } from '../src/shared/contracts/vision'
+import { defaultReplyPacing, storeSchema, type ReplyPacing } from '../src/shared/contracts/backend'
 
 afterEach(() => {
   document.body.innerHTML = ''
 })
-it('间隔控件不再包含高级模型配置或账号入口', () => {
+
+const pacingStoreId = 'settings-shop'
+function settingsFixture(pacing: ReplyPacing = defaultReplyPacing) {
   setActivePinia(createPinia())
+  const runtime = useRuntimeStore()
+  runtime.available = true
+  runtime.snapshot.workspaceId = 'settings-workspace'
+  runtime.snapshot.stores = [
+    storeSchema.parse({
+      id: pacingStoreId,
+      storeName: '间隔测试店铺',
+      platform: 'pdd',
+      aiEnabled: false,
+      runtime: {},
+    }),
+  ]
+  runtime.selectedStoreId = pacingStoreId
+  runtime.snapshot.pacingByStore[pacingStoreId] = pacing
   const wrapper = mount(SettingsView, {
     global: { plugins: [ElementPlus], stubs: { ElTag: true } },
   })
+  return { runtime, wrapper }
+}
+
+it('间隔控件不再包含高级模型配置或账号入口', () => {
+  const { wrapper } = settingsFixture()
   expect(wrapper.find('[aria-label="回复间隔模式"]').exists()).toBe(true)
   expect(wrapper.find('label[for="reply-pacing-mode"]').exists()).toBe(true)
   expect(wrapper.find('[aria-label="随机间隔下限（秒）"]').exists()).toBe(false)
   expect(wrapper.text()).toContain('1～3 秒随机')
-  expect(wrapper.text()).toContain('当前：')
+  const current = wrapper.get('.pacing-current')
+  expect(current.text()).toBe('仅当前店铺生效')
+  expect(current.attributes('title')).toBe('当前已保存：1～3 秒随机')
   expect(wrapper.text()).toContain('模型生成和审核耗时另计')
   expect(wrapper.text()).not.toContain('未保存')
+  expect(wrapper.find('button[aria-label="保存回复间隔"]').exists()).toBe(false)
   expect(wrapper.find('h3').exists()).toBe(false)
   expect(wrapper.text()).not.toContain('载入已保存间隔')
   expect(wrapper.text()).not.toContain('间隔单独保存，保存不会开启 AI 或发送消息。')
@@ -31,7 +56,7 @@ it('间隔控件不再包含高级模型配置或账号入口', () => {
   wrapper.unmount()
 })
 import LoginDialog from '../src/modules/settings/components/LoginDialog.vue'
-function loginFixture(mode: 'local' | 'managed' = 'local') {
+function loginFixture(mode: 'local' | 'managed' = 'local', realDialog = false) {
   setActivePinia(createPinia())
   const runtime = useRuntimeStore()
   runtime.available = true
@@ -56,11 +81,19 @@ function loginFixture(mode: 'local' | 'managed' = 'local') {
     props: { modelValue: true },
     global: {
       plugins: [ElementPlus, router],
-      stubs: { ElDialog: { template: '<div><slot /></div>' } },
+      stubs: realDialog ? {} : { ElDialog: { template: '<div><slot /></div>' } },
     },
   })
   return { runtime, run, wrapper, router }
 }
+it('keeps the Lingtu sign-in dialog above the new-store guide', async () => {
+  const { wrapper } = loginFixture('local', true)
+  await flushPromises()
+  const overlay = document.body.querySelector<HTMLElement>('.el-overlay:has(.simple-login-dialog)')
+  expect(overlay).not.toBeNull()
+  expect(Number(overlay?.style.zIndex)).toBeGreaterThan(6000)
+  wrapper.unmount()
+})
 async function openLocalApi(wrapper: ReturnType<typeof loginFixture>['wrapper']) {
   await wrapper
     .findAll('button')
@@ -119,17 +152,14 @@ it('服务端账号保留额度和充值，隐藏本地图片配置与多余操�
   expect(wrapper.get('.key-option').text()).toContain('使用自己的 Key')
   wrapper.unmount()
 })
-it('只在本地 Key 模式载入图片识别配置，切回托管时移除', async () => {
-  const { runtime, run, wrapper } = loginFixture()
-  await flushPromises()
-  expect(wrapper.find('[aria-label="图片识别模型"]').exists()).toBe(false)
+it('账号弹窗只配置接待模型，不重复载入知识库图片模型设置', async () => {
+  const { run, wrapper } = loginFixture()
   await openLocalApi(wrapper)
   await flushPromises()
-  expect(wrapper.find('[aria-label="图片识别模型"]').exists()).toBe(true)
-  expect(run).toHaveBeenCalledWith(expect.objectContaining({ action: 'get-vision-model-settings' }))
-  runtime.snapshot.managed.active.mode = 'managed'
-  await flushPromises()
   expect(wrapper.find('[aria-label="图片识别模型"]').exists()).toBe(false)
+  expect(run).not.toHaveBeenCalledWith(
+    expect.objectContaining({ action: 'get-vision-model-settings' }),
+  )
   wrapper.unmount()
 })
 it('Key连接失败保留输入，成功才关闭且必须验证连接', async () => {
@@ -319,72 +349,96 @@ it.each([false, true])(
   },
 )
 it('普通快照刷新不丢未保存草稿', async () => {
-  setActivePinia(createPinia())
-  const runtime = useRuntimeStore()
-  const wrapper = mount(SettingsView, { global: { plugins: [ElementPlus] } })
-  wrapper.findComponent({ name: 'ElSelect' }).vm.$emit('update:modelValue', 'custom')
-  await flushPromises()
-  const input = wrapper.findComponent({ name: 'ElInputNumber' })
+  const { runtime, wrapper } = settingsFixture({
+    mode: 'custom',
+    customMinSeconds: 4,
+    customMaxSeconds: 6,
+  })
+  const run = vi.spyOn(runtime, 'run')
+  const input = wrapper.getComponent({ name: 'ElInputNumber' })
   input.vm.$emit('update:modelValue', 7)
-  input.vm.$emit('change', 7)
   await flushPromises()
-  expect(wrapper.text()).toContain('未保存')
-  runtime.snapshot.config.reply.pacing = {
+  expect(wrapper.get('[role="alert"]').text()).toContain('下限不能大于上限')
+  runtime.snapshot.pacingByStore[pacingStoreId] = {
     mode: 'fixed-1',
     customMinSeconds: 1,
     customMaxSeconds: 3,
   }
   await flushPromises()
   expect(input.props('modelValue')).toBe(7)
-  expect(wrapper.text()).toContain('当前：固定 1 秒')
+  expect(wrapper.getComponent({ name: 'ElSelect' }).props('modelValue')).toBe('custom')
+  expect(wrapper.get('.pacing-current').attributes('title')).toBe('当前已保存：固定 1 秒')
+  expect(wrapper.get('[role="alert"]').text()).toContain('下限不能大于上限')
+  expect(run).not.toHaveBeenCalled()
   wrapper.unmount()
 })
 
 it('CAS 冲突保留草稿并可显式重新载入已保存设置', async () => {
-  setActivePinia(createPinia())
-  const runtime = useRuntimeStore()
-  runtime.snapshot.config.reply.pacing = {
+  const { runtime, wrapper } = settingsFixture({
     mode: 'custom',
     customMinSeconds: 4,
     customMaxSeconds: 9,
-  }
-  vi.spyOn(runtime, 'run').mockRejectedValue(
-    new Error('回复间隔配置已更新，请载入已保存设置后再修改'),
-  )
-  const wrapper = mount(SettingsView, { global: { plugins: [ElementPlus] } })
-  const select = wrapper.findComponent({ name: 'ElSelect' })
+  })
+  const run = vi
+    .spyOn(runtime, 'run')
+    .mockRejectedValue(new Error('回复间隔配置已更新，请载入已保存设置后再修改'))
+  const select = wrapper.getComponent({ name: 'ElSelect' })
   select.vm.$emit('update:modelValue', 'random-2-3')
   await flushPromises()
-  await wrapper.find('form').trigger('submit')
+  expect(run).toHaveBeenCalledWith({
+    action: 'save-config',
+    screenId: 'REPLY_PACING',
+    storeId: pacingStoreId,
+    values: {
+      mode: 'random-2-3',
+      customMinSeconds: 4,
+      customMaxSeconds: 9,
+      expected: { mode: 'custom', customMinSeconds: 4, customMaxSeconds: 9 },
+    },
+  })
+  runtime.snapshot.pacingByStore[pacingStoreId] = {
+    mode: 'custom',
+    customMinSeconds: 12,
+    customMaxSeconds: 15,
+  }
   await flushPromises()
-  expect(wrapper.find('[role="alert"]').text()).toContain('已更新')
-  expect(wrapper.find('[aria-label="重新载入已保存设置"]').exists()).toBe(true)
+  expect(wrapper.get('[role="alert"]').text()).toContain('已更新')
   expect(select.props('modelValue')).toBe('random-2-3')
-  await wrapper.find('[aria-label="重新载入已保存设置"]').trigger('click')
+  await wrapper.get('button[aria-label="重新载入已保存设置"]').trigger('click')
   await flushPromises()
   expect(select.props('modelValue')).toBe('custom')
+  expect(
+    wrapper.findAllComponents({ name: 'ElInputNumber' }).map((input) => input.props('modelValue')),
+  ).toEqual([12, 15])
   expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+  expect(run).toHaveBeenCalledOnce()
   wrapper.unmount()
 })
 
 it('间隔控件切工作区清空旧草稿', async () => {
-  setActivePinia(createPinia())
-  const runtime = useRuntimeStore()
-  const wrapper = mount(SettingsView, { global: { plugins: [ElementPlus] } })
-  wrapper.findComponent({ name: 'ElSelect' }).vm.$emit('update:modelValue', 'custom')
-  await flushPromises()
-  const input = wrapper.findComponent({ name: 'ElInputNumber' })
-  input.vm.$emit('update:modelValue', 120)
-  input.vm.$emit('change', 120)
-  await flushPromises()
-  runtime.snapshot.config.reply.pacing = {
+  const { runtime, wrapper } = settingsFixture({
     mode: 'custom',
-    customMinSeconds: 30,
-    customMaxSeconds: 60,
+    customMinSeconds: 4,
+    customMaxSeconds: 9,
+  })
+  const run = vi.spyOn(runtime, 'run')
+  const input = wrapper.getComponent({ name: 'ElInputNumber' })
+  input.vm.$emit('update:modelValue', 120)
+  await flushPromises()
+  expect(input.props('modelValue')).toBe(120)
+  expect(wrapper.get('[role="alert"]').text()).toContain('下限不能大于上限')
+  runtime.snapshot = {
+    ...runtime.snapshot,
+    workspaceId: 'new-workspace',
+    pacingByStore: {
+      [pacingStoreId]: { mode: 'custom', customMinSeconds: 30, customMaxSeconds: 60 },
+    },
   }
-  runtime.snapshot.workspaceId = 'new-workspace'
   await flushPromises()
   expect(input.props('modelValue')).toBe(30)
+  expect(wrapper.get('.pacing-current').attributes('title')).toBe('当前已保存：30～60 秒随机')
+  expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+  expect(run).not.toHaveBeenCalled()
   wrapper.unmount()
 })
 

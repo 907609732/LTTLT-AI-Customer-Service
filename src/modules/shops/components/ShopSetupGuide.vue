@@ -3,12 +3,11 @@ import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { ChatDotRound, Suitcase, Lightning, Sunny } from '@element-plus/icons-vue'
 import { defaultReplyPacing } from '@/shared/contracts/backend'
 import { describeReplyPacing } from '@/shared/reply-pacing'
-import { setupStepFor } from '@/shared/knowledge/setup-questions'
 import { currentReplyStyle } from '../setup-rules'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { withReplyStylePrompt } from '../reply-style-prompts'
 import { ShopOpsPanel, readReceptionSetup } from '@/modules/reception'
-import { SetupFaqFieldGroup, openKnowledgeManager } from '@/modules/knowledge'
+import { SetupAnswerImages, SetupFaqFieldGroup, openKnowledgeManager } from '@/modules/knowledge'
 import { ReplyPacingSettings } from '@/modules/settings'
 import { useRoute, useRouter } from 'vue-router'
 import { useRuntimeStore } from '@/shared/state/runtime'
@@ -175,7 +174,6 @@ watch(
     await nextTick()
     const row = guideBody.value?.querySelector<HTMLElement>(`[data-policy-topic="${topic}"]`)
     row?.focus({ preventScroll: true })
-    row?.scrollIntoView?.({ block: 'center' })
   },
   { flush: 'post' },
 )
@@ -320,6 +318,15 @@ async function configure(panel: string) {
     }
   }
 }
+const policyDialog = ref<HTMLDialogElement>()
+const focusedFaq = computed(() => setup.focusTopic && setup.faq.rows[setup.focusTopic]?.draft)
+watch(
+  policyDialog,
+  (dialog) => {
+    if (dialog && !dialog.open) dialog.showModal?.()
+  },
+  { flush: 'post' },
+)
 const yesNo = (value: boolean | null) => (value === null ? '未填写' : value ? '是' : '否')
 const payerNames = { '': '未填写', merchant: '商家承担', buyer: '买家承担', negotiate: '双方协商' }
 const afterSales = [
@@ -355,26 +362,46 @@ const afterSales = [
 </script>
 <template>
   <el-button
-    v-if="setup.returnAvailable && !setup.visible"
+    v-if="setup.returnAvailable && !setup.visible && !setup.onboardingPhase"
     class="shop-setup-resume"
     type="primary"
     @click="setup.resume()"
-    >{{ setup.onboardingPhase ? '继续店铺引导' : '继续基础设置' }}</el-button
+    >继续基础设置</el-button
   >
-  <main
+  <component
+    :is="setup.focusTopic ? 'dialog' : 'main'"
+    ref="policyDialog"
+    @cancel.prevent="!navigationBusy && setup.dismiss()"
     v-if="
       setup.visible &&
       (!setup.onboardingPhase || setup.onboardingPhase === 'settings') &&
       (onSetupRoute || receptionBusy)
     "
     class="shop-setup-page"
-    :class="{ 'new-store-settings': setup.onboardingPhase === 'settings' }"
-    role="region"
-    aria-label="店铺信息助手"
+    :class="{
+      'policy-dialog': !!setup.focusTopic,
+      'new-store-settings': setup.onboardingPhase === 'settings' && setup.step > 0,
+    }"
+    :role="setup.focusTopic ? 'dialog' : 'region'"
+    :aria-label="setup.focusTopic ? '编辑问答组' : '店铺信息助手'"
     @keydown.esc="!navigationBusy && setup.dismiss()"
   >
+    <header v-if="setup.focusTopic" class="policy-dialog-head">
+      <strong>编辑问答组</strong
+      ><button
+        type="button"
+        aria-label="关闭编辑"
+        :disabled="navigationBusy"
+        @click="setup.dismiss()"
+      >
+        ×
+      </button>
+    </header>
     <div ref="guideBody" class="wizard-scroll" :class="{ 'finish-scroll': setup.step === 5 }">
-      <div v-if="setup.onboardingPhase !== 'settings'" class="wizard-step-row">
+      <div
+        v-if="!setup.focusTopic && (setup.onboardingPhase !== 'settings' || setup.step === 0)"
+        class="wizard-step-row"
+      >
         <nav class="wizard-steps" aria-label="店铺设置步骤">
           <button
             v-for="(label, index) in steps"
@@ -425,7 +452,13 @@ const afterSales = [
         }"
         :aria-busy="setup.loading || navigationBusy"
       >
-        <div v-if="setup.loading" class="loading-banner" role="status">
+        <div
+          v-if="
+            setup.loading || (setup.focusTopic && !focusedFaq && !setup.faq.error && !setup.error)
+          "
+          class="loading-banner"
+          role="status"
+        >
           正在读取本店设置，请稍候…
         </div>
         <div v-if="faqStep && setup.faq.error" role="alert">
@@ -436,9 +469,25 @@ const afterSales = [
         </div>
         <fieldset
           class="wizard-fields"
+          v-show="!setup.focusTopic || (setup.loaded && focusedFaq)"
           :disabled="setup.loading || fieldsBusy"
           :inert="setup.loading || fieldsBusy"
         >
+          <div v-if="focusedFaq" class="policy-matching">
+            <label class="field-label"
+              >问题类型<el-input
+                v-model="focusedFaq.category"
+                placeholder="基础设置"
+                maxlength="100"
+            /></label>
+            <label class="field-label"
+              >问题<el-input v-model="focusedFaq.question" maxlength="200"
+            /></label>
+            <SetupFaqFieldGroup
+              v-model:keywords="focusedFaq.keywords"
+              :question="focusedFaq.question"
+            />
+          </div>
           <template v-if="setup.step === 0">
             <div class="intro-count">
               <strong data-product-count>{{ productCount }}</strong
@@ -518,14 +567,22 @@ const afterSales = [
           <template v-else-if="setup.step === 2">
             <div
               class="field-section"
+              v-if="!setup.focusTopic || setup.focusTopic === 'origin'"
               data-policy-topic="origin"
               tabindex="-1"
               :class="{ targeted: setup.focusTopic === 'origin' }"
             >
-              <div class="shipping-field-heading">
-                <h2>从哪里发货呢？</h2>
-                <p>可多选，支持输入详细地址（至少选 1 个）</p>
-              </div>
+              <SetupFaqFieldGroup
+                :key="setup.storeId"
+                heading="从哪里发货呢？"
+                hint="可多选，支持输入详细地址（至少选 1 个）"
+                :question="setup.faq.rows.origin?.draft.question ?? ''"
+                :keywords="setup.faq.rows.origin?.draft.keywords ?? ''"
+                :editable="Boolean(setup.faq.rows.origin)"
+                @update:keywords="
+                  setup.faq.rows.origin && (setup.faq.rows.origin.draft.keywords = $event)
+                "
+              />
               <el-select
                 :teleported="false"
                 v-model="setup.draft.origins"
@@ -537,23 +594,25 @@ const afterSales = [
                 aria-label="发货地"
                 ><el-option v-for="origin in origins" :key="origin" :label="origin" :value="origin"
               /></el-select>
-              <SetupFaqFieldGroup
-                v-if="setup.faq.rows.origin"
-                :key="setup.storeId"
-                :draft="setup.faq.rows.origin.draft"
-                :workspace="runtime.snapshot.workspaceId"
-              />
             </div>
             <div
               class="field-section"
+              v-if="!setup.focusTopic || setup.focusTopic === 'carrier'"
               data-policy-topic="carrier"
               tabindex="-1"
               :class="{ targeted: setup.focusTopic === 'carrier' }"
             >
-              <div class="shipping-field-heading">
-                <h2>常用哪些快递呢？</h2>
-                <p>可多选，支持输入其他快递公司（至少选 1 个）</p>
-              </div>
+              <SetupFaqFieldGroup
+                :key="setup.storeId"
+                heading="常用哪些快递呢？"
+                hint="可多选，支持输入其他快递公司（至少选 1 个）"
+                :question="setup.faq.rows.carrier?.draft.question ?? ''"
+                :keywords="setup.faq.rows.carrier?.draft.keywords ?? ''"
+                :editable="Boolean(setup.faq.rows.carrier)"
+                @update:keywords="
+                  setup.faq.rows.carrier && (setup.faq.rows.carrier.draft.keywords = $event)
+                "
+              />
               <el-select
                 :teleported="false"
                 v-model="setup.draft.carriers"
@@ -569,41 +628,47 @@ const afterSales = [
                   :label="carrier"
                   :value="carrier"
               /></el-select>
-              <SetupFaqFieldGroup
-                v-if="setup.faq.rows.carrier"
-                :key="setup.storeId"
-                :draft="setup.faq.rows.carrier.draft"
-                :workspace="runtime.snapshot.workspaceId"
-              />
             </div>
             <div
               class="field-section"
+              v-if="!setup.focusTopic || setup.focusTopic === 'courier'"
               data-policy-topic="courier"
               tabindex="-1"
               :class="{ targeted: setup.focusTopic === 'courier' }"
             >
-              <h3>支持客户指定快递吗？</h3>
+              <SetupFaqFieldGroup
+                :key="setup.storeId"
+                heading="支持客户指定快递吗？"
+                :question="setup.faq.rows.courier?.draft.question ?? ''"
+                :keywords="setup.faq.rows.courier?.draft.keywords ?? ''"
+                :editable="Boolean(setup.faq.rows.courier)"
+                @update:keywords="
+                  setup.faq.rows.courier && (setup.faq.rows.courier.draft.keywords = $event)
+                "
+              />
               <el-radio-group v-model="setup.draft.designatedCourier" aria-label="支持指定快递"
                 ><el-radio :value="true" border>是</el-radio
                 ><el-radio :value="false" border>否</el-radio></el-radio-group
               >
-              <SetupFaqFieldGroup
-                v-if="setup.faq.rows.courier"
-                :key="setup.storeId"
-                :draft="setup.faq.rows.courier.draft"
-                :workspace="runtime.snapshot.workspaceId"
-              />
             </div>
             <div
               class="field-section"
+              v-if="!setup.focusTopic || setup.focusTopic === 'dispatch'"
               data-policy-topic="dispatch"
               tabindex="-1"
               :class="{ targeted: setup.focusTopic === 'dispatch' }"
             >
-              <div class="shipping-field-heading">
-                <h2>一般多久发货呢？</h2>
-                <p>请选择通常的发货时间</p>
-              </div>
+              <SetupFaqFieldGroup
+                :key="setup.storeId"
+                heading="一般多久发货呢？"
+                hint="请选择通常的发货时间"
+                :question="setup.faq.rows.dispatch?.draft.question ?? ''"
+                :keywords="setup.faq.rows.dispatch?.draft.keywords ?? ''"
+                :editable="Boolean(setup.faq.rows.dispatch)"
+                @update:keywords="
+                  setup.faq.rows.dispatch && (setup.faq.rows.dispatch.draft.keywords = $event)
+                "
+              />
               <el-radio-group
                 v-model="dispatchChoice"
                 class="dispatch-options"
@@ -623,20 +688,24 @@ const afterSales = [
                 aria-label="其他发货时效"
                 maxlength="2000"
               />
-              <SetupFaqFieldGroup
-                v-if="setup.faq.rows.dispatch"
-                :key="setup.storeId"
-                :draft="setup.faq.rows.dispatch.draft"
-                :workspace="runtime.snapshot.workspaceId"
-              />
             </div>
             <div
               class="field-section"
+              v-if="!setup.focusTopic || setup.focusTopic === 'insurance'"
               data-policy-topic="insurance"
               tabindex="-1"
               :class="{ targeted: setup.focusTopic === 'insurance' }"
             >
-              <h2>提供运费险吗？</h2>
+              <SetupFaqFieldGroup
+                :key="setup.storeId"
+                heading="提供运费险吗？"
+                :question="setup.faq.rows.insurance?.draft.question ?? ''"
+                :keywords="setup.faq.rows.insurance?.draft.keywords ?? ''"
+                :editable="Boolean(setup.faq.rows.insurance)"
+                @update:keywords="
+                  setup.faq.rows.insurance && (setup.faq.rows.insurance.draft.keywords = $event)
+                "
+              />
               <el-radio-group v-model="setup.draft.freightInsurance" aria-label="提供运费险"
                 ><el-radio :value="true" border>是</el-radio
                 ><el-radio :value="false" border>否</el-radio></el-radio-group
@@ -659,14 +728,11 @@ const afterSales = [
                   aria-label="运费险说明"
                 />
               </div>
-              <SetupFaqFieldGroup
-                v-if="setup.faq.rows.insurance"
-                :key="setup.storeId"
-                :draft="setup.faq.rows.insurance.draft"
-                :workspace="runtime.snapshot.workspaceId"
-              />
             </div>
-            <div class="shipping-extras">
+            <div
+              v-if="!setup.focusTopic || setup.focusTopic === 'dispatch'"
+              class="shipping-extras"
+            >
               <label class="field-label">其他发货说明（选填）</label
               ><el-input
                 v-model="setup.draft.shippingNotes"
@@ -708,10 +774,12 @@ const afterSales = [
             </div>
           </template>
           <template v-else-if="setup.step === 4">
-            <h2>售后政策设置</h2>
+            <h2 v-if="!setup.focusTopic">售后政策设置</h2>
             <div class="after-sales-form">
               <section
-                v-for="field in afterSales"
+                v-for="field in afterSales.filter(
+                  (field) => !setup.focusTopic || field.topic === setup.focusTopic,
+                )"
                 :key="field.key"
                 :data-policy-topic="field.topic"
                 tabindex="-1"
@@ -750,16 +818,11 @@ const afterSales = [
                     :aria-label="field.label"
                   />
                 </div>
-                <SetupFaqFieldGroup
-                  v-if="setup.faq.rows[field.topic]"
-                  :key="setup.storeId"
-                  :draft="setup.faq.rows[field.topic]!.draft"
-                  :workspace="runtime.snapshot.workspaceId"
-                />
               </section>
             </div>
             <div
               class="field-section"
+              v-if="!setup.focusTopic || setup.focusTopic === 'warranty'"
               data-policy-topic="warranty"
               tabindex="-1"
               :class="{ targeted: setup.focusTopic === 'warranty' }"
@@ -771,14 +834,8 @@ const afterSales = [
                   aria-label="保修政策"
                   maxlength="2000"
               /></label>
-              <SetupFaqFieldGroup
-                v-if="setup.faq.rows.warranty && setup.draft.warrantyPolicy.trim()"
-                :key="setup.storeId"
-                :draft="setup.faq.rows.warranty.draft"
-                :workspace="runtime.snapshot.workspaceId"
-              />
             </div>
-            <p class="quiet-note">
+            <p v-if="!setup.focusTopic" class="quiet-note">
               请核对以上政策，保存后将写入本店客服规则；不会自动处理退款、返现或补偿。
             </p>
             <section
@@ -875,7 +932,11 @@ const afterSales = [
               <section class="summary-group after-sales-summary">
                 <h3>售后政策</h3>
                 <dl>
-                  <template v-for="field in afterSales" :key="field.key"
+                  <template
+                    v-for="field in afterSales.filter(
+                      (field) => !setup.focusTopic || field.topic === setup.focusTopic,
+                    )"
+                    :key="field.key"
                     ><dt>{{ field.title.replace('吗？', '').replace('？', '') }}</dt>
                     <dd>
                       {{ yesNo(setup.draft[field.key])
@@ -915,6 +976,13 @@ const afterSales = [
               </footer>
             </div>
           </template>
+          <SetupAnswerImages
+            v-if="focusedFaq"
+            :key="[setup.storeId, setup.focusTopic].join()"
+            :workspace-id="runtime.snapshot.workspaceId"
+            v-model="focusedFaq.answerImageIds"
+          />
+          <el-checkbox v-if="focusedFaq" v-model="focusedFaq.matchEnabled">参与匹配</el-checkbox>
         </fieldset>
         <el-alert
           v-if="validation || setup.error"
@@ -924,10 +992,7 @@ const afterSales = [
           :closable="false"
           show-icon
         />
-        <el-button
-          v-if="setup.faq.conflict"
-          :disabled="navigationBusy"
-          @click="acceptLatestFaq"
+        <el-button v-if="setup.faq.conflict" :disabled="navigationBusy" @click="acceptLatestFaq"
           >载入本项最新问答</el-button
         >
         <el-button
@@ -953,29 +1018,24 @@ const afterSales = [
           @click="retryPacingSave"
           >核对本店最新间隔</el-button
         >
-        <footer v-if="setup.step > 0 && setup.step < 5" class="wizard-footer">
-          <el-button
-            v-if="setup.focusTopic && setupStepFor(setup.focusTopic) === setup.step"
+        <footer v-if="setup.focusTopic" class="wizard-footer policy-actions">
+          <el-button :disabled="navigationBusy" @click="setup.dismiss()">取消</el-button
+          ><el-button
             type="primary"
+            :loading="setup.saving"
             :disabled="
-              setup.loading ||
-              !setup.loaded ||
               navigationBusy ||
+              !setup.loaded ||
+              !focusedFaq ||
               setup.faq.loading ||
               !!setup.faq.error
             "
             @click="setup.saveFocusedTopic()"
-            >保存本项并返回知识库</el-button
+            >确认保存</el-button
           >
-          <el-button
-            data-back
-            :disabled="navigationBusy"
-            @click="
-              setup.onboardingPhase && setup.step === 1
-                ? (setup.onboardingPhase = 'import')
-                : setup.step--
-            "
-            >上一步</el-button
+        </footer>
+        <footer v-else-if="setup.step > 0 && setup.step < 5" class="wizard-footer">
+          <el-button data-back :disabled="navigationBusy" @click="setup.step--">上一步</el-button
           ><span>{{
             setup.step === 3
               ? setup.receptionDeferred
@@ -1002,7 +1062,7 @@ const afterSales = [
         </footer>
       </section>
     </div>
-  </main>
+  </component>
   <div
     v-if="setup.reuse.dialog"
     class="reuse-dialog"
@@ -1459,6 +1519,16 @@ const afterSales = [
   color: #708199;
   margin: 0 0 16px;
   line-height: 1.7;
+}
+.shipping-card .field-section {
+  padding-bottom: 18px;
+  margin-bottom: 18px;
+  border-bottom: 1px solid var(--el-border-color-lighter);
+}
+.shipping-card .field-section h2,
+.shipping-card .field-section h3 {
+  font-size: 17px;
+  line-height: 1.45;
 }
 .shipping-field-heading {
   display: flex;
@@ -1982,6 +2052,69 @@ const afterSales = [
   .shop-setup-page .finish-scroll .finish-card {
     padding: 12px;
   }
+}
+
+.shop-setup-page.policy-dialog {
+  inset: 0;
+  margin: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 16px;
+  width: min(660px, 94vw);
+  height: min(720px, 88vh);
+  max-height: 88vh;
+  background: white;
+  box-shadow: 0 16px 60px #17253c30;
+}
+.policy-dialog::backdrop {
+  background: rgb(20 30 45 / 40%);
+}
+.policy-dialog-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 16px 22px;
+  border-bottom: 1px solid #e4e8ef;
+  font-size: 18px;
+}
+.policy-dialog-head button {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  font-size: 22px;
+}
+.shop-setup-page.policy-dialog .wizard-scroll {
+  padding: 0;
+}
+.shop-setup-page.policy-dialog .wizard-card {
+  width: 100%;
+  margin: 0;
+  padding: 20px;
+  box-shadow: none;
+}
+.policy-dialog .field-section.targeted {
+  outline: none;
+  border: 0;
+  background: transparent;
+  padding: 0;
+}
+.policy-dialog .after-sales-form .field-section {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+}
+.policy-dialog .policy-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.policy-matching {
+  margin-bottom: 20px;
+}
+.policy-hint {
+  color: #65748a;
+  margin: 0 0 10px;
 }
 </style>
 

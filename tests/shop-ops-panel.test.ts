@@ -2,6 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
+import { defaultVisionModelSnapshot } from '../src/shared/contracts/vision'
 import ElementPlus from 'element-plus'
 import ShopOpsPanel from '../src/modules/reception/components/ShopOpsPanel.vue'
 import { useRuntimeStore } from '../src/shared/state/runtime'
@@ -16,6 +17,22 @@ vi.mock('../src/shared/platform/desktop', () => ({ getDesktop: () => ({ isElectr
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 
 describe('ShopOpsPanel', () => {
+  it('shows disabled automation defaults and separates global and store settings', () => {
+    setActivePinia(createPinia())
+    const runtime = useRuntimeStore()
+    runtime.snapshot = emptySnapshot()
+    const wrapper = mount(ShopOpsPanel, {
+      props: { viewKey: 'auto' },
+      global: { plugins: [ElementPlus] },
+    })
+    const cards = wrapper.findAll('.automation-card')
+    expect(cards).toHaveLength(2)
+    expect(cards[0]!.text()).toContain('已关闭')
+    expect(cards[0]!.text()).not.toContain('等待时间')
+    expect(cards[1]!.text()).toContain('店铺催付')
+    wrapper.unmount()
+  })
+
   it('preserves the draft and requires explicit reload after an external settings update', async () => {
     setActivePinia(createPinia())
     const runtime = useRuntimeStore()
@@ -69,6 +86,30 @@ describe('ShopOpsPanel', () => {
       .trigger('click')
     await flushPromises()
     expect(knowledge.open).toHaveBeenCalledWith('store-a', { tab: 'training' })
+    wrapper.unmount()
+  })
+
+  it('本地模式在图片识别页载入共用模型设置，切换到托管后移除', async () => {
+    setActivePinia(createPinia())
+    const runtime = useRuntimeStore()
+    runtime.available = true
+    runtime.snapshot.managed.active.mode = 'local'
+    const run = vi.spyOn(runtime, 'run').mockResolvedValue({
+      status: 'ok',
+      message: '',
+      data: { snapshot: defaultVisionModelSnapshot(), revision: 0 },
+    })
+    const wrapper = mount(ShopOpsPanel, {
+      props: { viewKey: 'image' },
+      global: { plugins: [ElementPlus] },
+    })
+    await flushPromises()
+    expect(run).toHaveBeenCalledWith({ action: 'get-vision-model-settings', values: {} })
+    expect(wrapper.text()).toContain('知识库图片学习模型')
+    expect(wrapper.find('[aria-label="买家发图"]').exists()).toBe(false)
+    runtime.snapshot.managed.active.mode = 'managed'
+    await nextTick()
+    expect(wrapper.find('[aria-label="图片识别模型"]').exists()).toBe(false)
     wrapper.unmount()
   })
 

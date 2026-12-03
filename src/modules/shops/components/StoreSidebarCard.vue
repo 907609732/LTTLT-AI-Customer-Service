@@ -9,11 +9,18 @@ import IconSetting from '@/UI/icons/IconSetting.vue'
 import type { LocalStore } from '@/shared/contracts/backend'
 import { platformBrand } from '@/shared/ui/platform-brand'
 
-const props = defineProps<{ shop: LocalStore; selected?: boolean; busy?: boolean }>()
+const props = defineProps<{
+  shop: LocalStore
+  selected?: boolean
+  busy?: boolean
+  pauseReason?: string
+}>()
 const emit = defineEmits<{
   open: []
   toggleAi: []
+  showPauseReason: []
   sendMode: [mode: 'review' | 'auto']
+  onboarding: []
   setup: []
   importKnowledge: []
   settings: []
@@ -28,7 +35,7 @@ const displayName = computed(
 )
 const online = computed(() => props.shop.runtime.online)
 const status = computed(() =>
-  !props.shop.aiEnabled && props.shop.aiRestore?.desiredEnabled
+  !props.pauseReason && !props.shop.aiEnabled && props.shop.aiRestore?.desiredEnabled
     ? props.shop.aiRestore.status === 'failed'
       ? 'AI 待核对'
       : props.shop.aiRestore.status === 'restoring'
@@ -53,6 +60,7 @@ const error = computed(
     '',
 )
 type MenuCommand =
+  | 'onboarding'
   | 'setup'
   | 'importKnowledge'
   | 'settings'
@@ -61,6 +69,7 @@ type MenuCommand =
   | 'review'
   | 'auto'
 const menu = [
+  { command: 'onboarding', label: '新手引导', icon: IconSetting },
   { command: 'setup', label: '基础设置', icon: IconSetting },
   { command: 'importKnowledge', label: '知识库', icon: IconDocument },
   { command: 'backend', label: '店铺后台', icon: IconMonitor },
@@ -75,6 +84,9 @@ function openShop() {
 function command(value: MenuCommand) {
   if (props.busy) return
   switch (value) {
+    case 'onboarding':
+      emit('onboarding')
+      break
     case 'setup':
       emit('setup')
       break
@@ -172,7 +184,7 @@ onBeforeUnmount(closeMenu)
               :class="{ enabled: shop.aiEnabled }"
               role="switch"
               :aria-checked="shop.aiEnabled"
-              :title="shop.aiRestore?.message"
+              :title="pauseReason || shop.aiRestore?.message"
               :aria-label="`${shop.aiEnabled ? '关闭' : shop.aiRestore?.desiredEnabled && ['waiting', 'restoring'].includes(shop.aiRestore.status) ? '取消恢复' : '开启'}${displayName} AI`"
               :disabled="busy"
               @click.stop="!busy && emit('toggleAi')"
@@ -186,7 +198,17 @@ onBeforeUnmount(closeMenu)
             <span class="platform-label" :title="platform.label">{{ platform.label }}</span>
             <span class="send-mode">{{ shop.sendMode === 'auto' ? '自动发送' : '审核发送' }}</span>
           </div>
-          <span v-if="error" class="store-error" :title="error">{{ error }}</span>
+          <button
+            v-if="pauseReason && online"
+            type="button"
+            class="store-ai-paused"
+            :title="pauseReason"
+            @click.stop="emit('showPauseReason')"
+            @keydown.stop
+          >
+            AI 已暂停 · 查看原因
+          </button>
+          <span v-else-if="error" class="store-error" :title="error">{{ error }}</span>
         </div>
       </article>
     </div>
@@ -388,6 +410,18 @@ onBeforeUnmount(closeMenu)
   font-size: 10px;
   line-height: 13px;
   max-width: 100%;
+}
+.store-ai-paused {
+  display: block;
+  margin-top: 3px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 4px;
+  background: #fff0e9;
+  color: #a13f24;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
 }
 .store-sidebar-menu {
   box-sizing: border-box;

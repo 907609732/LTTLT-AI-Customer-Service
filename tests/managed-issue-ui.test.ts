@@ -27,6 +27,7 @@ async function fixture() {
 it('历史失败明确为上次请求暂停，保留请求号和明确核对后的清除门', async () => {
   const { wrapper, run } = await fixture()
   expect(wrapper.text()).toContain('上次托管请求失败')
+  expect(wrapper.text()).toContain('请点击左下角「添加客服」，联系客服人员处理')
   expect(wrapper.text()).toContain('checked-failed-request')
   expect(wrapper.text()).not.toContain('托管模型暂不可用')
   expect(wrapper.get('button').attributes('disabled')).toBeDefined()
@@ -50,6 +51,7 @@ it('新的失败覆盖旧提示时必须重新核对，账号资格错误保持�
   }
   await flushPromises()
   expect(wrapper.get('button').attributes('disabled')).toBeDefined()
-  expect(wrapper.text()).toContain('调用额度不足')
+  expect(wrapper.text()).toContain('当前账号的 AI 调用次数已用完')
+  expect(wrapper.text()).toContain('请点击左下角「添加客服」，联系客服人员处理')
   expect(wrapper.text()).not.toContain('上次托管请求失败')
 })
