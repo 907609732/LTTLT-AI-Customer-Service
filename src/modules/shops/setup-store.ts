@@ -327,7 +327,7 @@ export const useShopSetupStore = defineStore('shop-setup', () => {
     resetSession()
   }
   function cacheCurrentDraft() {
-    if (valid() && !saved.value && (loaded.value || !runtime.available)) {
+    if (!focusTopic.value && valid() && !saved.value && (loaded.value || !runtime.available)) {
       sessionDrafts.set(storeId.value, {
         faq: faq.pending(),
         baseline: cloneSetupDraft(policyBaseline),
@@ -355,7 +355,7 @@ export const useShopSetupStore = defineStore('shop-setup', () => {
       return
     workspaceId.value = runtime.snapshot.workspaceId
     storeId.value = id
-    const previous = sessionDrafts.get(id)
+    const previous = options.topic ? undefined : sessionDrafts.get(id)
     focusTopic.value = options.topic
     faq.reset(previous?.faq)
     step.value = options.topic ? setupStepFor(options.topic) : (previous?.step ?? 0)
@@ -367,7 +367,35 @@ export const useShopSetupStore = defineStore('shop-setup', () => {
     keepKnowledgeOpen.value = Boolean(options.keepKnowledgeOpen)
     visible.value = true
   }
+  function checkpointKey(id: string) {
+    const { active, session } = runtime.snapshot.managed
+    return 'shop-onboarding:' + JSON.stringify([runtime.snapshot.workspaceId, active.mode, active.apiOrigin, session.account?.userId, id])
+  }
+  watch([onboardingPhase, step, onboarding.jobId, onboarding.submissionUnknown], ([phase, position, jobId, unknown]) => {
+    if (!phase || !storeId.value) return
+    try {
+      const key = checkpointKey(storeId.value)
+      if (phase === 'complete') localStorage.removeItem(key)
+      else localStorage.setItem(key, JSON.stringify({ phase, position, jobId, unknown }))
+    } catch { /* Storage can be unavailable in a restricted profile. */ }
+  }, { flush: 'sync' })
+  function hasPendingOnboarding(id: string) {
+    if (storeId.value === id && onboardingPhase.value) return onboardingPhase.value !== 'complete'
+    try {
+      const checkpoint = JSON.parse(localStorage.getItem(checkpointKey(id)) || 'null')
+      return ['login', 'import', 'settings'].includes(checkpoint?.phase)
+    } catch {
+      return false
+    }
+  }
+  function resumeOnboarding(id: string) {
+    if (id === storeId.value && onboardingPhase.value && onboardingPhase.value !== 'complete') return resume()
+    queueAfterLogin(id)
+    resume()
+  }
   function queueAfterLogin(id: string) {
+    let checkpoint
+    try { checkpoint = JSON.parse(localStorage.getItem(checkpointKey(id)) || 'null') } catch { /* Start at login. */ }
     open(id)
     if (!valid()) return
     // 建立平台窗口不是登录完成。自动引导只等待当前店铺的真实认证结果。
@@ -375,6 +403,14 @@ export const useShopSetupStore = defineStore('shop-setup', () => {
     awaitingLogin.value = true
     // Old main/preload builds cannot reserve native view space. Keep their original flow.
     onboardingPhase.value = runtime.onboardingSupported ? 'login' : null
+    if (runtime.onboardingSupported && ['login', 'import', 'settings'].includes(checkpoint?.phase)) {
+      onboardingPhase.value = checkpoint.phase
+      step.value = Number.isInteger(checkpoint.position) ? Math.max(0, Math.min(4, checkpoint.position)) : 0
+      onboarding.jobId.value = typeof checkpoint.jobId === 'string' ? checkpoint.jobId : ''
+      onboarding.submissionUnknown.value = checkpoint.unknown === true
+      resume()
+      if (onboarding.jobId.value) void onboarding.refreshJob()
+    }
     returnAvailable.value = false
     if (!runtime.onboardingSupported && loginReady.value && runtime.selectedStoreId === id) resume()
   }
@@ -745,6 +781,7 @@ export const useShopSetupStore = defineStore('shop-setup', () => {
     error.value = ''
     let policyWritten = false
     try {
+      faq.validate(topic)
       const fields = topicFields[topic]
       if (
         fields.some(
@@ -1078,6 +1115,8 @@ export const useShopSetupStore = defineStore('shop-setup', () => {
     saveReplyStyle,
     shop,
     open,
+    hasPendingOnboarding,
+    resumeOnboarding,
     queueAfterLogin,
     resume,
     pauseForConfiguration,

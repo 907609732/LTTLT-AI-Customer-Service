@@ -58,6 +58,50 @@ function publish(
   })
 }
 describe('durable SQLite knowledge repository', () => {
+  it('待审核问答显示本店关联商品和精确 SKU，不混入其他店铺', () => {
+    const { repository } = fixture()
+    const { canonical, binding } = product(repository, 'a', '123', undefined, '红色')
+    const second = product(repository, 'a', '456', canonical.id)
+    product(repository, 'b', '789', canonical.id)
+    const image = repository.addAsset(Buffer.from('fixture'), {
+      name: '商品.png',
+      mimeType: 'image/png',
+    })
+    repository.saveSource({
+      kind: 'platform',
+      storeId: 'a',
+      bindingId: binding.id,
+      label: '平台图片资料',
+      assetIds: [image.id],
+      text: '商品图片',
+    })
+    const shared = repository.saveDraft({
+      scope: { kind: 'canonical', canonicalId: canonical.id },
+      question: '材质',
+      answer: '棉',
+    })
+    const specific = repository.saveDraft({
+      scope: { kind: 'binding', bindingId: binding.id },
+      question: '颜色',
+      answer: '红',
+    })
+    const rows = repository.listEntries({ status: 'draft', storeId: 'a' }).items
+    expect(
+      rows
+        .find((row) => row.id === shared.id)
+        ?.reviewProducts?.map((item) => item.id)
+        .sort(),
+    ).toEqual([binding.id, second.binding.id].sort())
+    expect(rows.find((row) => row.id === specific.id)?.reviewProducts).toEqual([
+      {
+        id: binding.id,
+        title: '棉衬衫',
+        productId: '123',
+        skuId: '红色',
+        thumbnailAssetId: image.id,
+      },
+    ])
+  })
   it('recollects a removed family without reviving withdrawn knowledge or old source material', () => {
     const { repository: r } = fixture()
     const { binding, canonical } = product(r)

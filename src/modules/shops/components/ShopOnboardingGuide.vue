@@ -2,6 +2,10 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { ElMessageBox } from 'element-plus'
 import { KnowledgeCatalogTable } from '@/modules/knowledge'
+import {
+  knowledgeCollectionDiagnosticsSchema,
+  knowledgeCollectionResultsSchema,
+} from '@/shared/contracts/knowledge-pipeline'
 import { useRouter } from 'vue-router'
 import { useRuntimeStore } from '@/shared/state/runtime'
 import { useShopSetupStore } from '../setup-store'
@@ -20,6 +24,35 @@ const steps = [
 ]
 const showing = computed(() => Boolean(setup.onboardingPhase && !setup.returnAvailable))
 const importing = computed(() => setup.onboarding)
+const collectionDetails = computed(() => {
+  const job = importing.value.job
+  if (job?.kind !== 'collect') return null
+  const results = knowledgeCollectionResultsSchema.safeParse(job.checkpoint.results)
+  const logs = knowledgeCollectionDiagnosticsSchema.safeParse(job.checkpoint.diagnostics)
+  const entries = logs.success ? logs.data : []
+  const rows = results.success ? [...results.data].reverse() : []
+  const reading = job.checkpoint.readingProduct
+  let id = '',
+    title = ''
+  if (job.status === 'running') {
+    if (
+      reading &&
+      typeof reading === 'object' &&
+      'id' in reading &&
+      typeof reading.id === 'string'
+    ) {
+      id = reading.id
+      if ('title' in reading && typeof reading.title === 'string') title = reading.title
+    } else if (reading === undefined) {
+      const start = [...entries].reverse().find((entry) => entry.step === '采集商品')
+      const previous = start?.message.match(/^开始读取商品 (.+)$/)?.[1]
+      if (previous && !rows.some((row) => row.productId === previous)) id = previous
+      title = importing.value.catalog?.items.find((item) => item.productId === id)?.title ?? ''
+    }
+  }
+  const step = entries.at(-1)?.step
+  return { rows, id, title, step: step === '采集商品' ? '读取商品详情' : step }
+})
 const simulationStore = computed(() => setup.shop?.platform === 'sim-local')
 const viewOnlyCatalog = computed(() => !importing.value.canCollect)
 const supportsCatalog = computed(
@@ -30,7 +63,7 @@ const catalogStage = computed(
 )
 const readPercent = computed(() => {
   const progress = importing.value.readProgress
-  if (!importing.value.busy) return 0
+  if (!importing.value.busy) return null
   if (!progress?.total) return null
   return Math.min(100, Math.floor((progress.count * 100) / progress.total))
 })
@@ -187,31 +220,46 @@ async function finish() {
     />
     <template v-if="!importing.jobId && !importing.submissionUnknown">
       <div v-if="catalogStage && !importing.catalog" class="catalog-start">
-        <div
-          class="catalog-ring"
-          :class="{ spinning: importing.busy && readPercent === null }"
-          role="progressbar"
-          aria-label="读取在售商品"
-          :aria-valuenow="readPercent ?? undefined"
-        >
-          <svg viewBox="0 0 100 100" aria-hidden="true">
-            <circle cx="50" cy="50" r="44" />
-            <circle
-              class="arc"
-              cx="50"
-              cy="50"
-              r="44"
-              pathLength="100"
-              :stroke-dasharray="(readPercent ?? 24) + ' 100'"
-            />
-          </svg>
-          <b>{{
-            readPercent === null
-              ? importing.readProgress?.count
-                ? importing.readProgress.count + ' 件'
-                : '读取中'
-              : readPercent + '%'
-          }}</b>
+        <div class="catalog-scene">
+          <div
+            v-if="importing.busy && setup.shop?.storeName"
+            class="catalog-echoes"
+            aria-hidden="true"
+          >
+            <span v-for="position in 3" :key="position" class="catalog-echo">{{
+              setup.shop.storeName
+            }}</span>
+          </div>
+          <div
+            class="catalog-ring"
+            :class="{ spinning: importing.busy && readPercent === null }"
+            :role="importing.busy ? 'progressbar' : undefined"
+            aria-label="读取在售商品"
+            :aria-valuenow="readPercent ?? undefined"
+          >
+            <svg viewBox="0 0 100 100" aria-hidden="true">
+              <circle cx="50" cy="50" r="44" />
+              <circle
+                v-if="importing.busy"
+                class="arc"
+                cx="50"
+                cy="50"
+                r="44"
+                pathLength="100"
+                :stroke-dasharray="(readPercent ?? 24) + ' 100'"
+              />
+            </svg>
+            <span v-if="!importing.busy" class="catalog-prompt"
+              >点击下方按钮<br /><strong>开始读取</strong></span
+            >
+            <b v-else>{{
+              readPercent === null
+                ? importing.readProgress?.count
+                  ? importing.readProgress.count + ' 件'
+                  : '读取中'
+                : readPercent + '%'
+            }}</b>
+          </div>
         </div>
         <el-button
           type="primary"
@@ -286,13 +334,75 @@ async function finish() {
       </div>
     </template>
     <div v-if="importing.jobId" class="import-progress" aria-live="polite">
-      <h2>{{ importing.job?.kind === 'learn' ? '模型学习' : '资料导入' }}</h2>
-      <el-progress v-if="importing.percent !== null" :percentage="importing.percent" />
-      <p v-else>{{ importing.activeJob ? '正在处理，请稍候…' : '处理已结束' }}</p>
-      <p v-if="importing.job">
-        已处理 {{ importing.job.progress.completed }} /
-        {{ importing.job.progress.total ?? '总数待确认' }}
-      </p>
+      <div class="job-overview">
+        <div class="catalog-scene job-scene">
+          <div
+            v-if="importing.activeJob && setup.shop?.storeName"
+            class="catalog-echoes"
+            aria-hidden="true"
+          >
+            <span v-for="position in 3" :key="position" class="catalog-echo">{{
+              setup.shop.storeName
+            }}</span>
+          </div>
+          <div
+            class="catalog-ring"
+            :class="{ spinning: importing.activeJob && importing.percent === null }"
+            role="progressbar"
+            :aria-label="importing.job?.kind === 'learn' ? '学习进度' : '导入进度'"
+            :aria-valuenow="importing.percent ?? undefined"
+          >
+            <svg viewBox="0 0 100 100" aria-hidden="true">
+              <circle cx="50" cy="50" r="44" />
+              <circle
+                v-if="importing.percent !== null || importing.activeJob"
+                class="arc"
+                cx="50"
+                cy="50"
+                r="44"
+                pathLength="100"
+                :stroke-dasharray="(importing.percent ?? 24) + ' 100'"
+              />
+            </svg>
+            <b>{{
+              importing.percent !== null
+                ? importing.percent + '%'
+                : importing.activeJob
+                  ? '处理中'
+                  : '已停止'
+            }}</b>
+          </div>
+        </div>
+        <div class="job-summary">
+          <h2>{{ importing.job?.kind === 'learn' ? '模型学习' : '资料导入' }}</h2>
+          <p v-if="importing.job">
+            已处理 {{ importing.job.progress.completed }} /
+            {{ importing.job.progress.total ?? '总数待确认' }}
+          </p>
+          <p v-if="collectionDetails?.id">
+            正在读取 <strong>{{ collectionDetails.title || collectionDetails.id }}</strong>
+            <span v-if="collectionDetails.title">（商品 ID {{ collectionDetails.id }}）</span>
+            <span v-if="collectionDetails.step"> · {{ collectionDetails.step }}</span>
+          </p>
+        </div>
+      </div>
+      <div v-if="collectionDetails" class="collection-details">
+        <div v-if="collectionDetails.rows.length" class="collection-results">
+          <article v-for="row in collectionDetails.rows" :key="row.productId">
+            <strong>{{ row.title }}</strong> · 商品 ID {{ row.productId }}
+            <p>
+              {{
+                { complete: '已读取详情', partial: '部分详情已读取', unavailable: '未取得详情' }[
+                  row.detail
+                ]
+              }}
+              · SKU {{ row.skuCount ?? '数量未确认' }} · 已读价格 {{ row.skuPrices }} 项 · 已读库存
+              {{ row.skuStocks }} 项 · 图片 {{ row.acquiredImages }} / {{ row.expectedImages }} 张
+            </p>
+            <p v-for="(issue, index) in row.limitations" :key="index">{{ issue }}</p>
+          </article>
+        </div>
+      </div>
       <el-button :disabled="importing.busy" @click="importing.refreshJob">刷新进度</el-button>
       <el-button
         v-if="importing.activeJob || importing.job?.status === 'paused'"
@@ -308,25 +418,19 @@ async function finish() {
       type="error"
       :closable="false"
     />
-    <el-button
-      v-if="importing.imported && importing.job?.kind !== 'learn' && !importing.estimate"
-      :disabled="importing.busy"
-      @click="importing.estimateLearning"
-      >估算本次资料学习</el-button
+    <div
+      v-if="
+        importing.imported &&
+        importing.job?.status === 'succeeded' &&
+        importing.job.kind !== 'learn'
+      "
     >
-    <div v-if="importing.estimate" class="import-selection">
-      <h2>确认模型学习</h2>
-      <p>
-        {{ importing.estimate.sources }} 份资料 · {{ importing.estimate.images }} 张图片 · 预计
-        {{ importing.estimate.estimatedTokens }} tokens
-      </p>
-      <p>{{ importing.estimate.message }}</p>
       <p>学习会消耗模型调用额度，结果需审核后才能用于接待。</p>
       <el-button
         type="primary"
         :disabled="importing.busy || importing.submissionUnknown"
         @click="importing.startLearning"
-        >确认开始学习</el-button
+        >开始学习</el-button
       >
     </div>
     <footer v-if="!catalogStage || importing.catalog || setup.shop?.platform === 'xianyu'">
@@ -356,6 +460,24 @@ async function finish() {
   </section>
 </template>
 <style scoped>
+.collection-details {
+  overflow-wrap: anywhere;
+}
+.collection-results {
+  max-height: 15rem;
+  overflow: auto;
+  margin: 10px 0;
+}
+.collection-results article {
+  border-top: 1px solid #e2e6ed;
+  padding: 8px 0;
+}
+.collection-results article p {
+  margin: 4px 0 0;
+  font-size: 14px;
+  color: #505968;
+}
+
 :global(.el-overlay:has(.onboarding-exit-box)) {
   z-index: 6000 !important;
 }
@@ -476,6 +598,7 @@ async function finish() {
   padding-top: 100px;
 }
 .catalog-start {
+  container: catalog-start / inline-size;
   min-height: 100%;
   display: flex;
   align-items: center;
@@ -488,14 +611,124 @@ async function finish() {
   height: 42px;
   border-radius: 9px;
 }
+.catalog-scene {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: min(100%, 850px);
+  padding: 44px 0;
+  isolation: isolate;
+  background: radial-gradient(ellipse closest-side, #e6edff99, transparent);
+}
+.catalog-prompt {
+  text-align: center;
+  font-size: 14px;
+  line-height: 1.7;
+  color: #526987;
+}
+.catalog-prompt strong {
+  display: block;
+  font-size: 24px;
+  color: #213959;
+}
+.catalog-prompt br {
+  display: none;
+}
+.catalog-echoes {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.catalog-echo {
+  position: absolute;
+  max-width: 25%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: clamp(14px, 2vw, 21px);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: #4769ab;
+  opacity: 0;
+  animation: catalog-echo 6s ease-in-out infinite;
+}
+.catalog-echo:nth-child(1) {
+  left: 7%;
+  top: 22%;
+}
+.catalog-echo:nth-child(2) {
+  right: 7%;
+  bottom: 23%;
+  animation-delay: 2s;
+}
+.catalog-echo:nth-child(3) {
+  right: 17%;
+  top: 5%;
+  animation-delay: 4s;
+}
+@keyframes catalog-echo {
+  0%,
+  33%,
+  100% {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  7%,
+  20% {
+    opacity: 0.85;
+    transform: translateY(0);
+  }
+  32% {
+    opacity: 0;
+    transform: translateY(-5px);
+  }
+}
+@container catalog-start (max-width: 560px) {
+  .catalog-echo:nth-child(1),
+  .catalog-echo:nth-child(3) {
+    top: 2%;
+  }
+  .catalog-echo:nth-child(2) {
+    bottom: 2%;
+  }
+  .catalog-echo {
+    max-width: 60%;
+  }
+}
+.job-overview {
+  display: grid;
+  grid-template-columns: minmax(250px, 42%) minmax(0, 1fr);
+  align-items: center;
+  gap: 24px;
+}
+.job-summary {
+  overflow-wrap: anywhere;
+}
+.job-summary p {
+  margin: 8px 0;
+  line-height: 1.6;
+}
+.job-scene {
+  padding: 24px 0;
+}
+@media (max-width: 900px) {
+  .job-overview {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+}
 .catalog-ring {
-  width: 108px;
-  height: 108px;
+  width: clamp(160px, 18vw, 206px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fff 0%, #fff9 66%, transparent 68%);
+
   display: grid;
   place-items: center;
   position: relative;
   color: #253a62;
-  font-size: 21px;
+  font-size: 30px;
   font-variant-numeric: tabular-nums;
 }
 .catalog-ring svg {
@@ -506,7 +739,7 @@ async function finish() {
 .catalog-ring circle {
   fill: none;
   stroke: #dfe6f4;
-  stroke-width: 6;
+  stroke-width: 3;
 }
 .catalog-ring .arc {
   stroke: #486cf0;
@@ -522,8 +755,14 @@ async function finish() {
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  .catalog-echo,
   .spinning svg {
     animation: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .catalog-echo:first-child {
+    opacity: 0.8;
   }
 }
 .catalog-picker {

@@ -389,9 +389,17 @@ export function createKnowledgeCollector(
       let job = repo.getJob(id)!
       if (!job || job.status !== 'queued') return
       check(job.storeId, controller.signal)
-      job = writeJob(job, { expectedRevision: job.revision, status: 'running', error: '' })
+      job = writeJob(job, {
+        expectedRevision: job.revision,
+        status: 'running',
+        error: '',
+        checkpoint: { readingProduct: null },
+      })
       const payload = payloadSchema.parse(job.payload)
-      const log = (entry: KnowledgeCollectionDiagnostic) => {
+      const log = (
+        entry: KnowledgeCollectionDiagnostic,
+        product?: { id: string; title: string },
+      ) => {
         // 取消、换店或关闭后不接收迟到日志；每条更新都读取最新任务版本，避免覆盖检查点。
         if (closed || controller.signal.aborted) return
         const current = currentJob(id, controller)
@@ -405,6 +413,7 @@ export function createKnowledgeCollector(
         job = writeJob(current, {
           expectedRevision: current.revision,
           checkpoint: {
+            ...(product ? { readingProduct: { id: product.id, title: product.title } } : {}),
             diagnostics: [...(previous.success ? previous.data : []), safe].slice(-80),
           },
         })
@@ -465,13 +474,16 @@ export function createKnowledgeCollector(
         if (done.includes(record.item.id)) continue
         currentJob(id, controller)
         assertSelectionLease(job, payload)
-        log({
-          at: Date.now(),
-          step: '采集商品',
-          status: 'info',
-          path: '',
-          message: `开始读取商品 ${record.item.id}`,
-        })
+        log(
+          {
+            at: Date.now(),
+            step: '采集商品',
+            status: 'info',
+            path: '',
+            message: `开始读取商品 ${record.item.id}`,
+          },
+          record.item,
+        )
         const page = await readPage(
           payload.identity,
           record.cursor,
@@ -496,6 +508,14 @@ export function createKnowledgeCollector(
               ...(item.platformDetail?.images ?? []),
             ]),
           ]
+          if (urls.length)
+            log({
+              at: Date.now(),
+              step: '读取商品图片',
+              status: 'started',
+              path: '',
+              message: `共 ${urls.length} 张`,
+            })
           for (const url of urls) {
             currentJob(id, controller)
             assertSelectionLease(job, payload)
@@ -615,6 +635,7 @@ export function createKnowledgeCollector(
           writeJob(job, {
             expectedRevision: job.revision,
             checkpoint: {
+              readingProduct: null,
               completedIds: done,
               issues,
               results: [...results.values()],

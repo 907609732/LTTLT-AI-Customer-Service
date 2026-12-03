@@ -194,6 +194,19 @@ function clearConversation() {
   clearImages()
   history.value = []
 }
+function onQuestionEnter(event: KeyboardEvent) {
+  if (
+    event.shiftKey ||
+    event.ctrlKey ||
+    event.altKey ||
+    event.metaKey ||
+    event.isComposing ||
+    event.keyCode === 229
+  )
+    return
+  event.preventDefault()
+  if (!event.repeat && runtime.available && props.storeId && !productIssue.value) void send()
+}
 async function send() {
   if (pending.value || addingImages.value) return
   if (!props.storeId || productIssue.value) {
@@ -379,7 +392,8 @@ async function send() {
             v-model="question"
             type="textarea"
             :rows="2"
-            placeholder="输入买家消息"
+            placeholder="输入买家消息，Enter 发送，Shift + Enter 换行"
+            @keydown.enter="onQuestionEnter"
             aria-label="模拟买家问题"
             maxlength="2000"
             :disabled="pending"

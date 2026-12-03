@@ -1563,7 +1563,7 @@ export class KnowledgeRepository {
   listEntries(input: KnowledgePageInput & { status?: KnowledgeEntry['status'] } = {}) {
     const { status, ...page } = input
     const bindings = this.listBindings()
-    return this.page(
+    const result = this.page(
       this.rows<KnowledgeEntry>('entries').filter(
         (entry) =>
           (!status || entry.status === status) &&
@@ -1574,6 +1574,50 @@ export class KnowledgeRepository {
       ),
       page,
     )
+    if (status === 'draft' && page.storeId) {
+      const localBindings = bindings.filter((binding) => binding.storeId === page.storeId)
+      const picture = this.db.prepare(`SELECT a.id FROM bindings b
+        JOIN sources s ON s.binding_id=b.id JOIN json_each(s.body,'$.assetIds') ref JOIN assets a ON a.id=ref.value
+        WHERE b.store_id=? AND b.product_id=? AND b.active=1 AND (b.id=? OR json_extract(b.body,'$.skuId')='')
+          AND COALESCE(json_extract(s.body,'$.removed'),0)=0
+          AND NOT EXISTS(SELECT 1 FROM metadata m WHERE m.key='cleared-source:'||s.id AND m.value='1')
+          AND json_extract(a.body,'$.mimeType') IN ('image/png','image/jpeg','image/gif','image/webp')
+          AND json_extract(a.body,'$.size') BETWEEN 1 AND 20000000
+        ORDER BY (b.id=?) DESC, CASE json_extract(s.body,'$.label') WHEN ? THEN 0 WHEN '平台图片资料' THEN 1 WHEN '平台目录快照' THEN 2 ELSE 3 END, s.rowid, ref.key LIMIT 1`)
+      const thumbnails = new Map<string, string | undefined>()
+      function thumbnail(productId: string, bindingId: string) {
+        if (!thumbnails.has(bindingId)) {
+          const row = picture.get(
+            page.storeId!,
+            productId,
+            bindingId,
+            bindingId,
+            KNOWLEDGE_PRODUCT_PROFILE_SOURCE_LABEL,
+          ) as { id: string } | undefined
+          thumbnails.set(bindingId, row?.id)
+        }
+        return thumbnails.get(bindingId)
+      }
+      result.items = result.items.map((entry) => {
+        const scope = entry.draft.scope
+        if (scope.kind !== 'canonical' && scope.kind !== 'binding') return entry
+        const reviewProducts = localBindings
+          .filter((binding) =>
+            scope.kind === 'canonical'
+              ? binding.canonicalId === scope.canonicalId
+              : binding.id === scope.bindingId,
+          )
+          .map(({ id, title, productId, skuId, canonicalId }) => ({
+            id,
+            thumbnailAssetId: thumbnail(productId, id),
+            title: title || this.getCanonical(canonicalId)?.title || '',
+            productId,
+            skuId,
+          }))
+        return { ...entry, reviewProducts }
+      })
+    }
+    return result
   }
   private scopeIncludesStore(
     scope: KnowledgeVersion['scope'],

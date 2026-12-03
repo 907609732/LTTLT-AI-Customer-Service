@@ -428,6 +428,10 @@
 .knowledge-card-heading b {
   color: #303133;
 }
+.knowledge-question-group-title {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .knowledge-card-body p {
   margin: 8px 0;
   white-space: pre-wrap;
@@ -935,4 +939,18 @@
 .knowledge-advanced-settings summary {
   cursor: pointer;
   margin-bottom: 10px;
+}
+
+.knowledge-workspace.compact-review-editor {
+  inset: 50% auto auto 50%;
+  transform: translate(-50%, -50%);
+  width: min(820px, calc(100% - 32px));
+  height: min(660px, calc(100% - 48px));
+  box-sizing: border-box;
+}
+.review-editor-products {
+  padding: 8px 20px 0;
+  max-height: 100px;
+  overflow: auto;
+  flex: none;
 }

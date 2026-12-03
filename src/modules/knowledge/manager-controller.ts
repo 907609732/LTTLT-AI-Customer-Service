@@ -442,6 +442,7 @@ export function useKnowledgeManager() {
     }
     return { ...first, items: [...items.values()] }
   }
+  let displayedGeneralPage = ''
   async function refresh() {
     if (!storeId.value || !workspace.value) return
     const id = ++ticket,
@@ -449,12 +450,19 @@ export function useKnowledgeManager() {
       s = storeId.value,
       service = client()
     clearTimeout(progressTimer)
-    loading.value = !(
-      view.value === 'library' &&
-      tab.value === 'products' &&
-      products.value.length &&
-      products.value.every((p) => p.binding.storeId === s)
-    )
+    const generalPage =
+      view.value === 'library' && tab.value === 'general'
+        ? JSON.stringify([w, s, search.value, page.value])
+        : ''
+    if (!generalPage) displayedGeneralPage = ''
+    loading.value =
+      !(generalPage && displayedGeneralPage === generalPage) &&
+      !(
+        view.value === 'library' &&
+        tab.value === 'products' &&
+        products.value.length &&
+        products.value.every((p) => p.binding.storeId === s)
+      )
     try {
       const [nextSummary, nextCapabilities, nextJobs] = await Promise.all([
         service.query({ type: 'summary', storeId: s }),
@@ -534,6 +542,7 @@ export function useKnowledgeManager() {
         )
         assertLease(w, s)
         if (id !== ticket) return
+        displayedGeneralPage = generalPage
         entries.value = result.items
         total.value = result.total
       }
@@ -1435,6 +1444,7 @@ export function useKnowledgeManager() {
         trialSku.value = ''
         products.value = []
         training.reset()
+        displayedGeneralPage = ''
         entries.value = []
         jobs.value = []
         misses.value = []
