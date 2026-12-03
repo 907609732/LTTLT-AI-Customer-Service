@@ -65,6 +65,20 @@ const collectionDetails = computed(() => {
   const step = entries.at(-1)?.step
   return { rows, id, title, step: step === '采集商品' ? '读取商品详情' : step }
 })
+const echoTurns = ref([0, 0, 0])
+watch(() => importing.value.jobId, () => { echoTurns.value = [0, 0, 0] })
+const jobEchoTitles = computed(() => {
+  const selected = new Set(importing.value.selected)
+  const titles = [
+    collectionDetails.value?.title,
+    learningMaterial.value?.product,
+    ...(importing.value.catalog?.items.filter(item => selected.has(item.productId)).map(item => item.title) ?? []),
+    ...(collectionDetails.value?.rows.map(row => row.title) ?? []),
+    ...(importing.value.readProgress?.titles ?? []),
+  ]
+  const unique = [...new Set(titles.filter((title): title is string => Boolean(title?.trim())))]
+  return unique
+})
 const simulationStore = computed(() => setup.shop?.platform === 'sim-local')
 const viewOnlyCatalog = computed(() => !importing.value.canCollect)
 const supportsCatalog = computed(
@@ -212,15 +226,6 @@ async function finish() {
     class="new-store-content"
     aria-label="导入商品与学习"
   >
-    <div v-if="setup.reuseSources.length" class="onboarding-reuse">
-      <span v-if="setup.reuseSummary">已选用「{{ setup.reuseSummary.storeName }}」的配置</span>
-      <el-button
-        :disabled="setup.loading || importing.busy || setup.saving"
-        data-reuse-open
-        @click="setup.openReuse()"
-        >{{ setup.reuseSummary ? '重新选择' : '复用其他店铺配置' }}</el-button
-      >
-    </div>
     <h1 v-if="!catalogStage">导入商品与学习</h1>
     <p v-if="simulationStore && setup.shop?.developerSimulation">
       模拟验收店将读取本店固定的本机样例。
@@ -238,13 +243,12 @@ async function finish() {
       <div v-if="catalogStage && !importing.catalog" class="catalog-start">
         <div class="catalog-scene">
           <div
-            v-if="importing.busy && setup.shop?.storeName"
+            v-if="importing.busy && jobEchoTitles.length"
             class="catalog-echoes"
             aria-hidden="true"
           >
-            <span v-for="position in 3" :key="position" class="catalog-echo">{{
-              setup.shop.storeName
-            }}</span>
+            <span v-for="(_, slot) in jobEchoTitles.slice(0, 3)" :key="slot" class="catalog-echo product-echo"
+              @animationiteration="echoTurns[slot] = (echoTurns[slot] ?? 0) + 1">{{ jobEchoTitles[(slot + (echoTurns[slot] ?? 0) * 3) % jobEchoTitles.length] }}</span>
           </div>
           <div
             class="catalog-ring"
@@ -352,8 +356,9 @@ async function finish() {
     <div v-if="importing.jobId" class="import-progress" aria-live="polite">
       <div class="job-overview">
         <div class="catalog-scene job-scene">
-          <div v-if="importing.activeJob && setup.shop?.storeName" class="catalog-echoes" aria-hidden="true">
-            <span v-for="position in 3" :key="position" class="catalog-echo">{{ setup.shop.storeName }}</span>
+          <div v-if="importing.activeJob && jobEchoTitles.length" class="catalog-echoes" aria-hidden="true">
+            <span v-for="(_, slot) in jobEchoTitles.slice(0, 3)" :key="slot" class="catalog-echo product-echo"
+              @animationiteration="echoTurns[slot] = (echoTurns[slot] ?? 0) + 1">{{ jobEchoTitles[(slot + (echoTurns[slot] ?? 0) * 3) % jobEchoTitles.length] }}</span>
           </div>
           <div class="catalog-ring" :class="{ spinning: importing.activeJob && importing.percent === null }"
             role="progressbar" :aria-label="importing.job?.kind === 'learn' ? '学习进度' : '导入进度'" :aria-valuenow="importing.percent ?? undefined">
@@ -548,13 +553,6 @@ async function finish() {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.onboarding-reuse {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-  justify-content: flex-end;
-  margin-bottom: 12px;
-}
 .new-store-content {
   position: absolute;
   inset: 216px 0 0 300px;
@@ -645,6 +643,11 @@ async function finish() {
   color: #4769ab;
   opacity: 0;
   animation: catalog-echo 6s ease-in-out infinite;
+}
+.product-echo {
+  padding-inline: .55em;
+  text-overflow: clip;
+  mask-image: linear-gradient(to right, transparent, #000 12%, #000 88%, transparent);
 }
 .catalog-echo:nth-child(1) {
   left: 7%;

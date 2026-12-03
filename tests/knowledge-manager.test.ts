@@ -2190,7 +2190,7 @@ it('renders the compact product row with title, id and source on one line, summa
   expect(viewer.props('urlList')).toEqual(
     card.imageAssetIds!.slice(0, 6).map((id) => `data:image/png;base64,${id}`),
   )
-  expect(article.text()).toContain('商品文案 275 字')
+  expect(article.text()).toContain('AI上下文 · 说明 275 字')
   await article
     .findAll('button')
     .find((button) => button.text().includes('关联其他店铺'))!
@@ -3002,5 +3002,27 @@ it('shows off-page learning progress and removes the card once the job succeeds'
   await wrapper.get('.knowledge-pagination button:last-child').trigger('click')
   await flushPromises()
   expect(wrapper.find(progress).exists()).toBe(false)
+  wrapper.unmount()
+})
+
+it('keeps model settings out of the knowledge library across modes', async () => {
+  const { wrapper } = await setup()
+  const runtime = useRuntimeStore()
+  runtime.snapshot.capabilities.modelMode = 'managed'
+  await wrapper
+    .findAll('button')
+    .find((button) => button.text() === '设置')!
+    .trigger('click')
+  await flushPromises()
+  const settings = wrapper.get('.knowledge-settings')
+  expect(settings.text()).toContain('动态资料有效期')
+  expect(settings.text()).not.toContain('学习并发')
+  expect(settings.text()).not.toContain('本机模型上下文容量')
+  expect(settings.find('input[type="time"]').exists()).toBe(false)
+  runtime.snapshot.capabilities.modelMode = 'local'
+  await flushPromises()
+  expect(settings.text()).not.toContain('商品学习默认策略')
+  expect(settings.text()).not.toContain('学习并发')
+  expect(settings.text()).not.toContain('本机模型上下文容量')
   wrapper.unmount()
 })

@@ -75,6 +75,7 @@ interface Checkpoint extends LearningItem {
   entryIds: string[]
   rejected?: number
   syntaxRepairs?: number
+  jsonRetried?: boolean
   descriptionParts?: Array<{
     sourceId: string
     revision: number
@@ -1068,7 +1069,28 @@ export function createKnowledgeLearner(options: {
           }
         } else {
           // Accept only a whole JSON code fence; never salvage fragments from prose or truncated output.
-          const output = parseKnowledgeModelOutput(cp.response!)
+          let output: ReturnType<typeof parseKnowledgeModelOutput>
+          try {
+            output = parseKnowledgeModelOutput(cp.response!)
+          } catch (cause) {
+            if (!(cause instanceof SyntaxError)) throw cause
+            if (cp.jsonRetried)
+              throw Error(`第 ${cp.index + 1} 个片段自动重试后仍返回无效 JSON：${cause.message}`)
+            const { response, ...previous } = cp
+            const retry: Checkpoint = { ...previous, state: 'ready', jsonRetried: true }
+            repo.transaction(() => {
+              repo.setMetadata(
+                `learning-rejected-response:${id}:${cp.index}:${job.revision}`,
+                JSON.stringify({ response, error: cause.message }),
+              )
+              cp = retry
+              job = patch(job, {
+                expectedRevision: job.revision,
+                checkpoint: progressCheckpoint(),
+              })
+            })
+            continue
+          }
           syntaxRepaired = output.repaired ?? ''
           const parsed = output.value
           const result = outputSchema.parse(

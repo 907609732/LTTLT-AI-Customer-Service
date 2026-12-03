@@ -521,7 +521,7 @@ it('retries only a received failed fragment, preserving its response and earlier
   let calls = 0
   const { repo, b, learner } = setup(async () => {
     calls++
-    return calls === 2 ? 'truncated' : '{"candidates":[]}'
+    return calls === 2 || calls === 3 ? 'truncated' : '{"candidates":[]}'
   })
   const ids = ['一', '二'].map(
     (text) =>
@@ -531,12 +531,14 @@ it('retries only a received failed fragment, preserving its response and earlier
     j = await learner.start('s', [b.id], ids, e.estimateId)
   const failed = await settled(repo, j.jobId)
   expect(failed.progress.completed).toBe(1)
+  expect(failed.error).toContain('自动重试后')
+  expect(calls).toBe(3)
   await learner.retryReceived('s', j.jobId)
   expect(
     JSON.parse(repo.getMetadata(`learning-rejected-response:${j.jobId}:1:${failed.revision}`)!),
   ).toEqual({ response: 'truncated', error: failed.error })
   expect((await settled(repo, j.jobId)).status).toBe('succeeded')
-  expect(calls).toBe(3)
+  expect(calls).toBe(4)
   await expect(learner.retryReceived('s', j.jobId)).rejects.toThrow()
   const foreign = repo.createJob({ kind: 'learn', storeId: 'other', payload: {} })
   await expect(learner.retryReceived('s', foreign.id)).rejects.toThrow('本店')

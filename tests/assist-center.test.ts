@@ -231,7 +231,7 @@ it('关闭需确认，只关闭辅助浮窗而不调用应用关闭或改变AI',
   await wrapper.get('[aria-label="最小化辅助中心"]').trigger('click')
   await flushPromises()
   expect(mockDesktop.minimize).toHaveBeenCalledTimes(1)
-  expect(wrapper.get('[aria-label="关闭辅助中心"]').exists()).toBe(true)
+  expect(wrapper.find('[aria-label="关闭辅助中心"]').exists()).toBe(true)
   expect(wrapper.find('[data-window-drag]').exists()).toBe(false)
   await systemClose()
   expect(mockDesktop.closeAssist).not.toHaveBeenCalled()

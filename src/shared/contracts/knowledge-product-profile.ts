@@ -53,6 +53,7 @@ export interface KnowledgeProductProfile {
   productId: string
   storeId: string
   copy: string
+  collectedFacts?: string[]
   copySource: 'manual' | 'platform' | 'empty'
   specifications?: string
   manualPrice: string

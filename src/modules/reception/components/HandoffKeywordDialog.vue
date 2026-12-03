@@ -256,7 +256,7 @@ function apply() {
 
 /* The setup wizard is a fixed layer above the default Element Plus backdrop. */
 :global(.el-overlay.handoff-library-overlay) {
-  z-index: 4000 !important;
+  z-index: 5200 !important;
 }
 :global(.el-dialog.handoff-library) {
   border-radius: 16px;
