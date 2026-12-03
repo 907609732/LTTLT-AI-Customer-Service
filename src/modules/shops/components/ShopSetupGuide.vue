@@ -538,6 +538,7 @@ const afterSales = [
                 ><el-option v-for="origin in origins" :key="origin" :label="origin" :value="origin"
               /></el-select>
               <SetupFaqFieldGroup
+                collapsible
                 v-if="setup.faq.rows.origin"
                 :key="setup.storeId"
                 v-model:keywords="setup.faq.rows.origin.draft.keywords"
@@ -570,6 +571,7 @@ const afterSales = [
                   :value="carrier"
               /></el-select>
               <SetupFaqFieldGroup
+                collapsible
                 v-if="setup.faq.rows.carrier"
                 :key="setup.storeId"
                 v-model:keywords="setup.faq.rows.carrier.draft.keywords"
@@ -588,6 +590,7 @@ const afterSales = [
                 ><el-radio :value="false" border>否</el-radio></el-radio-group
               >
               <SetupFaqFieldGroup
+                collapsible
                 v-if="setup.faq.rows.courier"
                 :key="setup.storeId"
                 v-model:keywords="setup.faq.rows.courier.draft.keywords"
@@ -624,6 +627,7 @@ const afterSales = [
                 maxlength="2000"
               />
               <SetupFaqFieldGroup
+                collapsible
                 v-if="setup.faq.rows.dispatch"
                 :key="setup.storeId"
                 v-model:keywords="setup.faq.rows.dispatch.draft.keywords"
@@ -660,6 +664,7 @@ const afterSales = [
                 />
               </div>
               <SetupFaqFieldGroup
+                collapsible
                 v-if="setup.faq.rows.insurance"
                 :key="setup.storeId"
                 v-model:keywords="setup.faq.rows.insurance.draft.keywords"
@@ -1456,6 +1461,16 @@ const afterSales = [
   color: #708199;
   margin: 0 0 16px;
   line-height: 1.7;
+}
+.shipping-card .field-section {
+  padding-bottom: 18px;
+  margin-bottom: 18px;
+  border-bottom: 1px solid var(--el-border-color-lighter);
+}
+.shipping-card .field-section h2,
+.shipping-card .field-section h3 {
+  font-size: 17px;
+  line-height: 1.45;
 }
 .shipping-field-heading {
   display: flex;

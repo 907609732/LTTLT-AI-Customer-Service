@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import { parseSetupFaqKeywords } from '../setup-faq-drafts'
 
-defineProps<{ question: string }>()
+defineProps<{ question: string; collapsible?: boolean }>()
 const keywordText = defineModel<string>('keywords', { required: true })
 const input = ref('')
 const keywords = computed(() => parseSetupFaqKeywords(keywordText.value))
@@ -26,8 +26,9 @@ function removeKeyword(keyword: string) {
 </script>
 
 <template>
-  <div class="faq-fields">
-    <span class="faq-fields-label">相似问法</span>
+  <component :is="collapsible ? 'details' : 'div'" class="faq-fields">
+    <summary v-if="collapsible">相似问法（{{ keywords.length }}）</summary>
+    <span v-else class="faq-fields-label">相似问法</span>
     <ul v-if="keywords.length" class="faq-keywords">
       <li v-for="keyword in keywords" :key="keyword" class="faq-keyword">
         <span>{{ keyword }}</span>
@@ -54,7 +55,7 @@ function removeKeyword(keyword: string) {
         >添加</el-button
       >
     </div>
-  </div>
+  </component>
 </template>
 
 <style scoped>
@@ -63,6 +64,18 @@ function removeKeyword(keyword: string) {
   gap: 8px;
   min-width: 0;
   margin-top: 10px;
+}
+details.faq-fields {
+  display: block;
+}
+details.faq-fields summary {
+  width: fit-content;
+  cursor: pointer;
+  color: var(--el-text-color-secondary);
+  font-size: 13px;
+}
+details.faq-fields[open] > * + * {
+  margin-top: 8px;
 }
 .faq-fields-label {
   font-size: 14px;
