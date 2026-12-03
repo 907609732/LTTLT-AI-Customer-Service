@@ -153,7 +153,7 @@ it('opens each existing knowledge panel and creates a knowledge point from insid
   }
   await click('知识点')
   await click('原始资料')
-  await click('试问')
+  await click('AI训练场')
   await click('共享与SKU')
   await click('＋ 增加一个知识点')
   expect(wrapper.emitted('open-panel')).toEqual([

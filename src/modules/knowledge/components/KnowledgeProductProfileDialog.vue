@@ -254,7 +254,7 @@ onBeforeUnmount(() => {
               原始资料
             </button>
             <button type="button" :disabled="saving" @click="emit('open-panel', 'trial')">
-              试问
+              AI训练场
             </button>
             <button type="button" :disabled="saving" @click="emit('open-panel', 'bindings')">
               共享与SKU

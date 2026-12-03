@@ -309,15 +309,17 @@ describe('knowledge AI training tab', () => {
         await wrapper.get('[data-testid="product-edit"]').trigger('click')
         await flushPromises()
         const profile = wrapper.get('.knowledge-product-profile')
-        const trial = profile.findAll('button').find((button) => button.text() === '试问')!
+        const trainingButton = profile
+          .findAll('button')
+          .find((button) => button.text() === 'AI训练场')!
         const title = profile.get('[aria-label="商品标题"]')
         await title.setValue('未保存的标题')
-        await trial.trigger('click')
+        await trainingButton.trigger('click')
         await flushPromises()
         expect(profile.text()).toContain('请先保存或取消商品资料修改')
         expect(trainingTab(wrapper).classes()).not.toContain('active')
         await title.setValue(card.binding.title)
-        await trial.trigger('click')
+        await trainingButton.trigger('click')
       } else {
         await wrapper
           .findAll('.knowledge-card-actions button')
