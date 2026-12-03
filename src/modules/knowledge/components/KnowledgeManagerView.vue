@@ -1194,7 +1194,7 @@ async function confirmUnlink() {
         <button @click="run(closeEditor)">保存并关闭</button>
       </header>
       <nav>
-        <button @click="run(() => switchDetailTab('qa'))">知识问答</button
+        <button v-if="!detail" @click="run(() => switchDetailTab('qa'))">知识问答</button
         ><button v-if="detail" @click="run(() => switchDetailTab('sources'))">
           原始资料 / 来源版本</button
         ><button
@@ -1204,7 +1204,7 @@ async function confirmUnlink() {
           @click="run(() => switchDetailTab('package'))"
         >
           商品训练</button
-        ><button @click="run(() => switchDetailTab('trial'))">试问</button
+        ><button v-if="!detail" @click="run(() => switchDetailTab('trial'))">试问</button
         ><button
           v-if="detail"
           @click="

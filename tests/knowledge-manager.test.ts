@@ -2552,7 +2552,9 @@ it.each(['local', 'managed'] as const)(
       bindingId: card.binding.id,
     })
     expect(wrapper.get('[data-testid="knowledge-detail-training"]').text()).toContain('商品训练')
-    expect(wrapper.get('.knowledge-workspace > nav').text()).toContain('试问')
+    expect(
+      wrapper.findAll('.knowledge-workspace > nav button').map((button) => button.text()),
+    ).toEqual(['原始资料 / 来源版本', '商品训练', '共享与SKU关联'])
     expect(panel.props('readOnly')).toBe(modelMode !== 'local')
     expect(panel.props('unlimitedCalls')).toBe(modelMode === 'local')
     expect(panel.props('autoRetry')).toBe(modelMode === 'local')
