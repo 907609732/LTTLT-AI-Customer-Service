@@ -377,6 +377,7 @@ class PddWebAdapter {
     if (!uid) throw new TypeError('sendImage: uid 不能为空');
     const normalized = this._mediaPayload(payload, 'sendImage');
     try {
+      if (opts.isCurrent && !opts.isCurrent()) return fail('send_unconfirmed', 'cancelled');
       const raw = await this._callHook('sendImage', [String(uid), normalized], {
         label: 'sendImage',
         timeoutMs: this.timeouts.sendMedia,

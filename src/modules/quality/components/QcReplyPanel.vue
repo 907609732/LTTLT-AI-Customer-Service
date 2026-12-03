@@ -120,6 +120,7 @@ const rows = computed(() => {
         ai,
         human,
         product,
+        linked,
         productKey: linked?.productId || product,
         start,
         end,
@@ -146,6 +147,28 @@ const visible = computed(() => {
   )
 })
 const detail = computed(() => rows.value.find((r) => r.q.id === selected.value?.id))
+const detailShop = computed(() => runtime.snapshot.stores.find((store) => store.id === shop.value))
+const detailProduct = computed(() => {
+  const row = detail.value
+  if (!row?.product && !row?.linked?.productId) return null
+  const id = row.linked?.productId
+  const item = id ? catalog.products.value.find((product) => product.productId === id) : undefined
+  return {
+    id,
+    title: row.linked?.title || item?.title || row.product || id,
+    imageUrl: row.linked?.imageUrl || item?.imageUrl,
+    price: item?.price,
+  }
+})
+const failedProductImage = ref('')
+function resetDetailScroll() {
+  const body = detailBody.value?.parentElement
+  if (body) body.scrollTop = 0
+  failedProductImage.value = ''
+}
+const detailBody = ref<HTMLElement>()
+watch(() => selected.value?.id, resetDetailScroll, { flush: 'post' })
+
 const time = (ts: number) =>
   ts
     ? new Date(ts).toLocaleString('zh-CN', {
@@ -375,7 +398,7 @@ async function review() {
             ></template
           ></el-table-column
         >
-        <el-table-column label="操作" width="85"
+        <el-table-column label="操作" width="112" align="center" class-name="qc-action-cell"
           ><template #default="{ row }"
             ><el-button link @click.stop="edit(row.q)">查看对话</el-button></template
           ></el-table-column
@@ -401,27 +424,41 @@ async function review() {
     </section>
     <el-dialog
       :model-value="Boolean(selected)"
-      title="对话详情与质检"
-      width="720px"
+      title="对话详情"
+      class="qc-detail-dialog"
+      width="820px"
+      align-center
       append-to-body
       @update:model-value="$event || (selected = null)"
-      ><template v-if="selected"
-        ><p v-if="detail?.reasons.length">建议优先查看：{{ detail.reasons.join('、') }}</p>
+    >
+      <div v-if="selected" ref="detailBody" class="qc-detail-content">
+        <div class="qc-detail-meta">
+          <span v-if="detailShop">{{ detailShop.storeName }} · </span>
+          <strong>{{ selected.name || selected.uid }}</strong>
+          <span v-if="detail?.start"> · {{ new Date(detail.start).toLocaleString() }}</span>
+        </div>
+        <section v-if="detailProduct" class="qc-detail-product" aria-label="当前商品">
+          <img
+            v-if="detailProduct.imageUrl && detailProduct.imageUrl !== failedProductImage"
+            :src="detailProduct.imageUrl"
+            alt=""
+            referrerpolicy="no-referrer"
+            @error="failedProductImage = detailProduct.imageUrl || ''"
+          />
+          <div class="qc-detail-product-info">
+            <span>当前商品</span>
+            <b>{{ detailProduct.title }}</b>
+            <span v-if="detailProduct.id">ID {{ detailProduct.id }}</span>
+          </div>
+          <b v-if="detailProduct.price" class="qc-detail-price">{{ detailProduct.price }}</b>
+        </section>
+        <p v-if="detail?.reasons.length">建议优先查看：{{ detail.reasons.join('、') }}</p>
         <el-alert
           v-if="task.error.value"
           :title="task.error.value"
           type="error"
           :closable="false"
         />
-        <div class="qc-list-head">
-          <strong>{{ detail?.q.name }}</strong
-          ><span
-            ><el-button :disabled="index <= 0" @click="move(-1)">上一条</el-button
-            ><el-button :disabled="index >= detailIds.length - 1" @click="move(1)"
-              >下一条</el-button
-            ></span
-          >
-        </div>
         <QcTurns
           v-if="detail"
           :key="detail.q.id"
@@ -438,21 +475,143 @@ async function review() {
           <p>{{ event.buyerMessage }}</p>
           <p>{{ event.reply }}</p>
         </div>
-        <form class="runtime-form" @submit.prevent="review">
-          <label
-            >质检状态<el-select v-model="status"
-              ><el-option value="pending" label="待检查" /><el-option
-                value="passed"
-                label="通过" /><el-option value="problem" label="存在问题" /></el-select></label
-          ><label>质检备注<el-input v-model="note" type="textarea" maxlength="2000" /></label
-          ><el-button native-type="submit" :loading="task.pending.value">保存质检</el-button>
-        </form>
-      </template></el-dialog
-    >
+        <details class="qc-detail-review" :key="selected.id">
+          <summary>质检状态与备注</summary>
+          <form class="runtime-form" @submit.prevent="review">
+            <label>
+              质检状态
+              <el-select v-model="status">
+                <el-option value="pending" label="待检查" />
+                <el-option value="passed" label="通过" />
+                <el-option value="problem" label="存在问题" />
+              </el-select>
+            </label>
+            <label>质检备注<el-input v-model="note" type="textarea" maxlength="2000" /></label>
+            <el-button native-type="submit" :loading="task.pending.value">保存质检</el-button>
+          </form>
+        </details>
+      </div>
+      <template #footer>
+        <div v-if="selected" class="qc-detail-nav">
+          <el-button :disabled="index <= 0" @click="move(-1)">上一条</el-button>
+          <el-button :disabled="index < 0 || index >= detailIds.length - 1" @click="move(1)"
+            >下一条</el-button
+          >
+          <el-button class="qc-detail-close" type="primary" @click="selected = null"
+            >关闭</el-button
+          >
+        </div>
+      </template>
+    </el-dialog>
   </RuntimePanel>
 </template>
 
 <style scoped>
+.qc-detail-meta {
+  margin-bottom: 16px;
+  color: #536174;
+  overflow-wrap: anywhere;
+}
+.qc-detail-meta strong {
+  font-weight: 600;
+}
+.qc-detail-product {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 24px;
+  padding: 16px;
+  border: 1px solid #dce2e9;
+  border-radius: 14px;
+  background: #fff;
+}
+.qc-detail-product img {
+  width: clamp(48px, 8vw, 72px);
+  aspect-ratio: 1;
+  border-radius: 8px;
+  object-fit: cover;
+}
+.qc-detail-product:not(:has(img)) .qc-detail-product-info {
+  grid-column: 1 / 3;
+}
+.qc-detail-product-info {
+  grid-column: 2;
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.qc-detail-product-info b {
+  color: #202c38;
+  font-size: 16px;
+  line-height: 1.4;
+}
+.qc-detail-product-info span {
+  color: #59697a;
+  font-size: 12px;
+}
+.qc-detail-product-info span:first-child {
+  font-weight: 600;
+}
+.qc-detail-price {
+  grid-column: 3;
+  max-width: 10ch;
+  color: #202c38;
+  font-size: 17px;
+  overflow-wrap: anywhere;
+}
+.qc-detail-review {
+  margin-top: 22px;
+  padding-top: 12px;
+  border-top: 1px solid #e3e9f0;
+}
+.qc-detail-review summary {
+  cursor: pointer;
+  color: #425773;
+}
+.qc-detail-review form {
+  margin-top: 12px;
+}
+.qc-detail-nav {
+  display: flex;
+  gap: 8px;
+}
+.qc-detail-nav .el-button {
+  height: 38px;
+  margin: 0;
+  padding: 0 14px;
+  border-radius: 9px;
+  font-weight: 600;
+}
+.qc-detail-nav .el-button:not(.qc-detail-close) {
+  --el-button-bg-color: #eef1f5;
+  --el-button-border-color: transparent;
+  --el-button-hover-bg-color: #e5ecf6;
+  --el-button-hover-border-color: transparent;
+  --el-button-disabled-bg-color: #f5f6f8;
+  --el-button-disabled-border-color: transparent;
+}
+.qc-detail-nav .el-button:first-child::before,
+.qc-detail-nav .el-button:nth-child(2)::after {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border: solid currentColor;
+  border-width: 1.5px 1.5px 0 0;
+}
+.qc-detail-nav .el-button:first-child::before {
+  margin-right: 8px;
+  transform: rotate(-135deg);
+}
+.qc-detail-nav .el-button:nth-child(2)::after {
+  margin-left: 8px;
+  transform: rotate(45deg);
+}
+.qc-detail-nav .qc-detail-close {
+  margin-left: auto;
+  padding-inline: 18px;
+}
 .qc-workspace {
   background: #f5f6f4;
   color: #202c38;
@@ -544,6 +703,12 @@ async function review() {
 }
 .qc-records :deep(.el-table__cell) {
   padding: 12px 0;
+}
+.qc-records :deep(.qc-action-cell .cell) {
+  padding-inline: 8px;
+}
+.qc-records :deep(.qc-action-cell .el-button) {
+  padding-inline: 4px;
 }
 .qc-records :deep(.el-table__row) {
   cursor: pointer;
@@ -694,5 +859,40 @@ async function review() {
   .qc-filters {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+</style>
+
+<style>
+.qc-detail-dialog.el-dialog {
+  --qc-detail-inset: clamp(16px, 3vw, 28px);
+  width: min(820px, calc(100% - 24px));
+  height: min(88dvh, 780px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+  border-radius: 14px;
+}
+.qc-detail-dialog .el-dialog__header {
+  flex-shrink: 0;
+  padding: 17px var(--qc-detail-inset);
+  text-align: center;
+  border-bottom: 1px solid var(--el-border-color-lighter);
+}
+.qc-detail-dialog .el-dialog__title {
+  font-size: 18px;
+  font-weight: 700;
+}
+.qc-detail-dialog .el-dialog__body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 22px var(--qc-detail-inset) 24px;
+}
+.qc-detail-dialog .el-dialog__footer {
+  flex-shrink: 0;
+  padding: 14px var(--qc-detail-inset);
+  border-top: 1px solid var(--el-border-color-lighter);
 }
 </style>

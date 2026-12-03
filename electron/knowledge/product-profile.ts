@@ -242,7 +242,7 @@ export function createKnowledgeProductProfileService(options: {
       manualSourceRevision: current?.source.revision ?? null,
       images,
       knowledge: repo.productKnowledgeCounts(binding),
-      platformPrice: repo.productPlatformPrice(binding),
+      platformPrice: repo.productPlatformPrice(binding, true),
       sources: {
         count: sources.length,
         kinds: [...new Set(sources.map((source) => source.kind))],

@@ -106,8 +106,8 @@ const minDate = computed(() => new Date().toISOString().slice(0, 16))
       :load="loadAsset"
     />
     <div class="knowledge-editor-actions">
-      <button data-testid="save-draft" type="submit">保存草稿</button
-      ><button type="button" class="primary" @click="emit('review')">审核并发布…</button
+      <button data-testid="save-draft" type="submit">{{ draft.scope.kind === 'store' ? '保存并生效' : '保存草稿' }}</button
+      ><button v-if="draft.scope.kind !== 'store'" type="button" class="primary" @click="emit('review')">审核并发布…</button
       ><button type="button" @click="emit('discard')">放弃未保存编辑</button>
     </div>
   </form>

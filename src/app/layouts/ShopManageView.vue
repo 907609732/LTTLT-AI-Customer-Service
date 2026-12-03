@@ -188,6 +188,8 @@ async function openMonitor() {
         <main
           :class="{
             'dashboard-main': activeKey === 'home',
+            'config-aligned-main':
+              activeKey === 'shops' || activeKey === 'media' || activeKey === 'qc',
             'analysis-main': activeKey === 'home' || activeKey === 'qc',
           }"
           class="main"
@@ -324,6 +326,15 @@ async function openMonitor() {
 }
 .shop-manage .main > .shop-main-panel-host {
   padding: 0;
+}
+/* Match the sidebar bounds and replace the legacy host and per-page insets. */
+.shop-manage .main.config-aligned-main > .shop-main-panel-host.is-active {
+  padding: 0;
+}
+.shop-manage .main.config-aligned-main > .shop-main-panel-host > :deep(.shop-main-panel) {
+  box-sizing: border-box;
+  padding: 10px clamp(12px, 1.6vw, 24px) 12px;
+  background: var(--config-canvas);
 }
 .shop-manage .main.dashboard-main > .shop-main-panel-host.is-active {
   padding-block: 0;

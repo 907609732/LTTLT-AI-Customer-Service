@@ -30,6 +30,7 @@ export interface KnowledgeCollectorOptions {
     url: string
     signal: AbortSignal
   }): Promise<{ bytes: Uint8Array; mimeType: string }>
+  supportsXianyu?: boolean
   assertActive(): void
   getStore(id: string): { id: string; platform: string } | undefined
   changed?(): void
@@ -81,6 +82,7 @@ export function createKnowledgeCollector(
   const controllers = new Map<string, AbortController>(),
     timers = new Map<string, ReturnType<typeof setTimeout>>(),
     runs = new Map<string, { storeId: string; promise: Promise<void> }>()
+  const catalogReads = new Map<string, AbortController>()
   const removed = new Set<string>()
   let closed = false
   const thumbnailAssets = new Map<string, string>()
@@ -93,8 +95,12 @@ export function createKnowledgeCollector(
     options.assertActive()
     signal?.throwIfAborted()
     const store = options.getStore(storeId)
-    if (!store || store.id !== storeId || store.platform !== 'pdd-web')
-      throw Error('拼多多店铺不存在或平台采集未接入')
+    if (
+      !store ||
+      store.id !== storeId ||
+      (store.platform !== 'pdd-web' && !(options.supportsXianyu && store.platform === 'xianyu'))
+    )
+      throw Error('店铺不存在或该平台尚未接入商品采集')
   }
   async function verify(identity: PlatformLearningIdentity, signal?: AbortSignal) {
     check(identity.storeId, signal)
@@ -153,7 +159,7 @@ export function createKnowledgeCollector(
     identity: PlatformLearningIdentity,
     cursor: string | null,
     signal: AbortSignal,
-    catalogOnly: boolean,
+    mode: 'interactive-catalog' | 'background-catalog' | 'product-details',
     productIds?: string[],
     onDiagnostic?: (entry: KnowledgeCollectionDiagnostic) => void,
   ) {
@@ -163,7 +169,8 @@ export function createKnowledgeCollector(
       range,
       cursor,
       signal,
-      catalogOnly,
+      catalogOnly: mode !== 'product-details',
+      showVerificationWindow: mode === 'interactive-catalog',
       productIds,
       quiet: true,
       onDiagnostic,
@@ -180,10 +187,22 @@ export function createKnowledgeCollector(
     input: Extract<KnowledgePipelineInput, { action: 'catalog' }>,
   ): Promise<KnowledgeCatalogPage> {
     check(input.storeId)
+    if (catalogReads.has(input.storeId)) throw Error('此目录正在读取，请稍后重试')
+    const controller = new AbortController()
+    catalogReads.set(input.storeId, controller)
+    try {
+      return await catalogPage(input, controller.signal)
+    } finally {
+      catalogReads.delete(input.storeId)
+    }
+  }
+  async function catalogPage(
+    input: Extract<KnowledgePipelineInput, { action: 'catalog' }>,
+    signal: AbortSignal,
+  ): Promise<KnowledgeCatalogPage> {
     const search = searchable(input.search ?? '')
     for (const [token, scope] of scopes) if (scope.expires < Date.now()) scopes.delete(token)
     for (const [token, cursor] of cursors) if (!scopes.has(cursor.scope)) cursors.delete(token)
-    const signal = new AbortController().signal
     let scope: Scope,
       native: string | null = null
     if (input.cursor) {
@@ -220,7 +239,7 @@ export function createKnowledgeCollector(
     scope.busy = true
     try {
       await verify(scope.identity, signal)
-      const page = await readPage(scope.identity, native, signal, true)
+      const page = await readPage(scope.identity, native, signal, 'interactive-catalog')
       if (scope.pageCount > 0 && scope.total !== null && scope.total !== page.total)
         throw Error('目录总量已变化，请重新读取')
       const first = scope.pageCount === 0
@@ -274,10 +293,6 @@ export function createKnowledgeCollector(
         complete: scope.complete,
         range: `在售商品；${page.scope}；已核对${scope.records.size}/${scope.total ?? '未知'}；${scope.search ? '名称、ID 或商品编码筛选覆盖已核对页；' : ''}${scope.complete ? '目录总量与全部页一致' : '范围尚未完整，全部筛选采集不可用'}`,
       }
-    } catch (cause) {
-      scope.complete = false
-      scope.reliable = false
-      throw cause
     } finally {
       scope.busy = false
     }
@@ -419,7 +434,7 @@ export function createKnowledgeCollector(
             payload.identity,
             cursor,
             controller.signal,
-            true,
+            'background-catalog',
             undefined,
             log,
           )
@@ -461,7 +476,7 @@ export function createKnowledgeCollector(
           payload.identity,
           record.cursor,
           controller.signal,
-          false,
+          'product-details',
           [record.item.id],
           log,
         )
@@ -580,7 +595,7 @@ export function createKnowledgeCollector(
             productId: item.id,
             title: item.title,
             detail: detail?.detailStatus ?? 'unavailable',
-            skuCount: detail?.skus.length ?? null,
+            skuCount: detail?.skuInventoryKnown === false ? null : (detail?.skus.length ?? null),
             skuPrices: detail?.skus.filter((sku) => sku.price).length ?? 0,
             skuStocks: detail?.skus.filter((sku) => sku.stock !== null).length ?? 0,
             acquiredImages: assets.length,
@@ -644,6 +659,8 @@ export function createKnowledgeCollector(
   }
   async function start(input: Extract<KnowledgePipelineInput, { action: 'start' }>) {
     check(input.storeId)
+    if (input.kind === 'daily-check' && options.getStore(input.storeId)?.platform !== 'pdd-web')
+      throw Error('本店尚未接入每日核对')
     let identity: PlatformLearningIdentity,
       records: RecordItem[] = [],
       productIds: string[] = [],
@@ -739,7 +756,7 @@ export function createKnowledgeCollector(
         return {
           catalog: true,
           collect: !repo.readOnly,
-          dailyCheck: !repo.readOnly,
+          dailyCheck: !repo.readOnly && options.getStore(storeId)?.platform === 'pdd-web',
           reason: repo.readOnly
             ? '知识迁移失败，采集写入已暂停，请核对迁移诊断'
             : '仅采集原料；学习与审核发布独立执行',
@@ -792,6 +809,7 @@ export function createKnowledgeCollector(
       throw Error('此采集操作未接入')
     },
     removeStore(storeId) {
+      catalogReads.get(storeId)?.abort()
       for (const load of thumbnailLoads.values())
         if (load.storeId === storeId) load.controller.abort()
       for (const [id, controller] of controllers)
@@ -816,6 +834,7 @@ export function createKnowledgeCollector(
     },
     dispose() {
       if (closed) return
+      for (const controller of catalogReads.values()) controller.abort()
       for (const load of thumbnailLoads.values()) load.controller.abort()
       thumbnailLoads.clear()
       thumbnailAssets.clear()

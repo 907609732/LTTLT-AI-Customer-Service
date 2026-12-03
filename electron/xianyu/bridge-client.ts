@@ -71,10 +71,27 @@ interface PageBridgeMessage {
   id?: unknown
   ok?: unknown
   data?: unknown
+  headerItemId?: string
   err?: unknown
   name?: unknown
   reason?: unknown
   v?: unknown
+}
+
+// Read only the current chat header. Links in the message list can belong to older items.
+export function readChatHeaderItemId(): string {
+  const ids = new Set<string>()
+  const links = document.querySelectorAll<HTMLAnchorElement>(
+    'main[class*="chat-main--"] > div > [class*="container--"] > [class^="left--"] > a[href]',
+  )
+  for (const link of Array.from(links)) {
+    if (!link.querySelector('[class*="price--"]')) continue
+    const url = new URL(link.href, location.href)
+    const id = url.searchParams.get('id')
+    if (url.origin === location.origin && url.pathname === '/item' && id && /^\d+$/.test(id))
+      ids.add(id)
+  }
+  return ids.size === 1 ? [...ids][0]! : ''
 }
 
 function messageOf(error: unknown): string {
@@ -258,6 +275,7 @@ export class XianyuPageBridge {
         }, ${timeoutMs});
         api.pending[${id}] = function (message) {
           clearTimeout(timer);
+          ${op === 'readChat' ? `message.headerItemId = (${readChatHeaderItemId.toString()})();` : ''}
           resolve(message);
         };
         try {
@@ -296,7 +314,24 @@ export class XianyuPageBridge {
         'bridge_rejected',
       )
     }
-    return parseReplyData(message.data)
+    const data = parseReplyData(message.data)
+    if (op === 'readChat' && data && typeof data === 'object') {
+      // The upstream headinfo cache may still belong to the previously opened conversation.
+      // Keep its title only if the visible header independently confirms the item ID.
+      const id = message.headerItemId
+      if (id)
+        return {
+          ...data,
+          productId: id,
+          product: Reflect.get(data, 'productId') === id ? Reflect.get(data, 'product') : '',
+        }
+      const messages: unknown = Reflect.get(data, 'messages')
+      const card = Array.isArray(messages)
+        ? [...messages].reverse().find((m) => m?.isProduct && m.side === 'left')
+        : undefined
+      return { ...data, productId: card?.productId || '', product: card?.productTitle || '' }
+    }
+    return data
   }
 
   dispose(): void {

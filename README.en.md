@@ -51,7 +51,7 @@ Start the app and use the configuration in `%APPDATA%/yunduo-ui-restored/ai-inte
 ## Platforms and getting started
 
 - **Pinduoduo: supported and available for normal use.** Includes store login, AI customer service, product/conversation knowledge learning and order collection.
-- **Xianyu web: supported and available for normal use.** Includes web customer service and text/image replies. It samples opened/pending conversations; global monitoring of unopened conversations, product collection and video sending are not currently supported.
+- **Xianyu web: supported and available for normal use.** Includes web customer service and text/image replies. It samples opened/pending conversations; the knowledge library can list the seller’s on-sale items and import descriptions, prices, attributes and images from selected listings. Global monitoring of unopened conversations and video sending are not currently supported.
 - **Local simulations:** exercise model requests and approval flows without sending to real buyers.
 
 **Status update (2026-11-19): the project maintainer has tried Pinduoduo and Xianyu with live stores and confirmed that both work normally.** See the [current platform status](docs/PLATFORM_STATUS.md). Missing refund or timestamp fields remain unknown; received payments are not presented as net revenue. Store settings use the setup guide, and the knowledge-library entry opens product knowledge management.

@@ -112,114 +112,30 @@ it('records only successful actual explicit enables; batch partial outcomes do n
   expect(f.preferences.read('store-a')).toEqual(identity)
   expect(f.preferences.read('store-b')).toBeUndefined()
 })
-it('a terminal skipped reply decision disables store AI and clears remembered enablement', async () => {
-  for (const code of [
-    'message_expired',
-    'recover_expired',
-    'manual_replied',
-    'handoff_keyword',
-    'manual_keyword',
-    'already_replied',
-  ]) {
-    const f = fixture()
-    f.stores[0]!.aiEnabled = true
-    f.preferences.enable('store-a', identity)
-    await f.restore.event({
-      type: 'reply:decision',
-      storeId: 'store-a',
-      uid: 'buyer',
-      stage: 'skipped',
-      code,
-    })
-    expect(f.stores[0]!.aiEnabled, code).toBe(false)
-    expect(f.preferences.read('store-a'), code).toBeUndefined()
-    expect(f.calls.at(-1)).toMatchObject({
-      action: 'set-ai',
-      storeId: 'store-a',
-      values: { enabled: false },
-    })
-  }
-})
-it.each(['message_expired', 'manual_keyword', 'suppressed_review', 'suppressed_quality'])(
-  'reopening a stopped store resumes normal processing and preserves conversation handoffs (%s)',
-  async (code) => {
-    const f = fixture()
-    f.stores[0]!.aiEnabled = true
-    await f.restore.event({
-      type: 'reply:decision',
-      storeId: 'store-a',
-      uid: 'buyer-a',
-      stage: 'skipped',
-      code,
-    })
-    expect(f.stores[0]!.aiEnabled).toBe(false)
-    await f.restore.userExecute({ action: 'set-ai', storeId: 'store-a', values: { enabled: true } })
-    expect(f.stores[0]!.aiEnabled).toBe(true)
-    expect(f.preferences.read('store-a')).toEqual(identity)
-    expect(f.calls.some((command) => command.action === 'resume-conversation')).toBe(false)
-  },
-)
-it('a skipped decision only turns off the matching store', async () => {
-  const f = fixture()
-  f.stores[0]!.aiEnabled = true
-  f.stores.push({ ...f.stores[0]!, id: 'store-b', aiEnabled: true })
-  f.preferences.enable('store-a', identity)
-  f.preferences.enable('store-b', identity)
-  await f.restore.event({
-    type: 'reply:decision',
-    storeId: 'store-a',
-    uid: 'buyer',
-    stage: 'skipped',
-    code: 'message_expired',
-  })
-  expect(f.stores[0]!.aiEnabled).toBe(false)
-  expect(f.stores[1]!.aiEnabled).toBe(true)
-  expect(f.preferences.read('store-a')).toBeUndefined()
-  expect(f.preferences.read('store-b')).toEqual(identity)
-})
-it('keeps the AI enabled and publishes a warning if automatic shutdown fails', async () => {
+it.each([
+  'message_expired',
+  'recover_expired',
+  'manual_replied',
+  'handoff_keyword',
+  'manual_keyword',
+  'already_replied',
+  'suppressed_review',
+  'suppressed_quality',
+])('skipping a conversation preserves store enablement and preferences (%s)', async (code) => {
   const f = fixture()
   f.stores[0]!.aiEnabled = true
   f.preferences.enable('store-a', identity)
-  f.effect(async () => {
-    throw Error('stop failed')
-  })
-  await f.restore.event({
-    type: 'reply:decision',
-    storeId: 'store-a',
-    uid: 'buyer',
-    stage: 'skipped',
-    code: 'message_expired',
-  })
-  expect(f.stores[0]!.aiEnabled).toBe(true)
-  expect(f.restore.state('store-a')?.message).toContain('自动关闭 AI 失败')
-})
-it('duplicate terminal decisions stop one store only once', async () => {
-  const f = fixture()
-  f.stores[0]!.aiEnabled = true
-  f.preferences.enable('store-a', identity)
-  let finish!: () => void
-  f.effect(async (command) => {
-    await new Promise<void>((resolve) => {
-      finish = resolve
-    })
-    f.stores[0]!.aiEnabled = command.values?.enabled === true
-    return { status: 'ok', data: {} }
-  })
   const decision = {
     type: 'reply:decision',
     storeId: 'store-a',
     uid: 'buyer',
     stage: 'skipped',
-    code: 'message_expired',
+    code,
   }
-  const first = f.restore.event(decision)
-  await Promise.resolve()
-  await f.restore.event(decision)
-  expect(f.calls).toHaveLength(1)
-  finish()
-  await first
-  expect(f.stores[0]!.aiEnabled).toBe(false)
+  await Promise.all([f.restore.event(decision), f.restore.event(decision)])
+  expect(f.stores[0]!.aiEnabled).toBe(true)
+  expect(f.preferences.read('store-a')).toEqual(identity)
+  expect(f.calls).toHaveLength(0)
 })
 it('waiting reply decisions do not turn off a store whose queue can resume', async () => {
   const f = fixture()

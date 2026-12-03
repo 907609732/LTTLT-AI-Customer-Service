@@ -76,7 +76,15 @@ const sidebarCollapsed = ref(false),
   shopStatus = ref('offline'),
   addShopVisible = ref(false),
   loginVisible = ref(false),
-  contactVisible = ref(false)
+  contactVisible = ref(false),
+  computeDetailsOpen = ref(false),
+  rechargeNavigationPending = ref(false)
+watch(
+  () => route.path,
+  () => {
+    computeDetailsOpen.value = false
+  },
+)
 // 只跟随当前打开的店铺；其他店铺的心跳不应切换用户正在浏览的分组。
 const onlinePlatformStore = computed(() => {
   const id = runtime.platformStoreId || runtime.selectedStoreId
@@ -97,31 +105,31 @@ const shops = computed(() =>
       [shop.storeName, shop.platform].some((value) => value.includes(shopQuery.value)),
   ),
 )
+const platformViewVisible = computed(
+  () =>
+    route.path === '/' &&
+    Boolean(runtime.platformStoreId) &&
+    runtime.snapshot.stores.some((s) => s.id === runtime.platformStoreId) &&
+    !addShopVisible.value &&
+    !loginVisible.value &&
+    !contactVisible.value &&
+    // The native WebContentsView would cover the renderer's quota dialog regardless of its CSS.
+    !computeDetailsOpen.value &&
+    !rechargeNavigationPending.value &&
+    !setup.visible,
+)
 watch(
   [
-    () => route.path,
     () => runtime.platformStoreId,
-    () => runtime.snapshot.stores.length,
-    addShopVisible,
-    loginVisible,
-    contactVisible,
-    () => setup.visible,
+    platformViewVisible,
     () => setup.onboardingPhase,
     () => setup.returnAvailable,
   ],
-  () => {
-    const visible =
-      route.path === '/' &&
-      Boolean(runtime.platformStoreId) &&
-      runtime.snapshot.stores.some((s) => s.id === runtime.platformStoreId) &&
-      !addShopVisible.value &&
-      !loginVisible.value &&
-      !contactVisible.value &&
-      !setup.visible
+  ([storeId, visible]) => {
     const presentation =
       setup.onboardingPhase === 'login' && !setup.returnAvailable
-        ? runtime.presentStore(runtime.platformStoreId, visible, 'onboarding-login')
-        : runtime.presentStore(runtime.platformStoreId, visible)
+        ? runtime.presentStore(storeId, visible, 'onboarding-login')
+        : runtime.presentStore(storeId, visible)
     void presentation.catch((error) => {
       task.error.value = error instanceof Error ? error.message : String(error)
     })
@@ -169,10 +177,7 @@ async function openShop(shop: LocalStore) {
     }
     if (workspace !== runtime.snapshot.workspaceId || runtime.selectedStoreId !== shop.id) return
     runtime.platformStoreId = shop.id
-    await runtime.presentStore(
-      shop.id,
-      !setup.visible && !addShopVisible.value && !loginVisible.value,
-    )
+    await runtime.presentStore(shop.id, platformViewVisible.value)
   })
 }
 async function closeShop(shop: LocalStore) {
@@ -260,6 +265,14 @@ async function openBackend(shop: LocalStore) {
     task.message.value = result.message
   })
 }
+async function openRecharge() {
+  rechargeNavigationPending.value = true
+  try {
+    await navigate('/shop/recharge')
+  } finally {
+    rechargeNavigationPending.value = false
+  }
+}
 async function navigate(path: string) {
   if (setup.visible) {
     if (path === '/') setup.dismiss()
@@ -290,7 +303,11 @@ async function navigate(path: string) {
           ><span>{{ item.label }}</span>
         </button>
       </nav>
-      <TopComputeCapsule @recharge="navigate('/shop/recharge')" @login="loginVisible = true" />
+      <TopComputeCapsule
+        v-model:open="computeDetailsOpen"
+        @recharge="openRecharge"
+        @login="loginVisible = true"
+      />
       <div class="titlebar-drag-region" aria-hidden="true"></div>
       <div class="top-actions">
         <label

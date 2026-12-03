@@ -83,6 +83,35 @@ it('toggles the actual pin state and keeps the clear action separate from reply 
   expect(run.mock.calls.some(([input]) => input.action === 'review-reply')).toBe(false)
   view.unmount()
 })
+it('expands a skipped message with the previous send failure from that buyer', async () => {
+  const { view, runtime } = await setup()
+  const base = runtime.snapshot.review.logs[0]!
+  runtime.snapshot.review.logs = [
+    { ...base, id: 'gate', kind: '发送前复核取消', text: '发送前店铺连接状态为离线，未发送。' },
+    { ...base, id: 'other', uid: 'other', kind: 'AI 失败', text: '其他买家的异常' },
+    { ...base, id: 'failed', at: 2, kind: 'reply:failed', text: 'send_unconfirmed' },
+    {
+      ...base,
+      id: 'skip',
+      at: 3,
+      kind: '买家消息',
+      ai: {
+        stage: 'skipped',
+        code: 'suppressed_quality',
+        reason: '请核对上次异常',
+        submitted: false,
+        updatedAt: 3,
+      },
+    },
+  ]
+  await view.get('.el-tabs__item:nth-child(2)').trigger('click')
+  const entry = view.get('[data-log-id="skip"]')
+  await entry.get('button').trigger('click')
+  expect(entry.text()).toContain('发送前店铺连接状态为离线')
+  expect(entry.text()).toContain('send_unconfirmed')
+  expect(entry.text()).not.toContain('其他买家的异常')
+  view.unmount()
+})
 it('shows pre-submission model failures in AI context debugging', async () => {
   const { view, runtime } = await setup()
   runtime.snapshot.review.traces = [
@@ -105,7 +134,10 @@ it('shows pre-submission model failures in AI context debugging', async () => {
   await flushPromises()
   await view.get('.el-tabs__item:nth-child(3)').trigger('click')
   await flushPromises()
-  expect(view.text()).toContain('模型请求未提交')
+  const record = view.get('.trace-card')
+  expect(record.get('.trace-status').text()).toBe('请求未发出')
+  expect(record.get('.trace-technical').attributes('open')).toBeUndefined()
+  expect(record.get('.trace-technical').text()).toContain('模型请求未提交')
   expect(view.text()).toContain('vision_unavailable')
   expect(view.text()).toContain('尚未构造正式模型 messages。')
   view.unmount()
@@ -303,4 +335,58 @@ it('JSONL 每行可单独解析，保留消息换行和明确的 AI 状态', () 
     text,
     ai: { stage: 'confirming', submitted: true },
   })
+})
+
+it('opens only the selected store and buyer AI request and reply from the log toolbar', async () => {
+  const { view, runtime, run } = await setup()
+  const trace = {
+    id: 'current',
+    at: 1,
+    purpose: 'reply' as const,
+    storeId: 's',
+    storeName: 'fixture',
+    uid: 'u',
+    buyerName: 'buyer',
+    model: 'fixture',
+    messages: JSON.stringify([
+      { role: 'system', content: '规则仅在请求正文中展示' },
+      { role: 'user', content: '之前的消息' },
+      { role: 'assistant', content: '之前的回答' },
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: '当前会话请求' },
+          { type: 'image_url', image_url: { url: 'https://img.example/item.png' } },
+        ],
+      },
+    ]),
+    thread: '',
+    reply: '当前会话回复',
+    error: '',
+    submittedAt: 1,
+  }
+  runtime.snapshot.review.traces = [
+    trace,
+    { ...trace, id: 'other-store', storeId: 'other', messages: '另一店铺请求' },
+    { ...trace, id: 'other-buyer', uid: 'other', messages: '另一买家请求' },
+  ]
+  try {
+    await view.get('.el-tabs__item:nth-child(2)').trigger('click')
+    await view
+      .findAll('button')
+      .find((b) => b.text() === '查看 AI 请求与回复')!
+      .trigger('click')
+    const selected = view.get('.trace-card.selected')
+    expect(selected.get('.trace-status').text()).toBe('已返回')
+    expect(selected.get('.trace-input-preview').text()).toContain('当前会话请求 [图片]')
+    expect(selected.get('.trace-input-preview').text()).not.toContain('之前的消息')
+    expect(selected.get('details[open] pre').text()).toBe(trace.messages)
+    expect(selected.get('.trace-reply').text()).toBe('当前会话回复')
+    expect(selected.get('.trace-technical').attributes('open')).toBeUndefined()
+    expect(view.text()).not.toContain('另一店铺请求')
+    expect(view.text()).not.toContain('另一买家请求')
+    expect(run).not.toHaveBeenCalled()
+  } finally {
+    view.unmount()
+  }
 })

@@ -53,14 +53,12 @@ export const platformProductMetadataSchema = z
   })
   .strict()
 export type PlatformProductMetadata = z.infer<typeof platformProductMetadataSchema>
-const secureUrl = z
-  .string()
-  .url()
+export const platformProductUrlSchema = z
+  .url({ protocol: /^https$/, error: '来源必须为 HTTPS 地址' })
   .max(2000)
-  .refine((value) => new URL(value).protocol === 'https:', '来源必须为HTTPS')
 const productImage = z
   .object({
-    url: secureUrl,
+    url: platformProductUrlSchema,
     /** Original 1-based order from the platform response; deleted positions are not renumbered. */
     position: z.number().int().positive(),
     skuId: z.string().trim().max(100).optional(),
@@ -101,12 +99,15 @@ export const platformProductDetailSchema = z
     serviceCommitments: z.array(attribute).max(100).optional(),
     shipping: productShippingSchema.optional(),
     collectionCoverage: productCollectionCoverageSchema.optional(),
-    images: z.array(secureUrl).max(200),
+    listingPrice: z.string().trim().max(100).nullable().optional(),
+    images: z.array(platformProductUrlSchema).max(200),
     /** Added without removing the legacy flat list so old sources and adapters remain readable. */
     imageGroups: productImageGroups.optional(),
+    /** False when the source page does not expose a complete SKU inventory. */
+    skuInventoryKnown: z.boolean().optional(),
     skus: z.array(platformProductSkuSchema).max(1000),
     capturedAt: z.number().finite().nonnegative(),
-    sourceUrl: secureUrl,
+    sourceUrl: platformProductUrlSchema,
     detailStatus: z.enum(['complete', 'partial']).default('partial'),
     detailNote: z.string().max(2000).default(''),
   })
@@ -119,3 +120,13 @@ export const platformProductDetailSchema = z
     return new Set(ids).size === ids.length && new Set(specs).size === specs.length
   }, 'SKU编号或规格组合重复')
 export type PlatformProductDetail = z.infer<typeof platformProductDetailSchema>
+
+/** Legacy PDD snapshots recorded successful SKU reconciliation separately from conflicting metadata. */
+export function hasVerifiedOrderOptions(detail: PlatformProductDetail): boolean {
+  if (detail.skuInventoryKnown === false) return false
+  if (detail.detailStatus === 'complete' || detail.skuInventoryKnown === true) return true
+  return detail.collectionCoverage?.attributes?.status === 'unavailable' &&
+    detail.detailNote.startsWith('0个SKU动态字段未完整核对；缺失值不补零；') &&
+    detail.skus.length > 0 &&
+    detail.skus.every(sku => !!sku.skuId && !!sku.price && sku.stock != null && sku.isOnSale != null)
+}

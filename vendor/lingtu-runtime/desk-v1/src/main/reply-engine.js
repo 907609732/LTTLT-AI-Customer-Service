@@ -46,6 +46,7 @@ const SEND_DIAGNOSTIC_CODES = Object.freeze([
   'send_click_failed',
   'send_in_progress',
   'typing_cancelled',
+  'answer_image_unconfirmed',
 ]);
 const SEND_DIAGNOSTIC_CODE_SET = new Set(SEND_DIAGNOSTIC_CODES);
 function safeSendDiagnosticCode(value) {
@@ -457,7 +458,7 @@ class StoreWorker {
       if (hit) {
         decision('skipped','handoff_keyword','未交给 AI：买家消息命中转人工关键词「'+hit+'」，转人工提示仍需确认。');
         const outcome = await this.#handoff(uid, hit, generation);
-        if (outcome?.throttled) await dispose(() => this.adapter.release(uid));
+        if (outcome?.throttled && outcome.reason !== 'expired_claim') await dispose(() => this.adapter.release(uid));
         else await dispose(() => this.adapter.discard(uid));
         return;
       }
@@ -506,7 +507,8 @@ class StoreWorker {
       catch(error){if(typeof this.aiClient.onDeliveryFailure!=='function')throw error;sent={ok:false,reason:'send_unconfirmed'};}
       this.logger?.debug(`会话 ${uid} [回复阶段] 发送结果：${sent.ok?'已确认':sent.reason||'未知'}`);
       if (sent.throttled) {
-        if (sent.reason !== 'cancelled') await dispose(() => this.adapter.release(uid));
+        if (sent.reason === 'expired_claim') await dispose(() => this.adapter.discard(uid));
+        else if (sent.reason !== 'cancelled') await dispose(() => this.adapter.release(uid));
         return;
       }
       if(!sent.ok&&typeof this.aiClient.onDeliveryFailure==='function'){
@@ -662,16 +664,22 @@ class StoreWorker {
     if(decorate)text=decorate(String(text),decorated);
     // 云朵：统一拦截最终正文（包含欢迎语）；拒绝后暂停本会话，防止队列自动重发。
     let reviewedCurrent=()=>true;
+    let answerImages;
     if(this.aiClient.beforeSend){
       const proposal={traceId:generation?.traceId,storeId:this.store.id,uid:String(uid),text:String(text),thread:generation?.thread||[],productReply:generation?.productReply===true,isCurrent:()=>this.#active(generation)&&!this.manualSuppressed.has(String(uid)),getHistory:()=>this.#history(uid),pageReview:generation?.pageReview,getPageReview:this.adapter.reviewHistory?focus=>this.adapter.reviewHistory(String(uid),focus):undefined,...(decorated.welcome?{welcome:decorated.welcome}:{})};
+      generation?.bindAnswerGroup?.(proposal);
       this.awaitingReview.add(String(uid));
       this.inflight -= 1;
       let approved;
       try { approved=await this.aiClient.beforeSend(proposal); }
       finally { this.awaitingReview.delete(String(uid)); this.inflight += 1; }
       reviewedCurrent=proposal.isCurrent;
+      answerImages=proposal.answerImages;
       if(!approved){
-        if(!proposal.retryNewMessage){
+        if (proposal.reviewExpired && this.adapter.id === 'pdd-web') {
+          return {ok:false,throttled:true,reason:'expired_claim'};
+        }
+        if(!proposal.retryNewMessage && this.#active(generation)){
           this.takeOver(uid,'review');
           if(generation?.productHandoff)this.onEvent?.({type:'reply:needs-manual',storeId:this.store.id,uid,reason:'商品信息需人工核实'});
         }
@@ -684,9 +692,9 @@ class StoreWorker {
       if(!this.#active(generation)||this.manualSuppressed.has(String(uid))){this.onEvent?.({type:'reply:review-result',storeId:this.store.id,uid,ok:false,reason:'cancelled'});return {ok:false,throttled:true,reason:'cancelled'};}
     }
     if(!reviewedCurrent())return {ok:false,throttled:true,reason:'cancelled'};
-    const result = await this.adapter.sendText(uid, String(text),{isCurrent:()=>reviewedCurrent()&&this.#active(generation)&&!this.manualSuppressed.has(String(uid))});
+    const isCurrent=()=>reviewedCurrent()&&this.#active(generation)&&!this.manualSuppressed.has(String(uid));
+    let result = await this.adapter.sendText(uid, String(text),{isCurrent});
     assertResult(result, 'sendText');
-    if(this.aiClient.beforeSend)this.onEvent?.({type:'reply:review-result',storeId:this.store.id,uid,ok:result.ok,reason:result.reason,detail:safeSendDiagnosticCode(result.detail)});
     if (result.ok || result.reason === 'send_unconfirmed') {
       try{this.welcomePolicy?.noteOutbound?.({storeId:this.store.id,uid});}catch{this.logger?.warn('欢迎去重状态未能写入，请检查磁盘');}
       const at = this.now();
@@ -694,6 +702,24 @@ class StoreWorker {
       this.sendWindow.push(at);
       this.selfSend.record({ uid, msgId: result.msgId, text, at });
     }
+    if (result.ok && answerImages) {
+      // Text already reached this conversation. Any subsequent failure must never replay the group.
+      for (let index = 0; index < answerImages.count; index++) {
+        try {
+          if (!isCurrent()) throw new Error('cancelled');
+          const {base64, filename, mimeType} = answerImages.read(index);
+          const image = await this.adapter.sendImage(uid, {base64, filename, mime: mimeType}, {isCurrent});
+          if (!image?.ok || !image.msgId) throw new Error('missing_image_receipt');
+          this.selfSend.record({uid, msgId:image.msgId, text:'', at:this.now()});
+          this.sendWindow.push(this.now());
+        } catch {
+          this.logger?.warn(`文字已发送，配图已确认 ${index}/${answerImages.count} 张，剩余图片请人工核对。`);
+          result = {ok:false, reason:'send_unconfirmed', detail:'answer_image_unconfirmed'};
+          break;
+        }
+      }
+    }
+    if(this.aiClient.beforeSend)this.onEvent?.({type:'reply:review-result',storeId:this.store.id,uid,ok:result.ok,reason:result.reason,detail:safeSendDiagnosticCode(result.detail)});
     return {...result,actualText:String(text)};
   }
 
@@ -733,6 +759,7 @@ class StoreWorker {
         timeoutMs: this.getConfig()?.ai?.timeoutMs ?? 60000,
       });
       generation.traceId=result?.traceId;
+      generation.bindAnswerGroup=result?.bindAnswerGroup;
       generation.productReply=result?.productReply===true;
       generation.productHandoff=generation.productReply&&result.handoff;
       if (!result || !result.reply) return { ok: false, fatal: false };

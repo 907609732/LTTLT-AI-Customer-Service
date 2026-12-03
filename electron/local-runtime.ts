@@ -1,9 +1,13 @@
+import { answerGroupReply } from './knowledge/answer-group-reply'
+import { createXianyuKnowledgePort } from './runtime/xianyu-knowledge-port'
 import { guardedProfileValues } from './shop-profile-write'
 import { bundledProjectRoot } from './bundled-project-root'
 import { createKnowledgePlatformProducts } from './knowledge-platform-products'
-import { selectProductSpecContext } from './product-spec-context'
+import { selectProductSpecContext, withCurrentProductOptions } from './product-spec-context'
 import { createKnowledgeCompatibilityPorts } from './knowledge-compatibility'
 import { createKnowledgeRepository } from './knowledge'
+import { savedShopPolicy } from '../src/modules/shops/setup-rules'
+import { syncShopPolicyAnswers } from './knowledge/shop-policy-answers'
 import { createKnowledgeRuntime, type KnowledgeModelPort } from './knowledge-runtime'
 import { createProductReply } from './product-reply'
 import { createKnowledgeModelCompletion } from './runtime/knowledge-model-completion'
@@ -93,6 +97,7 @@ import { SimHub } from './sim-hub'
 import { emptyReview } from '../src/shared/contracts/review'
 import { createSimAdapter } from './sim-adapter'
 import { createSimManagerFactory } from './sim-manager'
+import { withXianyuInitialViewport, type PlatformViewLayout } from './xianyu/initial-viewport'
 import {
   createXianyuPlatformAdapter,
   XIANYU_PLATFORM_ID,
@@ -145,6 +150,7 @@ import { createSizeRulesService } from './size-rules/service'
 import { createSizeRulesAssembly } from './size-rules/runtime-assembly'
 import { createVisionModelAssembly } from './vision-model-assembly'
 import { createSizeContextPreparation } from './size-rules/inject'
+import { installStockReplyGuard } from './stock-reply-guard'
 import { installSizeReplyGuard } from './size-rules/guard'
 import { createSizeCandidateGuard } from './size-rules/candidate-guard'
 import { applySizeTrainingOutput } from './size-rules/training-output'
@@ -201,8 +207,9 @@ interface PlatformHost {
     layout?: 'default' | 'onboarding-login'
   }): void
 }
-/** 厂商店铺窗口管理器的只读用法：闲鱼适配器需要拿同一店铺的 WebContents。 */
+/** 厂商店铺窗口管理器提供平台布局回调和当前店铺的 WebContents。 */
 interface VendorShopManager {
+  layoutViews?: PlatformViewLayout
   webContentsOf?(storeId: string): WebContents | null
   stateOf?(storeId: string): Record<string, unknown> | undefined
   open?(storeId: string): Promise<unknown> | unknown
@@ -399,8 +406,20 @@ export function createLocalRuntime(options: {
     productGuards.set(traceId, { ...previous, [kind]: guard })
     if (productGuards.size > 256) productGuards.delete(productGuards.keys().next().value!)
   }
+  let policyBackfill: Promise<void> | undefined
+  async function ensureShopPolicyBackfill() {
+    if (!managed.canAccessWorkspace() || managed.snapshot().restartRequired) return
+    await profileWriteTail
+    // Listing profiles emits a backend update; querying on every render would restart the list refresh.
+    policyBackfill ??= syncSavedPolicies().catch((error) => {
+      policyBackfill = undefined
+      throw error
+    })
+    await policyBackfill
+  }
   const knowledge = createKnowledgeRuntime({
     repository: knowledgeRepository,
+    syncShopPolicy: ensureShopPolicyBackfill,
     workspaceId,
     assertActive: () => {
       if (closed || !managed.canAccessWorkspace() || managed.snapshot().restartRequired)
@@ -838,6 +857,7 @@ export function createLocalRuntime(options: {
   const platformAdapters = new Map<string, unknown>()
   const xianyuAdapters = new Map<string, XianyuAdapter>()
   let vendorManager: VendorShopManager | undefined
+  let platformLayout: 'default' | 'onboarding-login' = 'default'
   const createVendorManager = host.managerFactory as (
     deps: Record<string, unknown>,
   ) => VendorShopManager
@@ -895,6 +915,7 @@ export function createLocalRuntime(options: {
       return liveStock.current(input)
     },
     captureStockGuard: (traceId, guard) => captureProductGuard(traceId, 'stock', guard),
+    captureDeterministicSpec: (traceId) => sizeCandidates.capture(traceId, []),
     captureMaterialGuard: (traceId, guard) => captureProductGuard(traceId, 'material', guard),
     storeLabel: (storeId) =>
       read().stores.find((store) => store.id === storeId)?.storeName ?? storeId,
@@ -965,6 +986,13 @@ export function createLocalRuntime(options: {
       (deps) => {
         vendorManager = createVendorManager(deps)
         const delegate = vendorManager
+        if (delegate.layoutViews) {
+          delegate.layoutViews = withXianyuInitialViewport(
+            delegate.layoutViews,
+            options.getWindow,
+            () => platformLayout,
+          )
+        }
         const registry = deps.registry as {
           get(id: string): { id: string; platform: string } | null
           list(): { id: string; platform: string }[]
@@ -1025,7 +1053,8 @@ export function createLocalRuntime(options: {
     knowledgePorts: createKnowledgeCompatibilityPorts(knowledgeRepository),
     knowledgeContext: knowledge.context,
     resolveProductContext: knowledge.resolveProductContext,
-    productReply,
+    productReply: (input: Parameters<typeof productReply>[0]) =>
+      answerGroupReply(input, knowledge, id => providerStore(id)?.platform === 'pdd-web') ?? productReply(input),
     onKnowledgeModel: (port: KnowledgeModelPort) => {
       const basePort: KnowledgeModelPort = {
         complete: createKnowledgeModelCompletion({
@@ -1100,14 +1129,21 @@ export function createLocalRuntime(options: {
         : resolveReceptionKeywordSafety(safety, customKeywords, keywordSettings.snapshot()),
     prepareModelContext: (input: Parameters<typeof assistedContext>[0]) => {
       // 托管模式把摘要交给服务端免费内部接口；本机 Key 模式仍走当前模型完成器。
-      const prepared = knowledge.preparePackageContext(input)
+      const prepared = withCurrentProductOptions(knowledge.preparePackageContext(input), (storeId, productId) =>
+        knowledgeRepository.replyBinding(storeId, productId, '') ? platformProducts.get(storeId, productId) : null,
+      )
       return managed.active.mode === 'managed'
         ? managedContext.prepare(sizeContext, prepared)
         : sizeContext(prepared)
     },
     resolveConversationThread: createConversationThread(() => read().conversations),
     beforeSend: (proposal: SendProposal) => {
+      const answerGroupReason = proposal.invalidReason
       knowledge.guardProposal(proposal)
+      if (answerGroupReason) {
+        const knowledgeReason = proposal.invalidReason
+        proposal.invalidReason = () => answerGroupReason() || knowledgeReason?.() || ''
+      }
       sizeCandidates.attach(proposal)
       const guards = proposal.traceId ? productGuards.get(proposal.traceId) : undefined
       if (guards) {
@@ -1213,6 +1249,26 @@ export function createLocalRuntime(options: {
   replyPacing.initializeStores(
     initialPacingStores.filter((store) => !purgedStoreIds.has(store.id)).map((store) => store.id),
   )
+  async function syncSavedPolicies(storeId?: string) {
+    if (
+      closed ||
+      !managed.canAccessWorkspace() ||
+      managed.snapshot().restartRequired ||
+      knowledgeRepository.readOnly
+    )
+      return
+    const state = profilesSchema.parse(
+      resultSchema.parse(await localBackend.execute({ action: 'list-model-profiles' })).data,
+    )
+    if (closed || !managed.canAccessWorkspace() || managed.snapshot().restartRequired) return
+    const shops = read().stores.filter((s) => !storeId || s.id === storeId)
+    let changed = false
+    for (const shop of shops) {
+      if (syncShopPolicyAnswers(knowledgeRepository, shop.id, savedShopPolicy(state, shop.id)))
+        changed = true
+    }
+    if (changed) for (const listener of listeners) listener({ type: 'knowledge:changed' })
+  }
   let profileWriteTail = Promise.resolve()
   const localBackend = backend
   read() // Freeze existing shops before a legacy global setting can change.
@@ -1420,10 +1476,11 @@ export function createLocalRuntime(options: {
   )
   sizeRulesRef.current = sizeRulesAssembly.service
   sizeRulesUnavailable = sizeRulesAssembly.error
-  const sizeReplyClient = backend.engine?.aiClient
-  if (sizeReplyClient)
+  const replyClient = backend.engine?.aiClient
+  if (replyClient) {
+    installStockReplyGuard(replyClient, (traceId) => productGuards.get(traceId)?.stock?.() === '')
     installSizeReplyGuard(
-      sizeReplyClient,
+      replyClient,
       {
         resolve: (storeId, productId, question, thread) =>
           sizeRulesAssembly.resolve(storeId, productId, question, thread),
@@ -1432,6 +1489,7 @@ export function createLocalRuntime(options: {
         onGuardedReply: (traceId, reply) => sizeCandidates.captureReply(traceId, reply),
       },
     )
+  }
   let reportingQueued = false
   scheduleReporting = () => {
     if (reportingQueued || closed || !managed.canAccessWorkspace()) return
@@ -1523,6 +1581,10 @@ export function createLocalRuntime(options: {
     repository: knowledgeRepository,
     knowledge,
     provider: learningProvider,
+    xianyuCatalog: createXianyuKnowledgePort(
+      (id) => xianyuAdapters.get(id),
+      (id) => providerStore(id)?.mallId,
+    ),
     assertActive,
     getStore: providerStore,
     conversations: () => read().conversations,
@@ -1716,6 +1778,12 @@ export function createLocalRuntime(options: {
         }
       scheduleReporting()
       await host.start()
+      if (closed) return
+      try {
+        await ensureShopPolicyBackfill()
+      } catch {
+        console.warn('基础设置问答同步失败')
+      }
       if (closed) return
       runtimeStarted = true
       // 不阻塞主窗口加载；每个记住的店铺独立打开，只在平台确认登录后恢复。
@@ -2091,11 +2159,22 @@ export function createLocalRuntime(options: {
             }
             return aiRestore.userExecute(raw)
           })
-          profileWriteTail = write.then(
+          const synchronized = write.then(async (value) => {
+            if (resultSchema.parse(value).status === 'ok') {
+              try {
+                await syncSavedPolicies(raw.storeId)
+              } catch {
+                policyBackfill = undefined
+                throw Error('规则已保存，知识库问答同步失败，请刷新知识库重试')
+              }
+            }
+            return value
+          })
+          profileWriteTail = synchronized.then(
             () => undefined,
             () => undefined,
           )
-          result = resultSchema.parse(await write)
+          result = resultSchema.parse(await synchronized)
         } else result = resultSchema.parse(await aiRestore.userExecute(raw))
       } catch (error) {
         // Abort a planned purge only when the store still exists. If the vendor removed
@@ -2220,7 +2299,8 @@ export function createLocalRuntime(options: {
           .stores.some((s) => s.id === storeId)
       )
         throw new Error('店铺不存在')
-      host.setPresentation({ storeId, visible, layout: layout ?? 'default' })
+      platformLayout = layout ?? 'default'
+      host.setPresentation({ storeId, visible, layout: platformLayout })
     },
     async dispose() {
       closed = true

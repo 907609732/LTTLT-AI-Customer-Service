@@ -17,7 +17,7 @@ const account = computed(() =>
   balance.value.canRecharge ? runtime.snapshot.managed.session.account : null,
 )
 const signedIn = computed(() => runtime.snapshot.managed.session.status === 'signed_in')
-const open = ref(false)
+const open = defineModel<boolean>('open', { default: false })
 watch(signedIn, () => {
   open.value = false
 })

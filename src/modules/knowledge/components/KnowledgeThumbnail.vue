@@ -1,9 +1,15 @@
 <script setup lang="ts">
 import { onMounted, onBeforeUnmount, ref, watch } from 'vue'
-const props = defineProps<{ assetId: string; load(id: string): Promise<string> }>()
+const props = defineProps<{
+  assetId: string
+  load(id: string): Promise<string>
+  previewLabel?: string
+}>()
 const element = ref<HTMLElement>(),
   image = ref(''),
   error = ref(false)
+const emit = defineEmits<{ preview: [id: string, trigger: HTMLElement] }>()
+defineExpose({ previewUrl: image })
 let observer: IntersectionObserver | undefined,
   ticket = 0
 async function read() {
@@ -18,6 +24,10 @@ async function read() {
 function failed() {
   image.value = ''
   error.value = true
+}
+function openPreview() {
+  if (props.previewLabel && image.value && element.value)
+    emit('preview', props.assetId, element.value)
 }
 onMounted(() => {
   if (typeof IntersectionObserver === 'undefined') return void read()
@@ -43,10 +53,22 @@ onBeforeUnmount(() => {
 })
 </script>
 <template>
-  <span ref="element" class="knowledge-thumbnail"
-    ><img v-if="image" :src="image" alt="来源图片" loading="lazy" @error="failed" /><span v-else>{{
-      error ? '不可用' : '图片'
-    }}</span></span
+  <component
+    :is="previewLabel ? 'button' : 'span'"
+    ref="element"
+    class="knowledge-thumbnail"
+    :type="previewLabel ? 'button' : undefined"
+    :title="previewLabel ? previewLabel + ' · 点击放大' : undefined"
+    :aria-label="previewLabel ? '放大图片：' + previewLabel : undefined"
+    :disabled="previewLabel && !image ? true : undefined"
+    @click="openPreview"
+    ><img
+      v-if="image"
+      :src="image"
+      :alt="previewLabel || '来源图片'"
+      loading="lazy"
+      @error="failed"
+    /><span v-else>{{ error ? '不可用' : '图片' }}</span></component
   >
 </template>
 <style scoped>

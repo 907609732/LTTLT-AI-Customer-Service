@@ -5,6 +5,7 @@ import KnowledgeThumbnail from './KnowledgeThumbnail.vue'
 const props = defineProps<{
   catalog: KnowledgeCatalogPage
   all?: boolean
+  viewOnly?: boolean
   busy: boolean
   loadThumbnail?: (productId: string) => Promise<string>
 }>()
@@ -25,7 +26,7 @@ function selectPage(event: Event) {
     <table class="knowledge-catalog-table">
       <thead>
         <tr>
-          <th class="catalog-select">
+          <th v-if="!viewOnly" class="catalog-select">
             <input
               type="checkbox"
               aria-label="选择本页商品"
@@ -45,10 +46,18 @@ function selectPage(event: Event) {
         <tr
           v-for="item in catalog.items"
           :key="catalog.scopeToken + ':' + item.productId"
-          :class="{ selected: all || selected.includes(item.productId) }"
+          :class="{ selected: !viewOnly && (all || selected.includes(item.productId)) }"
         >
-          <td>
+          <td v-if="!viewOnly">
             <input
+              v-if="all"
+              type="checkbox"
+              :aria-label="'选择商品 ' + item.title"
+              checked
+              disabled
+            />
+            <input
+              v-else
               type="checkbox"
               :aria-label="'选择商品 ' + item.title"
               :value="item.productId"

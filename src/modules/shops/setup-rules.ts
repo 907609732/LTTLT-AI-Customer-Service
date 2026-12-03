@@ -1,6 +1,6 @@
 import { replyStylePrompts, withReplyStylePrompt } from './reply-style-prompts'
 import { z } from 'zod'
-import { profilesSchema, profileSchema, type CommandInput } from '@/shared/contracts/backend'
+import { profilesSchema, profileSchema, type CommandInput } from '../../shared/contracts/backend'
 
 const text = z.string().max(2000)
 const draftSchema = z
@@ -41,6 +41,82 @@ const draftSchema = z
   .strict()
 
 export type SetupDraft = z.infer<typeof draftSchema>
+export const topicFields = {
+  origin: ['origins'],
+  carrier: ['carriers'],
+  courier: ['designatedCourier'],
+  dispatch: ['dispatchTime', 'shippingNotes'],
+  insurance: ['freightInsurance', 'insuranceExcessPayer', 'insuranceNotes'],
+  exchange: ['exchangeSupported', 'exchangePolicy'],
+  return: ['returnSupported', 'returnPolicy'],
+  cashback: ['cashbackSupported', 'cashbackAmount', 'cashbackProcess'],
+  compensation: ['compensationSupported', 'compensationLimit', 'compensationPolicy'],
+  warranty: ['warrantyPolicy'],
+} as const satisfies Record<
+  keyof typeof import('../../shared/knowledge/setup-questions').setupQuestions,
+  readonly (keyof SetupDraft)[]
+>
+type SetupTopic = keyof typeof topicFields
+
+function validateTopic(topic: SetupTopic, draft: SetupDraft) {
+  const money = /^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/
+  switch (topic) {
+    case 'origin':
+      if (!draft.origins.some((v) => v.trim())) throw Error('请明确发货地')
+      break
+    case 'carrier':
+      if (!draft.carriers.some((v) => v.trim())) throw Error('请明确物流快递')
+      break
+    case 'courier':
+      if (draft.designatedCourier === null) throw Error('请明确指定快递政策')
+      break
+    case 'dispatch':
+      if (!draft.dispatchTime.trim()) throw Error('请明确发货时效')
+      break
+    case 'insurance':
+      if (draft.freightInsurance === null) throw Error('请明确是否提供运费险')
+      if (draft.freightInsurance && !draft.insuranceExcessPayer)
+        throw Error('请选择超出运费险部分的承担方')
+      if (!draft.freightInsurance) {
+        draft.insuranceExcessPayer = ''
+        draft.insuranceNotes = ''
+      }
+      break
+    case 'exchange':
+      if (draft.exchangeSupported === null) throw Error('请明确换货政策')
+      if (draft.exchangeSupported && !draft.exchangePolicy.trim()) throw Error('请填写换货说明')
+      if (!draft.exchangeSupported) draft.exchangePolicy = ''
+      break
+    case 'return':
+      if (draft.returnSupported === null) throw Error('请明确退货政策')
+      if (draft.returnSupported && !draft.returnPolicy.trim()) throw Error('请填写退货说明')
+      if (!draft.returnSupported) draft.returnPolicy = ''
+      break
+    case 'cashback':
+      if (draft.cashbackSupported === null) throw Error('请明确返现政策')
+      if (!draft.cashbackSupported) {
+        draft.cashbackAmount = ''
+        draft.cashbackProcess = ''
+      } else {
+        if (!draft.cashbackProcess.trim()) throw Error('请填写返现流程')
+        if (!money.test(draft.cashbackAmount) || Number(draft.cashbackAmount) <= 0)
+          throw Error('返现金额必须为正数，最多两位小数')
+      }
+      break
+    case 'compensation':
+      if (draft.compensationSupported === null) throw Error('请明确小额补偿政策')
+      if (!draft.compensationSupported) {
+        draft.compensationLimit = ''
+        draft.compensationPolicy = ''
+      } else {
+        if (!draft.compensationLimit.trim() || !draft.compensationPolicy.trim())
+          throw Error('请填写补偿限额与说明')
+        if (!money.test(draft.compensationLimit))
+          throw Error('补偿限额必须为非负金额，最多两位小数')
+      }
+      break
+  }
+}
 const styleAliases = {
   soft: 'soft',
   gentle: 'soft',
@@ -117,7 +193,7 @@ const blockSchema = z
   })
   .strict()
 
-function readBlock(prompt: string): { base: string; block: z.infer<typeof blockSchema> | null } {
+function readBlock(prompt: string) {
   const begin = prompt.indexOf(start)
   if (begin < 0) {
     if (prompt.includes(end)) throw Error('店铺向导规则格式损坏，请在模型规则中核对后重试')
@@ -144,7 +220,23 @@ function readBlock(prompt: string): { base: string; block: z.infer<typeof blockS
   }
   const parsed = blockSchema.safeParse(value)
   if (!parsed.success) throw Error('店铺向导规则格式损坏，请重新核对设置')
-  return { base: prompt.slice(0, begin) + prompt.slice(finish + end.length), block: parsed.data }
+  const json = content.slice(prefix.length).trim()
+  const jsonStart = prompt.indexOf(json, begin + start.length)
+  function updateFields(patch: Partial<SetupDraft>) {
+    // Modify only confirmed fields, preserving historical prompt text and unrelated legacy keys.
+    const raw = JSON.parse(json)
+    Object.assign(raw.draft, patch)
+    return (
+      prompt.slice(0, jsonStart) +
+      JSON.stringify(raw).replaceAll('<', '\\u003c') +
+      prompt.slice(jsonStart + json.length)
+    )
+  }
+  return {
+    base: prompt.slice(0, begin) + prompt.slice(finish + end.length),
+    block: parsed.data,
+    updateFields,
+  }
 }
 
 function effective(state: Profiles, storeId: string) {
@@ -152,6 +244,11 @@ function effective(state: Profiles, storeId: string) {
   const profile = state.profiles.find((item) => item.id === profileId)
   if (profileId && !profile) throw Error('本店模型规则绑定无效，请重新载入')
   return profile ?? { prompt: state.globalPrompt, maxReplyChars: state.globalMaxReplyChars }
+}
+
+export function savedShopPolicy(state: Profiles, storeId: string): SetupDraft | null {
+  const { block } = readBlock(effective(state, storeId).prompt)
+  return block?.storeId === storeId && 'origins' in block.draft ? block.draft : null
 }
 
 function same(a: unknown, b: unknown) {
@@ -217,57 +314,33 @@ export function createSetupRules(options: {
     options.assertCurrent()
     return readSetupSource(state, storeId)
   }
+  async function saveTopic(storeId: string, topic: string, input: SetupDraft) {
+    options.assertCurrent()
+    if (saving) throw Error('设置正在保存，请勿重复提交')
+    if (!loaded || loaded.storeId !== storeId) throw Error('请先载入当前店铺设置')
+    const baseline = loaded.state
+    const source = effective(baseline, storeId)
+    const original = readBlock(source.prompt)
+    if (
+      original.block?.storeId !== storeId ||
+      !('origins' in original.block.draft) ||
+      !original.updateFields
+    )
+      throw Error('当前店铺的基础资料已改变，请重新打开问答')
+    if (!Object.prototype.hasOwnProperty.call(topicFields, topic)) throw Error('未知的基础资料项目')
+    const key = topic as SetupTopic
+    const fields = topicFields[key]
+    const patch = Object.fromEntries(fields.map((field) => [field, input[field]]))
+    const draft = draftSchema.parse({ ...original.block.draft, ...patch })
+    validateTopic(key, draft)
+    const prompt = original.updateFields(
+      Object.fromEntries(fields.map((field) => [field, draft[field]])),
+    )
+    await writeProfile(storeId, baseline, original.block.storeId, prompt, source.maxReplyChars)
+  }
   async function save(storeId: string, input: SetupDraft): Promise<void> {
     const draft = draftSchema.parse(input)
-    if (
-      !draft.origins.some((v) => v.trim()) ||
-      !draft.carriers.some((v) => v.trim()) ||
-      draft.designatedCourier === null
-    )
-      throw Error('请明确发货地、物流快递与指定快递政策')
-    if (!draft.dispatchTime.trim() || draft.freightInsurance === null)
-      throw Error('请明确发货时效与是否提供运费险')
-    if (draft.freightInsurance === true && !draft.insuranceExcessPayer)
-      throw Error('请选择超出运费险部分的承担方')
-    if (
-      draft.exchangeSupported === null ||
-      draft.returnSupported === null ||
-      draft.cashbackSupported === null ||
-      draft.compensationSupported === null
-    )
-      throw Error('请明确全部售后政策')
-    if (draft.exchangeSupported && !draft.exchangePolicy.trim()) throw Error('请填写换货说明')
-    if (draft.returnSupported && !draft.returnPolicy.trim()) throw Error('请填写退货说明')
-    if (draft.cashbackSupported && !draft.cashbackProcess.trim()) throw Error('请填写返现流程')
-    if (
-      draft.compensationSupported &&
-      (!draft.compensationLimit.trim() || !draft.compensationPolicy.trim())
-    )
-      throw Error('请填写补偿限额与说明')
-    if (draft.freightInsurance !== true) {
-      draft.insuranceExcessPayer = ''
-      draft.insuranceNotes = ''
-    }
-    if (draft.exchangeSupported !== true) draft.exchangePolicy = ''
-    if (draft.returnSupported !== true) draft.returnPolicy = ''
-    if (draft.cashbackSupported !== true) {
-      draft.cashbackAmount = ''
-      draft.cashbackProcess = ''
-    } else if (
-      !/^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/.test(draft.cashbackAmount) ||
-      Number(draft.cashbackAmount) <= 0
-    ) {
-      throw Error('返现金额必须为正数，最多两位小数')
-    }
-    if (draft.compensationSupported !== true) {
-      draft.compensationLimit = ''
-      draft.compensationPolicy = ''
-    } else if (
-      draft.compensationLimit &&
-      !/^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/.test(draft.compensationLimit)
-    ) {
-      throw Error('补偿限额必须为非负金额，最多两位小数')
-    }
+    for (const key of Object.keys(topicFields) as SetupTopic[]) validateTopic(key, draft)
     const { customPrompt, maxReplyChars, ...policy } = draft
     await persist(storeId, policy, customPrompt, maxReplyChars)
   }
@@ -312,6 +385,15 @@ export function createSetupRules(options: {
       },
     }).replaceAll('<', '\\u003c')
     const prompt = `${body}\n\n${start}\n${instruction}${payload}\n${end}`.trim()
+    await writeProfile(storeId, baseline, original.block?.storeId, prompt, maxReplyChars)
+  }
+  async function writeProfile(
+    storeId: string,
+    baseline: Profiles,
+    owner: string | undefined,
+    prompt: string,
+    maxReplyChars: number,
+  ) {
     if (prompt.length > 8000) throw Error('现有模型规则与向导设置合计超过8000字符，请精简后重试')
     saving = true
     try {
@@ -323,7 +405,7 @@ export function createSetupRules(options: {
       const owned =
         existing &&
         existing.name === name &&
-        original.block?.storeId === storeId &&
+        owner === storeId &&
         Object.values(baseline.bindings).filter((id) => id === existing.id).length === 1
           ? existing
           : null
@@ -384,5 +466,5 @@ export function createSetupRules(options: {
       saving = false
     }
   }
-  return { load, save, saveReplyStyle, readSource }
+  return { load, save, saveTopic, saveReplyStyle, readSource }
 }

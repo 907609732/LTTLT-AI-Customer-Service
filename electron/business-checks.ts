@@ -974,17 +974,18 @@ export async function businessChecks(options: {
       assert.ok((final?.compression?.afterTokens || Infinity) <= 8192)
       assert.ok(traces.some((t) => t.purpose === 'compression'))
       await load('/logs')
-      await win.webContents.executeJavaScript(
-        `Array.from(document.querySelectorAll('[role="tab"]')).find(n=>n.textContent.includes('AI 上下文调试')).click()`,
-      )
+      await win.webContents.executeJavaScript(`document.querySelector('#tab-traces').click()`)
       await wait(
-        `Array.from(document.querySelectorAll('[role="tab"]')).some(n=>n.textContent.includes('AI 上下文调试')&&n.getAttribute('aria-selected')==='true') && document.body.innerText.includes('已压缩')`,
+        `document.querySelector('#tab-traces')?.getAttribute('aria-selected') === 'true' && document.querySelector('#pane-traces')?.textContent.includes('已压缩')`,
       )
       assert.equal(
         await win.webContents.executeJavaScript(
           `Array.from(document.querySelectorAll('article.logs-card')).some(card => card.querySelector('.trace-timing')?.textContent.includes('AI 回复耗时') && card.textContent.includes('上下文压缩测试最后诉求') && card.textContent.includes('已压缩'))`,
         ),
         true,
+      )
+      await win.webContents.executeJavaScript(
+        `Array.from(document.querySelectorAll('.trace-card')).find(card => card.textContent.includes('上下文压缩测试最后诉求') && card.textContent.includes('已压缩'))?.querySelector('.trace-technical > summary')?.click()`,
       )
       await win.webContents.executeJavaScript(
         `new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))`,

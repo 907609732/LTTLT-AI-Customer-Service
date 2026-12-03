@@ -1,6 +1,7 @@
 import type { BrowserWindow, Rectangle } from 'electron'
 
 const COMPACT = { width: 340, height: 300 }
+const DEFAULT_COMPACT_HEIGHT = 600
 const MARGIN = 12
 function sameRect(a: Rectangle, b: Rectangle) {
   return a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height
@@ -17,7 +18,7 @@ export function createReplyMonitorWindow(options: {
   let detach = () => {}
   let disposed = false
   /** 用户在普通模式拖出的高度。父窗夹取和程序 setBounds 都不得改写它。 */
-  let compactHeight = COMPACT.height
+  let compactHeight = DEFAULT_COMPACT_HEIGHT
 
   function compactMetrics(area: Rectangle) {
     const maxHeight = Math.max(1, area.height - MARGIN * 2)

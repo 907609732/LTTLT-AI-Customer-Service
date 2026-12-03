@@ -13,7 +13,6 @@ import type {
   KnowledgeQuery,
   KnowledgeQueryResults,
   KnowledgeTrial,
-  KnowledgeExportFormat,
 } from '@/shared/contracts/knowledge-client'
 import type {
   KnowledgeDraftInput,
@@ -101,15 +100,6 @@ export function createKnowledgeClient(workspaceId: string) {
     }) {
       return request({ workspaceId, operation: 'delete-family', ...input })
     },
-    export(storeId: string, format: KnowledgeExportFormat, canonicalId?: string) {
-      return request({
-        workspaceId,
-        operation: 'export',
-        storeId,
-        format,
-        canonicalId,
-      }) as Promise<{ text: string; count: number; message: string }>
-    },
     reassociate(input: import('@/shared/contracts/knowledge-client').KnowledgeReassociateInput) {
       return request({ workspaceId, operation: 'reassociate-product', input }) as Promise<{
         bindings: import('@/shared/contracts/knowledge').ProductBinding[]
@@ -120,8 +110,8 @@ export function createKnowledgeClient(workspaceId: string) {
         KnowledgeQueryResults[T['type']]
       >
     },
-    general(page: import('@/shared/contracts/knowledge').KnowledgePageInput) {
-      return request({ workspaceId, operation: 'general-entries', page }) as Promise<
+    general(page: import('@/shared/contracts/knowledge').KnowledgePageInput, kind: 'setup' | 'custom') {
+      return request({ workspaceId, operation: 'general-entries', page, kind }) as Promise<
         import('@/shared/contracts/knowledge').KnowledgePage<KnowledgeEntry>
       >
     },

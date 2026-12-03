@@ -92,6 +92,7 @@ export interface KnowledgeProductProfile {
   images: KnowledgeProductProfileImage[]
   knowledge: { approved: number; drafts: number }
   platformPrice: {
+    rows?: { skuId: string; label: string; price: string }[]
     prices: string[]
     capturedAt: number | null
     expiresAt: number | null

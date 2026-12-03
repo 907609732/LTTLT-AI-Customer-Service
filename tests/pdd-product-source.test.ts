@@ -621,6 +621,18 @@ it('a same-UID card without explicit goods never borrows another UID product', (
   expect(f.api.goodsContext(B)).toMatchObject({ goodsId: '', goodsTitle: '' })
 })
 
+it('keeps follow-up questions pending until the previous claim finishes', () => {
+  const f = fixture({ currentUid: A, withWebSocket: true })
+  f.socket().push(textMessage('original', A, 'M20买哪个'))
+  expect(f.api.popPending().uid).toBe(A)
+  f.socket().push(textMessage('follow-up', A, '小米智能门锁4可以用吗'))
+  f.socket().push(textMessage('independent', B, '你好'))
+  expect(f.api.popPending().uid).toBe(B)
+  expect(f.api.popPending().uid).toBeFalsy()
+  expect(f.api.discardClaim(A)).toBe(true)
+  expect(f.api.popPending()).toMatchObject({ uid: A, messages: [{ content: '小米智能门锁4可以用吗' }] })
+})
+
 it('release restores the same claimed product; discard removes only that UID claim', () => {
   const f = fixture({ currentUid: A, withWebSocket: true })
   pushCard(f.socket(), {
@@ -641,7 +653,30 @@ it('release restores the same claimed product; discard removes only that UID cla
   expect(f.api.goodsContext(A)).toMatchObject({ goodsId: '', goodsTitle: '' })
 })
 
-it('historical card plus a new text does not backfill; a deduped old card cannot pollute the new row', () => {
+it('uses a recent buyer card for a model follow-up after the card batch has closed', () => {
+  const f = fixture({ currentUid: A, withWebSocket: true })
+  pushCard(f.socket(), { id: 'model-card', uid: A, type: 41, productId: P1, title: '锁芯', content: '[商品] 锁芯' })
+  expect(f.api.popPending()).toMatchObject({ uid: A, goodsId: P1 })
+  f.api.discardClaim(A)
+  f.socket().push(textMessage('different-buyer-model', B, 'e30买哪个'))
+  f.socket().push(textMessage('same-buyer-model', A, 'e30选哪个'))
+  expect(f.api.pending()[B]).toMatchObject({ goodsId: '' })
+  expect(f.api.pending()[A]).toMatchObject({ goodsId: P1, goodsTitle: '锁芯' })
+})
+
+it.each(['E20 买哪个', '小米全自动智能门锁', 'm40可以用吗', '有没有这个版本'])('recovers a historical product card for %s without replaying the card', (question) => {
+  const oldCard = cardMessage('old-model-card', A, 41, P1, '旧商品卡', Date.now() - 30 * 60 * 1000)
+  const conv = conversation(A, [oldCard])
+  const f = fixture({ currentUid: A, conversations: [conv] })
+  f.api.scanNow()
+  expect(f.api.pending()[A]).toBeUndefined()
+  conv.messageList.push(textMessage('live-model-question', A, question))
+  f.api.scanNow()
+  expect(f.api.pending()[A]).toMatchObject({ goodsId: P1 })
+  expect(f.api.pending()[A].messages.map((item) => item.msgId)).toEqual(['live-model-question'])
+})
+
+it('historical card supplies product identity without replaying an old message', () => {
   const old = Date.now() - 10 * 60 * 1000
   const oldCard = cardMessage('history-card', A, 41, P1, '历史商品卡', old)
   const aConversation = conversation(A, [oldCard])
@@ -651,14 +686,14 @@ it('historical card plus a new text does not backfill; a deduped old card cannot
 
   aConversation.messageList.push(textMessage('new-text', A, '这个尺寸怎么选'))
   f.api.scanNow()
-  expect(f.api.pending()[A]).toMatchObject({ goodsId: '', goodsTitle: '' })
-  expect(f.api.goodsContext(A)).toMatchObject({ goodsId: '', goodsTitle: '' })
+  expect(f.api.pending()[A]).toMatchObject({ goodsId: P1, goodsTitle: '历史商品卡' })
+  expect(f.api.goodsContext(A)).toMatchObject({ goodsId: P1, goodsTitle: '历史商品卡' })
 
   // Replaying the old card after the text row exists must be absorbed by the same
   // watermark/seen path and must not attach its product to the new unanswered row.
   aConversation.messageList.push({ ...oldCard })
   f.api.scanNow()
-  expect(f.api.pending()[A]).toMatchObject({ goodsId: '', goodsTitle: '' })
+  expect(f.api.pending()[A]).toMatchObject({ goodsId: P1, goodsTitle: '历史商品卡' })
   expect(f.api.pending()[A].messages.map((item) => item.msgId)).toEqual(['new-text'])
 })
 

@@ -34,7 +34,11 @@ export function createKnowledgeSourcePipeline(options: {
   imageOcr?: ReturnType<typeof createKnowledgeImageOcr>
 }): KnowledgePipelineHandler {
   const importer = createKnowledgeImporter(options),
-    learner = createKnowledgeLearner({ ...options, ocrText: options.imageOcr?.read }),
+    learner = createKnowledgeLearner({
+      ...options,
+      ocrText: options.imageOcr?.read,
+      recognizeImages: options.imageOcr?.recognize,
+    }),
     productLearning = createKnowledgeProductLearning(options),
     imageTraining = createKnowledgeImageTraining(options)
   let closed = false
@@ -223,20 +227,8 @@ export function createKnowledgeSourcePipeline(options: {
             .filter((s) => !s.bindingId && !s.label.startsWith('原文件：'))
             .map((s) => s.id),
         }
-      if (input.action === 'estimate') {
-        const ocr =
-          options.imageOcr && input.bindingIds.length
-            ? await options.imageOcr.recognize(input.storeId, input.bindingIds, input.sourceIds)
-            : undefined
-        const estimate = await learner.estimate(input.storeId, input.bindingIds, input.sourceIds)
-        return {
-          ...estimate,
-          message:
-            (ocr
-              ? `已本机OCR识别${ocr.images}张图、${ocr.items.length}个分块，${ocr.characters}字；原图仍交给视觉模型核对。`
-              : '') + estimate.message,
-        }
-      }
+      if (input.action === 'estimate')
+        return learner.estimate(input.storeId, input.bindingIds, input.sourceIds)
       if (input.action === 'start') {
         if (input.kind === 'import') {
           if (!input.estimateId) throw Error('请先预览导入范围')

@@ -29,6 +29,7 @@ export function createKnowledgeImageOcr(options: {
       storeId: string,
       bindingIds: string[],
       sourceIds: string[],
+      plannedImages?: ReadonlyMap<string, readonly string[]>,
     ): Promise<KnowledgeOcrPreview> {
       if (closed) throw Error('图片识别服务已关闭')
       options.assertActive()
@@ -52,7 +53,11 @@ export function createKnowledgeImageOcr(options: {
             throw Error('识别图片来源不在所选商品范围')
           return s
         })
-        .filter((s) => repo.getMetadata(`cleared-source:${s.id}`) !== '1')
+        .filter(
+          (s) =>
+            (!plannedImages || plannedImages.has(s.id)) &&
+            repo.getMetadata(`cleared-source:${s.id}`) !== '1',
+        )
       const controller = new AbortController()
       controllers.set(controller, storeId)
       const check = () => {
@@ -87,6 +92,7 @@ export function createKnowledgeImageOcr(options: {
             ? [source.locator.imageAssetId]
             : source.assetIds
           for (const id of [...new Set(assetIds)]) {
+            if (plannedImages && !plannedImages.get(source.id)?.includes(id)) continue
             if (
               !repo
                 .row<import('../../src/shared/contracts/knowledge').KnowledgeAsset>('assets', id)

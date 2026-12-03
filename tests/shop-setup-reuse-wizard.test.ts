@@ -686,3 +686,34 @@ it('复用间隔只在确认后写目标店铺，遇到目标并发修改需要�
   expect(runtime.snapshot.pacingByStore['shop-a']).toEqual(source)
   expect(runtime.snapshot.pacingByStore['shop-b']).toEqual(source)
 })
+
+it.each([false, true])(
+  '重开基础设置时按字段合并知识库新资料和本地草稿（同字段冲突 %s）',
+  async (conflicting) => {
+    const { setup, state, run } = await fixture({ withSource: false })
+    await setup.loadRules()
+    setup.draft.warrantyPolicy = '本店未提交的保修说明'
+    if (conflicting) setup.draft.origins = ['浙江']
+    setup.dismiss()
+    // A separate knowledge editor persists the store's policy while this draft is cached.
+    const other = createSetupRules({
+      execute: async (command) => ({ data: profileCommand(state, command) }),
+      assertCurrent: () => {},
+    })
+    await other.load('shop-a')
+    await other.save('shop-a', { ...sourceValues(), warrantyPolicy: '' })
+    setup.open('shop-a')
+    await setup.loadRules()
+    expect(setup.draft.carriers).toEqual(['顺丰速运'])
+    if (conflicting) {
+      expect(setup.draft.origins).toEqual(['浙江'])
+      expect(setup.error).toContain('其他位置修改')
+      run.mockClear()
+      expect(await setup.saveRules()).toBe(false)
+      expect(run).not.toHaveBeenCalled()
+      await setup.loadRules()
+    }
+    expect(setup.draft.origins).toEqual(['广东'])
+    expect(setup.draft.warrantyPolicy).toBe('本店未提交的保修说明')
+  },
+)

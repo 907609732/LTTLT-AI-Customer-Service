@@ -19,6 +19,7 @@ export function useKnowledgeOnboarding(options: {
   const busy = ref(false),
     error = ref(''),
     notice = ref('')
+  const canCollect = ref(false)
   const catalog = ref<KnowledgeCatalogPage>(),
     selected = ref<string[]>([])
   const preview = ref<KnowledgeImportPreview>(),
@@ -47,6 +48,7 @@ export function useKnowledgeOnboarding(options: {
     error.value = notice.value = jobId.value = ''
     readProgress.value = undefined
     catalog.value = undefined
+    canCollect.value = false
     preview.value = undefined
     estimate.value = undefined
     job.value = undefined
@@ -94,6 +96,9 @@ export function useKnowledgeOnboarding(options: {
       selected.value = []
       notice.value = ''
       readProgress.value = { count: 0, total: null }
+      canCollect.value = false
+      const capabilities = await service.pipeline({ action: 'capabilities', storeId: store })
+      current()
       const page = await service.pipeline({ action: 'catalog', storeId: store })
       current()
       // Keep the server's scope token. allMatching is not used: the exact previewed IDs are submitted.
@@ -113,7 +118,8 @@ export function useKnowledgeOnboarding(options: {
         cursor = next.nextCursor
       }
       catalog.value = { ...lastPage, items, nextCursor: null }
-      selected.value = items.map((item) => item.productId)
+      canCollect.value = capabilities.collect
+      selected.value = canCollect.value ? items.map((item) => item.productId) : []
       notice.value = items.length
         ? `读取到 ${items.length} 件在售商品`
         : '没有可导入的在售商品，可稍后再做'
@@ -167,6 +173,7 @@ export function useKnowledgeOnboarding(options: {
       const page = catalog.value,
         file = preview.value
       const productIds = [...selected.value]
+      if (kind === 'collect' && !canCollect.value) throw Error('本店当前仅支持查看在售商品')
       if (kind === 'collect' && productIds.length > 1000)
         throw Error('单次最多导入1000件商品，请缩小本次选择，剩余商品可在知识库继续导入')
       if (
@@ -347,6 +354,7 @@ export function useKnowledgeOnboarding(options: {
     error,
     notice,
     catalog,
+    canCollect,
     readProgress,
     thumbnail: createCatalogThumbnailLoader(catalog, options.storeId, client),
     selected,

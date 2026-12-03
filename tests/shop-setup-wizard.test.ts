@@ -312,7 +312,10 @@ async function fixture() {
   const setup = useShopSetupStore()
   const router = createRouter({
     history: createMemoryHistory(),
-    routes: [{ path: '/', component: { template: '<div />' } }],
+    routes: [
+      { path: '/', component: { template: '<div />' } },
+      { path: '/knowledge', name: 'knowledge-manager', component: { template: '<div />' } },
+    ],
   })
   await router.push('/')
   setup.open('shop-a')
@@ -322,8 +325,46 @@ async function fixture() {
   })
   wrappers.push(wrapper)
   await flushPromises()
-  return { wrapper, runtime, setup }
+  return { wrapper, runtime, setup, router }
 }
+it('从通用问答打开并关闭原店铺设置时留在知识库，传统入口仍可切换店铺', async () => {
+  const { wrapper, runtime, setup, router } = await fixture()
+  runtime.snapshot.stores.push({
+    ...runtime.snapshot.stores[0]!, id: 'shop-b', storeName: '乙店',
+  })
+  setup.dismiss()
+  await router.push('/knowledge')
+  setup.open('shop-a', { keepKnowledgeOpen: true })
+  await flushPromises()
+  expect(wrapper.get('.shop-setup-page').text()).toContain('测试店')
+  await wrapper.get('[data-dismiss]').trigger('click')
+  await flushPromises()
+  expect(router.currentRoute.value.path).toBe('/knowledge')
+  expect(wrapper.find('.shop-setup-page').exists()).toBe(false)
+  setup.open('shop-a', { keepKnowledgeOpen: true })
+  await flushPromises()
+  setup.open('shop-b')
+  await flushPromises()
+  expect(router.currentRoute.value.path).toBe('/')
+  expect(wrapper.get('.shop-setup-page').text()).toContain('乙店')
+})
+it('从知识库跳到本店换货政策，聚焦对应一项并显示相似问法', async () => {
+  const { wrapper, setup, router } = await fixture()
+  setup.dismiss()
+  await router.push('/knowledge')
+  setup.open('shop-a', { keepKnowledgeOpen: true, topic: 'exchange' })
+  const fields = { question: '能换货吗？', keywords: '怎么换货', category: '', matchEnabled: true, answerImageIds: [] }
+  setup.faq.rows.exchange = { baseline: { ...fields }, draft: { ...fields } }
+  setup.faq.loaded = true
+  setup.loaded = true
+  await flushPromises()
+  const row = wrapper.get('[data-policy-topic="exchange"]')
+  expect(row.classes()).toContain('targeted')
+  expect(document.activeElement).toBe(row.element)
+  expect(wrapper.findAll('.field-section.targeted')).toHaveLength(1)
+  expect((row.get('textarea[aria-label="能换货吗？的相似问法"]').element as HTMLTextAreaElement).value).toBe('怎么换货')
+  expect(wrapper.text()).toContain('保存本项并返回知识库')
+})
 it('按参考图展示整页六步引导和真实商品数量，不伪造学习进度', async () => {
   const { wrapper, runtime } = await fixture()
   const run = vi.spyOn(runtime, 'run')

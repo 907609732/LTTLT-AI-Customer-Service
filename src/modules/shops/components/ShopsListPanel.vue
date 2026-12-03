@@ -279,14 +279,14 @@ const reception = [
             </div>
           </div>
           <div class="shop-card__col knowledge-col">
-            <div class="shop-card__col-hd"><b>商品知识</b><em>本机资料</em></div>
+            <div class="shop-card__col-hd"><b>知识库</b><em>本机资料</em></div>
             <div class="shop-card__acts">
               <button
                 class="chip"
                 data-panel="goods"
                 @click="task.run(() => openKnowledgeManager(shop.id))"
               >
-                查看商品</button
+                查看知识库</button
               ><button class="chip" :disabled="task.pending.value" @click="connect(shop)">
                 {{ loginState(shop) === 'yes' ? '打开店铺' : '登录 / 检查连接' }}
               </button>

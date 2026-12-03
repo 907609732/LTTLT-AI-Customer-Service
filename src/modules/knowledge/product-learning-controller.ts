@@ -19,6 +19,7 @@ export function useKnowledgeProductLearning(options: {
   const learningSelection = ref<{ bindingIds: string[]; sourceIds: string[] }>()
   const ocrPreview = ref<KnowledgeOcrPreview>()
 
+  const preparingLearning = ref('')
   let generation = 0
   async function learnProducts(bindings: ProductBinding[], assertScope: () => void = () => {}) {
     const owner = ++generation
@@ -36,38 +37,44 @@ export function useKnowledgeProductLearning(options: {
       if (owner !== generation || shop !== options.storeId.value)
         throw Error('学习范围已变化，请重新选择')
     }
-    for (const binding of bindings) {
-      const detail = await service.query({
-        type: 'detail',
-        canonicalId: binding.canonicalId,
-        storeId: shop,
-      })
-      assertCurrent()
-      if (binding === bindings[0]) firstSources = detail.sources
-      for (const source of detail.sources) {
-        if (
-          !source.removed &&
-          !isKnowledgeProductProfileSource(source) &&
-          (source.bindingId === binding.id ||
-            detail.bindings.some(
-              (row) =>
-                row.id === source.bindingId &&
-                row.storeId === shop &&
-                row.productId === binding.productId,
-            ))
-        )
-          sourceIds.add(source.id)
+    try {
+      for (const [index, binding] of bindings.entries()) {
+        preparingLearning.value = `正在准备第 ${index + 1}/${bindings.length} 件商品 · ${binding.title || binding.productId}`
+        const detail = await service.query({
+          type: 'detail',
+          canonicalId: binding.canonicalId,
+          storeId: shop,
+        })
+        assertCurrent()
+        if (binding === bindings[0]) firstSources = detail.sources
+        for (const source of detail.sources) {
+          if (
+            !source.removed &&
+            !isKnowledgeProductProfileSource(source) &&
+            (source.bindingId === binding.id ||
+              detail.bindings.some(
+                (row) =>
+                  row.id === source.bindingId &&
+                  row.storeId === shop &&
+                  row.productId === binding.productId,
+              ))
+          )
+            sourceIds.add(source.id)
+        }
       }
+      const selected = {
+        bindingIds: [...new Set(bindings.map((binding) => binding.id))],
+        sourceIds: [...sourceIds],
+      }
+      preparingLearning.value = `正在估算 ${bindings.length} 件商品的学习用量…`
+      const result = await service.pipeline({ action: 'estimate', storeId: shop, ...selected })
+      assertCurrent()
+      learningSelection.value = selected
+      estimate.value = result
+      if (bindings.length === 1) options.selectBinding(bindings[0]!, firstSources)
+    } finally {
+      if (owner === generation) preparingLearning.value = ''
     }
-    const selected = {
-      bindingIds: [...new Set(bindings.map((binding) => binding.id))],
-      sourceIds: [...sourceIds],
-    }
-    const result = await service.pipeline({ action: 'estimate', storeId: shop, ...selected })
-    assertCurrent()
-    learningSelection.value = selected
-    estimate.value = result
-    if (bindings.length === 1) options.selectBinding(bindings[0]!, firstSources)
   }
 
   async function learnProduct(binding: ProductBinding) {
@@ -109,7 +116,7 @@ export function useKnowledgeProductLearning(options: {
     })
     estimate.value = undefined
     options.notice.value = learningSelection.value.bindingIds.length
-      ? '已开始学习，请在对应商品条目查看资料处理进度；完成后请审核草稿。'
+      ? '学习任务已创建，完成后可到「待审核」查看草稿。'
       : '已开始学习本店通用资料'
     await options.refresh()
   }
@@ -163,12 +170,14 @@ export function useKnowledgeProductLearning(options: {
   /** 店铺切换或工作区切换时清掉估算、选择与识图预览。 */
   function reset() {
     generation++
+    preparingLearning.value = ''
     estimate.value = undefined
     learningSelection.value = undefined
     ocrPreview.value = undefined
   }
 
   return {
+    preparingLearning,
     estimate,
     learningSelection,
     ocrPreview,

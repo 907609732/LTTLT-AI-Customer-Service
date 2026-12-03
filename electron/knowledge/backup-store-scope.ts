@@ -83,7 +83,7 @@ export function storeClosure(db: DatabaseSync, storeId: string) {
   while (changed) {
     const before = sources.size + assets.size
     for (const version of versions) {
-      for (const id of assetIds(version)) assets.add(id)
+      for (const id of [...assetIds(version), ...(version.answerImageIds ?? [])]) assets.add(id)
     }
     for (const source of [...currentSources, ...sourceVersions]) {
       if (!sources.has(source.id)) continue
@@ -404,6 +404,7 @@ export function mergeStore(target: DatabaseSync, source: DatabaseSync, storeId: 
       if (!sourceId) throw Error('本店备份知识引用了缺失来源')
       return { ...ref, sourceId }
     }),
+    ...(value.answerImageIds ? { answerImageIds: value.answerImageIds.map(asset) } : {}),
     ...(value.modelEvidence
       ? {
           modelEvidence: {

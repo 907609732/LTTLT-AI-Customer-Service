@@ -29,6 +29,7 @@ function setup(
   const b = repo.bindProduct({ canonicalId: c.id, storeId: 's', productId: '1' })
   const learner = createKnowledgeLearner({
     repository: repo,
+    getStore: (id) => (id === b.storeId ? { platform: 'pdd-web' } : undefined),
     assertActive() {},
     changed() {},
     model: {

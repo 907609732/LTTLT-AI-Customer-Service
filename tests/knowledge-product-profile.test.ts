@@ -187,7 +187,36 @@ it('isolates the same canonical product id between two shops and projects manual
   expect(listA.summary).not.toContain('乙店')
   expect(listA.imageAssetIds).toEqual([imageA.id])
   expect(listB.imageAssetIds).toEqual([imageB.id])
-  expect(listA.imageAssetIds!.length).toBeLessThanOrEqual(3)
+  expect(listA.copyLength).toBe(Array.from(f.service.read('a', a.binding.id).copy).length)
+  expect(listB.copyLength).toBe(Array.from(f.service.read('b', b.binding.id).copy).length)
+})
+
+it('lists six distinct images from one source and counts the complete Unicode copy', () => {
+  const { repository } = fixture()
+  const { binding } = rootProduct(repository, 'a')
+  const description = '📷'.repeat(200) + '\n实拍'
+  staticSource(repository, binding, { description })
+  const file = repository.addAsset(Buffer.from('规格表'), {
+    name: '规格.txt',
+    mimeType: 'text/plain',
+  })
+  const images = Array.from({ length: 7 }, (_, i) => {
+    const gif = Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==', 'base64')
+    gif[13] = i
+    return repository.addAsset(gif, { name: `photo-${i}.gif`, mimeType: 'image/gif' }).id
+  })
+  repository.saveSource({
+    kind: 'platform',
+    storeId: binding.storeId,
+    bindingId: binding.id,
+    label: collectorMaterialLabels.images,
+    text: '',
+    assetIds: [file.id, images[0]!, ...images],
+  })
+  const card = repository.listProducts({ storeId: 'a' }).items[0]!
+  expect(card.imageAssetIds).toEqual(images.slice(0, 6))
+  expect(card.summary).toBe('📷'.repeat(200))
+  expect(card.copyLength).toBe(203)
 })
 
 it('requires binding and manual-source CAS for first and concurrent writes while retaining editable values', async () => {
@@ -477,6 +506,8 @@ it('projects only real platform prices and expires by the earliest displayed pri
     })
   dynamic(binding, '10.00', now - 2 * 60 * 60 * 1000)
   dynamic(skuNew, '20.00', now - 5 * 60 * 1000)
+  const samePrice = f.repository.bindProduct({ canonicalId: canonical.id, storeId: 'a', productId: binding.productId, skuId: 'same-price' })
+  dynamic(samePrice, '20.00', now)
   dynamic(skuMissing, undefined, now)
   f.repository.saveSource({
     kind: 'manual',
@@ -488,6 +519,8 @@ it('projects only real platform prices and expires by the earliest displayed pri
   const cleared = dynamic(binding, '30.00', now)
   f.repository.setMetadata(`cleared-source:${cleared.id}`, '1')
   const result = f.service.read('a', binding.id).platformPrice
+  expect(result.rows?.filter((row) => row.price === '20.00').map((row) => row.skuId).sort()).toEqual(['new', 'same-price'])
+  expect(result.rows).toContainEqual({ skuId: 'missing', label: '规格编号 missing', price: '' })
   expect(new Set(result.prices)).toEqual(new Set(['10.00', '20.00']))
   expect(result.capturedAt).toBe(now - 2 * 60 * 60 * 1000)
   expect(result.expired).toBe(true)
@@ -554,6 +587,7 @@ it('keeps other imported gallery images, respects removed/cleared sources and ne
   const card = f.repository.listProducts({ storeId: 'a' }).items[0]!
   expect(card.displayTitle).toBe('本店空文案标题')
   expect(card.summary).toBe('')
+  expect(card.copyLength).toBe(0)
   expect(card.imageAssetIds).toEqual([imported.id])
 })
 

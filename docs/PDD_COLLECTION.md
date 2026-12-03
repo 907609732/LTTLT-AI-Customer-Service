@@ -1,5 +1,13 @@
 # 拼多多商品采集约束与排障
 
+## 真实店铺的启动方式与人工验证
+
+使用正式客户端，或在客户端项目目录用 `npm start` 正常启动源码版。沿用原用户数据目录和店铺登录状态。真实店铺验收禁止用 Playwright 启动或附加调试器，启动参数不得包含 `--inspect`、`--inspect-brk`、`--remote-debugging-port` 或 `--remote-debugging-pipe`。关闭 F12 面板不会移除进程的调试参数。
+
+遇到平台验证时，让用户在拼多多窗口手动完成，用户确认后再点知识库的「重试读取」。核对商品选择器中的筛选总量和已核对条数，分别记录。
+
+2026-12-03 店口五金店实测：调试启动时多次提示「验证失败」。正常退出后沿用原登录资料启动，同一店铺成功打开在售商品选择器，筛选总量为 27 件，首页已核对 10 件。本次对照未确定平台拒绝验证的具体原因。
+
 ## 商品文字、服务与配送资料（2026-11-24）
 
 商品详情原生主响应不是整页资料：`goods_property_list=null` 不能证明没有属性。实页补充请求为 `/draco-ms/mms/query-goods-property`（请求 goods_id 必须等于本商品）、`/express_inf/cost_template/get_one`（响应 costTemplateId 必须与主详情 cost_template_id 一致）和 `/express_inf/cost_template/queryAllRegion`。只观察本店独立详情窗口本轮页面自身请求，不重放接口或导出请求头。补充原文只在有界观察中使用，持久化固定字段投影。

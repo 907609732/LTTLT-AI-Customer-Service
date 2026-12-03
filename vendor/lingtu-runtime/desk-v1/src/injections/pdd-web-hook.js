@@ -66,6 +66,7 @@
     events: [],
     eventSeq: 0,
     pendingByUid: new Map(),
+    recentBuyerCards: new Map(),
     claimedRows: new Map(),
     sentByUid: new Map(),
     merchantSent: [],
@@ -683,7 +684,25 @@
       return;
     }
 
+    // Retain the latest verified buyer card across reply batches in this conversation.
+    if (distinctProductCard && m.ts) {
+      var previousCard = state.recentBuyerCards.get(uid);
+      if (!previousCard || m.ts > previousCard.ts) {
+        state.recentBuyerCards.set(uid, { id: incomingGoodsId, title: incomingGoodsTitle, ts: m.ts });
+        trimMap(state.recentBuyerCards);
+      } else if (m.ts === previousCard.ts && previousCard.id !== incomingGoodsId) {
+        state.recentBuyerCards.set(uid, { id: '', title: '', ts: m.ts });
+      }
+    }
     row = rowFor(uid);
+    // Product identity belongs to the buyer conversation, independent of wording.
+    if (!incomingGoodsId && m.type === 'text') {
+      var recentCard = precedingBuyerProduct(uid, m);
+      if (recentCard) {
+        incomingGoodsId = recentCard.id;
+        incomingGoodsTitle = recentCard.title;
+      }
+    }
     if (norm.username) row.username = norm.username;
     // ID 和标题按同一来源成对更新；新 ID 即使没有标题也要清掉旧标题，不能 P2+T1。
     // 只有标题没有 ID 的元数据不能覆盖已有 ID 的标题，也不能与旧 ID 拼成假商品。
@@ -1193,6 +1212,30 @@
       };
     }
     return byId;
+  }
+  // History supplies context for this new question only. It never enters the reply queue.
+  function precedingBuyerProduct(uid, question) {
+    if (!question.ts || !hasNativeMessageId(question.msgId)) return null;
+    var best = state.recentBuyerCards.get(uid) || null;
+    if (best && (best.ts > question.ts || question.ts - best.ts > 15 * 60 * 1000)) best = null;
+    var known = knownMessageIndex(uid);
+    Object.keys(known).forEach(function (msgId) {
+      var item = known[msgId];
+      if (msgId === question.msgId || item.role !== 'buyer' || !item.ts ||
+          item.ts >= question.ts || question.ts - item.ts > 24 * 60 * 60 * 1000) return;
+      var id = item.productCard ? explicitProductId(item.goodsId) : '';
+      var title = id ? item.goodsTitle : '';
+      if (!id && /^https:\/\/mobile\.yangkeduo\.com\/goods\.html\?/i.test(item.content)) {
+        try {
+          var url = new URL(item.content);
+          id = explicitProductId(url.searchParams.get('goods_id'));
+        } catch (e) {}
+      }
+      if (!id) return;
+      if (!best || item.ts > best.ts) best = { id: id, title: title, ts: item.ts };
+      else if (item.ts === best.ts && best.id !== id) best = { id: '', title: '', ts: item.ts };
+    });
+    return best && best.id ? best : null;
   }
   /**
    * 行正文：同一 msgId 的 Vuex 普通文本是权威来源（补全 ID/时间或页面装饰变化不改指纹）；
@@ -2122,6 +2165,7 @@
     popPending: function () {
       var best = null;
       state.pendingByUid.forEach(function (row) {
+        if (state.claimedRows.has(row.uid)) return;
         if (!best || (row.firstAt || 0) < (best.firstAt || 0)) best = row;
       });
       if (!best) return emptyRow();
@@ -2496,21 +2540,39 @@
     },
     sendImage: async function (uid, payload) {
       state.stats.sends++;
-      var base = mediaNodeCount();
-      var res = await uiSendFile(payload);
-      if (!res.ok) return res;
-      if (!(await waitForMediaEcho(base, CONF.mediaConfirmMs))) {
-        return { ok: false, reason: 'send_unconfirmed', detail: 'no_media_echo' };
+      var key = normUid(uid);
+      function current() { return key && identityUid() === key && panelMatchesUid(key); }
+      if (!current()) return {ok:false, reason:'conversation_not_found'};
+      var file = await toFile(payload), editor = findInput();
+      if (!current() || !editor || !visible(editor)) return {ok:false, reason:'input_not_found'};
+      if (trimStr(readEditor(editor))) return {ok:false, reason:'input_not_found', detail:'input_busy'};
+      if (!file.size || !/^image\//i.test(file.type)) return {ok:false, reason:'input_not_found', detail:'invalid_image'};
+      var transfer = new DataTransfer();
+      transfer.items.add(file);
+      editor.focus();
+      if (!current() || findInput() !== editor) return {ok:false, reason:'conversation_not_found'};
+      var prior = knownMessageIndex(key);
+      // Submit once. A paste plus a drop can send the same file twice.
+      editor.dispatchEvent(new ClipboardEvent('paste', {bubbles:true, cancelable:true, clipboardData:transfer}));
+      var deadline = Date.now() + CONF.mediaConfirmMs;
+      while (Date.now() < deadline) {
+        if (identityUid() !== key) break;
+        if (panelMatchesUid(key)) {
+          var known = knownMessageIndex(key);
+          var ids = messageRows().filter(visible).map(rowMessageId).filter(function(id) {
+            return id && !prior[id] && known[id] && known[id].role === 'seller' && known[id].type === 'image';
+          });
+          if (ids.length === 1) {
+            var msgId = ids[0];
+            pushSent(key,{msgId:msgId,from:'seller',type:'image',content:file.name,ts:Date.now()});
+            emit('sent',{uid:key,message:{msgId:msgId,type:'image',content:file.name}});
+            return {ok:true,msgId:msgId};
+          }
+          if (ids.length > 1) break;
+        }
+        await sleep(100);
       }
-      pushSent(uid, {
-        msgId: 'img-' + Date.now().toString(36),
-        from: 'seller',
-        type: 'image',
-        content: res.filename,
-        ts: Date.now(),
-      });
-      emit('sent', { uid: uid || state.activeUid, message: { type: 'image', content: res.filename } });
-      return res;
+      return {ok:false, reason:'send_unconfirmed', detail:'no_media_echo'};
     },
     sendPic: async function (uid, payload) {
       return api.sendImage(uid, payload);

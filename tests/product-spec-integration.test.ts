@@ -4,7 +4,11 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { z } from 'zod'
-import { createProductSpecContext, PRODUCT_SPEC_MARKER } from '../electron/product-spec-context'
+import {
+  createProductSpecContext,
+  withCurrentProductOptions,
+  PRODUCT_SPEC_MARKER,
+} from '../electron/product-spec-context'
 import { createAssistedContext } from '../electron/generic-phrases'
 import { createPlatformProductStore } from '../electron/platform-product-store'
 import { modelMessagesSchema, type ModelMessages } from '../electron/context-compression'
@@ -78,7 +82,7 @@ function detail(prefix = 'ALPHA') {
     ],
   })
 }
-async function fixture() {
+async function fixture(currentOptions = false) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lingtu-spec-wire-'))
   cleanup.push(() => fs.rmSync(directory, { recursive: true, force: true }))
   const storeIds = new Set<string>()
@@ -111,7 +115,10 @@ async function fixture() {
   const backend = createBackend({
     dataDir: directory,
     modelMode: 'managed',
-    prepareModelContext: prepare,
+    prepareModelContext: currentOptions
+      ? (input: Parameters<typeof prepare>[0]) =>
+          createAssistedContext(() => undefined)(withCurrentProductOptions(input, sources.get))
+      : prepare,
     managerFactory: () => ({ stateOf: () => ({ open: true, online: true }), closeAll() {} }),
     adapterFactory: () => ({
       syncAiEnabled: async () => {},
@@ -267,4 +274,40 @@ it('同商品编号跨店只读本店来源，停用后训练拒绝且生产请�
     /ALPHA-|BETA-|OTHER-|0691234567890|0699999999999|999\.00/,
   )
   expect(f.send).not.toHaveBeenCalled()
+})
+
+it('includes the current product options in the model request for a compatibility follow-up', async () => {
+  const f = await fixture(true)
+  const product = detail()
+  product.skus[0]!.specs = [{ name: '型号', value: 'M40/M40Pro' }]
+  f.sources.upsert(f.alpha, product)
+  await f.production(f.alpha, 'm40可以用吗')
+  const request = f.calls.at(-1)!
+  expect(
+    request.some(
+      (row) =>
+        typeof row.content === 'string' &&
+        row.content.includes('"current_product"') &&
+        row.content.includes('M40/M40Pro') &&
+        row.content.includes(JSON.stringify(product.title)) &&
+        row.content.includes('"sku_count":2'),
+    ),
+  ).toBe(true)
+})
+
+it('keeps verified options when only collected attributes conflict', async () => {
+  const f = await fixture(true)
+  const product = detail()
+  product.detailStatus = 'partial'
+  product.detailNote = '0个SKU动态字段未完整核对；缺失值不补零；attributes：页面属性与本轮原生属性响应冲突'
+  const section = { status: 'captured' as const, source: 'page', reason: '' }
+  product.collectionCoverage = { basic: section, description: section, services: section, shipping: section, attributes: { status: 'unavailable', source: 'native+page', reason: '属性冲突' } }
+  for (const sku of product.skus) sku.isOnSale = 1
+  f.sources.upsert(f.alpha, product)
+  await f.production(f.alpha, '要国内版白色应该怎么选？')
+  expect(JSON.stringify(f.calls.at(-1))).toContain('国内版 / 白色')
+  product.skuInventoryKnown = false
+  f.sources.upsert(f.alpha, product)
+  await f.production(f.alpha, '要国内版白色应该怎么选？')
+  expect(JSON.stringify(f.calls.at(-1))).not.toContain('国内版 / 白色')
 })

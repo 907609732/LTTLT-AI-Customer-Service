@@ -1,6 +1,6 @@
 import type { KnowledgeRepository } from './repository'
 import { knowledgeRequire } from './node-loader'
-import type { KnowledgeEntry } from '../../src/shared/contracts/knowledge'
+import { isShopPolicyEntry, type KnowledgeEntry } from '../../src/shared/contracts/knowledge'
 import type { KnowledgeExportFormat } from '../../src/shared/contracts/knowledge-client'
 import {
   knowledgeSourceGroup,
@@ -107,6 +107,7 @@ export function exportKnowledge(
     }
   }
   const rows = repo.rows<KnowledgeEntry>('entries').flatMap((e) => {
+    if (isShopPolicyEntry(e)) return []
     const v = e.draft,
       scope = v.scope
     const targets =

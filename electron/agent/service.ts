@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import { createHash } from 'node:crypto'
 import type { LocalRuntime } from '../local-runtime'
 import { agentCallSchema } from '../../src/shared/contracts/agent'
@@ -53,7 +54,7 @@ export function createAgentService(options: {
         mode: before.managed.active.mode,
         sessionStatus: before.managed.session.status,
         stores: before.stores.length,
-        tools: ['query', 'catalog', 'collect', 'draft', 'config'],
+        tools: ['query', 'catalog', 'collect', 'draft', 'config', 'simulation'],
         requiresHuman: ['clear', 'publish', 'send'],
       }
     }
@@ -70,6 +71,25 @@ export function createAgentService(options: {
     if (storeId && !before.stores.some((s) => s.id === storeId)) throw Error('店铺不存在或已移除')
     const run = async (): Promise<unknown> => {
       current()
+      if (input.tool === 'lingtu_simulate_question') {
+        const { storeId, question, productId, history } = input.args
+        if (!runtime.snapshot().stores.some(store => store.id === storeId && store.platform === 'sim-local'))
+          throw Error('训练接口仅支持本机模拟店铺')
+        const result = await runtime.execute({
+          workspaceId: w, storeId, action: 'start-training', values: { question, productId, history },
+        })
+        current()
+        const { reply, traceId } = z.object({
+          reply: z.string().min(1), traceId: z.string().optional(),
+        }).parse(result.data)
+        const trace = runtime.snapshot().review.traces.find(row => row.id === traceId && row.storeId === storeId)
+        return {
+          reply,
+          traceId,
+          cloud: before.managed.active.mode === 'managed' &&
+            !!trace?.submittedAt && !!trace.completedAt && !trace.error,
+        }
+      }
       if (input.tool === 'lingtu_get_config') return getAgentConfig(runtime.snapshot(), input.args)
       if (input.tool === 'lingtu_preview_config')
         return previewAgentConfig(runtime.snapshot(), input.args, input.args.patch)

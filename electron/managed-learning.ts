@@ -32,6 +32,12 @@ export interface ManagedLearningPolicyApproval {
   maxCallsPerProduct: number
 }
 
+export function pddDetailLearningType(label: string): KnowledgeLearningSource | undefined {
+  if (label === collectorMaterialLabels.images) return 'pdd_detail_image'
+  if (label === collectorMaterialLabels.static || label === collectorMaterialLabels.dynamic)
+    return 'pdd_detail_text'
+}
+
 /**
  * Resolve only collector-owned PDD detail pages into the server's closed source
  * vocabulary. A user document, chat import or source from another platform can
@@ -52,10 +58,8 @@ export function resolvePddLearningSource(
     throw Error('学习来源的商品关联无效；未发送学习请求')
   if (platformForStore(binding.storeId) !== 'pdd-web')
     throw Error('该店铺不是拼多多店铺，不能标记为 pdd_detail；未发送学习请求')
-  const image = withImages
-  const expected = image ? collectorMaterialLabels.images : null
-  const textLabels: string[] = [collectorMaterialLabels.static, collectorMaterialLabels.dynamic]
-  if (image ? source.label !== expected : !textLabels.includes(source.label))
+  const expected = withImages ? 'pdd_detail_image' : 'pdd_detail_text'
+  if (pddDetailLearningType(source.label) !== expected)
     throw Error('学习来源与 pdd_detail_text/pdd_detail_image 语义不一致；未发送学习请求')
   const raw = source.locator.url
   if (!raw) throw Error('学习来源缺少拼多多采集地址；未发送学习请求')
@@ -67,7 +71,7 @@ export function resolvePddLearningSource(
   }
   if (url.protocol !== 'https:' || url.username || url.password || !isPddHost(url.hostname))
     throw Error('学习来源不是可信的拼多多采集地址；未发送学习请求')
-  return image ? 'pdd_detail_image' : 'pdd_detail_text'
+  return expected
 }
 
 /**

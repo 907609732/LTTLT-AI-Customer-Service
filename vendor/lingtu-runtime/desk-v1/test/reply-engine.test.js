@@ -167,6 +167,31 @@ async function waitFor(check, timeoutMs = 1000) {
   }
 }
 
+test('已确认文字之后只发送同会话的配图，图片缺少回执时整组不重发', async () => {
+  for (const receipt of [true, false]) {
+    const ai = makeAi({reply:'广东仓发货'});
+    ai.beforeSend = async proposal => {
+      proposal.answerImages = {count:1,read:() => ({base64:'dGVzdA==',filename:'warehouse.png',mimeType:'image/png'})};
+      return true;
+    };
+    const {worker, state, adapter, events} = workerFor({rows:[buyerRow('test-only','m1','仓库在哪里')],ai});
+    const images = [];
+    adapter.sendImage = async (uid, image, options) => {
+      assert.equal(options.isCurrent(), true);
+      assert.deepEqual(state.sent,[{uid,text:'广东仓发货'}]);
+      images.push([uid,image.filename,image.mime]);
+      return receipt ? {ok:true,msgId:'image-receipt'} : {ok:true};
+    };
+    await worker.tick(); await worker.settle();
+    assert.deepEqual(images,[['test-only','warehouse.png','image/png']]);
+    assert.deepEqual(state.discarded,['test-only']);
+    assert.deepEqual(state.released,[]);
+    const result = events.find(event => event.type === 'reply:review-result');
+    assert.equal(result.ok,receipt);
+    if (!receipt) assert.equal(result.detail,'answer_image_unconfirmed');
+  }
+});
+
 test('每店回复引擎使用自己的实时关键词，配置更新不需要重启', async () => {
   const first = makeAdapter([buyerRow('u1', 'm1', '我要退款')]);
   const second = makeAdapter([buyerRow('u2', 'm2', '我要退款')]);

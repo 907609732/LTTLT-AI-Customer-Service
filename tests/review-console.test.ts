@@ -175,6 +175,7 @@ describe('AI 回复人工确认', () => {
   })
   it('请求提交前失败仍保留上下文诊断并明确标记未提交', () => {
     const { console, snap } = setup()
+    snap.conversations[0].messages[0]!.ts = Date.now()
     console.sync()
     const context = { storeId: 'shop', uid: 'buyer', buyers: snap.conversations[0].messages }
     const id = console.trace({
@@ -212,6 +213,7 @@ describe('AI 回复人工确认', () => {
   })
   it('买家卡片区分构造请求与实际提交，并跟踪生成、确认及发送', async () => {
     const { console, snap, proposal } = setup()
+    snap.conversations[0].messages[0]!.ts = Date.now()
     console.sync()
     const context = { storeId: 'shop', uid: 'buyer', buyers: snap.conversations[0].messages }
     const id = console.trace({ type: 'request', reviewContext: context, messages: [], thread: [] })
@@ -518,7 +520,16 @@ describe('AI 回复人工确认', () => {
     expect(await current).toBe(false)
   })
   it('消息日志去重，保留模型实际上下文及返回值，不接收请求头', () => {
-    const { console } = setup()
+    const { console, snap } = setup()
+    console.sync()
+    expect(console.snapshot().logs).toHaveLength(0)
+    snap.conversations[0].messages.push({
+      from: 'buyer',
+      type: 'text',
+      content: '新问题',
+      ts: Date.now(),
+      msgId: 'new',
+    })
     console.sync()
     console.sync()
     expect(console.snapshot().logs.filter((l) => l.kind === '买家消息')).toHaveLength(1)
@@ -535,6 +546,31 @@ describe('AI 回复人工确认', () => {
     expect(console.snapshot().traces[0].reply).toBe('测试回复')
     expect(JSON.stringify(console.snapshot())).not.toContain('fixture-credential')
   })
+})
+it('清除和重启后保留会话归档，延迟加载的旧消息不会回到接待日志', () => {
+  vi.useFakeTimers()
+  const { console, snap } = setup()
+  const archive = snap.conversations[0].messages
+  const now = Date.now()
+  archive.push({ from: 'buyer', type: 'text', content: '清除之前', ts: now })
+  console.sync()
+  expect(console.snapshot().logs.map((row) => row.text)).toEqual(['清除之前'])
+  vi.advanceTimersByTime(1000)
+  console.clearLogs()
+  archive.push({ from: 'seller', type: 'text', content: '延迟同步', ts: now + 100 })
+  console.sync()
+  expect(console.snapshot().logs).toEqual([])
+  const restarted = new ReviewConsole(
+    () => snap,
+    () => {},
+  )
+  consoles.push(restarted)
+  restarted.sync()
+  expect(restarted.snapshot().logs).toEqual([])
+  archive.push({ from: 'buyer', type: 'text', content: '重启之后', ts: Date.now() })
+  restarted.sync()
+  expect(restarted.snapshot().logs.map((row) => row.text)).toEqual(['重启之后'])
+  expect(archive).toHaveLength(4)
 })
 it('clears visible diagnostics without releasing a pending reply or replaying archived messages', async () => {
   const { console, proposal } = setup()

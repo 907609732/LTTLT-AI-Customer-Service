@@ -151,15 +151,6 @@ export const knowledgeRequestSchema = z
     z
       .object({
         workspaceId: z.string().min(1),
-        operation: z.literal('export'),
-        storeId: z.string().min(1),
-        canonicalId: z.string().min(1).optional(),
-        format: knowledgeExportFormatSchema,
-      })
-      .strict(),
-    z
-      .object({
-        workspaceId: z.string().min(1),
         operation: z.literal('restore-preview'),
         storeId: z.string().min(1).max(200).optional(),
       })
@@ -183,6 +174,7 @@ export const knowledgeRequestSchema = z
         workspaceId: z.string().min(1),
         operation: z.literal('general-entries'),
         page: knowledgePageSchema,
+        kind: z.enum(['setup', 'custom']).optional(),
       })
       .strict(),
     z
@@ -288,7 +280,7 @@ export interface KnowledgeRestorePreview {
   originalFiles: string[]
   message: string
 }
-export const knowledgeManagerTabSchema = z.enum(['products', 'general', 'training'])
+export const knowledgeManagerTabSchema = z.enum(['products', 'general', 'custom', 'training']).transform(tab => tab === 'custom' ? 'general' : tab)
 export type KnowledgeManagerTab = z.infer<typeof knowledgeManagerTabSchema>
 /** The owner may request a tab and product preset; the renderer still resolves both against the shop. */
 export const knowledgeOpenSchema = z

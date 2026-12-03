@@ -9,6 +9,9 @@ import { createKnowledgeCompatibilityPorts } from '../electron/knowledge-compati
 import { ReviewConsole } from '../electron/review-console'
 import { knowledgeReassociateSchema } from '../src/shared/contracts/knowledge-client'
 import { emptySnapshot } from '../src/shared/contracts/backend'
+import { syncShopPolicyAnswers } from '../electron/knowledge/shop-policy-answers'
+import { createBlankSetupDraft } from '../src/modules/shops/setup-rules'
+import { exportKnowledge } from '../electron/knowledge/export'
 import { managedContextPolicySchema } from '../electron/managed-context-policy'
 import * as knowledgeBudget from '../electron/knowledge/budget'
 
@@ -260,6 +263,38 @@ describe('knowledge runtime boundary and exact request evidence', () => {
     expect(() => runtime.setPipeline(pipeline)).toThrow('已关闭')
   })
 
+  it('allows training to select a collected card without publishing its facts', () => {
+    const { repository: repo } = fixture()
+    const canonical = repo.saveCanonical({ title: '测试商品' })
+    const root = repo.bindProduct({ canonicalId: canonical.id, storeId: 's', productId: 'p' })
+    const ports = createKnowledgeCompatibilityPorts(repo)
+    expect(ports.products.getTrainingIdentity('s', 'p')).toBeNull()
+    const source = repo.saveSource({
+      storeId: 's',
+      bindingId: root.id,
+      kind: 'platform',
+      label: '测试商品',
+      text: JSON.stringify({
+        productId: 'p',
+        title: '测试商品',
+        merchantCode: '',
+        description: '',
+        attributes: [],
+        images: [],
+        skus: [],
+        capturedAt: 1,
+        sourceUrl: 'https://example.com/product',
+      }),
+    })
+    expect(ports.products.getTrainingIdentity('s', 'p')).toEqual({
+      productId: 'p',
+      title: '测试商品',
+    })
+    expect(ports.products.getByProductId('s', 'p')).toBeNull()
+    expect(ports.products.getTrainingIdentity('other', 'p')).toBeNull()
+    repo.setMetadata('cleared-source:' + source.id, '1')
+    expect(ports.products.getTrainingIdentity('s', 'p')).toBeNull()
+  })
   it('identifies training products from current reviewed knowledge instead of stale legacy enabled flags', () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     const { repository: repo } = fixture()
@@ -607,6 +642,51 @@ describe('knowledge runtime boundary and exact request evidence', () => {
     expect(repository.resolveKnowledge({ storeId: 's', query: '公共模板' }).citations).toHaveLength(
       0,
     )
+  })
+  it('keeps generated answers and custom knowledge in separate shop-scoped lists', async () => {
+    const { runtime, repository } = fixture()
+    const logisticsOnly = {
+      ...createBlankSetupDraft(),
+      exchangeSupported: null,
+      returnSupported: null,
+      cashbackSupported: null,
+      compensationSupported: null,
+    }
+    syncShopPolicyAnswers(repository, 's', {
+      ...logisticsOnly,
+      origins: ['本店'],
+      carriers: ['圆通'],
+    })
+    syncShopPolicyAnswers(repository, 'other', { ...logisticsOnly, origins: ['其他店'] })
+    const custom = repository.saveDraft({
+      scope: { kind: 'store', storeId: 's' }, question: '独立手写问答', answer: '原样保留',
+    })
+    const template = repository.saveDraft({
+      scope: { kind: 'template', storeIds: [] }, question: '模板', answer: '原样保留',
+    })
+    const list = (kind: 'setup' | 'custom', search = '', offset = 0, limit = 20) =>
+      runtime.request({
+        workspaceId: 'workspace', operation: 'general-entries', kind,
+        page: { storeId: 's', search, offset, limit },
+      })
+    expect(await list('setup', '仓库')).toMatchObject({
+      total: 1, items: [{ approved: { answer: '从本店发货。' } }],
+    })
+    expect(await list('setup', '', 1, 1)).toMatchObject({ items: [expect.anything()], total: 2 })
+    expect(await list('custom')).toMatchObject({
+      total: 2, items: expect.arrayContaining([{ ...repository.getEntry(custom.id) }, { ...repository.getEntry(template.id) }]),
+    })
+    await expect(runtime.request({
+      workspaceId: 'workspace', operation: 'query', query: { type: 'summary', storeId: 's' },
+    })).resolves.toMatchObject({ generalEntries: 2 })
+    const policy = repository.listEntries({ storeId: 's', search: '从哪里发货' }).items[0]!
+    await expect(runtime.request({
+      workspaceId: 'workspace', operation: 'command',
+      command: { type: 'withdraw', entryId: policy.id, expectedRevision: policy.revision },
+    })).rejects.toThrow('基础设置')
+    const text = exportKnowledge(repository, { storeId: 's', format: 'json' }).text
+    expect(text).toContain('独立手写问答')
+    expect(text).not.toContain('从本店发货')
   })
   it('fails actual reply context explicitly on migration failure instead of generating with an empty library', async () => {
     const directory = mkdtempSync(join(tmpdir(), 'knowledge-runtime-readonly-'))

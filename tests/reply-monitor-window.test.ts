@@ -74,7 +74,7 @@ it('浮窗在主窗口内左下角，不抢焦点，重复打开不创建第二�
   })
   await Promise.all([manager.open(), manager.open()])
   expect(create).toHaveBeenCalledTimes(1)
-  expect(child.bounds).toEqual({ x: 112, y: 658, width: 340, height: 300 })
+  expect(child.bounds).toEqual({ x: 112, y: 358, width: 340, height: 600 })
   expect(child.showInactive).toHaveBeenCalled()
   parent.bounds.x = 400
   parent.emit('move')
@@ -120,7 +120,7 @@ it('普通模式只放开高度：宽度锁 340，用户上拖后父窗移动、
     load: async () => {},
   })
   await manager.open()
-  expect(child.bounds).toEqual({ x: 112, y: 658, width: 340, height: 300 })
+  expect(child.bounds).toEqual({ x: 112, y: 358, width: 340, height: 600 })
   expect(child.resizable).toBe(true)
   expect(child.minimum).toEqual({ width: 340, height: 300 })
   // 普通模式的最大高度跟随父窗可用高度（920 - 上下各 12），宽度仍是 340。
@@ -134,10 +134,10 @@ it('普通模式只放开高度：宽度锁 340，用户上拖后父窗移动、
   parent.bounds.x = 400
   parent.emit('move')
   expect(child.bounds).toEqual({ x: 412, y: 498, width: 340, height: 460 })
-  // 新消息触发的重新 open 不能把用户首选高度重置回 300。
+  // 新消息触发的重新 open 不能把用户首选高度重置回默认高度。
   await manager.open()
   expect(child.bounds).toEqual({ x: 412, y: 498, width: 340, height: 460 })
-  // 用户缩回默认高度后同样要记住，下一次父窗移动不再弹回 460。
+  // 用户缩回最小高度后同样要记住，下一次父窗移动不再弹回 460。
   child.dragResize({ x: 412, y: 658, width: 340, height: 300 })
   parent.bounds.x = 100
   parent.emit('move')

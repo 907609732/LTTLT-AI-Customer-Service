@@ -101,6 +101,7 @@ function apply() {
     align-center
     append-to-body
     class="handoff-library"
+    modal-class="handoff-library-overlay"
     :close-on-click-modal="false"
     :close-on-press-escape="!busy"
     :show-close="!busy"
@@ -253,6 +254,10 @@ function apply() {
   cursor: default;
 }
 
+/* The setup wizard is a fixed layer above the default Element Plus backdrop. */
+:global(.el-overlay.handoff-library-overlay) {
+  z-index: 4000 !important;
+}
 :global(.el-dialog.handoff-library) {
   border-radius: 16px;
   padding: 20px;

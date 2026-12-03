@@ -18,8 +18,6 @@ import { createCollectorMaterials } from './knowledge/collector-materials'
 
 import { executePddPageScript } from './pdd-collection-diagnostics'
 import { productCollectionCoverageSchema } from '../src/shared/contracts/platform-product'
-import { knowledgeSourceGroup } from '../src/shared/knowledge/source-group'
-import type { KnowledgeSource } from '../src/shared/contracts/knowledge'
 import { productKnowledgePackageSchema } from '../src/shared/contracts/product-knowledge'
 import type { ProductInputFact } from '../src/shared/contracts/product-knowledge'
 import type { ProductLearningEstimate } from '../src/shared/contracts/knowledge-pipeline'
@@ -608,12 +606,12 @@ app
         kind: 'manual',
         storeId: a,
         bindingId: productBinding.id,
-        label: '历史导出验收',
+        label: '历史资料验收',
         text: '历史原始正文',
         removed: true,
       })
       await click('商品 8')
-      await evaluate("document.querySelector('.knowledge-card-media button').click()")
+      await evaluate("document.querySelector('[data-testid=product-knowledge]').click()")
       await until(
         "Boolean([...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='原始资料 / 来源版本'))",
       )
@@ -648,54 +646,11 @@ app
         '历史及其他来源组应默认折叠',
       )
       assert.equal(await evaluate('document.documentElement.scrollWidth>innerWidth'), false)
-      // 三个按钮通过真实桥读取对应物理分组，再验证浏览器实际下载的 JSON。
-      for (const [group, storageGroup] of [
-        ['current', 'current'],
-        ['other', 'materials'],
-        ['history', 'history'],
-      ] as const) {
-        await until(
-          `Boolean(document.querySelector('[data-source-group="${group}"] .knowledge-source-export:not(:disabled)'))`,
-        )
-        const file = path.join(output, `source-group-${group}.json`)
-        const download = new Promise<void>((resolve, reject) => {
-          win!.webContents.session.once('will-download', (_event, item) => {
-            item.setSavePath(file)
-            item.once('done', (_done, state) =>
-              state === 'completed' ? resolve() : reject(Error(`分组下载失败 ${state}`)),
-            )
-          })
-        })
+      assert(
         await evaluate(
-          `document.querySelector('[data-source-group="${group}"] .knowledge-source-export').click()`,
-        )
-        await download
-        const actual = JSON.parse(fs.readFileSync(file, 'utf8')) as KnowledgeSource[]
-        const bindingIds = new Set(
-          repo
-            .listBindings()
-            .filter(
-              (binding) => binding.storeId === a && binding.productId === productBinding.productId,
-            )
-            .map((binding) => binding.id),
-        )
-        const expected = repo
-          .listSources({ storeId: a })
-          .filter(
-            (source) =>
-              !!source.bindingId &&
-              bindingIds.has(source.bindingId) &&
-              knowledgeSourceGroup(source) === storageGroup,
-          )
-        assert.deepEqual(
-          actual.map((source) => source.id).sort(),
-          expected.map((source) => source.id).sort(),
-        )
-        assert.deepEqual(
-          actual.map((source) => source.text).sort(),
-          expected.map((source) => source.text).sort(),
-        )
-      }
+          "[...document.querySelectorAll('.knowledge-sources button')].every(button => !button.textContent.includes('导出'))",
+        ),
+      )
       // 原生离屏绘制避免隐藏窗口截图仍停留在上一帧；不抢用户焦点或遮挡桌面。
       win!.setPosition(-16000, -16000)
       win!.showInactive()
@@ -723,7 +678,7 @@ app
               '完整收费原文及地区',
               '不展示库存',
               '历史和其他来源分组折叠，原料JSON默认隐藏',
-              '三库分组通过真实桥分别下载完整JSON',
+              '原始资料保留三个来源分组，文件留存使用知识库备份',
               '无页面横向溢出',
             ],
           },
@@ -811,7 +766,12 @@ app
     if (process.argv.includes('--batch-learning-only')) {
       const modelCallsBefore = calls.length
       await until(`Boolean(document.querySelector('.knowledge-card > input[type="checkbox"]'))`)
-      const emptySelection = `document.querySelector('.knowledge-selection')?.textContent.includes('已选 0 项') && !document.querySelector('.knowledge-selection .primary')`
+      const emptySelection = "(document.querySelector('.knowledge-selection')?.getClientRects().length ?? 0) === 0"
+      assert(
+        await evaluate(
+          `!document.querySelector('[aria-label="返回工作台"], .knowledge-batch-toggle')`,
+        ),
+      )
       await until(emptySelection)
       await evaluate(`document.querySelector('.knowledge-card > input[type="checkbox"]').click()`)
       await until(
@@ -828,7 +788,7 @@ app
       await screenshot('batch-learning-toolbar.png')
       assert.equal(calls.length, modelCallsBefore)
       checks.push(
-        'persistent toolbar; select one card reveals batch learning; select all 8, preview, cancel, clear all; no model call',
+        'selection shows batch actions; select all 8, preview, cancel and clear hide the batch actions; no model call',
       )
       fs.writeFileSync(
         path.join(output, 'batch-learning-report.json'),
@@ -1032,10 +992,8 @@ app
     checks.push('single manager window carries explicit shop without reception selection mutation')
     await manager.open({ workspaceId: w, storeId: a })
     await until(`document.querySelectorAll('.knowledge-card').length===8`)
-    await click('通用问答 1').catch(async () => {
-      await evaluate(`document.querySelector('[data-testid="general-tab"]').click()`)
-      await delay(100)
-    })
+    await until(`!document.querySelector('[data-testid="custom-tab"]')`)
+    await evaluate(`[...document.querySelectorAll('.knowledge-tabs button')].find(button=>button.textContent.trim().startsWith('待审核')).click()`)
     await until(
       `document.querySelector('[data-testid="write-one"]')&&!document.querySelector('[data-testid="write-one"]').disabled`,
     )

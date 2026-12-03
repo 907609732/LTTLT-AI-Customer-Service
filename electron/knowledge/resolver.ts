@@ -41,9 +41,18 @@ export function eligibleKnowledge(
       ? (matched.find((binding) => binding.skuId === context.skuId) ?? matched[0])
       : undefined
   const candidates = entries
-    .filter((entry) => entry.approved && entry.status !== 'withdrawn' && entry.status !== 'stale')
+    .filter((entry) => {
+      const version = entry.approved
+      if (!version || entry.status === 'withdrawn' || entry.status === 'stale') return false
+      // A legacy editor could re-scope the draft while leaving its generated answer behind.
+      if (version.origin === 'setup')
+        return version.scope.kind === 'store' && entry.draft.scope.kind === 'store' &&
+          version.scope.storeId === entry.draft.scope.storeId
+      return true
+    })
     .map((entry) => entry.approved!)
     .filter((version) => {
+      if (version.matchEnabled === false) return false
       if (
         version.field !== 'fact' &&
         context.skuId &&
@@ -83,9 +92,10 @@ export function resolveKnowledgeRows(
         (binding) =>
           binding.id === (version.scope.kind === 'binding' ? version.scope.bindingId : ''),
       )?.skuId
-        ? 4
-        : 3
-    return version.scope.kind === 'store' ? 2 : version.scope.kind === 'canonical' ? 1 : 0
+        ? 5
+        : 4
+    if (version.scope.kind === 'store') return version.origin === 'setup' ? 3 : 2
+    return version.scope.kind === 'canonical' ? 1 : 0
   }
   const winners = new Map<string, KnowledgeVersion>()
   for (const candidate of scope.candidates) {

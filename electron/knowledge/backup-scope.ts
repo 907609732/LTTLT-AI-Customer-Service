@@ -55,7 +55,10 @@ export function familyClosure(db: DatabaseSync, canonicalId: string) {
   const collectAssets = (value: unknown) => {
     for (const id of [...idsIn(value, 'assetId'), ...idsIn(value, 'imageAssetId')]) assets.add(id)
   }
-  retainedVersions.forEach(collectAssets)
+  for (const version of retainedVersions) {
+    collectAssets(version)
+    for (const id of version.answerImageIds ?? []) assets.add(id)
+  }
   for (const s of allSources.filter((s) => sources.has(s.id))) {
     s.assetIds.forEach((id) => assets.add(id))
     collectAssets(s)

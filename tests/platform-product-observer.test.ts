@@ -194,6 +194,34 @@ it('仅投影页面自身响应的真实商品SKU字段，编码与条码独立�
   expect(api.attached).toBe(false)
   expect(api.listenerCount('message')).toBe(0)
 })
+it.each(['', 'invalid-image', 'http://cdn.example.com/insecure.jpg'])(
+  'keeps SKU data and sibling images when one thumbnail is unusable (%s)',
+  async (badUrl) => {
+    const { api, observer } = fixture()
+    try {
+      await observer.ready()
+      const data = record()
+      const sku = data.result.skus[0]!
+      const validUrl = 'https://cdn.example.com/second.jpg'
+      api.response('detail', {
+        ...data,
+        result: {
+          ...data.result,
+          skus: [
+            { ...sku, thumb_url: badUrl },
+            { ...sku, sku_id: '222', thumb_url: validUrl },
+          ],
+        },
+      })
+      const result = await observer.wait(signal())
+      expect(result.skus).toHaveLength(2)
+      expect(result.skus[0]).toMatchObject({ skuId: sku.sku_id, price: '32.00', stock: 0 })
+      expect(result.imageGroups.sku).toEqual([{ skuId: '222', position: 2, url: validUrl }])
+    } finally {
+      observer.dispose()
+    }
+  },
+)
 it('keeps native gallery positions, skips deleted images, and joins SKU images by sku_id', async () => {
   const { api, observer } = fixture()
   try {

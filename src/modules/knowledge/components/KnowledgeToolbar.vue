@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from 'vue'
 import { ElDropdown, ElDropdownMenu, ElDropdownItem, type DropdownInstance } from 'element-plus'
+import { Download, Box, Plus, ArrowDown } from '@element-plus/icons-vue'
 const props = defineProps<{
   busy: boolean
   storeName?: string
@@ -15,16 +16,12 @@ const emit = defineEmits<{
   archive: []
   sources: []
   write: []
-  exportJson: []
-  exportCsv: []
-  exportImageTrainingJsonl: []
   backup: []
   restore: []
 }>()
 const importMenu = ref<DropdownInstance>(),
-  exportMenu = ref<DropdownInstance>(),
   backupMenu = ref<DropdownInstance>()
-const menus = () => [importMenu.value, exportMenu.value, backupMenu.value]
+const menus = () => [importMenu.value, backupMenu.value]
 function closeMenus() {
   for (const menu of menus()) menu?.handleClose()
 }
@@ -39,12 +36,6 @@ function importCommand(command: string) {
   if (command === 'catalog' && props.capabilities?.catalog) emit('catalog')
   else if (command === 'archive' && props.capabilities?.import) emit('archive')
   else if (command === 'sources' && props.capabilities?.import) emit('sources')
-}
-function exportCommand(command: string) {
-  if (props.busy || !props.storeId) return
-  if (command === 'json') emit('exportJson')
-  else if (command === 'csv') emit('exportCsv')
-  else if (command === 'image-training-jsonl') emit('exportImageTrainingJsonl')
 }
 function backupCommand(command: string) {
   if (props.busy || !props.storeId) return
@@ -65,7 +56,8 @@ onBeforeUnmount(closeMenus)
       @command="importCommand"
     >
       <button type="button" class="primary" :disabled="busy || !storeId">
-        导入 <span aria-hidden="true">⌄</span>
+        <Download aria-hidden="true" />{{ tab === 'products' ? '导入商品' : '导入'
+        }}<ArrowDown class="chevron" aria-hidden="true" />
       </button>
       <template #dropdown
         ><ElDropdownMenu @keydown.esc="closeMenus">
@@ -87,45 +79,18 @@ onBeforeUnmount(closeMenus)
       :disabled="busy || readOnly || !storeId"
       @click="emit('write')"
     >
-      ＋ 自己写一件
+      <Plus aria-hidden="true" />自己写一件
     </button>
-    <ElDropdown
-      ref="exportMenu"
-      trigger="click"
-      placement="bottom-start"
-      popper-class="knowledge-toolbar-menu"
-      @visible-change="visible(1, $event)"
-      @command="exportCommand"
-    >
-      <button type="button" :disabled="busy || !storeId">
-        导出 <span aria-hidden="true">⌄</span>
-      </button>
-      <template #dropdown
-        ><ElDropdownMenu @keydown.esc="closeMenus">
-          <ElDropdownItem
-            disabled
-            class="knowledge-menu-scope"
-            :title="`当前店铺：${storeName || storeId || '未选择'}`"
-            >当前店铺：{{ storeName || storeId || '未选择' }}</ElDropdownItem
-          >
-          <ElDropdownItem command="json" :disabled="busy || !storeId">导出JSON</ElDropdownItem>
-          <ElDropdownItem command="csv" :disabled="busy || !storeId">导出CSV</ElDropdownItem>
-          <ElDropdownItem command="image-training-jsonl" :disabled="busy || !storeId"
-            >导出图片训练JSONL（仅已审核）</ElDropdownItem
-          >
-        </ElDropdownMenu></template
-      >
-    </ElDropdown>
     <ElDropdown
       ref="backupMenu"
       trigger="click"
       placement="bottom-start"
       popper-class="knowledge-toolbar-menu"
-      @visible-change="visible(2, $event)"
+      @visible-change="visible(1, $event)"
       @command="backupCommand"
     >
       <button type="button" :disabled="busy || !storeId">
-        备份 <span aria-hidden="true">⌄</span>
+        <Box aria-hidden="true" />备份<ArrowDown class="chevron" aria-hidden="true" />
       </button>
       <template #dropdown
         ><ElDropdownMenu @keydown.esc="closeMenus">

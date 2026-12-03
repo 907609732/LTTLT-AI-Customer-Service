@@ -25,9 +25,12 @@ export const knowledgeDraftSchema = z
     question: z.string().trim().min(1).max(4000),
     answer: z.string().trim().min(1).max(30000),
     keywords: z.array(z.string().trim().min(1).max(200)).max(100).default([]),
+    category: z.string().trim().max(200).optional(),
+    matchEnabled: z.boolean().optional(),
+    answerImageIds: z.array(id).max(20).optional(),
     field: knowledgeFieldSchema.default('fact'),
     conflictKey: z.string().trim().max(300).optional(),
-    origin: z.enum(['manual', 'model', 'import', 'migration']).default('manual'),
+    origin: z.enum(['manual', 'model', 'import', 'migration', 'setup']).default('manual'),
     sourceRefs: z.array(sourceRefSchema).max(1000).default([]),
     modelEvidence: knowledgeVisualEvidenceSchema.optional(),
     expiresAt: z.number().int().nonnegative().nullable().optional(),
@@ -41,9 +44,12 @@ export interface KnowledgeVersion {
   question: string
   answer: string
   keywords: string[]
+  category?: string
+  matchEnabled?: boolean
+  answerImageIds?: string[]
   field: KnowledgeField
   conflictKey: string
-  origin: 'manual' | 'model' | 'import' | 'migration'
+  origin: 'manual' | 'model' | 'import' | 'migration' | 'setup'
   sourceRefs: KnowledgeSourceRef[]
   modelEvidence?: KnowledgeVisualEvidence
   expiresAt: number | null
@@ -55,6 +61,9 @@ export interface KnowledgeEntry {
   status: 'draft' | 'approved' | 'withdrawn' | 'stale'
   draft: KnowledgeVersion
   approved: KnowledgeVersion | null
+}
+export function isShopPolicyEntry(entry: KnowledgeEntry) {
+  return entry.draft.origin === 'setup' || entry.approved?.origin === 'setup'
 }
 export interface CanonicalProduct {
   id: string
@@ -208,10 +217,14 @@ export interface KnowledgeProductCard {
   displayTitle?: string
   /** List-only bounded projection; full copy stays in the dedicated editor read. */
   summary?: string
-  /** At most three visible thumbnails from manual/platform sources, in that order. */
+  /** Number of Unicode code points in the full store-local copy, including whitespace. */
+  copyLength?: number
+  /** Up to six distinct previewable images, with manual and platform sources first. */
   imageAssetIds?: string[]
   productSummary?: {
     skuCount: number
+    price?: string
+    priceExpired?: boolean
     specifications: string[]
     capturedAt: number | null
     expiresAt: number | null
@@ -334,10 +347,16 @@ export interface KnowledgeMigrationState {
   inputHashes: Record<string, string>
   idMap: Record<string, string>
 }
+export const setupAnswerEditSchema = knowledgeDraftSchema.pick({
+  question: true, keywords: true, category: true, answerImageIds: true, matchEnabled: true,
+}).extend({ entryId: id, storeId: id, expectedRevision: revision }).strict()
+export type SetupAnswerEdit = z.input<typeof setupAnswerEditSchema>
+
 /** No paths or reviewer identities are accepted from renderer/model data. */
 export const knowledgeCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('save-canonical'), canonical: canonicalProductInputSchema }).strict(),
   z.object({ type: z.literal('bind-product'), binding: productBindingInputSchema }).strict(),
+  z.object({type: z.literal('edit-setup-answer'), edit: setupAnswerEditSchema}).strict(),
   z.object({ type: z.literal('save-draft'), draft: knowledgeDraftSchema }).strict(),
   z.object({ type: z.literal('publish'), review: knowledgePublishSchema }).strict(),
   z.object({ type: z.literal('withdraw'), entryId: id, expectedRevision: revision }).strict(),

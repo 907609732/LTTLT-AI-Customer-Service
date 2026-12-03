@@ -253,10 +253,14 @@ onBeforeUnmount(() => {
             <div class="knowledge-product-profile-platform" aria-label="平台采集价格">
               <div>
                 <span>平台采集价</span>
-                <strong :class="{ expired: platformPrice.expired }">{{
+                <strong v-if="!profile.platformPrice.rows" :class="{ expired: platformPrice.expired }">{{
                   platformPrice.text
                 }}</strong>
               </div>
+              <div v-for="row in profile.platformPrice.rows" :key="row.skuId" class="platform-price-row">
+                <span>{{ row.label }}</span><strong>{{ row.price || '未采到价格' }}</strong>
+              </div>
+              <small v-if="profile.platformPrice.rows?.length === 0">尚无平台采集价</small>
               <small>{{ platformPrice.capturedAt }} · {{ platformPrice.expiresAt }}</small>
             </div>
             <label>
@@ -285,7 +289,7 @@ onBeforeUnmount(() => {
         <label class="knowledge-product-profile-copy">
           <span
             >商品文案
-            <small data-testid="product-copy-count">{{ form.copy.length }} 字</small></span
+            <small data-testid="product-copy-count">{{ Array.from(form.copy).length }} 字</small></span
           >
           <textarea
             v-model="form.copy"
@@ -346,8 +350,8 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   padding: 24px;
-  background: #090807b8;
-  color-scheme: dark;
+  background: #20283266;
+  color-scheme: light;
 }
 .knowledge-product-profile {
   display: flex;
@@ -356,11 +360,11 @@ onBeforeUnmount(() => {
   max-height: min(88vh, 900px);
   min-height: 0;
   overflow: hidden;
-  color: #f7f3ea;
-  background: #211e1a;
-  border: 1px solid #302b26;
+  color: #252a32;
+  background: var(--km-card, #fff);
+  border: 1px solid var(--km-border, #e1dfda);
   border-radius: 14px;
-  box-shadow: 0 28px 90px #00000073;
+  box-shadow: 0 28px 90px #20283238;
 }
 .knowledge-product-profile button,
 .knowledge-product-profile input,
@@ -370,14 +374,14 @@ onBeforeUnmount(() => {
 .knowledge-product-profile button {
   min-height: 34px;
   padding: 6px 12px;
-  color: #f7f3ea;
-  background: #2a2520;
-  border: 1px solid #3a342d;
+  color: #252a32;
+  background: var(--km-card, #fff);
+  border: 1px solid var(--km-border, #e1dfda);
   border-radius: 8px;
   cursor: pointer;
 }
 .knowledge-product-profile button:hover:not(:disabled) {
-  background: #342e28;
+  background: #f5f7fa;
 }
 .knowledge-product-profile button:disabled {
   cursor: not-allowed;
@@ -385,24 +389,29 @@ onBeforeUnmount(() => {
 }
 .knowledge-product-profile button.primary {
   color: #fff;
-  background: #2563eb;
-  border-color: #2563eb;
+  background: var(--km-accent, #405fe5);
+  border-color: var(--km-accent, #405fe5);
 }
 .knowledge-product-profile button.primary:hover:not(:disabled) {
-  background: #1d4ed8;
+  background: #334fc8;
 }
 .knowledge-manager .knowledge-product-profile input:not([type='checkbox']),
 .knowledge-manager .knowledge-product-profile textarea {
   width: 100%;
-  color: #f7f3ea;
-  background: #191714;
-  border: 1px solid #3a342d;
+  color: #252a32;
+  background: var(--km-card, #fff);
+  border: 1px solid var(--km-border, #e1dfda);
   border-radius: 8px;
   padding: 9px 11px;
 }
 .knowledge-manager .knowledge-product-profile input[readonly]:not([type='checkbox']) {
-  color: #b8aea1;
-  background: #1d1a17;
+  color: var(--km-muted, #62656b);
+  background: #f7f8fa;
+}
+.knowledge-product-profile input::placeholder,
+.knowledge-product-profile textarea::placeholder {
+  color: var(--km-muted, #62656b);
+  opacity: 1;
 }
 .knowledge-product-profile textarea {
   resize: vertical;
@@ -411,7 +420,7 @@ onBeforeUnmount(() => {
 .knowledge-product-profile input:focus-visible,
 .knowledge-product-profile textarea:focus-visible,
 .knowledge-product-profile button:focus-visible {
-  outline: 2px solid #60a5fa;
+  outline: 2px solid var(--km-accent, #405fe5);
   outline-offset: 2px;
 }
 .knowledge-product-profile-header {
@@ -421,14 +430,14 @@ onBeforeUnmount(() => {
   flex: none;
   min-height: 66px;
   padding: 12px 18px;
-  border-bottom: 1px solid #302b26;
+  border-bottom: 1px solid var(--km-border, #e1dfda);
 }
 .knowledge-product-profile-head-thumb {
   width: 32px;
   height: 32px;
   flex: none;
   overflow: hidden;
-  border: 1px solid #3a342d;
+  border: 1px solid var(--km-border, #e1dfda);
   border-radius: 8px;
 }
 .knowledge-product-profile-heading {
@@ -446,9 +455,9 @@ onBeforeUnmount(() => {
 .knowledge-product-profile-source {
   flex: none;
   padding: 3px 9px;
-  color: #c7bdb2;
-  background: #2a2520;
-  border: 1px solid #3a342d;
+  color: var(--km-muted, #62656b);
+  background: var(--km-card, #fff);
+  border: 1px solid var(--km-border, #e1dfda);
   border-radius: 999px;
   font-size: 12px;
 }
@@ -476,7 +485,7 @@ onBeforeUnmount(() => {
   width: 260px;
   height: 260px;
   overflow: hidden;
-  border: 1px solid #3a342d;
+  border: 1px solid var(--km-border, #e1dfda);
   border-radius: 12px;
 }
 .knowledge-product-profile-empty {
@@ -486,7 +495,7 @@ onBeforeUnmount(() => {
   justify-content: center;
   width: 100%;
   height: 100%;
-  color: #a99f93;
+  color: var(--km-muted, #62656b);
   font-size: 13px;
   text-align: center;
 }
@@ -505,8 +514,8 @@ onBeforeUnmount(() => {
   overflow: hidden;
 }
 .knowledge-product-profile-thumbs button.active {
-  border-color: #60a5fa;
-  box-shadow: 0 0 0 1px #60a5fa;
+  border-color: var(--km-accent, #405fe5);
+  box-shadow: 0 0 0 1px var(--km-accent, #405fe5);
 }
 .knowledge-product-profile-gallery-actions {
   display: flex;
@@ -517,7 +526,7 @@ onBeforeUnmount(() => {
 }
 .knowledge-product-profile-gallery-actions small {
   flex-basis: 100%;
-  color: #8f8579;
+  color: var(--km-muted, #62656b);
   font-size: 12px;
 }
 .knowledge-product-profile-fields {
@@ -531,7 +540,7 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  color: #d8d0c5;
+  color: #323944;
   font-size: 13px;
 }
 .knowledge-product-profile-field-label {
@@ -541,14 +550,14 @@ onBeforeUnmount(() => {
 }
 .knowledge-product-profile-field-label em {
   padding: 1px 6px;
-  color: #93c5fd;
-  background: #1e3a5f;
+  color: #344ebf;
+  background: #edf1ff;
   border-radius: 999px;
   font-size: 11px;
   font-style: normal;
 }
 .knowledge-product-profile-fields small {
-  color: #8f8579;
+  color: var(--km-muted, #62656b);
   font-size: 12px;
 }
 .knowledge-product-profile-platform {
@@ -556,8 +565,8 @@ onBeforeUnmount(() => {
   flex-direction: column;
   gap: 4px;
   padding: 11px 12px;
-  background: #1d1a17;
-  border: 1px solid #3a342d;
+  background: #f7f8fa;
+  border: 1px solid var(--km-border, #e1dfda);
   border-radius: 8px;
 }
 .knowledge-product-profile-platform > div {
@@ -566,19 +575,21 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   gap: 12px;
 }
+.platform-price-row { padding: 4px 0; border-top: 1px solid var(--km-border, #e1dfda); }
+.platform-price-row strong { white-space: nowrap; }
 .knowledge-product-profile-platform span {
-  color: #b8aea1;
+  color: var(--km-muted, #62656b);
   font-size: 13px;
 }
 .knowledge-product-profile-platform strong {
-  color: #f7f3ea;
+  color: #252a32;
   font-weight: 600;
 }
 .knowledge-product-profile-platform strong.expired {
-  color: #fbbf24;
+  color: #8a570a;
 }
 .knowledge-product-profile-platform small {
-  color: #8f8579;
+  color: var(--km-muted, #62656b);
   font-size: 12px;
 }
 .knowledge-product-profile-copy {
@@ -587,10 +598,10 @@ onBeforeUnmount(() => {
 .knowledge-product-profile-copy > span {
   display: flex;
   justify-content: space-between;
-  color: #d8d0c5;
+  color: #323944;
 }
 .knowledge-product-profile-copy small {
-  color: #8f8579;
+  color: var(--km-muted, #62656b);
   font-size: 12px;
 }
 .knowledge-product-profile-knowledge {
@@ -600,8 +611,8 @@ onBeforeUnmount(() => {
   gap: 16px;
   margin-top: 14px;
   padding: 10px 12px;
-  background: #1d1a17;
-  border: 1px solid #302b26;
+  background: #f7f8fa;
+  border: 1px solid var(--km-border, #e1dfda);
   border-radius: 10px;
 }
 .knowledge-product-profile-knowledge > div {
@@ -616,7 +627,7 @@ onBeforeUnmount(() => {
   font-size: 12px;
 }
 .knowledge-product-profile-knowledge span {
-  color: #b8aea1;
+  color: var(--km-muted, #62656b);
   font-size: 13px;
 }
 .knowledge-product-profile-error {
@@ -624,9 +635,9 @@ onBeforeUnmount(() => {
   min-width: 0;
   margin: 0 auto 0 0;
   padding: 6px 9px;
-  color: #fecaca;
-  background: #3b1f1f;
-  border: 1px solid #6b2e2e;
+  color: #a22832;
+  background: #fff3f3;
+  border: 1px solid #f1c9cc;
   border-radius: 8px;
 }
 .knowledge-product-profile-footer {
@@ -637,14 +648,14 @@ onBeforeUnmount(() => {
   flex: none;
   min-height: 54px;
   padding: 10px 18px;
-  border-top: 1px solid #302b26;
+  border-top: 1px solid var(--km-border, #e1dfda);
 }
 .knowledge-product-profile-footer button {
   min-height: 32px;
 }
 .knowledge-product-profile-footer span {
   margin-right: auto;
-  color: #8f8579;
+  color: var(--km-muted, #62656b);
   font-size: 12px;
 }
 @media (max-width: 760px) {

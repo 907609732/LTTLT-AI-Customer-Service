@@ -12,6 +12,7 @@ import ShopTrainingPanel from '../src/modules/knowledge/components/ShopTrainingP
 
 const fake = vi.hoisted(() => ({
   asset: vi.fn(),
+  productProfile: vi.fn(),
   query: vi.fn(),
   general: vi.fn(),
   command: vi.fn(),
@@ -178,6 +179,43 @@ function trainingTab(wrapper: ReturnType<typeof mount>) {
 }
 
 describe('knowledge AI training tab', () => {
+  it('picks a store product from a searchable dialog with its knowledge thumbnail', async () => {
+    const image = 'data:image/png;base64,fixture'
+    const card = catalogs.a[124]!
+    catalogs.a[124] = {
+      ...card,
+      displayTitle: '知识库商品名称',
+      imageAssetIds: ['fixture-image'],
+      canonical: { ...card.canonical, code: 'FIXTURE-CODE' },
+    }
+    fake.asset.mockResolvedValue(image)
+    const wrapper = await mountManager()
+    try {
+      await trainingTab(wrapper).trigger('click')
+      await flushPromises()
+      await wrapper.get('[data-testid="training-product-picker"]').trigger('click')
+      const search = wrapper.get('[aria-label="搜索训练商品"]')
+      await search.setValue('找不到的商品')
+      expect(wrapper.text()).toContain('没有匹配的商品')
+      await search.setValue('fixture-code')
+      await flushPromises()
+      const rows = wrapper.findAll('[data-testid="training-product-option"]')
+      expect(rows).toHaveLength(1)
+      expect(rows[0]!.text()).toContain('知识库商品名称')
+      expect(rows[0]!.text()).toContain('P125')
+      expect(rows[0]!.get('img').attributes('src')).toBe(image)
+      await rows[0]!.trigger('click')
+      await flushPromises()
+      expect(wrapper.get('[data-testid="training-product-current"]').text()).toContain('P125')
+      expect(wrapper.get('[data-testid="training-product-current"] img').attributes('src')).toBe(
+        image,
+      )
+      expect(backend.execute).not.toHaveBeenCalled()
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   it('preserves typed questions during an ordinary backend snapshot refresh', async () => {
     const wrapper = await mountManager()
     await trainingTab(wrapper).trigger('click')
@@ -234,44 +272,79 @@ describe('knowledge AI training tab', () => {
       .map(([input]) => input)
       .filter((input) => input.type === 'products' && input.page.limit === 100)
     expect(requests.map((input) => input.page.offset)).toEqual([0, 100])
-    expect(wrapper.get('[aria-label="训练商品"]').text()).toContain('训练商品125 · P125')
-    expect(
-      wrapper
-        .findAll('[aria-label="训练商品"] option')
-        .some((option) => option.attributes('value') === 'P125'),
-    ).toBe(true)
-    await wrapper.get('[aria-label="搜索训练商品"]').setValue('P125')
-    const filtered = wrapper.findAll('[aria-label="训练商品"] option')
-    expect(filtered.map((option) => option.attributes('value'))).toEqual(['', 'P125'])
+    await wrapper.get('[data-testid="training-product-picker"]').trigger('click')
+    await wrapper.get('[aria-label="搜索训练商品"]').setValue('训练商品125')
+    const rows = wrapper.findAll('[data-testid="training-product-option"]')
+    expect(rows).toHaveLength(1)
+    expect(rows[0]!.text()).toContain('P125')
     expect(backend.execute).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 
-  it('opens from a product card with that store/product selected and does not call the model before send', async () => {
-    const runtime = useRuntimeStore()
-    runtime.selectedStoreId = 'b'
-    const wrapper = await mountManager()
-    const firstTrainingButton = wrapper
-      .findAll('.knowledge-card-actions button')
-      .find((button) => button.text() === 'AI训练场')!
-    await firstTrainingButton.trigger('click')
-    await flushPromises()
-    await flushPromises()
-    expect(trainingTab(wrapper).classes()).toContain('active')
-    expect((wrapper.get('[aria-label="训练商品"]').element as HTMLSelectElement).value).toBe('P1')
-    expect(backend.execute).not.toHaveBeenCalled()
-    await wrapper.get('[aria-label="模拟买家问题"]').setValue('这个商品怎么安装？')
-    await wrapper.get('form.runtime-form').trigger('submit')
-    await flushPromises()
-    expect(backend.execute).toHaveBeenCalledTimes(1)
-    expect(backend.execute.mock.calls[0]![0]).toMatchObject({
-      action: 'start-training',
-      storeId: 'a',
-      values: { question: '这个商品怎么安装？', productId: 'P1' },
-    })
-    expect(wrapper.text()).toContain('测试回复')
-    wrapper.unmount()
-  })
+  it.each(['商品卡', '编辑弹窗'] as const)(
+    '从%s进入训练场，预选本店商品且只在发送时调用模型',
+    async (entry) => {
+      const runtime = useRuntimeStore()
+      runtime.selectedStoreId = 'b'
+      const card = catalogs.a[0]!
+      fake.productProfile.mockResolvedValue({
+        canonical: card.canonical,
+        binding: card.binding,
+        title: card.binding.title,
+        productId: card.binding.productId,
+        storeId: card.binding.storeId,
+        copy: '',
+        copySource: 'empty',
+        manualPrice: '',
+        notes: '',
+        manualSourceId: null,
+        manualSourceRevision: null,
+        images: [],
+        knowledge: { approved: 0, drafts: 0 },
+        platformPrice: { prices: [], capturedAt: null, expiresAt: null, expired: false },
+        sources: { count: 0, kinds: [] },
+      })
+      const wrapper = await mountManager()
+      if (entry === '编辑弹窗') {
+        await wrapper.get('[data-testid="product-edit"]').trigger('click')
+        await flushPromises()
+        const profile = wrapper.get('.knowledge-product-profile')
+        const trial = profile.findAll('button').find((button) => button.text() === '试问')!
+        const title = profile.get('[aria-label="商品标题"]')
+        await title.setValue('未保存的标题')
+        await trial.trigger('click')
+        await flushPromises()
+        expect(profile.text()).toContain('请先保存或取消商品资料修改')
+        expect(trainingTab(wrapper).classes()).not.toContain('active')
+        await title.setValue(card.binding.title)
+        await trial.trigger('click')
+      } else {
+        await wrapper
+          .findAll('.knowledge-card-actions button')
+          .find((button) => button.text() === 'AI训练场')!
+          .trigger('click')
+      }
+      await flushPromises()
+      await flushPromises()
+      expect(wrapper.find('.knowledge-product-profile').exists()).toBe(false)
+      expect(trainingTab(wrapper).classes()).toContain('active')
+      expect(
+        wrapper.get('[data-testid="training-product-current"]').attributes('data-product-id'),
+      ).toBe('P1')
+      expect(backend.execute).not.toHaveBeenCalled()
+      await wrapper.get('[aria-label="模拟买家问题"]').setValue('这个商品怎么安装？')
+      await wrapper.get('form.runtime-form').trigger('submit')
+      await flushPromises()
+      expect(backend.execute).toHaveBeenCalledTimes(1)
+      expect(backend.execute.mock.calls[0]![0]).toMatchObject({
+        action: 'start-training',
+        storeId: 'a',
+        values: { question: '这个商品怎么安装？', productId: 'P1' },
+      })
+      expect(wrapper.text()).toContain('测试回复')
+      wrapper.unmount()
+    },
+  )
 
   it('drops a delayed A reply when the knowledge shop changes to B and then sends with B identity', async () => {
     const oldReply = deferred<{ status: string; message: string; data: { reply: string } }>()
@@ -289,7 +362,9 @@ describe('knowledge AI training tab', () => {
     wrapper.getComponent(KnowledgeStoreSelect).vm.$emit('change', 'b')
     await flushPromises()
     await flushPromises()
-    expect((wrapper.get('[aria-label="训练商品"]').element as HTMLSelectElement).value).toBe('')
+    expect(
+      wrapper.get('[data-testid="training-product-current"]').attributes('data-product-id'),
+    ).toBe('')
     oldReply.resolve({ status: 'ok', message: '', data: { reply: '迟到A回复' } })
     await flushPromises()
     expect(wrapper.text()).not.toContain('迟到A回复')
@@ -336,7 +411,9 @@ describe('knowledge AI training tab', () => {
     await flushPromises()
     await flushPromises()
     expect(trainingTab(wrapper).classes()).toContain('active')
-    expect((wrapper.get('[aria-label="训练商品"]').element as HTMLSelectElement).value).toBe('P120')
+    expect(
+      wrapper.get('[data-testid="training-product-current"]').attributes('data-product-id'),
+    ).toBe('P120')
     expect(backend.execute).not.toHaveBeenCalled()
     wrapper.unmount()
   })
@@ -355,11 +432,14 @@ describe('knowledge AI training tab', () => {
     wrapper.getComponent(KnowledgeStoreSelect).vm.$emit('change', 'b')
     await flushPromises()
     await flushPromises()
-    expect(wrapper.get('[aria-label="训练商品"]').text()).toContain('B店商品 · B1')
+    await wrapper.get('[data-testid="training-product-picker"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="training-product-option"]').text()).toContain('B店商品')
     delayedA.resolve(page(catalogs.a!))
     await flushPromises()
-    expect(wrapper.get('[aria-label="训练商品"]').text()).toContain('B店商品 · B1')
-    expect(wrapper.get('[aria-label="训练商品"]').text()).not.toContain('训练商品1 · P1')
+    const rows = wrapper.findAll('[data-testid="training-product-option"]')
+    expect(rows).toHaveLength(1)
+    expect(rows[0]!.text()).toContain('B1')
     wrapper.unmount()
   })
 })
@@ -420,8 +500,8 @@ describe('shop training panel isolation', () => {
     await flushPromises()
     expect(backend.execute).not.toHaveBeenCalled()
     expect(wrapper.text()).toContain('商品不可用')
-    expect(wrapper.get('[aria-label="训练商品"]').attributes('disabled')).toBeUndefined()
-    await wrapper.get('[aria-label="训练商品"]').setValue('')
+    await wrapper.get('[data-testid="training-product-picker"]').trigger('click')
+    await wrapper.get('[data-testid="training-product-general"]').trigger('click')
     expect(wrapper.emitted('update:productId')?.at(-1)).toEqual([''])
     await wrapper.setProps({ products: [productCard('a', 'MISSING')], productLoading: true })
     await wrapper.get('form.runtime-form').trigger('submit')

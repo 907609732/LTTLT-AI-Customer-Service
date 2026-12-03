@@ -66,7 +66,7 @@ async function renderQuality() {
       stubs: {
         ElDialog: {
           props: ['modelValue'],
-          template: '<section v-if="modelValue" class="test-detail"><slot/></section>',
+          template: `<section v-if="modelValue" class="test-detail"><slot/><footer><slot name="footer"/></footer></section>`,
         },
         QcTurns: true,
       },

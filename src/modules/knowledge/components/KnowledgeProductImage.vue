@@ -62,8 +62,8 @@ watch(() => [props.assetId, props.src], read)
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  background: #191714;
-  color: #a99f93;
+  background: #f7f8fa;
+  color: var(--km-muted, #62656b);
 }
 .knowledge-product-image img {
   width: 100%;

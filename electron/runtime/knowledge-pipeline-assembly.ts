@@ -8,6 +8,7 @@ import type {
   KnowledgePipelinePort,
   KnowledgeRuntime,
 } from '../knowledge-runtime'
+import { createXianyuCollectionProvider, type XianyuCatalogPort } from '../knowledge/xianyu-catalog'
 import { createKnowledgeCollector } from '../knowledge/collector'
 import { createKnowledgeDailyCheck } from '../knowledge/daily'
 import { createKnowledgeImageOcr } from '../knowledge/image-ocr'
@@ -76,6 +77,7 @@ export function createKnowledgePipelineAssembly(options: {
   repository: KnowledgeRepository
   knowledge: KnowledgePipelineOwner
   provider: KnowledgeCollectionProvider
+  xianyuCatalog?: XianyuCatalogPort
   assertActive(): void
   getStore(storeId: string): { id: string; platform: string; storeName?: string } | undefined
   conversations(): Conversation[]
@@ -87,11 +89,18 @@ export function createKnowledgePipelineAssembly(options: {
   simulationSources?: Parameters<typeof createKnowledgeSourcePipeline>[0]['simulationSources']
 }) {
   const pipeline = options.pipeline ?? createKnowledgePipelineCoordinator()
+  const xianyu = options.xianyuCatalog && createXianyuCollectionProvider(options.xianyuCatalog)
+  const sourceFor = (storeId: string) =>
+    xianyu && options.getStore(storeId)?.platform === 'xianyu' ? xianyu : options.provider
   pipeline.register(
     createKnowledgeCollector({
       repository: options.repository,
-      provider: options.provider,
-      readImage: options.provider.readProductImage,
+      supportsXianyu: Boolean(xianyu),
+      provider: {
+        identity: (id) => sourceFor(id).identity(id),
+        collectProducts: (input) => sourceFor(input.identity.storeId).collectProducts(input),
+      },
+      readImage: (input) => sourceFor(input.identity.storeId).readProductImage(input),
       assertActive: options.assertActive,
       getStore: options.getStore,
       changed: options.changed,

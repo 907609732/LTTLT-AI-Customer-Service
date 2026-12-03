@@ -20,7 +20,7 @@ export class PlatformWriteCoordinator {
   bind(storeId: string, value: unknown): { backend: unknown; operations: unknown } {
     if (!value || typeof value !== 'object') throw Error('平台适配器不可用')
     const originals = new Map<PropertyKey, (...args: unknown[]) => Promise<unknown>>()
-    for (const key of ['sendText', 'focusConversation', 'reviewHistory']) {
+    for (const key of ['sendText', 'sendImage', 'focusConversation', 'reviewHistory']) {
       const method: unknown = Reflect.get(value, key)
       if (typeof method !== 'function') {
         if (key === 'sendText') throw Error('平台文字入口不可用')

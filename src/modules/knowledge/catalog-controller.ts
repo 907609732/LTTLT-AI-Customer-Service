@@ -33,7 +33,11 @@ export function useKnowledgeCatalog(options: {
         result.scopeToken !== catalog.value.scopeToken)
     )
       throw Error('目录身份或筛选范围已变化，请重新读取')
-    catalog.value = result
+    if (cursor && !catalogOpen.value) return
+    catalog.value =
+      cursor && catalog.value
+        ? { ...result, items: [...catalog.value.items, ...result.items] }
+        : result
     if (!cursor) {
       catalogSearch.value = filter
       catalogIds.value = []
@@ -107,9 +111,17 @@ export function createCatalogThumbnailLoader(
       identityVersion: selected.identityVersion,
       productId,
     })
-    if (catalog.value !== selected) throw Error('商品目录已改变')
+    if (
+      catalog.value?.scopeToken !== selected.scopeToken ||
+      catalog.value?.identityVersion !== selected.identityVersion
+    )
+      throw Error('商品目录已改变')
     const image = await service.asset(result.assetId)
-    if (catalog.value !== selected) throw Error('商品目录已改变')
+    if (
+      catalog.value?.scopeToken !== selected.scopeToken ||
+      catalog.value?.identityVersion !== selected.identityVersion
+    )
+      throw Error('商品目录已改变')
     return image
   }
 }

@@ -6,6 +6,8 @@ import { createCanvas } from '@napi-rs/canvas'
 import { afterEach, expect, it, vi } from 'vitest'
 import { createKnowledgeRepository } from '../electron/knowledge'
 import { createKnowledgeLearner } from '../electron/knowledge/learning'
+import { createKnowledgeImageOcr } from '../electron/knowledge/image-ocr'
+import { createKnowledgeSourcePipeline } from '../electron/knowledge/source-pipeline'
 import type { KnowledgeLearningSource, KnowledgeModelPort } from '../electron/knowledge-runtime'
 import {
   createManagedLearningPort,
@@ -94,6 +96,7 @@ function fixture(
   })
   const learner = createKnowledgeLearner({
     repository: repo,
+    getStore: () => ({ platform: options.platform ?? 'pdd-web' }),
     assertActive() {},
     changed() {},
     model: port,
@@ -212,6 +215,152 @@ it('uses pdd_detail_image only for collector-owned image material and submits be
   expect(sequence).toEqual(['submitted', 'base'])
   expect(f.assertReady).toHaveBeenCalled()
 })
+
+it.each([
+  { managed: true, platform: 'pdd-web', expectedOcr: 1 },
+  { managed: true, platform: 'xianyu', expectedOcr: 0 },
+  { managed: false, platform: 'pdd-web', expectedOcr: 2 },
+])(
+  'limits estimate OCR to the admitted sources for $platform (managed=$managed)',
+  async ({ managed, platform, expectedOcr }) => {
+    const f = fixture({ image: { width: 20, height: 20 }, platform })
+    const thumbnail = f.repo.addAsset(createCanvas(45, 15).toBuffer('image/png'), {
+      name: 'catalog.png',
+      mimeType: 'image/png',
+    })
+    const catalog = f.repo.saveSource({
+      storeId: 's',
+      bindingId: f.binding.id,
+      kind: 'platform',
+      label: '平台目录快照',
+      text: '{}',
+      locator: f.source.locator,
+      assetIds: [thumbnail.id],
+    })
+    const recognize = vi.fn(async () => ({
+      text: '文字',
+      lines: ['文字'],
+      language: 'zh-Hans-CN' as const,
+    }))
+    const pipeline = createKnowledgeSourcePipeline({
+      repository: f.repo,
+      model: managed ? f.port : { complete: f.port.complete, vision: f.port.vision },
+      getStore: (id) => ({ id, platform }),
+      assertActive() {},
+      changed() {},
+      chats: () => [],
+      chooseFiles: async () => [],
+      imageOcr: createKnowledgeImageOcr({ repository: f.repo, assertActive() {}, recognize }),
+    })
+    cleanup.push(() => pipeline.dispose?.())
+    const estimate = (ids: string[]) =>
+      pipeline.request({
+        action: 'estimate',
+        storeId: 's',
+        bindingIds: [f.binding.id],
+        sourceIds: ids,
+      })
+    const other = f.repo.bindProduct({
+      canonicalId: f.canonical.id,
+      storeId: 's',
+      productId: 'other',
+    })
+    const unselected = f.repo.saveSource({
+      storeId: 's',
+      bindingId: other.id,
+      kind: 'platform',
+      label: '平台目录快照',
+      text: '{}',
+      locator: f.source.locator,
+      assetIds: [thumbnail.id],
+    })
+    await expect(estimate([f.source.id, unselected.id])).rejects.toThrow(/所选商品范围/)
+    expect(recognize).not.toHaveBeenCalled()
+    if (managed && platform === 'pdd-web') {
+      const mismatched = f.repo.saveSource({
+        storeId: 's',
+        bindingId: f.binding.id,
+        kind: 'platform',
+        label: '平台图片资料',
+        text: '{}',
+        locator: { ...f.source.locator, imageAssetId: thumbnail.id },
+        assetIds: f.source.assetIds,
+      })
+      await expect(estimate([f.source.id, mismatched.id])).rejects.toThrow(/图片不属于当前资料/)
+      expect(recognize).not.toHaveBeenCalled()
+    }
+    if (platform === 'xianyu')
+      await expect(estimate([catalog.id, f.source.id])).rejects.toThrow(/不是拼多多店铺/)
+    else {
+      const result = await estimate([catalog.id, f.source.id])
+      expect(result).toMatchObject({
+        message: expect.stringContaining(`已在本机识别${expectedOcr}张图`),
+      })
+    }
+    expect(recognize).toHaveBeenCalledTimes(expectedOcr)
+    expect(f.policy).not.toHaveBeenCalled()
+    expect(f.baseComplete).not.toHaveBeenCalled()
+  },
+)
+
+it('estimates and submits only genuine detail text and images when catalog and detail records coexist', async () => {
+  const f = fixture({ image: { width: 20, height: 20 } })
+  const save = (label: string, text: string, assetIds: string[] = []) =>
+    f.repo.saveSource({
+      storeId: 's',
+      bindingId: f.binding.id,
+      kind: 'platform',
+      label,
+      text,
+      locator: f.source.locator,
+      assetIds,
+    })
+  const detail = save('平台静态资料', '纯棉')
+  const catalog = save('平台目录快照', '{"id":"p1"}', f.source.assetIds)
+  const position = save(
+    '平台商品图片学习资料：carousel:1:',
+    JSON.stringify({
+      productId: 'p1',
+      image: {
+        image_path: 'images/carousel_01.png',
+        download_status: 'saved',
+        assetId: f.source.assetIds[0],
+      },
+    }),
+    f.source.assetIds,
+  )
+  const services = save(
+    '平台服务与配送资料',
+    '{"collectionCoverage":{"services":{"status":"captured"}}}',
+  )
+  const ids = [catalog.id, detail.id, position.id, services.id, f.source.id]
+  const estimate = await f.learner.estimate('s', [f.binding.id], ids)
+  expect(estimate).toMatchObject({ sources: 2, images: 1, characters: 2 })
+  expect(estimate.message).toContain('预计2次模型调用')
+  expect(estimate.message).not.toContain('仅学习已保存的商品列表缩略图')
+  expect(f.policy).not.toHaveBeenCalled()
+  expect(f.baseComplete).not.toHaveBeenCalled()
+  const started = await f.learner.start('s', [f.binding.id], ids, estimate.estimateId)
+  expect((await settled(f.repo, started.jobId)).status).toBe('succeeded')
+  expect(f.baseComplete.mock.calls.map(([call]) => call.learningSource)).toEqual([
+    'pdd_detail_text',
+    'pdd_detail_image',
+  ])
+  await expect(f.learner.estimate('s', [f.binding.id], [catalog.id])).rejects.toThrow(/托管.*详情/)
+})
+
+it.each([
+  ['xianyu', 'https://www.goofish.com/item', /不是拼多多店铺/],
+  ['pdd-web', 'https://example.org/details', /不是可信的拼多多采集地址/],
+])(
+  'refuses an ineligible detail source during estimation for %s',
+  async (platform, url, message) => {
+    const f = fixture({ platform, source: { locator: { url } } })
+    await expect(f.learner.estimate('s', [f.binding.id], [f.source.id])).rejects.toThrow(message)
+    expect(f.policy).not.toHaveBeenCalled()
+    expect(f.repo.listJobs().total).toBe(0)
+  },
+)
 
 it.each([
   [

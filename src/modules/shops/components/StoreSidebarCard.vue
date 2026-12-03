@@ -2,6 +2,10 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { ElDropdown, ElDropdownItem, ElDropdownMenu } from 'element-plus'
 import type { DropdownInstance } from 'element-plus'
+import IconClose from '@/UI/icons/IconClose.vue'
+import IconDocument from '@/UI/icons/IconDocument.vue'
+import IconMonitor from '@/UI/icons/IconMonitor.vue'
+import IconSetting from '@/UI/icons/IconSetting.vue'
 import type { LocalStore } from '@/shared/contracts/backend'
 import { platformBrand } from '@/shared/ui/platform-brand'
 
@@ -56,12 +60,12 @@ type MenuCommand =
   | 'close'
   | 'review'
   | 'auto'
-const menu: { command: MenuCommand; label: string; glyph: string }[] = [
-  { command: 'setup', label: '基础设置', glyph: '☰' },
-  { command: 'importKnowledge', label: '导入知识', glyph: '↥' },
-  { command: 'backend', label: '店铺后台', glyph: '▦' },
-  { command: 'close', label: '关闭', glyph: '×' },
-]
+const menu = [
+  { command: 'setup', label: '基础设置', icon: IconSetting },
+  { command: 'importKnowledge', label: '知识库', icon: IconDocument },
+  { command: 'backend', label: '店铺后台', icon: IconMonitor },
+  { command: 'close', label: '关闭', icon: IconClose },
+] as const
 function closeMenu() {
   dropdown.value?.handleClose()
 }
@@ -195,9 +199,10 @@ onBeforeUnmount(closeMenu)
           :disabled="busy"
           :divided="item.command === 'close'"
           :class="{ 'close-item': item.command === 'close' }"
-          ><span class="menu-icon" aria-hidden="true">{{ item.glyph }}</span
-          >{{ item.label }}</ElDropdownItem
         >
+          <span class="menu-icon" aria-hidden="true"><component :is="item.icon" /></span>
+          {{ item.label }}
+        </ElDropdownItem>
         <ElDropdownItem
           command="review"
           :disabled="busy"
@@ -396,9 +401,17 @@ onBeforeUnmount(closeMenu)
   font-size: 13px;
 }
 .menu-icon {
+  display: grid;
+  flex: 0 0 16px;
+  place-items: center;
   width: 16px;
   text-align: center;
   font-size: 16px;
+}
+.menu-icon svg {
+  display: block;
+  width: 14px;
+  height: 14px;
 }
 .store-sidebar-menu :deep(.close-item:not(.is-disabled)) {
   color: #f04f4f;

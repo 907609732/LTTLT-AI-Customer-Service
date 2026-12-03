@@ -13,6 +13,8 @@ const emit = defineEmits<{
 const runtime = useRuntimeStore()
 const task = useTask()
 const purge = ref(false)
+const backdrop = ref<HTMLElement>()
+const confirming = ref(false)
 const visible = computed(() => props.modelValue && Boolean(props.shop))
 
 watch(
@@ -32,15 +34,20 @@ watch(
 )
 
 function close() {
-  if (!task.pending.value) emit('update:modelValue', false)
+  if (!task.pending.value && !confirming.value) emit('update:modelValue', false)
 }
 
 async function confirmPurge(name: string) {
+  const parent = backdrop.value
+  if (!parent) return false
+  confirming.value = true
   try {
     await ElMessageBox.confirm(
       `不可恢复：将永久删除“${name}”的本机知识、待审核草稿和任务、资料附件、商品与尺码绑定、平台学习/订单/接待记录、自定义话术、欢迎语与识别/模型绑定、发送方式、AI 恢复偏好、本店登录分区（Cookie/缓存）及本机移除备份。\n\n共享商品 和其他店铺的引用、全局规则、账号/计费/密钥、平台店铺及已有历史备份会保留；历史备份中可能仍包含本店资料。`,
       '最终确认：彻底删除本店数据',
       {
+        // Keep the confirmation above its own removal backdrop.
+        appendTo: parent,
         type: 'warning',
         confirmButtonText: '确认彻底删除',
         cancelButtonText: '取消',
@@ -50,12 +57,14 @@ async function confirmPurge(name: string) {
     return true
   } catch {
     return false
+  } finally {
+    confirming.value = false
   }
 }
 
 async function remove() {
   const shop = props.shop
-  if (!shop || task.pending.value) return
+  if (!shop || task.pending.value || confirming.value) return
   if (!runtime.available) {
     task.error.value = '浏览器仅提供界面预览，请在桌面版移除店铺。'
     return
@@ -84,12 +93,19 @@ async function remove() {
 </script>
 
 <template>
-  <div v-if="visible" class="remove-shop-backdrop" role="presentation" @keydown.esc="close">
+  <div
+    v-if="visible"
+    ref="backdrop"
+    class="remove-shop-backdrop"
+    role="presentation"
+    @keydown.esc="close"
+  >
     <section
       class="remove-shop-dialog"
       role="dialog"
       aria-modal="true"
       aria-labelledby="remove-shop-title"
+      :inert="confirming"
       @click.stop
     >
       <header>

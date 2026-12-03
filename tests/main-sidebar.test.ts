@@ -110,6 +110,58 @@ it('知识库阻止离开时不执行开店，也不让原生页面覆盖未保�
   expect(present).toHaveBeenLastCalledWith('shop-a', false)
   expect(wrapper.text()).toContain('知识库编辑器')
 })
+it('算力明细打开时让原生店铺页让开，Escape 关闭后恢复当前店铺', async () => {
+  const { wrapper, runtime, present, run } = await fixture()
+  runtime.snapshot.managed.session.status = 'signed_in'
+  await flushPromises()
+  expect(present).toHaveBeenLastCalledWith('shop-a', true)
+  await wrapper.get('.top-compute-trigger').trigger('click')
+  expect(wrapper.find('[aria-label="算力明细"]').exists()).toBe(true)
+  expect(present).toHaveBeenLastCalledWith('shop-a', false)
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+  await flushPromises()
+  expect(wrapper.find('[aria-label="算力明细"]').exists()).toBe(false)
+  expect(present).toHaveBeenLastCalledWith('shop-a', true)
+  expect(run).not.toHaveBeenCalled()
+})
+it('算力明细里的账号设置接管弹层时保持原生店铺页隐藏', async () => {
+  const { wrapper, runtime, present } = await fixture()
+  runtime.snapshot.managed.session.status = 'signed_in'
+  await flushPromises()
+  await wrapper.get('.top-compute-trigger').trigger('click')
+  await wrapper.get('.top-compute .account-entry').trigger('click')
+  await flushPromises()
+  expect(wrapper.find('[aria-label="算力明细"]').exists()).toBe(false)
+  expect(present).toHaveBeenLastCalledWith('shop-a', false)
+  expect(present.mock.calls.slice(1).some(([, visible]) => visible)).toBe(false)
+})
+it('等待充值页面加载时不会把原生店铺页闪回到关闭的算力明细下方', async () => {
+  const { wrapper, router, runtime, present } = await fixture()
+  runtime.available = true
+  runtime.snapshot.managed.active.mode = 'managed'
+  runtime.snapshot.managed.session.status = 'signed_in'
+  await flushPromises()
+  let allowNavigation!: () => void
+  const pending = new Promise<void>((resolve) => {
+    allowNavigation = resolve
+  })
+  router.beforeEach((to) => {
+    if (to.path === '/shop/recharge') return pending
+  })
+  await wrapper.get('.top-compute-trigger').trigger('click')
+  present.mockClear()
+  try {
+    await wrapper.findAll('.top-compute-cta').find((button) => button.text() === '去充值')!.trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/')
+    expect(present).not.toHaveBeenCalledWith('shop-a', true)
+  } finally {
+    allowNavigation()
+    await flushPromises()
+  }
+  expect(router.currentRoute.value.path).toBe('/shop/recharge')
+  expect(present).not.toHaveBeenCalledWith('shop-a', true)
+})
 it('基础设置隐藏原生页面，关闭引导后恢复，不顺带打开或启用AI', async () => {
   const { wrapper, run, present, setup } = await fixture()
   wrapper.findComponent(StoreSidebarCard).vm.$emit('setup')
@@ -221,7 +273,7 @@ it('配置中心与其他路由都不再附加 footer 事件监听', async () =>
   expect(wrapper.get('[data-listener-probe]').text()).toBe('')
 })
 
-it('店铺导入知识携带点击店铺打开独立知识库，不切换接待', async () => {
+it('店铺知识库携带点击店铺打开独立知识库，不切换接待', async () => {
   const { wrapper, runtime } = await fixture()
   const selected = runtime.selectedStoreId
   wrapper.findComponent(StoreSidebarCard).vm.$emit('importKnowledge')

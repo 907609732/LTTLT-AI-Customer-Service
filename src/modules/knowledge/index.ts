@@ -23,3 +23,5 @@ export { useKnowledgeOnboarding } from './onboarding'
 export { default as MediaLibrary } from './components/MediaLibrary.vue'
 
 export { default as KnowledgeCatalogTable } from './components/KnowledgeCatalogTable.vue'
+export { createSetupFaqDrafts, type SetupFaqFields } from './setup-faq-drafts'
+export { default as SetupFaqFieldGroup } from './components/SetupFaqFields.vue'

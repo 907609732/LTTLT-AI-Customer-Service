@@ -373,7 +373,9 @@ describe('真实回复引擎的确认门', () => {
     await worker.settle()
   })
   it('新买家消息使旧候选失效后不永久暂停，会继续生成新候选', async () => {
-    const { worker, review, queue, snap } = harness()
+    const { worker, review, queue, snap, adapter, sent } = harness()
+    adapter.id = 'pdd-web'
+    const discard = vi.spyOn(adapter, 'discard')
     worker.start()
     await worker.tick()
     await vi.waitFor(() => expect(review.snapshot().replies).toHaveLength(1))
@@ -389,6 +391,8 @@ describe('真实回复引擎的确认门', () => {
     review.sync()
     await worker.settle()
     expect(review.snapshot().replies[0].status).toBe('expired')
+    expect(discard).toHaveBeenCalledOnce()
+    expect(sent).toEqual([])
     await worker.tick()
     await vi.waitFor(() => expect(review.snapshot().replies).toHaveLength(2))
     const current = review.snapshot().replies.find((row) => row.status === 'pending')

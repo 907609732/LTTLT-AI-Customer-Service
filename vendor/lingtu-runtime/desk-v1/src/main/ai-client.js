@@ -309,7 +309,7 @@ class AiClient {
           if(!normalized.reply)throw Error('ai_empty_reply');
           traceCompleted=true;
           this.onTrace?.({type:'result',traceId,reviewContext:safeReviewContext,reply:normalized.reply,durationMs:generationDuration()});
-          return {...normalized,productReply:true,traceId};
+          return {...normalized,productReply:true,traceId,...(typeof product.bindAnswerGroup==='function'?{bindAnswerGroup:product.bindAnswerGroup}:{})};
         }
       }
       const knowledge = this.contextProvider ? await this.contextProvider({thread:traceThread,goodsTitle,reviewContext:safeReviewContext,productContext}) : [];

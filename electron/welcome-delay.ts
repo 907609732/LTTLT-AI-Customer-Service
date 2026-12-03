@@ -52,7 +52,9 @@ export function createReplyValidityGate(
       if (!originalCurrent()) return '会话或店铺状态已变化，未发送。'
       options.beginRead?.()
       const store = options.readStore(proposal.storeId)
-      if (!store?.online || !store.aiEnabled) return '店铺已停止或 AI 已关闭，未发送。'
+      if (!store) return '发送前未找到当前店铺，未发送。'
+      if (!store.online) return '发送前店铺连接状态为离线，未发送。'
+      if (!store.aiEnabled) return '发送前店铺 AI 开关为关闭，未发送。'
       const latest = options.conversation(proposal.storeId, proposal.uid)
       if (latest.fingerprint !== baseline.fingerprint) {
         if (latest.lastFrom === 'buyer') proposal.retryNewMessage = true

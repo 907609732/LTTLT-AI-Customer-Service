@@ -339,6 +339,8 @@ describe('闲鱼适配器', () => {
     bridge.handlers.set('readChat', () => ({
       buyerNick: '买家A',
       activeCount: 1,
+      productId: '123456789',
+      product: '黄铜合页',
       messages: [
         { body: '在吗', side: 'left', ts: '14:50#1' },
         { body: '在的', side: 'right', ts: '14:51#2' },
@@ -347,7 +349,7 @@ describe('闲鱼适配器', () => {
     }))
 
     const row = await adapter.popPending()
-    expect(row?.uid).toBe('买家A')
+    expect(row).toMatchObject({ uid: '买家A', productId: '123456789', goodsTitle: '黄铜合页' })
     expect(row?.messages.map((message) => message.content)).toEqual(['包邮吗'])
     expect(await adapter.popPending()).toBeNull()
 
@@ -369,6 +371,7 @@ describe('闲鱼适配器', () => {
       ],
     }))
     const next = await adapter.popPending()
+    expect(next).toMatchObject({ productId: '', goodsTitle: '' })
     expect(next?.messages.map((message) => message.content)).toEqual(['有优惠吗'])
   })
 
@@ -684,4 +687,14 @@ describe('闲鱼适配器', () => {
     expect(second.events).toHaveLength(0)
     expect(second.seq).toBe(1)
   })
+})
+
+it('登录跳转丢失页面桥时当次健康检查可恢复', async () => {
+  const { adapter, bridge } = adapterFixture()
+  bridge.handlers.set('readiness', () => {
+    if (bridge.count('readiness') === 1) throw Error('xianyu_bridge_missing')
+    return { chatAreaPresent: true, conversationCount: 1 }
+  })
+  expect(await adapter.ensure()).toMatchObject({ ok: true })
+  expect(bridge.count('readiness')).toBe(2)
 })

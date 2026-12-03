@@ -48,6 +48,7 @@ interface HookApi {
   scanNow(): Record<string, number>
   currentUid(): string
   sendText(uid: string, text: string): Promise<{ ok: boolean; reason?: string }>
+  sendImage(uid: string, image: {mode: string; payload: string; mime: string}): Promise<{ok:boolean; reason?:string; msgId?:string}>
 }
 
 function preview(uid: string, text: string) {
@@ -155,6 +156,32 @@ function convB(): Conversation {
     ],
   }
 }
+
+it('绑定买家核对配图：只粘贴一次且只承认该买家新增的卖家图片消息 ID', async () => {
+  const shop = convA()
+  const {window,api} = mount({currentUid:A, conversations:[shop,convB()],
+    previews:[preview(A,'A 的问题'),preview(B,'B 的问题')], rows:[row('9000000000001','buyer','A 的问题')]})
+  Object.assign(window, {
+    DataTransfer: class {items = {add() {}}},
+    ClipboardEvent: window.Event,
+  })
+  let pastes = 0
+  const editor = window.document.querySelector('#editor')!
+  editor.addEventListener('paste', () => {
+    pastes++
+    shop.messageList.push({msg_id:'receipt-3',from:{role:'mall_cs'},content:'https://example.invalid/test.png',ts:now+2})
+    const list = window.document.querySelector('.message-list')!
+    list.insertAdjacentHTML('beforeend',row('receipt-3','cs','[图片]'))
+    Object.defineProperty(list.lastElementChild!, 'getBoundingClientRect', {
+      value:()=>editor.getBoundingClientRect(),
+    })
+  })
+  const image = {mode:'base64', payload:'dGVzdA==', mime:'image/png'}
+  expect(await api.sendImage(B,image)).toMatchObject({ok:false})
+  expect(pastes).toBe(0)
+  expect(await api.sendImage(A,image)).toMatchObject({ok:true,msgId:'receipt-3'})
+  expect(pastes).toBe(1)
+})
 
 it('中间消息行按 ID/正文归属当前买家时 known=true，角色来自同一消息的明确 Vuex role，左侧预览不进入采集', () => {
   const { api } = mount({

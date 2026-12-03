@@ -50,10 +50,12 @@ export function qcConversationProduct(
   return product
 }
 
+type QcCatalogProduct = ReplyProduct & { price?: string }
+
 export function useQcCatalog(shop: Ref<string>) {
   const runtime = useRuntimeStore(),
     service = useProductService()
-  const products = ref<ReplyProduct[]>([]),
+  const products = ref<QcCatalogProduct[]>([]),
     loading = ref(false),
     error = ref('')
   const workspace = computed(() => runtime.snapshot.workspaceId)
@@ -66,7 +68,7 @@ export function useQcCatalog(shop: Ref<string>) {
     loading.value = !!storeId
     if (!storeId) return
     try {
-      const rows: ReplyProduct[] = []
+      const rows: QcCatalogProduct[] = []
       let revision = -1
       for (let page = 1; ; page++) {
         const result = await service.list(storeId, page, { pageSize: 200 })
@@ -75,12 +77,15 @@ export function useQcCatalog(shop: Ref<string>) {
           throw new Error('商品目录已更新，请刷新重试')
         revision = result.revision
         for (const row of result.items) {
-          if (row.storeId === storeId && row.productId)
-            rows.push({
-              productId: row.productId,
-              title: row.title,
-              imageUrl: row.platformDetail?.images[0],
-            })
+          if (row.storeId !== storeId || !row.productId) continue
+          const prices = new Set(row.platformDetail?.skus.map((sku) => sku.price))
+          const price = prices.size === 1 ? [...prices][0] : undefined
+          rows.push({
+            productId: row.productId,
+            title: row.title,
+            imageUrl: row.platformDetail?.images[0],
+            price: price && /^\d+(\.\d+)?$/.test(price) ? '¥' + price : price,
+          })
         }
         if (page * 200 >= result.total) break
       }

@@ -68,9 +68,9 @@ THE SOFTWARE IS PROVIDED "AS IS" AND ISC DISCLAIMS ALL WARRANTIES WITH REGARD TO
 
 ## 闲鱼页面桥接脚本（vendor/xianyu-bridge）
 
-`vendor/xianyu-bridge/bridge.js` 来源为用户提供的本地参考工程 `F:\shanhui-app\kb-port\bridge\bridge.js`（上游桥版本 v59，原始副本 SHA-256 `97ddde7ba171f75b5d3953f5aea281f8aa3be0150f995cde5e4d9a68a796335b`）。当前文件不是未经修改的上游原件：本地先加入时间标签兼容（该阶段 SHA-256 `487319969713a133484c13b7d7807f599119ff7245a867fb80ba8a554c85b220`，447941 字节），再加入 `write` / `commit` / `pasteImage` / `confirmImageSend` 的最小同步校验（精确买家键、写入/粘贴前原有草稿、提交前正文）；当前副本 SHA-256 为 `24202b955203a89573084cd7d349a8ecd98c21725f6eba8c30a7e1d00371fb03`，452373 字节。来源、补丁和用途见 `vendor/xianyu-bridge/PROVENANCE.md`。
+`vendor/xianyu-bridge/bridge.js` 来源为用户提供的本地参考工程 `F:\shanhui-app\kb-port\bridge\bridge.js`（上游桥版本 v59，原始副本 SHA-256 `97ddde7ba171f75b5d3953f5aea281f8aa3be0150f995cde5e4d9a68a796335b`）。当前文件不是未经修改的上游原件：本地先加入时间标签兼容（该阶段 SHA-256 `487319969713a133484c13b7d7807f599119ff7245a867fb80ba8a554c85b220`，447941 字节），再加入 `write` / `commit` / `pasteImage` / `confirmImageSend` 的最小同步校验（精确买家键、写入/粘贴前原有草稿、提交前正文）；随后加入闲鱼在售目录的身份与范围核对；当前副本 SHA-256 为 `2bd21b4c5c8a68d6462503ab2f687def7a51296289269ecb02926d799a72f37f`，456723 字节。来源、补丁和用途见 `vendor/xianyu-bridge/PROVENANCE.md`。
 
-2026-11-17 用户确认：该参考工程代码由用户本人所有，用户可以公开分发。根据该项授权，本维护副本按 `vendor/xianyu-bridge/LICENSE` 的 Apache-2.0 标准文本提供；`bridge.js` 字节和 SHA-256 保持 `24202b955203a89573084cd7d349a8ecd98c21725f6eba8c30a7e1d00371fb03`，未因许可声明而修改。来源工程 `package.json` 的 `"license": "UNLICENSED"` 标注继续作为历史事实保留，不追认或改写来源工程过去的许可状态。根目录 Apache-2.0 不覆盖来源工程的未来版本或其他文件。
+2026-11-17 用户确认：该参考工程代码由用户本人所有，用户可以公开分发。根据该项授权，本维护副本按 `vendor/xianyu-bridge/LICENSE` 的 Apache-2.0 标准文本提供；许可声明当日 `bridge.js` 的 SHA-256 为 `24202b955203a89573084cd7d349a8ecd98c21725f6eba8c30a7e1d00371fb03`，未因许可声明而修改。来源工程 `package.json` 的 `"license": "UNLICENSED"` 标注继续作为历史事实保留，不追认或改写来源工程过去的许可状态。根目录 Apache-2.0 不覆盖来源工程的未来版本或其他文件。
 
 
 ## node-pty 1.1.0 — original license

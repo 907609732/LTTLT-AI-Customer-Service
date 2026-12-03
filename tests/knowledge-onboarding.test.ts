@@ -11,6 +11,7 @@ function fixture() {
   const storeId = ref('shop-a'),
     workspaceId = ref('workspace-a')
   const pipeline = vi.fn(async (input: { action: string }) => {
+    if (input.action === 'capabilities') return { catalog: true, collect: true }
     if (input.action === 'catalog')
       return {
         identityVersion: 'v1',

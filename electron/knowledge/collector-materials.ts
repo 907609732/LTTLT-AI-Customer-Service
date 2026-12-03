@@ -111,9 +111,21 @@ export function createCollectorMaterials(repository: KnowledgeRepository) {
         raw.upsert(storeId, detail)
         // Request query/capture metadata and price/stock must never revise static facts.
         const url = new URL(detail.sourceUrl)
+        const productIdKey = url.origin === 'https://www.goofish.com' ? 'id' : 'goods_id'
         const locator = {
-          url: `${url.origin}${url.pathname}?goods_id=${encodeURIComponent(detail.productId)}`,
+          url: `${url.origin}${url.pathname}?${productIdKey}=${encodeURIComponent(detail.productId)}`,
         }
+        if (detail.listingPrice !== undefined)
+          save(
+            binding,
+            collectorMaterialLabels.dynamic,
+            JSON.stringify({
+              productId: detail.productId,
+              price: detail.listingPrice,
+              capturedAt: detail.capturedAt,
+            }),
+            locator,
+          )
         const staticSource = save(
           binding,
           collectorMaterialLabels.static,
@@ -138,14 +150,17 @@ export function createCollectorMaterials(repository: KnowledgeRepository) {
                 }
               : {}),
             images: detail.images.map(stableImageUrl),
-            skus: detail.skus
-              .map(({ skuId, specs, merchantCode, barcode }) => ({
-                skuId,
-                specs,
-                merchantCode,
-                barcode,
-              }))
-              .sort((a, b) => a.skuId.localeCompare(b.skuId)),
+            skus:
+              detail.skuInventoryKnown === false
+                ? undefined
+                : detail.skus
+                    .map(({ skuId, specs, merchantCode, barcode }) => ({
+                      skuId,
+                      specs,
+                      merchantCode,
+                      barcode,
+                    }))
+                    .sort((a, b) => a.skuId.localeCompare(b.skuId)),
           }),
           locator,
         )
@@ -215,7 +230,7 @@ export function createCollectorMaterials(repository: KnowledgeRepository) {
             locator,
           )
         }
-        if (detail.detailStatus === 'complete') {
+        if (detail.detailStatus === 'complete' && detail.skuInventoryKnown !== false) {
           for (const previousSku of repository
             .listBindings()
             .filter(

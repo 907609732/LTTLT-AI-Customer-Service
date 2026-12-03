@@ -12,8 +12,10 @@ import type {
 } from '../../src/shared/contracts/knowledge'
 import type { KnowledgeVisualEvidence } from '../../src/shared/contracts/knowledge-evidence'
 import { collectorMaterialLabels } from './collector-materials'
+import { pddDetailLearningType, resolvePddLearningSource } from '../managed-learning'
 import { ORIGINAL_LABEL } from './imports'
 import { imageParts } from './sources'
+import type { createKnowledgeImageOcr } from './image-ocr'
 import { withKnowledgeLearningSlot } from './image-understanding'
 import { parseKnowledgeModelOutput } from './model-output'
 import {
@@ -107,10 +109,12 @@ const hash = (text: string) => createHash('sha256').update(text).digest('hex')
 export function createKnowledgeLearner(options: {
   repository: KnowledgeRepository
   assertStore?(storeId: string): void
+  getStore?(storeId: string): { platform: string } | undefined
   assertActive(): void
   changed(): void
   model: KnowledgeModelPort
   ocrText?(assetId: string): { text: string } | undefined
+  recognizeImages?: ReturnType<typeof createKnowledgeImageOcr>['recognize']
 }) {
   const repo = options.repository,
     workers = new Map<string, AbortController>(),
@@ -123,6 +127,11 @@ export function createKnowledgeLearner(options: {
   }
   const modelFingerprint = () =>
     JSON.stringify([options.model.identity?.() ?? 'configured', options.model.vision()])
+  function requireVision() {
+    const vision = options.model.vision()
+    if (!vision.supported || vision.maxImages < 1)
+      throw Error(vision.reason || '当前模型不支持图片；未开始任何付费请求')
+  }
   const family = (ids: string[]) =>
     JSON.stringify(
       repo
@@ -357,8 +366,49 @@ export function createKnowledgeLearner(options: {
         throw Error('资料不在所选商品范围')
       return s
     })
-    const sources = all.filter(eligible)
-    const policy = options.model.prepareLearning ? null : await options.model.learningPolicy?.()
+    const managed = Boolean(options.model.prepareLearning)
+    // 每件商品同时有目录图、逐图位置和详情汇总图。托管只按认可的详情来源规划，
+    // 同一张图不能因为还有目录或位置记录而重复计入模型请求。
+    const sources = all.filter(
+      (source) => eligible(source) && (!managed || pddDetailLearningType(source.label)),
+    )
+    const policy = managed ? null : await options.model.learningPolicy?.()
+    active()
+    const plannedImages = new Map<string, string[]>()
+    for (const source of sources) {
+      const locatorAsset = source.locator.imageAssetId
+      const assetIds = locatorAsset
+        ? [locatorAsset]
+        : source.assetIds.filter((id) =>
+            repo.row<KnowledgeAsset>('assets', id)?.mimeType.startsWith('image/'),
+          )
+      if (managed) {
+        resolvePddLearningSource(
+          repo,
+          (id) => options.getStore?.(id)?.platform,
+          source.id,
+          assetIds.length > 0 || source.label === collectorMaterialLabels.images,
+        )
+        if (
+          locatorAsset &&
+          (!source.assetIds.includes(locatorAsset) ||
+            !repo.row<KnowledgeAsset>('assets', locatorAsset)?.mimeType.startsWith('image/'))
+        )
+          throw Error('图片不属于当前资料或不是可识别的图片，请重新采集商品详情。')
+      }
+      if (assetIds.length) plannedImages.set(source.id, assetIds)
+    }
+    if (managed && plannedImages.size) requireVision()
+    // 自动 OCR 和模型共享同一份托管详情图片范围。所有所选来源验证完后才处理第一张图。
+    const ocr =
+      selected.length && options.recognizeImages
+        ? await options.recognizeImages(
+            storeId,
+            bindingIds,
+            sourceIds,
+            managed ? plannedImages : undefined,
+          )
+        : undefined
     active()
     const calls: LearningCall[] = []
     const coverageWarnings: string[] = []
@@ -411,11 +461,7 @@ export function createKnowledgeLearner(options: {
         field = 'activity'
         expiresAt = dynamic.capturedAt + repo.getSettings().dynamicTtlMinutes * 60000
       }
-      const assetIds = source.locator.imageAssetId
-        ? [source.locator.imageAssetId]
-        : source.assetIds.filter((id) =>
-            repo.row<KnowledgeAsset>('assets', id)?.mimeType.startsWith('image/'),
-          )
+      const assetIds = plannedImages.get(source.id) ?? []
       if (
         isPddImage &&
         (!pddImage?.image_path || !pddImage.assetId || pddImage.download_status !== 'saved')
@@ -425,11 +471,7 @@ export function createKnowledgeLearner(options: {
         )
         continue
       }
-      if (assetIds.length) {
-        const vision = options.model.vision()
-        if (!vision.supported || vision.maxImages < 1)
-          throw Error(vision.reason || '当前模型不支持图片；未开始任何付费请求')
-      }
+      if (assetIds.length && !managed) requireVision()
       // Catalog bytes can be learned even without edit permission. Its raw JSON includes
       // list prices/stock and capture notes, so only the saved pixels enter the model.
       const pieces = Array.from(
@@ -523,6 +565,8 @@ export function createKnowledgeLearner(options: {
       }
     }
     if (!calls.length) {
+      if (managed)
+        throw Error('当前所选资料没有可用于托管学习的拼多多详情文字或图片，请先采集商品详情。')
       if (
         sources.length &&
         sources.every(
@@ -571,13 +615,21 @@ export function createKnowledgeLearner(options: {
     validate(plan)
     const estimateId = randomUUID()
     repo.setMetadata(`learning-estimate:${estimateId}`, JSON.stringify(plan))
+    const plannedSources = new Set(calls.map((call) => call.sourceId)).size
+    const outputBudget = managed
+      ? '输出上限由当前托管策略核定'
+      : `输出≤${policy?.maxOutputTokens ?? 4096}`
     return {
       estimateId,
-      sources: sources.length,
+      sources: plannedSources,
       images,
       characters,
       estimatedTokens: tokens,
-      message: `${coverageWarnings.join('；')}。预计${calls.length}次模型调用，每次输入≤8192估算token、输出≤${policy?.maxOutputTokens ?? 4096}；费用按当前服务商计费。${all.length - sources.length}份原文件/已移除位置/原始快照未进入学习；仅生成草稿，聊天承诺限本店。`,
+      message:
+        (ocr?.images
+          ? `已在本机识别${ocr.images}张图、${ocr.items.length}个分块，共${ocr.characters}字。`
+          : '') +
+        `${coverageWarnings.length ? coverageWarnings.join('；') + '。' : ''}预计${calls.length}次模型调用，每次输入≤8192估算token、${outputBudget}；费用按当前服务商计费。${all.length - plannedSources}份资料未纳入本次学习；仅生成草稿，聊天承诺限本店。`,
     }
   }
   function jobFor(storeId: string, id: string) {

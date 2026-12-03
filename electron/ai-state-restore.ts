@@ -32,7 +32,6 @@ interface Session {
 export class AiStateRestore {
   private sessions = new Map<string, Session>()
   private states = new Map<string, AiRestoreState>()
-  private autoStopping = new Set<string>()
   private closed = false
   private started = false
   private suppressed = false
@@ -166,36 +165,6 @@ export class AiStateRestore {
     if (this.closed || !event || typeof event !== 'object') return
     const id: unknown = Reflect.get(event, 'storeId'),
       type: unknown = Reflect.get(event, 'type')
-    if (
-      type === 'reply:decision' &&
-      Reflect.get(event, 'stage') === 'skipped' &&
-      typeof Reflect.get(event, 'uid') === 'string' &&
-      Reflect.get(event, 'uid')
-    ) {
-      if (typeof id !== 'string') return
-      const store = this.ports.stores().find((row) => row.id === id)
-      if (this.autoStopping.has(id) || !store?.aiEnabled) return
-      this.autoStopping.add(id)
-      try {
-        await this.userExecute({ action: 'set-ai', storeId: id, values: { enabled: false } })
-        if (!this.closed)
-          this.publish(id, 'failed', '消息未交给 AI；本店 AI 已自动关闭，请核对后手动开启')
-      } catch {
-        if (!this.closed) {
-          const stopped = !this.ports.stores().find((row) => row.id === id)?.aiEnabled
-          this.publish(
-            id,
-            'failed',
-            stopped
-              ? '消息未交给 AI；本店 AI 已关闭，但关闭记忆保存失败，请检查后重启前核对'
-              : '消息未交给 AI；自动关闭 AI 失败，请立即手动关闭并核对',
-          )
-        }
-      } finally {
-        this.autoStopping.delete(id)
-      }
-      return
-    }
     if (typeof id !== 'string' || typeof type !== 'string') return
     if (
       [

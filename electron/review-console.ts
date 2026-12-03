@@ -39,7 +39,12 @@ export interface SendProposal {
   pageReview?: unknown
   getPageReview?: (focus?: boolean) => Promise<unknown>
   retryNewMessage?: boolean
+  reviewExpired?: boolean
   productReply?: boolean
+  answerImages?: {
+    count: number
+    read(index: number): { base64: string; filename: string; mimeType: string }
+  }
   /**
    * 厂商在装饰最终正文时确认“欢迎文字确实出现在本次发送开头”才附加；
    * 版本用于实际发送前核对欢迎配置未被改写。普通回复没有该字段。
@@ -79,6 +84,7 @@ export const SEND_DIAGNOSTIC_CODES = Object.freeze([
   'send_click_failed',
   'send_in_progress',
   'typing_cancelled',
+  'answer_image_unconfirmed',
 ])
 const SEND_DIAGNOSTIC_CODE_SET = new Set(SEND_DIAGNOSTIC_CODES)
 const sendDiagnosticCode = (value: unknown) => {
@@ -115,7 +121,7 @@ export class ReviewConsole {
   private pending = new Map<string, Pending>()
   private seen = new Set<string>()
   private closed = false
-  private initialized = false
+  private messageLogFrom = Date.now()
   private messageDiagnostics: MessageDiagnostics
   constructor(
     private read: () => BackendSnapshot,
@@ -149,6 +155,7 @@ export class ReviewConsole {
     this.changed()
   }
   clearLogs() {
+    this.messageLogFrom = Date.now()
     const before = {
       logs: this.logs.length,
       traces: this.traces.length,
@@ -246,6 +253,8 @@ export class ReviewConsole {
     const snap = this.read()
     for (const c of snap.conversations)
       for (const m of c.messages) {
+        // Archives can arrive on a later sync after reconnecting a shop.
+        if (m.ts < this.messageLogFrom) continue
         const key = `${c.storeId}:${c.uid}:${m.from}:${m.ts}:${m.content}`
         if (this.seen.has(key)) continue
         this.seen.add(key)
@@ -256,11 +265,10 @@ export class ReviewConsole {
           c.uid,
           m.ts,
         )
-        if (m.from === 'buyer') this.messageDiagnostics.register(entry, m, !this.initialized)
+        if (m.from === 'buyer') this.messageDiagnostics.register(entry, m, false)
       }
     // 去重集合有界；归档本身最多 200 个会话，每个 100 条消息。
     if (this.seen.size > 25000) this.seen = new Set([...this.seen].slice(-20000))
-    this.initialized = true
     this.messageDiagnostics.refresh(this.logs)
     for (const item of this.pending.values())
       if (!this.current(item))
@@ -308,6 +316,8 @@ export class ReviewConsole {
           row.reason = success
             ? '平台已确认发送'
             : '发送失败、会话已改变或结果不确定，请在平台核对，不自动重发。'
+        if (!success && event.detail === 'answer_image_unconfirmed')
+          row.reason = '文字已发送，配图未全部确认，请核对会话。'
         if (row.traceId)
           this.messageDiagnostics.byTrace(
             row.traceId,
@@ -711,6 +721,8 @@ export class ReviewConsole {
           ? '本店已显式开启自动发送，正在复核会话；平台尚未确认发送。'
           : '等待你确认后才发送；关闭日志窗不会发送。',
     }
+    if (proposal.answerImages?.count)
+      row.reason += ` 本条回答附带 ${proposal.answerImages.count} 张图片。`
     if (row.traceId)
       this.messageDiagnostics.byTrace(
         row.traceId,
@@ -731,7 +743,7 @@ export class ReviewConsole {
         baseline: this.fingerprint(proposal),
         timer: setInterval(() => {
           if (!this.current(item) || Date.now() - row.at > 10 * 60 * 1000)
-            this.finish(item, 'expired', '候选已过期或会话状态改变，请恢复会话 AI 重新生成。')
+            this.finish(item, 'expired', '候选已过期或会话状态已改变，旧回复已作废。')
           else if (proposal.getPageReview && !item.checking) {
             item.checking = true
             void proposal
@@ -773,6 +785,7 @@ export class ReviewConsole {
   }
   private finish(item: Pending, status: 'rejected' | 'expired', reason: string) {
     if (status === 'expired') {
+      item.proposal.reviewExpired = true
       const current = this.read().conversations.find(
         (c) => c.storeId === item.row.storeId && c.uid === item.row.uid,
       )

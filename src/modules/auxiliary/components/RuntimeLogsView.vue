@@ -3,7 +3,7 @@ import { computed, defineAsyncComponent, ref, watch, nextTick, onMounted } from 
 import { useRuntimeStore } from '@/shared/state/runtime'
 import { useTask } from '@/shared/ui/use-task'
 import { getDesktop } from '@/shared/platform/desktop'
-import type { MessageAiState } from '@/shared/contracts/review'
+import type { MessageAiState, ModelTrace } from '@/shared/contracts/review'
 import { groupConversationLogs, serializeLogRows } from '../conversation-logs'
 import { getDeveloperDebugBridge } from '../services/developer-debug'
 
@@ -42,6 +42,7 @@ const storeId = ref('')
 const query = ref('')
 const logKind = ref('')
 const traceId = ref('')
+const traceSessionKey = ref('')
 const selectedLogKey = ref('')
 const expandedLogId = ref('')
 const follow = ref(true)
@@ -95,6 +96,29 @@ watch(
 const selectedSession = computed(() =>
   sessions.value.find((session) => session.key === selectedLogKey.value),
 )
+const previousErrors = computed(() => {
+  const rows = selectedSession.value?.rows ?? []
+  const index = rows.findIndex((row) => row.id === expandedLogId.value)
+  if (!rows[index]?.ai?.code.startsWith('suppressed_')) return []
+  const errors = []
+  for (let i = index - 1; i >= 0; i--) {
+    const row = rows[i]!
+    if (row.kind === 'reply:sent' || row.kind === 'AI 上下文准备') break
+    if (
+      [
+        '发送前复核取消',
+        'AI 失败',
+        '候选未放行',
+        '确认暂未放行',
+        'reply:failed',
+        'reply:error',
+      ].includes(row.kind)
+    )
+      errors.unshift(row)
+    if (row.kind === '买家消息' && !row.ai?.code.startsWith('suppressed_')) break
+  }
+  return errors
+})
 const logs = computed(() =>
   (selectedSession.value?.rows ?? [])
     .filter((row) => {
@@ -194,10 +218,44 @@ function toggleLog(id: string) {
 }
 const traces = computed(() =>
   runtime.snapshot.review.traces
-    .filter(matches)
+    .filter((row) =>
+      traceSessionKey.value
+        ? JSON.stringify([row.storeId, row.uid]) === traceSessionKey.value
+        : matches(row),
+    )
     .slice()
     .sort((a, b) => b.at - a.at),
 )
+function traceInputPreview(messages: string): string {
+  try {
+    const decoded: unknown = JSON.parse(messages)
+    if (!Array.isArray(decoded)) return ''
+    const input: unknown = decoded.reverse().find((item) => item?.role === 'user')?.content
+    if (typeof input === 'string') return input.trim().slice(0, 220)
+    if (!Array.isArray(input)) return ''
+    return input
+      .map((part) => {
+        if (part?.type === 'text' && typeof part.text === 'string') return part.text
+        return part?.type === 'image_url' ? '[图片]' : ''
+      })
+      .filter(Boolean)
+      .join(' ')
+      .trim()
+      .slice(0, 220)
+  } catch {
+    // Bounded traces may end in a truncation marker. The recorded text remains expandable.
+    return ''
+  }
+}
+const tracePreviews = computed(
+  () => new Map(traces.value.map((row) => [row.id, traceInputPreview(row.messages)])),
+)
+function traceStatus(row: ModelTrace) {
+  if (row.error) return row.submittedAt === undefined ? '请求未发出' : '请求失败'
+  if (row.reply) return row.submittedAt === undefined ? '有回复，未记录模型请求' : '已返回'
+  if (row.completedAt !== undefined) return '已结束'
+  return row.submittedAt === undefined ? '准备中' : '等待返回'
+}
 const selectedTrace = computed(() =>
   runtime.snapshot.review.traces.find((t) => t.id === traceId.value),
 )
@@ -226,7 +284,18 @@ async function decide(id: string, approve: boolean) {
     await runtime.run({ action: 'review-reply', values: { id, approve } })
   })
 }
+function showSessionTraces() {
+  if (!selectedSession.value) return
+  traceSessionKey.value = selectedSession.value.key
+  traceId.value = traces.value[0]?.id ?? ''
+  tab.value = 'traces'
+}
+function showAllTraces() {
+  traceSessionKey.value = ''
+  traceId.value = ''
+}
 function showTrace(id: string) {
+  showAllTraces()
   traceId.value = id
   tab.value = 'traces'
 }
@@ -240,38 +309,7 @@ async function resume(storeId: string, uid: string) {
   <main class="logs-window">
     <header class="logs-header">
       <h1>接待日志</h1>
-      <div class="runtime-actions" data-no-drag>
-        <el-button :disabled="task.pending.value || !runtime.available" @click="clearLogs"
-          >清除日志</el-button
-        >
-        <el-button
-          :disabled="task.pending.value || pinned === null"
-          :aria-pressed="pinned === true"
-          @click="togglePinned"
-          >{{ pinned ? '取消置顶' : '置顶' }}</el-button
-        >
-      </div>
-    </header>
-    <section class="logs-body">
-      <el-alert
-        v-if="!runtime.available"
-        title="浏览器仅预览；实时消息和确认发送需要桌面版。"
-        type="info"
-        :closable="false"
-      />
-      <el-alert
-        v-if="task.error.value || runtime.error"
-        :title="task.error.value || runtime.error"
-        type="error"
-        :closable="false"
-      />
-      <el-alert
-        v-if="task.message.value"
-        :title="task.message.value"
-        type="success"
-        :closable="false"
-      />
-      <div v-if="tab !== 'commands'" class="logs-toolbar runtime-actions">
+      <div v-if="tab !== 'commands'" class="logs-toolbar" data-no-drag>
         <el-select v-model="storeId" aria-label="筛选店铺" placeholder="所有店铺" clearable>
           <el-option
             v-for="shop in runtime.snapshot.stores"
@@ -303,6 +341,37 @@ async function resume(storeId: string, uid: string) {
         />
         <el-checkbox v-if="tab === 'logs'" v-model="follow">跟随最新</el-checkbox>
       </div>
+      <div class="logs-header-actions" data-no-drag>
+        <el-button :disabled="task.pending.value || !runtime.available" @click="clearLogs"
+          >清除日志</el-button
+        >
+        <el-button
+          :disabled="task.pending.value || pinned === null"
+          :aria-pressed="pinned === true"
+          @click="togglePinned"
+          >{{ pinned ? '取消置顶' : '置顶' }}</el-button
+        >
+      </div>
+    </header>
+    <section class="logs-body">
+      <el-alert
+        v-if="!runtime.available"
+        title="浏览器仅预览；实时消息和确认发送需要桌面版。"
+        type="info"
+        :closable="false"
+      />
+      <el-alert
+        v-if="task.error.value || runtime.error"
+        :title="task.error.value || runtime.error"
+        type="error"
+        :closable="false"
+      />
+      <el-alert
+        v-if="task.message.value"
+        :title="task.message.value"
+        type="success"
+        :closable="false"
+      />
       <el-tabs v-model="tab" class="logs-tabs">
         <el-tab-pane :label="`发送确认（${pendingCount}）`" name="pending">
           <p v-if="!replies.length">
@@ -362,14 +431,19 @@ async function resume(storeId: string, uid: string) {
                   <b>{{ selectedSession.buyerName }}</b
                   ><span>{{ selectedSession.storeName }}</span>
                 </div>
-                <el-button
-                  size="small"
-                  data-jsonl-export
-                  :disabled="!logs.length"
-                  @click="exportJsonl"
-                >
-                  下载 JSONL
-                </el-button>
+                <div class="console-actions">
+                  <el-button size="small" :disabled="!selectedSession" @click="showSessionTraces">
+                    查看 AI 请求与回复
+                  </el-button>
+                  <el-button
+                    size="small"
+                    data-jsonl-export
+                    :disabled="!logs.length"
+                    @click="exportJsonl"
+                  >
+                    下载 JSONL
+                  </el-button>
+                </div>
               </header>
               <div ref="consoleLines" class="console-lines" data-log-console>
                 <p v-if="!logs.length" class="console-empty">
@@ -419,6 +493,17 @@ async function resume(storeId: string, uid: string) {
                     >
                     <template v-if="row.ai">
                       <p v-if="row.ai.reason">{{ row.ai.reason }}</p>
+                      <template
+                        v-if="row.ai.stage === 'skipped' || row.ai.code.startsWith('suppressed_')"
+                      >
+                        <p>跳过原因码：{{ row.ai.code }}</p>
+                        <p v-for="error in previousErrors" :key="error.id">
+                          {{ time(error.at) }} · {{ error.kind }} · {{ error.text }}
+                        </p>
+                        <p v-if="row.ai.code === 'suppressed_quality' && !previousErrors.length">
+                          当前日志未保留上次异常的详细记录。
+                        </p>
+                      </template>
                       <div class="runtime-actions">
                         <el-button
                           v-if="row.ai.traceId"
@@ -442,98 +527,134 @@ async function resume(storeId: string, uid: string) {
             </section>
           </div>
         </el-tab-pane>
-        <el-tab-pane label="AI 上下文调试" name="traces">
-          <p>查看发给 AI 的消息、知识资料及生成结果。记录含买家消息，请勿随意分享。</p>
-          <p v-if="!traces.length">暂无 AI 上下文调试记录。</p>
+        <el-tab-pane label="AI 请求与回复" name="traces">
+          <el-button v-if="traceSessionKey" size="small" @click="showAllTraces">
+            查看全部会话
+          </el-button>
+          <p v-if="!traces.length">
+            {{ traceSessionKey ? '当前会话暂无 AI 请求记录。' : '暂无 AI 请求记录。' }}
+          </p>
           <article
             v-for="row in traces"
             :key="row.id"
-            class="logs-card"
+            class="logs-card trace-card"
             :class="{ selected: row.id === traceId }"
           >
-            <div class="logs-meta">
-              <b
-                >{{ row.purpose === 'compression' ? '上下文摘要' : '回复生成' }} ·
-                {{ row.storeName }} / {{ row.buyerName }} · {{ row.model }}</b
-              ><span>{{ time(row.startedAt ?? row.at) }} · 用户 {{ row.uid || '训练' }}</span>
+            <header class="logs-meta trace-meta">
+              <b>{{ row.storeName || '店铺' }} · {{ row.buyerName || row.uid || '训练 / 测试' }}</b>
+              <div>
+                <span v-if="row.purpose === 'compression'" class="trace-kind">对话摘要</span>
+                <span class="trace-status" :class="{ 'trace-status--error': row.error }">
+                  {{ traceStatus(row) }}
+                </span>
+                <time>{{ time(row.startedAt ?? row.at) }}</time>
+              </div>
+            </header>
+            <div class="trace-pair">
+              <section class="trace-panel">
+                <h3>{{ row.submittedAt === undefined ? '请求准备' : '发给 AI' }}</h3>
+                <p v-if="row.submittedAt === undefined" class="trace-muted">本次未记录请求发出。</p>
+                <p v-else-if="tracePreviews.get(row.id)" class="trace-input-preview">
+                  <span>最后一条输入</span>
+                  {{ tracePreviews.get(row.id) }}
+                </p>
+                <details v-if="row.messages" :open="row.id === traceId">
+                  <summary>
+                    {{ row.submittedAt === undefined ? '查看准备内容' : '查看请求正文' }}
+                  </summary>
+                  <pre class="trace-request" tabindex="0">{{ row.messages }}</pre>
+                </details>
+              </section>
+              <section class="trace-panel trace-panel--reply">
+                <h3>
+                  {{
+                    row.purpose === 'compression'
+                      ? '摘要结果'
+                      : row.submittedAt === undefined
+                        ? '本次回复'
+                        : 'AI 返回'
+                  }}
+                </h3>
+                <p v-if="row.reply" class="trace-reply">{{ row.reply }}</p>
+                <p v-else-if="!row.error" class="trace-muted">
+                  {{
+                    row.completedAt === undefined && row.submittedAt !== undefined
+                      ? '正在等待 AI 回复…'
+                      : '暂无返回内容'
+                  }}
+                </p>
+                <p v-if="row.error" class="trace-error">{{ row.error }}</p>
+              </section>
             </div>
-            <p class="trace-timing">
-              {{
-                row.submittedAt !== undefined
-                  ? '模型请求已提交'
-                  : row.error
-                    ? '模型请求未提交'
-                    : '模型请求尚未提交'
-              }}
-              · {{ row.purpose === 'compression' ? '摘要耗时' : 'AI 回复耗时' }}：{{
-                row.durationMs !== undefined
-                  ? duration(row.durationMs)
-                  : row.error
-                    ? '失败，暂无计时'
-                    : row.reply
-                      ? '旧记录未计时'
-                      : '生成中…'
-              }}<span v-if="row.error && row.durationMs !== undefined">（失败）</span>
-            </p>
-            <p v-if="row.compression">
-              {{ row.compression.triggered ? '已压缩' : '未达到压缩阈值' }}：{{
-                row.compression.beforeTokens
-              }}
-              → {{ row.compression.afterTokens }} 估算 token；16K 触发 / 8K 目标。{{
-                row.compression.tokenizer
-              }}
-            </p>
-            <details v-if="row.compression?.triggered">
-              <summary>压缩摘要（保留 {{ row.compression.keptMessages }} 条最近原始消息）</summary>
-              <pre>{{ row.compression.summary }}</pre>
-              <p v-if="row.compression.clipped">
-                模型摘要超过预算，已收紧摘要；可能有信息遗漏，请核对。
-              </p>
-            </details>
-            <details :open="row.id === traceId">
-              <summary>实际模型请求 messages</summary>
-              <pre>{{ row.messages }}</pre>
-            </details>
-            <details v-for="round in row.productRounds" :key="round.round">
-              <summary>
-                商品工具第 {{ round.round }} 轮 · {{ round.submittedAt ? '已提交' : '未提交' }}
-                <span v-if="round.productMaterials?.length"> · 商品原始资料</span>
-              </summary>
-              <!-- 资料是本次详情调用的只读快照；正文下方仍保留实际模型请求。 -->
-              <details
-                v-for="material in round.productMaterials"
-                :key="material.callId"
-                class="tool-material"
-                :data-tool-call-id="material.callId"
-                open
-              >
-                <summary>
-                  商品原始资料 · {{ material.snapshot?.title ?? material.productId }}
-                  <span v-if="material.snapshot">v{{ material.snapshot.revision }}</span>
-                </summary>
-                <template v-if="material.snapshot">
-                  <p>
-                    版本 v{{ material.snapshot.revision }} · 来源店铺
-                    {{ row.storeName || row.storeId }}（本店）
-                  </p>
-                  <p>平台采集快照，导入只保存原料，不代表知识已审核。</p>
-                  <pre>{{ material.snapshot.body }}</pre>
+            <details class="trace-technical">
+              <summary>调试详情</summary>
+              <p class="trace-timing">
+                {{ row.model }} ·
+                {{
+                  row.submittedAt !== undefined
+                    ? '模型请求已提交'
+                    : row.error
+                      ? '模型请求未提交'
+                      : '模型请求尚未提交'
+                }}
+                <template v-if="row.durationMs !== undefined">
+                  · {{ row.purpose === 'compression' ? '摘要耗时' : 'AI 回复耗时' }}：{{
+                    duration(row.durationMs)
+                  }}
                 </template>
-                <p v-else>本次未取得可展示的商品详情快照。</p>
+              </p>
+              <p v-if="row.compression">
+                {{ row.compression.triggered ? '已压缩' : '未达到压缩阈值' }}：{{
+                  row.compression.beforeTokens
+                }}
+                → {{ row.compression.afterTokens }} 估算 token；16K 触发 / 8K 目标。{{
+                  row.compression.tokenizer
+                }}
+              </p>
+              <details v-if="row.compression?.triggered">
+                <summary>
+                  压缩摘要（保留 {{ row.compression.keptMessages }} 条最近原始消息）
+                </summary>
+                <pre>{{ row.compression.summary }}</pre>
+                <p v-if="row.compression.clipped">
+                  模型摘要超过预算，已收紧摘要；可能有信息遗漏，请核对。
+                </p>
               </details>
-              <pre>{{ round.wire }}</pre>
-              <p v-if="round.error">{{ round.error }}</p>
+              <details v-for="round in row.productRounds" :key="round.round">
+                <summary>
+                  商品工具第 {{ round.round }} 轮 · {{ round.submittedAt ? '已提交' : '未提交' }}
+                  <span v-if="round.productMaterials?.length"> · 商品原始资料</span>
+                </summary>
+                <!-- 资料是本次详情调用的只读快照；正文下方仍保留实际模型请求。 -->
+                <details
+                  v-for="material in round.productMaterials"
+                  :key="material.callId"
+                  class="tool-material"
+                  :data-tool-call-id="material.callId"
+                  open
+                >
+                  <summary>
+                    商品原始资料 · {{ material.snapshot?.title ?? material.productId }}
+                    <span v-if="material.snapshot">v{{ material.snapshot.revision }}</span>
+                  </summary>
+                  <template v-if="material.snapshot">
+                    <p>
+                      版本 v{{ material.snapshot.revision }} · 来源店铺
+                      {{ row.storeName || row.storeId }}（本店）
+                    </p>
+                    <p>平台采集快照，导入只保存原料，不代表知识已审核。</p>
+                    <pre>{{ material.snapshot.body }}</pre>
+                  </template>
+                  <p v-else>本次未取得可展示的商品详情快照。</p>
+                </details>
+                <pre>{{ round.wire }}</pre>
+                <p v-if="round.error">{{ round.error }}</p>
+              </details>
+              <details>
+                <summary>原始对话（含时间）</summary>
+                <pre>{{ row.thread }}</pre>
+              </details>
             </details>
-            <details>
-              <summary>排序后的原始对话（含时间）</summary>
-              <pre>{{ row.thread }}</pre>
-            </details>
-            <pre v-if="row.reply"
-              >{{ row.purpose === 'compression' ? '模型摘要' : 'AI 生成正文' }}：{{
-                row.reply
-              }}</pre
-            >
-            <p v-if="row.error">模型失败：{{ row.error }}</p>
           </article>
           <p v-if="traceId && !selectedTrace">该请求已超出最近 40 次的内存保留范围。</p>
         </el-tab-pane>
@@ -561,10 +682,11 @@ async function resume(storeId: string, uid: string) {
 }
 .logs-header {
   flex-shrink: 0;
-  display: flex;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  padding: 10px 20px;
+  gap: 6px 14px;
+  padding: 6px 12px;
   background: #edf4fd;
   border-bottom: 1px solid #ccdcf4;
 }
@@ -572,6 +694,17 @@ async function resume(storeId: string, uid: string) {
   margin: 0;
   font-size: 17px;
   font-weight: 650;
+  white-space: nowrap;
+}
+.logs-header-actions {
+  display: flex;
+  grid-column: 3;
+  justify-self: end;
+  gap: 8px;
+}
+.logs-header-actions .el-button {
+  margin: 0;
+  white-space: nowrap;
 }
 .logs-body {
   display: flex;
@@ -579,21 +712,41 @@ async function resume(storeId: string, uid: string) {
   min-height: 0;
   flex-direction: column;
   gap: 10px;
-  padding: 12px 20px 0;
+  padding: 4px 12px 0;
 }
 .logs-toolbar {
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px 8px;
+  min-width: 0;
 }
 .logs-toolbar .el-select {
-  width: 155px;
+  width: min(132px, 100%);
 }
 .logs-toolbar .log-kind-filter {
-  width: 130px;
+  width: min(112px, 100%);
 }
 .logs-toolbar .logs-search {
-  width: min(275px, 100%);
+  flex: 1 1 min(210px, 100%);
+  max-width: 275px;
+  min-width: 0;
+}
+.logs-toolbar .el-checkbox {
+  margin-right: 0;
+}
+@media (max-width: 820px) {
+  .logs-header {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .logs-header-actions {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .logs-toolbar {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
 }
 .logs-tabs {
   display: flex;
@@ -707,8 +860,16 @@ async function resume(storeId: string, uid: string) {
   color: #b0c4df;
   font-size: 12px;
 }
-.console-toolbar .el-button {
+.console-actions {
+  display: flex;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
   margin-left: auto;
+}
+.console-actions .el-button {
+  margin: 0;
 }
 .console-lines {
   min-height: 0;
@@ -842,6 +1003,97 @@ summary {
 p {
   font-size: 13px;
   line-height: 1.7;
+}
+.trace-card {
+  padding: 12px;
+  margin: 8px 0 10px;
+}
+.trace-meta {
+  align-items: center;
+  gap: 6px 12px;
+  margin-bottom: 10px;
+}
+.trace-meta > div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.trace-meta time,
+.trace-muted {
+  color: #566781;
+}
+.trace-meta .trace-status,
+.trace-meta .trace-kind {
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: #edf3fd;
+  color: #345784;
+  font-size: 12px;
+}
+.trace-meta .trace-status--error,
+.trace-error {
+  color: #9b2a30;
+}
+.trace-meta .trace-status--error {
+  background: #fff0ef;
+}
+.trace-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.trace-panel {
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid #e2eaf3;
+  border-radius: 8px;
+  background: #f7f9fc;
+}
+.trace-panel--reply {
+  background: #f1f7ff;
+}
+.trace-panel h3 {
+  margin: 0 0 5px;
+  font-size: 13px;
+  font-weight: 650;
+}
+.trace-panel p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.trace-input-preview {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.trace-input-preview span {
+  margin-right: 6px;
+  color: #566781;
+  font-size: 12px;
+}
+.trace-reply {
+  white-space: pre-wrap;
+}
+.trace-card summary {
+  padding: 5px 0;
+  font-size: 13px;
+}
+.trace-request {
+  max-height: 240px;
+  margin: 0;
+  overflow: auto;
+  border: 1px solid #e2eaf3;
+  background: #fff;
+}
+.trace-technical {
+  margin-top: 6px;
+}
+@media (max-width: 680px) {
+  .trace-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 .tool-material {
   margin: 0 0 12px;

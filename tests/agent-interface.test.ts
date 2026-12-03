@@ -314,7 +314,7 @@ it('connects a real standard MCP client to the built stdio connector and saves a
     }),
   )
   const list = await client.listTools()
-  expect(list.tools).toHaveLength(14)
+  expect(list.tools).toHaveLength(15)
   expect(list.tools.some((t) => /clear|publish|send/.test(t.name))).toBe(false)
   for (const name of [
     'lingtu_config_schema',
@@ -396,3 +396,13 @@ it('connects a real standard MCP client to the built stdio connector and saves a
   expect(f.state.welcomeByStore.a?.text).toBe('MCP欢迎')
   expect(f.execute.mock.calls.length).toBe(callsBefore + 1)
 }, 15000)
+
+it('rejects simulation on a live platform before invoking any command', async () => {
+  const f = fixture()
+  f.state.stores[0]!.platform = 'pdd-web'
+  await expect(f.service.call({
+    tool: 'lingtu_simulate_question',
+    args: { workspaceId: 'w', storeId: 'a', requestId: 'sim-1', question: '你好' },
+  })).rejects.toThrow('本机模拟店铺')
+  expect(f.execute).not.toHaveBeenCalled()
+})

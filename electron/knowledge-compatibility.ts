@@ -1,3 +1,4 @@
+import { readPlatformProductSnapshot } from './knowledge-platform-products'
 import type { KnowledgeRepository } from './knowledge'
 import { z } from 'zod'
 /** Legacy CRUD remains available, but cannot roll back newer manager edits. */
@@ -49,7 +50,20 @@ export function createKnowledgeCompatibilityPorts(repository: KnowledgeRepositor
     for (const row of intents.list())
       if (repo.getMetadata(key('intent', row.id)) === null) remember('intent', row.id)
   }
-  const productPort: typeof products = {
+  const productPort: typeof products & {
+    getTrainingIdentity(
+      storeId: string,
+      productId: string,
+    ): { productId: string; title: string } | null
+  } = {
+    // Training may select a collected card by identity. Reviewed answer lookup keeps its own gate.
+    getTrainingIdentity(storeId: string, productId: string) {
+      if (repo.readOnly) return null
+      const binding = repo.replyBinding(storeId, productId, '')
+      if (!binding) return null
+      const snapshot = readPlatformProductSnapshot(repo, storeId, binding.id, productId)
+      return snapshot ? { productId, title: snapshot.detail.title } : null
+    },
     ...products,
     getByProductId(storeId, productId) {
       if (repo.readOnly) return null

@@ -1,5 +1,13 @@
+// @vitest-environment jsdom
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { createKnowledgeRepository } from '../electron/knowledge'
+import { syncShopPolicyAnswers } from '../electron/knowledge/shop-policy-answers'
+import { savedShopPolicy } from '../src/modules/shops/setup-rules'
 import { guardedProfileValues } from '../electron/shop-profile-write'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { createSetupFaqDrafts } from '../src/modules/knowledge/setup-faq-drafts'
 import type { CommandInput, ModelProfile } from '../src/shared/contracts/backend'
 import { createBlankSetupDraft, createSetupRules } from '../src/modules/shops/setup-rules'
 
@@ -67,6 +75,7 @@ function fixture() {
   return {
     state,
     commands,
+    serviceExecute: execute,
     service: createSetupRules({
       execute,
       assertCurrent: () => {
@@ -456,6 +465,94 @@ it('只读来源店铺规则不覆盖目标保存基线，并标明是否已配�
 })
 // @vitest-environment node
 import { createRequire } from 'node:module'
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+
+it('基础设置与知识库共用发货地，地址变化保留问法、分类、图片和匹配开关', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'policy-roundtrip-'))
+  const repo = createKnowledgeRepository({ directory, workspaceId: 'isolated' })
+  try {
+    const f = fixture()
+    const initial = ready(await f.service.load('a'))
+    initial.origins = ['绍兴']
+    await f.service.save('a', initial)
+    const sync = () => syncShopPolicyAnswers(repo, 'a', savedShopPolicy(f.state, 'a'))
+    sync()
+    const entry = repo.listEntries({ storeId: 'a', search: '从哪里发货' }).items[0]!
+    expect(entry.approved?.answer).toBe('从绍兴发货。')
+    const image = repo.addAsset(Buffer.from('fixture'), { name: '示意.png', mimeType: 'image/png' })
+    const edit = {
+      entryId: entry.id,
+      storeId: 'a',
+      expectedRevision: entry.revision,
+      question: '仓库在哪？',
+      keywords: ['发货地址'],
+      category: '物流',
+      matchEnabled: false,
+      answerImageIds: [image.id],
+    }
+    expect(() =>
+      repo.execute({ type: 'edit-setup-answer', edit: { ...edit, storeId: 'b' } }),
+    ).toThrow()
+    repo.execute({ type: 'edit-setup-answer', edit })
+    expect(() => repo.execute({ type: 'edit-setup-answer', edit })).toThrow()
+    const command = vi.fn((input: Parameters<typeof repo.execute>[0]) => Promise.resolve(repo.execute(input)))
+    const faq = createSetupFaqDrafts(() => ({
+      command,
+      general: async () => {
+        sync()
+        return repo.listEntries({ storeId: 'a' })
+      },
+    }))
+    await faq.load('isolated', 'a')
+    expect(faq.rows.value.origin!.draft.keywords).toBe('发货地址')
+    faq.rows.value.origin!.draft.category = '仓储物流'
+    faq.rows.value.origin!.draft.keywords = '仓库在哪发货\n从哪发'
+    faq.reset(faq.pending())
+    expect(faq.loaded.value).toBe(false)
+    await faq.load('isolated', 'a')
+    expect(faq.rows.value.exchange).toBeDefined()
+    expect(faq.rows.value.origin!.draft.category).toBe('仓储物流')
+    const updated = await f.service.load('a')
+    await f.service.saveTopic('a', 'origin', { ...updated, origins: ['杭州', '宁波'] })
+    command.mockRejectedValueOnce(Error('写入失败'))
+    await expect(faq.save('isolated', 'a', () => {}, 'origin')).rejects.toThrow('写入失败')
+    await faq.save('isolated', 'a', () => {}, 'origin')
+    expect(faq.pending()).toEqual({})
+    expect((await f.service.load('a')).origins).toEqual(['杭州', '宁波'])
+    sync()
+    expect(repo.getEntry(entry.id)?.approved).toMatchObject({
+      answer: '从杭州、宁波发货。',
+      question: edit.question,
+      keywords: ['仓库在哪发货','从哪发'],
+      origin: 'setup',
+      category: '仓储物流',
+      matchEnabled: false,
+      answerImageIds: [image.id],
+    })
+    expect(sync()).toBe(false)
+    expect(() =>
+      repo.execute({
+        type: 'withdraw',
+        entryId: entry.id,
+        expectedRevision: repo.getEntry(entry.id)!.revision,
+      }),
+    ).toThrow('基础设置')
+    syncShopPolicyAnswers(repo, 'a', null)
+    expect(repo.getEntry(entry.id)?.approved).toBeNull()
+    sync()
+    expect(repo.getEntry(entry.id)?.approved).toMatchObject({
+      scope: {kind:'store',storeId:'a'}, question:edit.question, answer:'从杭州、宁波发货。',
+      matchEnabled:false, answerImageIds:[image.id],
+    })
+    await faq.load('isolated', 'a')
+    faq.rows.value.origin!.draft.category = '未提交的分类'
+    repo.execute({ type: 'edit-setup-answer', edit: { ...edit, expectedRevision: repo.getEntry(entry.id)!.revision, category: '另一窗口的分类' } })
+    await expect(faq.save('isolated', 'a', () => {}, 'origin')).rejects.toThrow('载入本项最新问答')
+    faq.acceptLatest()
+    expect(faq.rows.value.origin!.draft.category).toBe('另一窗口的分类')
+    expect(faq.pending()).toEqual({})
+    expect(savedShopPolicy(f.state, 'b')).toBeNull()
+  } finally {
+    repo.dispose()
+    rmSync(directory, { recursive: true, force: true })
+  }
+})

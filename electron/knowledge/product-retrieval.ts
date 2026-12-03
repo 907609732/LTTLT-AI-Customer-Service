@@ -83,7 +83,13 @@ export function requestedDynamicFields(question: string) {
     )
   )
     fields.push('price')
-  if (/库存|有货|缺货|现货|剩几|剩余|多少件|是否在售/i.test(question)) fields.push('stock')
+  if (
+    /库存|有货|缺货|现货|剩几|剩余|多少件|是否在售/i.test(question) ||
+    /(?:这|那)(?:一)?(?:件|款|个|套|台|本|条|双|把|张|支|宝贝|商品|东西)(?:商品|宝贝)?[，,、：:\s]*(?:现在)?还(?:有|在)(?:吗|么|没有|不在|[？?])|(?:^|[，,。！？!?\s])(?:现在)?还(?:有|在售)吗(?:$|[，,。！？!?～~\s])/u.test(
+      question,
+    )
+  )
+    fields.push('stock')
   return fields
 }
 /** The cache contains a light per-store catalog only. Replies resolve approved evidence on demand. */

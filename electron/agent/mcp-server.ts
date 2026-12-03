@@ -57,6 +57,7 @@ serveStdio(() => {
   function register(name: AgentToolName) {
     const schema = agentToolSchemas[name]
     const readOnly = ![
+      'lingtu_simulate_question',
       'lingtu_open_store',
       'lingtu_start_collection',
       'lingtu_save_draft',
@@ -72,8 +73,9 @@ serveStdio(() => {
           // Replacing saved configuration is the only destructive action here;
           // apply still uses native version CAS and requestId deduplication.
           destructiveHint: name === 'lingtu_apply_config',
-          idempotentHint: true,
+          idempotentHint: name !== 'lingtu_simulate_question',
           openWorldHint:
+            name === 'lingtu_simulate_question' ||
             name === 'lingtu_open_store' ||
             name === 'lingtu_read_catalog' ||
             name === 'lingtu_start_collection',

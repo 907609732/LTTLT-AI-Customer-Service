@@ -21,11 +21,12 @@ const steps = [
 const showing = computed(() => Boolean(setup.onboardingPhase && !setup.returnAvailable))
 const importing = computed(() => setup.onboarding)
 const simulationStore = computed(() => setup.shop?.platform === 'sim-local')
+const viewOnlyCatalog = computed(() => !importing.value.canCollect)
+const supportsCatalog = computed(
+  () => setup.shop?.platform === 'pdd-web' || setup.shop?.platform === 'xianyu',
+)
 const catalogStage = computed(
-  () =>
-    setup.shop?.platform === 'pdd-web' &&
-    !importing.value.jobId &&
-    !importing.value.submissionUnknown,
+  () => supportsCatalog.value && !importing.value.jobId && !importing.value.submissionUnknown,
 )
 const readPercent = computed(() => {
   const progress = importing.value.readProgress
@@ -175,7 +176,7 @@ async function finish() {
     <p v-if="simulationStore && setup.shop?.developerSimulation">
       模拟验收店将读取本店固定的本机样例。
     </p>
-    <p v-else-if="!simulationStore && setup.shop?.platform !== 'pdd-web'">
+    <p v-else-if="!simulationStore && !supportsCatalog">
       此平台暂不支持自动导入，可选择资料文件或稍后导入。
     </p>
     <el-alert
@@ -229,9 +230,9 @@ async function finish() {
         >{{ simulationStore ? '读取模拟样例' : '选择资料文件' }}</el-button
       >
       <div v-if="visibleCatalog" class="import-selection catalog-picker">
-        <h2>选择在售商品</h2>
+        <h2>{{ viewOnlyCatalog ? '在售商品目录' : '选择在售商品' }}</h2>
         <p>{{ setup.shop?.storeName }} · 已读取 {{ importing.catalog?.items.length }} 件</p>
-        <p v-if="!visibleCatalog.complete">商品范围尚未核全，可导入已读取的商品。</p>
+        <p v-if="!visibleCatalog.complete">商品范围尚未核全。</p>
         <input
           v-model="search"
           type="search"
@@ -241,12 +242,13 @@ async function finish() {
         <KnowledgeCatalogTable
           v-model:selected="importing.selected"
           :catalog="visibleCatalog"
+          :view-only="viewOnlyCatalog"
           :busy="importing.busy"
           :load-thumbnail="importing.thumbnail"
         />
         <p v-if="!matches.length">{{ search ? '没有匹配的商品' : '本次未读取到商品' }}</p>
         <div class="catalog-actions">
-          <span>已选 {{ importing.selected.length }} 件</span>
+          <span v-if="!viewOnlyCatalog">已选 {{ importing.selected.length }} 件</span>
           <el-button :disabled="importing.busy" @click="importing.loadCatalog">重新读取</el-button>
           <template v-if="pageCount > 1">
             <el-button :disabled="page === 1" @click="page--">上一页</el-button>
@@ -254,6 +256,7 @@ async function finish() {
             <el-button :disabled="page >= pageCount" @click="page++">下一页</el-button>
           </template>
           <el-button
+            v-if="!viewOnlyCatalog"
             type="primary"
             :disabled="!importing.selected.length || importing.busy"
             @click="importing.startImport('collect')"
@@ -326,7 +329,7 @@ async function finish() {
         >确认开始学习</el-button
       >
     </div>
-    <footer v-if="!catalogStage || importing.catalog">
+    <footer v-if="!catalogStage || importing.catalog || setup.shop?.platform === 'xianyu'">
       <el-button
         :disabled="importing.busy"
         type="primary"
@@ -335,7 +338,7 @@ async function finish() {
         >{{
           importing.activeJob
             ? '后台执行并继续设置'
-            : importing.imported
+            : importing.imported || (importing.catalog && viewOnlyCatalog)
               ? '开始设置'
               : '稍后导入，开始设置'
         }}</el-button

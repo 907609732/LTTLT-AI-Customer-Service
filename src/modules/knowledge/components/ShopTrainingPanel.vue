@@ -10,6 +10,7 @@ import {
   type ComposerImage,
 } from '@/shared/platform/image-input'
 import type { KnowledgeProductCard } from '@/shared/contracts/knowledge'
+import KnowledgeThumbnail from './KnowledgeThumbnail.vue'
 const props = withDefaults(
   defineProps<{
     storeId: string
@@ -18,6 +19,7 @@ const props = withDefaults(
     productId?: string
     productLoading?: boolean
     productError?: string
+    loadAsset?: (id: string) => Promise<string>
     session?: number
   }>(),
   {
@@ -35,7 +37,6 @@ const emit = defineEmits<{
 }>()
 const runtime = useRuntimeStore()
 const question = ref(''),
-  productSearch = ref(''),
   images = ref<ComposerImage[]>([]),
   imageUrls = ref(''),
   imageError = ref(''),
@@ -44,39 +45,67 @@ const question = ref(''),
   pending = ref(false),
   error = ref('')
 const picker = ref<HTMLInputElement>()
+const transcript = ref<HTMLElement>()
+watch(
+  [pending, () => history.value.at(-1)],
+  () => {
+    const log = transcript.value
+    if (log) log.scrollTop = log.scrollHeight
+  },
+  { flush: 'post' },
+)
 let generation = 0,
   requestId = 0
 const storeLabel = computed(() => props.storeName || props.storeId || '未选择店铺')
-const selectedProductId = computed({
-  get: () => props.productId,
-  set: (value: string) => emit('update:productId', value),
+const productPickerOpen = ref(false)
+const productSearch = ref('')
+const storeProducts = computed(() =>
+  props.products.filter((row) => row.binding.storeId === props.storeId),
+)
+const selectedProduct = computed(() =>
+  storeProducts.value.find((row) => row.binding.productId === props.productId),
+)
+const selectedThumbnail = computed(
+  () => selectedProduct.value && thumbnailId(selectedProduct.value),
+)
+const visibleProducts = computed(() => {
+  const search = productSearch.value.trim().toLowerCase()
+  if (!search) return storeProducts.value
+  return storeProducts.value.filter((row) =>
+    [productTitle(row), row.binding.productId, productCode(row)].some((text) =>
+      text.toLowerCase().includes(search),
+    ),
+  )
 })
+function productTitle(row: KnowledgeProductCard) {
+  return row.displayTitle || row.binding.title || row.canonical.title || row.binding.productId
+}
+function productCode(row: KnowledgeProductCard) {
+  return row.productSummary?.code || row.canonical.code
+}
+function thumbnailId(row: KnowledgeProductCard) {
+  return row.imageAssetIds?.[0] || row.sourceSummary.thumbnailAssetId || ''
+}
+function openProductPicker() {
+  productSearch.value = ''
+  productPickerOpen.value = true
+}
+function selectProduct(productId: string) {
+  productPickerOpen.value = false
+  emit('update:productId', productId)
+}
+watch(
+  () => [props.storeId, props.session] as const,
+  () => {
+    productPickerOpen.value = false
+  },
+  { flush: 'sync' },
+)
 const productIssue = computed(() => {
   if (!props.productId) return ''
   if (props.productLoading) return '正在核对所选商品，请稍候。'
   if (props.productError) return '商品读取失败，请重试后再测试。'
-  return props.products.some(
-    (row) => row.binding.storeId === props.storeId && row.binding.productId === props.productId,
-  )
-    ? ''
-    : '所选商品不可用，请重新选择商品，或明确选择“不指定商品”。'
-})
-const filteredProducts = computed(() => {
-  const query = productSearch.value.trim().toLowerCase()
-  if (!query) return props.products
-  return props.products.filter(
-    (row) =>
-      row.binding.productId === props.productId ||
-      (row.binding.title || row.canonical.title).toLowerCase().includes(query) ||
-      row.binding.productId.toLowerCase().includes(query),
-  )
-})
-const selectedProductLabel = computed(() => {
-  if (!props.productId) return ''
-  const row = props.products.find((item) => item.binding.productId === props.productId)
-  return row
-    ? `${row.binding.title || row.canonical.title} · ${row.binding.productId}`
-    : props.productId
+  return selectedProduct.value ? '' : '所选商品不可用，请重新选择商品，或明确选择“不指定商品”。'
 })
 /** 图片地址按行拆分，与本机粘贴图片合计最多四张。 */
 const urlList = computed(() =>
@@ -152,7 +181,6 @@ function resetContext() {
   error.value = ''
   question.value = ''
   clearImages()
-  productSearch.value = ''
   history.value = []
 }
 watch(() => [props.storeId, props.productId, props.session] as const, resetContext, {
@@ -233,203 +261,356 @@ async function send() {
 }
 </script>
 <template>
-  <RuntimePanel
-    class="knowledge-training-panel"
-    title="AI训练场"
-    :description="`当前知识库店铺：${storeLabel}。使用当前模型、分店规则、商品及意图知识生成模拟回复，不向买家发送。`"
-    :error="error"
-  >
-    <div class="knowledge-training-shop" data-testid="training-store">
-      <b>{{ storeLabel }}</b>
-      <span>请选择本店商品并输入模拟买家问题。</span>
-    </div>
+  <RuntimePanel class="knowledge-training-panel" title="" :error="error">
     <div class="knowledge-training-products">
-      <label
-        >测试商品（可选）
-        <input
-          v-model="productSearch"
-          aria-label="搜索训练商品"
-          placeholder="按商品名称或编号筛选"
-          :disabled="pending"
-        />
-        <select
-          v-model="selectedProductId"
-          aria-label="训练商品"
-          :disabled="pending || productLoading"
+      <div class="training-product-bar">
+        <span class="training-product-label">训练商品</span>
+        <div
+          class="training-product-current"
+          data-testid="training-product-current"
+          :data-product-id="productId"
         >
-          <option value="">不指定商品</option>
-          <option
-            v-if="productId && !products.some((row) => row.binding.productId === productId)"
-            :value="productId"
-            disabled
-          >
-            {{ productId }}（待核对或商品不可用）
-          </option>
-          <option
-            v-for="row in filteredProducts"
-            :key="row.binding.id"
-            :value="row.binding.productId"
-          >
-            {{ row.binding.title || row.canonical.title }} · {{ row.binding.productId }}
-          </option>
-        </select>
-      </label>
-      <p v-if="selectedProductLabel" class="knowledge-training-selected">
-        已选商品：{{ selectedProductLabel }}
-      </p>
+          <KnowledgeThumbnail
+            v-if="selectedThumbnail && loadAsset"
+            :asset-id="selectedThumbnail"
+            :load="loadAsset"
+          />
+          <span v-else-if="selectedProduct" class="training-product-no-image">暂无图片</span>
+          <span v-if="selectedProduct" class="training-product-copy">
+            <strong>{{ productTitle(selectedProduct) }}</strong>
+            <small>商品 ID {{ selectedProduct.binding.productId }}</small>
+          </span>
+          <span v-else>{{ productId || '不指定商品' }}</span>
+        </div>
+        <el-button
+          type="primary"
+          plain
+          aria-haspopup="dialog"
+          data-testid="training-product-picker"
+          :disabled="pending || productLoading || !storeId"
+          @click="openProductPicker"
+          >{{ productId ? '更换商品' : '选择商品' }}</el-button
+        >
+      </div>
       <p v-if="productIssue" class="knowledge-alert error" role="alert">{{ productIssue }}</p>
-      <p class="knowledge-muted">
-        商品回答使用已审核且有效的知识；尚未学习或审核时会提示实际原因。
-      </p>
       <p v-if="productLoading" class="knowledge-muted">正在读取当前店铺全部商品…</p>
       <p v-else-if="productError" class="knowledge-alert error" role="alert">
         {{ productError }}
         <button type="button" @click="emit('retryProducts')">重试读取</button>
       </p>
-      <p v-else-if="!products.length" class="knowledge-muted">
-        当前店铺还没有可用于训练的商品；仍可不指定商品直接测试文字规则。
-      </p>
-      <p v-else class="knowledge-muted">当前店铺共 {{ products.length }} 件商品可选。</p>
     </div>
-    <div class="runtime-card" role="log" aria-label="模拟对话">
-      <p v-if="!history.length">输入问题，验证模型和回复规则。</p>
-      <div v-for="(item, index) in history" :key="index" :class="['runtime-message', item.from]">
-        <b>{{ item.from === 'buyer' ? '模拟买家' : 'AI' }}</b>
-        <div>{{ item.content }}</div>
-      </div>
-    </div>
-    <form class="runtime-form" @submit.prevent="send" @paste="onPaste">
-      <label
-        >模拟买家问题<el-input
-          v-model="question"
-          type="textarea"
-          :rows="3"
-          aria-label="模拟买家问题"
-          maxlength="2000"
-          :disabled="pending"
-      /></label>
-      <div
-        class="training-images"
-        :class="{ 'training-images--busy': addingImages }"
-        @dragover.prevent
-        @drop.prevent="onDrop"
-      >
-        <p class="training-images__label">测试图片（可选，最多 4 张）</p>
-        <div v-if="images.length" class="training-images__list">
-          <figure v-for="(image, index) in images" :key="image.id">
-            <img :src="image.url" :alt="`测试图片 ${index + 1}`" />
-            <button
-              type="button"
-              :aria-label="`移除第 ${index + 1} 张测试图片`"
-              :disabled="pending"
-              @click="removeImage(index)"
-            >
-              ×
-            </button>
-          </figure>
-        </div>
-        <div class="training-images__actions">
-          <el-button
-            :disabled="pending || addingImages || imageCount >= MAX_COMPOSER_IMAGES"
-            @click="picker?.click()"
-            >{{ addingImages ? '正在处理图片…' : '选择图片' }}</el-button
-          ><span>直接粘贴截图（Ctrl+V）或拖入图片，无需填写图片地址。</span>
-        </div>
-        <input
-          ref="picker"
-          type="file"
-          accept="image/*"
-          multiple
-          hidden
-          @change="onPick"
-        /><el-input
-          v-model="imageUrls"
-          type="textarea"
-          :rows="2"
-          aria-label="测试图片地址"
-          placeholder="也可选填公网 HTTPS 图片地址，每行一个；与本机图片合计最多 4 张"
-          :disabled="pending"
-        />
-        <p v-if="imageError" class="training-images__error" role="alert">{{ imageError }}</p>
-        <p v-else class="training-images__hint">
-          图片只用于本次模拟，不保存到知识库；需本店启用识图并选择支持图片输入的模型。
-        </p>
-      </div>
-      <div class="runtime-actions">
-        <el-button
-          type="primary"
-          native-type="submit"
-          :loading="pending"
-          :disabled="
-            !runtime.available ||
-            !storeId ||
-            !question.trim() ||
-            Boolean(productIssue) ||
-            addingImages
-          "
-          >发送测试</el-button
-        ><el-button :disabled="pending || addingImages" @click="clearConversation"
-          >清空模拟对话</el-button
+    <el-dialog
+      v-model="productPickerOpen"
+      title="选择训练商品"
+      width="min(760px, calc(100vw - 32px))"
+      top="8vh"
+      destroy-on-close
+    >
+      <el-input
+        v-model="productSearch"
+        aria-label="搜索训练商品"
+        placeholder="搜索商品名称、商品 ID 或编码"
+        clearable
+      />
+      <div class="training-product-options" role="group" aria-label="可选商品">
+        <button
+          type="button"
+          class="training-product-option training-product-option--general"
+          data-testid="training-product-general"
+          :aria-pressed="!productId"
+          @click="selectProduct('')"
         >
+          不指定商品
+        </button>
+        <p v-if="!visibleProducts.length" class="training-product-empty">
+          {{ storeProducts.length ? '没有匹配的商品' : '当前店铺暂无商品' }}
+        </p>
+        <button
+          v-for="row in visibleProducts"
+          :key="row.binding.id"
+          type="button"
+          class="training-product-option"
+          data-testid="training-product-option"
+          :aria-pressed="row.binding.productId === productId"
+          @click="selectProduct(row.binding.productId)"
+        >
+          <KnowledgeThumbnail
+            v-if="thumbnailId(row) && loadAsset"
+            :asset-id="thumbnailId(row)"
+            :load="loadAsset"
+          />
+          <span v-else class="training-product-no-image">暂无图片</span>
+          <span class="training-product-copy">
+            <strong>{{ productTitle(row) }}</strong>
+            <small>
+              商品 ID {{ row.binding.productId }}
+              <template v-if="productCode(row)"> · 编码 {{ productCode(row) }}</template>
+            </small>
+          </span>
+          <span v-if="row.binding.productId === productId" class="training-product-picked"
+            >已选</span
+          >
+        </button>
       </div>
-    </form>
+    </el-dialog>
+    <section class="training-chat" :aria-label="storeLabel + '模拟对话'">
+      <div ref="transcript" class="training-chat__log" role="log" aria-label="模拟对话">
+        <p v-if="!history.length && !pending" class="training-chat__empty">
+          输入一条买家消息开始测试。消息不会发给买家。
+        </p>
+        <div v-for="(item, index) in history" :key="index" :class="['runtime-message', item.from]">
+          <b>{{ item.from === 'buyer' ? '你' : 'AI' }}</b>
+          <div>{{ item.content }}</div>
+        </div>
+        <template v-if="pending">
+          <div class="runtime-message buyer">
+            <b>你</b>
+            <div>{{ question.trim() }}</div>
+          </div>
+          <div class="runtime-message seller" role="status">
+            <b>AI</b>
+            <div>正在回复…</div>
+          </div>
+        </template>
+      </div>
+      <form class="runtime-form training-chat__composer" @submit.prevent="send" @paste="onPaste">
+        <label
+          ><el-input
+            v-model="question"
+            type="textarea"
+            :rows="2"
+            placeholder="输入买家消息"
+            aria-label="模拟买家问题"
+            maxlength="2000"
+            :disabled="pending"
+        /></label>
+        <details
+          class="training-images"
+          :class="{ 'training-images--busy': addingImages }"
+          @dragover.prevent
+          @drop.prevent="onDrop"
+        >
+          <summary>添加测试图片</summary>
+          <div v-if="images.length" class="training-images__list">
+            <figure v-for="(image, index) in images" :key="image.id">
+              <img :src="image.url" :alt="`测试图片 ${index + 1}`" />
+              <button
+                type="button"
+                :aria-label="`移除第 ${index + 1} 张测试图片`"
+                :disabled="pending"
+                @click="removeImage(index)"
+              >
+                ×
+              </button>
+            </figure>
+          </div>
+          <div class="training-images__actions">
+            <el-button
+              :disabled="pending || addingImages || imageCount >= MAX_COMPOSER_IMAGES"
+              @click="picker?.click()"
+              >{{ addingImages ? '正在处理图片…' : '选择图片' }}</el-button
+            ><span>直接粘贴截图（Ctrl+V）或拖入图片，无需填写图片地址。</span>
+          </div>
+          <input
+            ref="picker"
+            type="file"
+            accept="image/*"
+            multiple
+            hidden
+            @change="onPick"
+          /><el-input
+            v-model="imageUrls"
+            type="textarea"
+            :rows="2"
+            aria-label="测试图片地址"
+            placeholder="也可选填公网 HTTPS 图片地址，每行一个；与本机图片合计最多 4 张"
+            :disabled="pending"
+          />
+          <p v-if="imageError" class="training-images__error" role="alert">{{ imageError }}</p>
+          <p v-else class="training-images__hint">
+            图片只用于本次模拟，不保存到知识库；需本店启用识图并选择支持图片输入的模型。
+          </p>
+        </details>
+        <div class="runtime-actions">
+          <el-button
+            type="primary"
+            native-type="submit"
+            :loading="pending"
+            :disabled="
+              !runtime.available ||
+              !storeId ||
+              !question.trim() ||
+              Boolean(productIssue) ||
+              addingImages
+            "
+            >发送</el-button
+          ><el-button :disabled="pending || addingImages" @click="clearConversation"
+            >清空模拟对话</el-button
+          >
+        </div>
+      </form>
+    </section>
   </RuntimePanel>
 </template>
 
 <style scoped>
 .knowledge-training-panel {
-  height: auto;
+  display: flex;
+  flex-direction: column;
   min-height: 100%;
-  overflow: visible;
-  padding: 18px 4px 32px;
+  gap: 12px;
+  padding: 12px 4px 16px;
   background: transparent;
 }
-.knowledge-training-shop,
-.knowledge-training-products {
+.training-product-bar,
+.training-product-current,
+.training-product-option {
   display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 12px 14px;
-  margin-bottom: 12px;
-  border: 1px solid #dfe6ef;
-  border-radius: 8px;
-  background: #f8fafc;
+  align-items: center;
+  gap: 12px;
 }
-.knowledge-training-shop span,
-.knowledge-training-products p {
-  margin: 0;
-  color: #606266;
-  font-size: 13px;
+.training-product-bar {
+  flex-wrap: wrap;
 }
-.knowledge-training-products label {
-  display: grid;
-  gap: 7px;
+.training-product-label {
+  flex: none;
+  font-weight: 600;
   color: #303133;
 }
-.knowledge-training-products input,
-.knowledge-training-products select {
-  min-height: 34px;
-  padding: 6px 9px;
-  border: 1px solid #dcdfe6;
-  border-radius: 5px;
+.training-product-current {
+  min-width: 0;
+  max-width: min(520px, 100%);
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 1px solid var(--km-border, #dfe6ef);
+  border-radius: 8px;
+  background: var(--km-card, #fff);
+}
+.training-product-current > span {
+  overflow-wrap: anywhere;
+}
+.training-product-copy {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+  overflow-wrap: anywhere;
+}
+.training-product-copy small,
+.training-product-empty {
+  color: var(--km-muted, #606e80);
+}
+.training-product-options {
+  display: grid;
+  gap: 6px;
+  max-height: min(52dvh, 480px);
+  overflow-y: auto;
+  margin-top: 12px;
+  padding: 2px;
+}
+.training-product-option {
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  text-align: left;
+  color: var(--el-text-color-primary, #303133);
+  border: 1px solid var(--km-border, #dfe6ef);
+  border-radius: 8px;
+  background: var(--km-card, #fff);
+  cursor: pointer;
+}
+.training-product-option:hover,
+.training-product-option[aria-pressed='true'] {
+  border-color: var(--el-color-primary, #2f5bde);
+  background: var(--el-color-primary-light-9, #eef4ff);
+}
+.training-product-option:focus-visible {
+  outline: 2px solid var(--el-color-primary, #2f5bde);
+  outline-offset: -2px;
+}
+.training-product-option--general {
+  min-height: 38px;
+}
+.training-product-no-image {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 54px;
+  height: 54px;
+  color: var(--km-muted, #606e80);
+  border: 1px solid var(--km-border, #dfe6ef);
+  border-radius: 6px;
+  background: #f7f8fa;
+  font-size: 12px;
+}
+.training-product-picked {
+  flex: none;
+  margin-inline-start: auto;
+  color: var(--el-color-primary, #2f5bde);
+}
+.training-product-empty {
+  margin: 12px 8px;
+}
+.training-chat {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 280px;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid #dfe6ef;
+  border-radius: 12px;
   background: #fff;
 }
-.training-images {
+.training-chat__log {
   display: flex;
+  flex: 1;
   flex-direction: column;
+  gap: 12px;
+  min-height: 140px;
+  max-height: min(54dvh, 560px);
+  overflow-y: auto;
+  padding: 16px;
+}
+.training-chat__empty {
+  margin: auto;
+  color: #606e80;
+}
+.training-chat__log .runtime-message {
+  width: fit-content;
+  max-width: 86%;
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.training-chat__log .buyer {
+  align-self: flex-end;
+}
+.training-chat__log .seller {
+  align-self: flex-start;
+}
+.training-chat__composer.runtime-form {
+  width: 100%;
+  max-width: none;
+  box-sizing: border-box;
   gap: 8px;
-  padding: 12px;
-  background: #fafafa;
-  border: 1px dashed #dcdfe6;
-  border-radius: 6px;
+  padding: 12px 16px;
+  border-top: 1px solid #e8edf3;
+}
+.training-chat__composer .runtime-actions {
+  flex-direction: row-reverse;
+  justify-content: flex-start;
+}
+.training-images summary {
+  width: fit-content;
+  color: #53647a;
+  cursor: pointer;
+}
+.training-images[open] > :not(summary) {
+  margin-top: 8px;
 }
 .training-images--busy {
   opacity: 0.7;
-}
-.training-images__label {
-  margin: 0;
-  font-size: 13px;
-  color: #606266;
 }
 .training-images__list {
   display: flex;

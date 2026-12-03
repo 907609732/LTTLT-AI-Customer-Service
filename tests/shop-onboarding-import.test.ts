@@ -55,7 +55,7 @@ it('拼多多导入首页只显示读取按钮和进度环', async () => {
   expect(wrapper.find('[data-onboarding-skip]').exists()).toBe(false)
 })
 
-it('拼多多开始读取复用目录，其他平台复用文件选择', async () => {
+it('拼多多和闲鱼都从店铺后台读取目录', async () => {
   const pdd = await fixture('pdd-web')
   await pdd.wrapper.get('[data-onboarding-start]').trigger('click')
   await flushPromises()
@@ -66,8 +66,8 @@ it('拼多多开始读取复用目录，其他平台复用文件选择', async (
   const xianyu = await fixture('xianyu')
   await xianyu.wrapper.get('[data-onboarding-start]').trigger('click')
   await flushPromises()
-  expect(xianyu.chooseFiles).toHaveBeenCalledTimes(1)
-  expect(xianyu.loadCatalog).not.toHaveBeenCalled()
+  expect(xianyu.chooseFiles).not.toHaveBeenCalled()
+  expect(xianyu.loadCatalog).toHaveBeenCalledTimes(1)
   expect(xianyu.loadSimulation).not.toHaveBeenCalled()
 })
 
@@ -95,8 +95,9 @@ it('未登记的 sim-local 也不打开文件选择，由主进程模拟分支�
   expect(chooseFiles).not.toHaveBeenCalled()
 })
 
-it('读取后保留原商品选择与确认导入', async () => {
-  const { setup, wrapper } = await fixture('pdd-web')
+it.each(['pdd-web', 'xianyu'])('%s 支持采集时读取后可选择与确认导入', async (platform) => {
+  const { setup, wrapper } = await fixture(platform)
+  setup.onboarding.canCollect = true
   setup.onboarding.catalog = {
     identityVersion: 'v1',
     scopeToken: 'scope',
@@ -119,6 +120,33 @@ it('读取后保留原商品选择与确认导入', async () => {
   expect(startImport).toHaveBeenCalledWith('collect')
 })
 
+it('闲鱼目录中的所有已读商品均可浏览和搜索', async () => {
+  const { setup, wrapper } = await fixture('xianyu')
+  setup.onboarding.catalog = {
+    identityVersion: 'v1',
+    scopeToken: 's',
+    total: 31,
+    complete: true,
+    range: '在售商品',
+    nextCursor: null,
+    items: Array.from({ length: 31 }, (_, i) => ({
+      productId: String(i + 1),
+      title: `闲置品-${i + 1}号`,
+    })),
+  }
+  await flushPromises()
+  expect(wrapper.text()).toContain('已读取 31 件')
+  expect(wrapper.text()).toContain('闲置品-1号')
+  expect(wrapper.text()).not.toContain('确认导入商品')
+  await wrapper
+    .findAll('button')
+    .find((b) => b.text() === '下一页')!
+    .trigger('click')
+  expect(wrapper.text()).toContain('闲置品-31号')
+  await wrapper.get('[aria-label="搜索已读取商品"]').setValue('闲置品-1号')
+  expect(wrapper.text()).toContain('闲置品-1号')
+  expect(wrapper.text()).not.toContain('闲置品-31号')
+})
 it('模拟样例读取后仍在原预览页确认导入资料', async () => {
   const { setup, wrapper } = await fixture('sim-local', {
     platform: 'pdd-web',

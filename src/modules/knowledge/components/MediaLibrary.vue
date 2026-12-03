@@ -5,39 +5,77 @@ import type { LibraryAsset } from '@/shared/contracts/knowledge-client'
 import { createKnowledgeClient } from '../manager-service'
 const runtime = useRuntimeStore()
 const client = computed(() => createKnowledgeClient(runtime.snapshot.workspaceId))
+const batchSize = 12
+const library = ref<HTMLElement>()
+const sentinel = ref<HTMLElement>()
 const rows = ref<LibraryAsset[]>([]),
   query = ref(''),
-  page = ref(1),
+  limit = ref(batchSize),
   layout = ref('网格')
+const mediaType = ref<'all' | 'image' | 'video'>('all')
+const loading = ref(true)
 const error = ref(''),
   busy = ref(false),
   detail = ref<LibraryAsset>(),
   photo = ref('')
 const previews = ref<Record<string, string>>({})
 const filtered = computed(() =>
-  rows.value.filter((r) => r.name.toLowerCase().includes(query.value.trim().toLowerCase())),
+  rows.value.filter((item) =>
+    (mediaType.value === 'all' || item.mimeType.startsWith(mediaType.value + '/')) &&
+    item.name.toLowerCase().includes(query.value.trim().toLowerCase()),
+  ),
 )
-const visible = computed(() => filtered.value.slice((page.value - 1) * 12, page.value * 12))
-watch(query, () => {
-  page.value = 1
-})
+const visible = computed(() => filtered.value.slice(0, limit.value))
+const hasMore = computed(() => limit.value < filtered.value.length)
+
+function resetScroll() {
+  limit.value = batchSize
+  if (library.value) library.value.scrollTop = 0
+}
+watch([query, mediaType], resetScroll)
+
+function loadMore() {
+  if (hasMore.value) limit.value += batchSize
+}
+
+watch(
+  [library, sentinel, limit],
+  ([root, target], _, cleanup) => {
+    if (!root || !target || !hasMore.value) return
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry?.isIntersecting) loadMore()
+      },
+      { root, rootMargin: '0px 0px 180px 0px' },
+    )
+    observer.observe(target)
+    cleanup(() => observer.disconnect())
+  },
+  { flush: 'post' },
+)
 let loadId = 0
 async function refresh() {
   const id = ++loadId
+  loading.value = true
   try {
     const data = await client.value.library()
     if (id === loadId) {
       rows.value = data
-      page.value = 1
+      resetScroll()
     }
   } catch (e) {
     if (id === loadId) error.value = String(e)
+  } finally {
+    if (id === loadId) loading.value = false
   }
 }
+const attemptedPreviews = new Set<string>()
 watch(
   client,
   () => {
     rows.value = []
+    previews.value = {}
+    attemptedPreviews.clear()
     detail.value = undefined
     error.value = ''
     void refresh()
@@ -51,16 +89,17 @@ watch(
     cleanup(() => {
       active = false
     })
-    previews.value = {}
     for (const item of items) {
       if (!active) break
-      if (!item.mimeType.startsWith('image/') || item.size > 20000000) continue
+      if (attemptedPreviews.has(item.id) || !item.mimeType.startsWith('image/') || item.size > 20000000)
+        continue
       try {
         const url = await client.value.asset(item.id)
         if (active) previews.value[item.id] = url
       } catch {
         /* Unsupported image formats retain their file label. */
       }
+      if (active) attemptedPreviews.add(item.id)
     }
   },
   { immediate: true },
@@ -83,40 +122,50 @@ function inspect(item: LibraryAsset) {
 }
 </script>
 <template>
-  <section class="library">
+  <section ref="library" class="library">
     <header>
       <h1>素材库</h1>
-      <span>所有店铺共用 · {{ rows.length }} 个素材</span>
+      <span>{{ rows.length }} 个素材 · 所有店铺共用</span>
     </header>
     <div class="tools">
       <el-button type="primary" :disabled="busy" @click="action(client.importMedia, true)"
-        >导入图片 / 视频</el-button
+        >上传图片 / 视频</el-button
       >
       <el-button :disabled="busy" @click="action(client.openMediaFolder)">打开素材文件夹</el-button>
       <el-button :disabled="busy" @click="action(refresh)">刷新</el-button>
+    </div>
+    <div class="filters">
+      <el-radio-group v-model="mediaType" aria-label="素材类型">
+        <el-radio-button label="all">全部</el-radio-button>
+        <el-radio-button label="image">图片</el-radio-button>
+        <el-radio-button label="video">视频</el-radio-button>
+      </el-radio-group>
       <el-input v-model="query" clearable placeholder="搜索文件名" aria-label="搜索文件名" />
       <el-radio-group v-model="layout"
         ><el-radio-button label="网格" /><el-radio-button label="列表"
       /></el-radio-group>
     </div>
     <el-alert v-if="error" :title="error" type="error" />
-    <p v-if="!visible.length">{{ query ? '没有匹配的素材' : '暂无素材' }}</p>
+    <div v-if="!error && !visible.length" class="empty">
+      <strong>{{ loading ? '正在读取素材…' : rows.length ? '没有匹配的素材' : '还没有素材' }}</strong>
+      <p v-if="!loading && !rows.length">上传图片或视频后，可在知识库答案中引用。</p>
+    </div>
     <div :class="['items', { list: layout === '列表' }]">
       <button v-for="item in visible" :key="item.id" @click="inspect(item)">
-        <img v-if="previews[item.id]" :src="previews[item.id]" alt="" /><span v-else class="file">{{
-          item.mimeType.startsWith('video/') ? '视频' : '文件'
-        }}</span>
-        <strong :title="item.name">{{ item.name }}</strong
-        ><small>{{ item.uses.length }} 处引用</small>
+        <span class="cover">
+          <img v-if="previews[item.id]" :src="previews[item.id]" alt="" />
+          <span v-else class="file">{{ item.mimeType.startsWith('video/') ? '视频' : '文件' }}</span>
+          <span v-if="item.mimeType.startsWith('video/')" class="media-badge">视频</span>
+        </span>
+        <span class="card-info">
+          <strong :title="item.name">{{ item.name }}</strong>
+          <small>{{ item.uses.length ? item.uses.length + ' 处在用' : '未引用' }}</small>
+        </span>
       </button>
     </div>
-    <el-pagination
-      v-if="filtered.length > 12"
-      v-model:current-page="page"
-      :page-size="12"
-      :total="filtered.length"
-      layout="prev, pager, next"
-    />
+    <div v-if="hasMore" ref="sentinel" class="load-more">
+      <el-button @click="loadMore">加载更多</el-button>
+    </div>
     <el-dialog :model-value="!!detail" title="素材详情" @close="detail = undefined">
       <template v-if="detail"
         ><img
@@ -140,74 +189,93 @@ function inspect(item: LibraryAsset) {
 </template>
 <style scoped>
 .library {
-  padding: 20px;
+  height: 100%;
+  min-height: 0;
+  box-sizing: border-box;
+  padding: 22px clamp(16px, 3vw, 38px) 28px;
   overflow: auto;
+  background: #f5f7fa;
+  color: #18253b;
 }
-.library header,
-.tools {
+header, .tools, .filters {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   flex-wrap: wrap;
 }
-.tools {
-  margin-bottom: 18px;
+header { justify-content: space-between; }
+header h1 { margin: 0 0 12px; font-size: 23px; }
+header span { color: #58677c; }
+.tools, .filters { margin-bottom: 16px; }
+.tools :deep(.el-button + .el-button) { margin-left: 0; }
+.filters {
+  padding: 10px;
+  border: 1px solid #e0e6ef;
+  background: white;
+  border-radius: 10px;
 }
-.tools .el-input {
-  max-width: 220px;
+.filters .el-input { flex: 1; min-width: 155px; }
+.empty {
+  padding: 38px 16px;
+  border: 1px dashed #c9d4e4;
+  border-radius: 12px;
+  text-align: center;
+  color: #52657f;
 }
 .items {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(155px, 1fr));
-  gap: 12px;
+  gap: 14px;
 }
 .items button {
   display: grid;
-  gap: 6px;
   text-align: left;
   min-width: 0;
+  overflow: hidden;
   background: white;
   border: 1px solid #dce4ee;
   border-radius: 12px;
-  padding: 10px;
+  padding: 0;
   cursor: pointer;
   color: inherit;
 }
-.items img,
-.file {
+.items button:hover { border-color: #5276dc; }
+.items button:focus-visible { outline: 2px solid #345ae8; outline-offset: 2px; }
+.cover {
+  position: relative;
+  display: block;
+  aspect-ratio: 5 / 4;
+  background: #e9eff8;
+}
+.cover img, .file {
+  position: absolute;
+  inset: 0;
   width: 100%;
-  height: 110px;
-  object-fit: contain;
-  background: #f3f6fa;
+  height: 100%;
+  object-fit: cover;
 }
-.file {
-  display: grid;
-  place-items: center;
+.file { display: grid; place-items: center; color: #52657f; }
+.media-badge {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  color: white;
+  background: #1e2c45;
+  border-radius: 5px;
+  padding: 2px 5px;
 }
-.items strong {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.card-info { display: grid; gap: 6px; padding: 9px 11px 11px; min-width: 0; }
+.card-info strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card-info small {
+  justify-self: start;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #edf2fa;
+  color: #415b81;
 }
-.items small {
-  color: #536b83;
-}
-.list {
-  grid-template-columns: 1fr;
-}
-.list button {
-  grid-template-columns: 48px 1fr auto;
-  align-items: center;
-}
-.list img,
-.list .file {
-  height: 38px;
-}
-.preview {
-  max-width: 100%;
-  max-height: 46vh;
-}
-.library .el-pagination {
-  margin-top: 16px;
-}
+.list { grid-template-columns: 1fr; gap: 6px; }
+.list button { grid-template-columns: 62px 1fr; align-items: center; }
+.list .media-badge { display: none; }
+.preview { max-width: 100%; max-height: 46vh; }
+.load-more { display: flex; justify-content: center; padding: 16px 0 0; }
 </style>

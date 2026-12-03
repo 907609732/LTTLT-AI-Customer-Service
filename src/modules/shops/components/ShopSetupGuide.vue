@@ -3,11 +3,12 @@ import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { ChatDotRound, Suitcase, Lightning, Sunny } from '@element-plus/icons-vue'
 import { defaultReplyPacing } from '@/shared/contracts/backend'
 import { describeReplyPacing } from '@/shared/reply-pacing'
+import { setupStepFor } from '@/shared/knowledge/setup-questions'
 import { currentReplyStyle } from '../setup-rules'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { withReplyStylePrompt } from '../reply-style-prompts'
 import { ShopOpsPanel, readReceptionSetup } from '@/modules/reception'
-import { openKnowledgeManager } from '@/modules/knowledge'
+import { SetupFaqFieldGroup, openKnowledgeManager } from '@/modules/knowledge'
 import { ReplyPacingSettings } from '@/modules/settings'
 import { useRoute, useRouter } from 'vue-router'
 import { useRuntimeStore } from '@/shared/state/runtime'
@@ -108,26 +109,26 @@ const receptionBusy = computed(() => receptionPending.transfer || receptionPendi
 const pacingBusy = ref(false)
 const fieldsBusy = computed(() => setup.saving || receptionBusy.value)
 const navigationBusy = computed(() => fieldsBusy.value || pacingBusy.value)
+const onSetupRoute = computed(
+  () => route.path === '/' || (setup.keepKnowledgeOpen && route.name === 'knowledge-manager'),
+)
 watch(receptionBusy, async (busy) => {
-  if (!busy && route.path !== '/' && setup.visible) {
+  if (!busy && !onSetupRoute.value && setup.visible) {
     await nextTick()
-    if (!receptionBusy.value && route.path !== '/') setup.pauseForConfiguration()
+    if (!receptionBusy.value && !onSetupRoute.value) setup.pauseForConfiguration()
   }
 })
-watch(
-  () => setup.visible,
-  (visible) => {
-    if (!visible) {
-      receptionPending.transfer = false
-      receptionPending.welcome = false
-    }
-    if (visible && route.path !== '/') void router.push('/')
-  },
-)
+watch([() => setup.visible, () => setup.keepKnowledgeOpen], ([visible]) => {
+  if (!visible) {
+    receptionPending.transfer = false
+    receptionPending.welcome = false
+  }
+  if (visible && !onSetupRoute.value) void router.push('/')
+})
 watch(
   () => route.path,
-  (path) => {
-    if (path !== '/' && !receptionBusy.value && (setup.visible || setup.awaitingLogin))
+  () => {
+    if (!onSetupRoute.value && !receptionBusy.value && (setup.visible || setup.awaitingLogin))
       setup.pauseForConfiguration()
   },
 )
@@ -145,6 +146,38 @@ watch(
       void setup.loadRules()
   },
   { immediate: true },
+)
+const guideBody = ref<HTMLElement>()
+function acceptLatestFaq() {
+  setup.faq.acceptLatest()
+  setup.error = ''
+}
+const faqStep = computed(() => setup.visible && (setup.step === 2 || setup.step === 4))
+watch(
+  [faqStep, () => setup.storeId, () => setup.loaded],
+  ([shown, id, loaded]) => {
+    if (shown && id && loaded && !setup.faq.loaded && !setup.faq.loading && !setup.faq.error)
+      void setup.faq.load(runtime.snapshot.workspaceId, id)
+  },
+  { immediate: true },
+)
+watch(
+  [
+    () => setup.focusTopic,
+    () => setup.loaded,
+    () => setup.step,
+    () => setup.faq.loading,
+    guideBody,
+  ],
+  async () => {
+    const topic = setup.focusTopic
+    if (!topic || !setup.loaded || setup.faq.loading) return
+    await nextTick()
+    const row = guideBody.value?.querySelector<HTMLElement>(`[data-policy-topic="${topic}"]`)
+    row?.focus({ preventScroll: true })
+    row?.scrollIntoView?.({ block: 'center' })
+  },
+  { flush: 'post' },
 )
 const steps = ['引导页面', '客服风格', '物流与发货政策', '接待设置', '售后政策', '完成设置']
 const styles = [
@@ -290,20 +323,29 @@ async function configure(panel: string) {
 const yesNo = (value: boolean | null) => (value === null ? '未填写' : value ? '是' : '否')
 const payerNames = { '': '未填写', merchant: '商家承担', buyer: '买家承担', negotiate: '双方协商' }
 const afterSales = [
-  { key: 'exchangeSupported', title: '支持换货吗？', policy: 'exchangePolicy', label: '换货说明' },
   {
+    topic: 'exchange',
+    key: 'exchangeSupported',
+    title: '支持换货吗？',
+    policy: 'exchangePolicy',
+    label: '换货说明',
+  },
+  {
+    topic: 'return',
     key: 'returnSupported',
     title: '支持退货退款吗？',
     policy: 'returnPolicy',
     label: '退货退款条件',
   },
   {
+    topic: 'cashback',
     key: 'cashbackSupported',
     title: '有好评返现活动吗？',
     policy: 'cashbackProcess',
     label: '返现流程',
   },
   {
+    topic: 'compensation',
     key: 'compensationSupported',
     title: '支持小额补偿吗？',
     policy: 'compensationPolicy',
@@ -323,7 +365,7 @@ const afterSales = [
     v-if="
       setup.visible &&
       (!setup.onboardingPhase || setup.onboardingPhase === 'settings') &&
-      (route.path === '/' || receptionBusy)
+      (onSetupRoute || receptionBusy)
     "
     class="shop-setup-page"
     :class="{ 'new-store-settings': setup.onboardingPhase === 'settings' }"
@@ -331,7 +373,7 @@ const afterSales = [
     aria-label="店铺信息助手"
     @keydown.esc="!navigationBusy && setup.dismiss()"
   >
-    <div class="wizard-scroll" :class="{ 'finish-scroll': setup.step === 5 }">
+    <div ref="guideBody" class="wizard-scroll" :class="{ 'finish-scroll': setup.step === 5 }">
       <div v-if="setup.onboardingPhase !== 'settings'" class="wizard-step-row">
         <nav class="wizard-steps" aria-label="店铺设置步骤">
           <button
@@ -385,6 +427,12 @@ const afterSales = [
       >
         <div v-if="setup.loading" class="loading-banner" role="status">
           正在读取本店设置，请稍候…
+        </div>
+        <div v-if="faqStep && setup.faq.error" role="alert">
+          问答设置读取失败。<el-button
+            @click="setup.faq.load(runtime.snapshot.workspaceId, setup.storeId)"
+            >重试</el-button
+          >
         </div>
         <fieldset
           class="wizard-fields"
@@ -468,7 +516,12 @@ const afterSales = [
             />
           </template>
           <template v-else-if="setup.step === 2">
-            <div class="field-section">
+            <div
+              class="field-section"
+              data-policy-topic="origin"
+              tabindex="-1"
+              :class="{ targeted: setup.focusTopic === 'origin' }"
+            >
               <div class="shipping-field-heading">
                 <h2>从哪里发货呢？</h2>
                 <p>可多选，支持输入详细地址（至少选 1 个）</p>
@@ -484,8 +537,19 @@ const afterSales = [
                 aria-label="发货地"
                 ><el-option v-for="origin in origins" :key="origin" :label="origin" :value="origin"
               /></el-select>
+              <SetupFaqFieldGroup
+                v-if="setup.faq.rows.origin"
+                :key="setup.storeId"
+                :draft="setup.faq.rows.origin.draft"
+                :workspace="runtime.snapshot.workspaceId"
+              />
             </div>
-            <div class="field-section">
+            <div
+              class="field-section"
+              data-policy-topic="carrier"
+              tabindex="-1"
+              :class="{ targeted: setup.focusTopic === 'carrier' }"
+            >
               <div class="shipping-field-heading">
                 <h2>常用哪些快递呢？</h2>
                 <p>可多选，支持输入其他快递公司（至少选 1 个）</p>
@@ -505,15 +569,37 @@ const afterSales = [
                   :label="carrier"
                   :value="carrier"
               /></el-select>
+              <SetupFaqFieldGroup
+                v-if="setup.faq.rows.carrier"
+                :key="setup.storeId"
+                :draft="setup.faq.rows.carrier.draft"
+                :workspace="runtime.snapshot.workspaceId"
+              />
             </div>
-            <div class="field-section">
+            <div
+              class="field-section"
+              data-policy-topic="courier"
+              tabindex="-1"
+              :class="{ targeted: setup.focusTopic === 'courier' }"
+            >
               <h3>支持客户指定快递吗？</h3>
               <el-radio-group v-model="setup.draft.designatedCourier" aria-label="支持指定快递"
                 ><el-radio :value="true" border>是</el-radio
                 ><el-radio :value="false" border>否</el-radio></el-radio-group
               >
+              <SetupFaqFieldGroup
+                v-if="setup.faq.rows.courier"
+                :key="setup.storeId"
+                :draft="setup.faq.rows.courier.draft"
+                :workspace="runtime.snapshot.workspaceId"
+              />
             </div>
-            <div class="field-section">
+            <div
+              class="field-section"
+              data-policy-topic="dispatch"
+              tabindex="-1"
+              :class="{ targeted: setup.focusTopic === 'dispatch' }"
+            >
               <div class="shipping-field-heading">
                 <h2>一般多久发货呢？</h2>
                 <p>请选择通常的发货时间</p>
@@ -537,8 +623,19 @@ const afterSales = [
                 aria-label="其他发货时效"
                 maxlength="2000"
               />
+              <SetupFaqFieldGroup
+                v-if="setup.faq.rows.dispatch"
+                :key="setup.storeId"
+                :draft="setup.faq.rows.dispatch.draft"
+                :workspace="runtime.snapshot.workspaceId"
+              />
             </div>
-            <div class="field-section">
+            <div
+              class="field-section"
+              data-policy-topic="insurance"
+              tabindex="-1"
+              :class="{ targeted: setup.focusTopic === 'insurance' }"
+            >
               <h2>提供运费险吗？</h2>
               <el-radio-group v-model="setup.draft.freightInsurance" aria-label="提供运费险"
                 ><el-radio :value="true" border>是</el-radio
@@ -562,6 +659,12 @@ const afterSales = [
                   aria-label="运费险说明"
                 />
               </div>
+              <SetupFaqFieldGroup
+                v-if="setup.faq.rows.insurance"
+                :key="setup.storeId"
+                :draft="setup.faq.rows.insurance.draft"
+                :workspace="runtime.snapshot.workspaceId"
+              />
             </div>
             <div class="shipping-extras">
               <label class="field-label">其他发货说明（选填）</label
@@ -607,7 +710,14 @@ const afterSales = [
           <template v-else-if="setup.step === 4">
             <h2>售后政策设置</h2>
             <div class="after-sales-form">
-              <section v-for="field in afterSales" :key="field.key" class="field-section">
+              <section
+                v-for="field in afterSales"
+                :key="field.key"
+                :data-policy-topic="field.topic"
+                tabindex="-1"
+                :class="{ targeted: setup.focusTopic === field.topic }"
+                class="field-section"
+              >
                 <h3>{{ field.title }}</h3>
                 <el-radio-group v-model="setup.draft[field.key]" :aria-label="field.title"
                   ><el-radio :value="true" border>是</el-radio
@@ -640,7 +750,33 @@ const afterSales = [
                     :aria-label="field.label"
                   />
                 </div>
+                <SetupFaqFieldGroup
+                  v-if="setup.faq.rows[field.topic]"
+                  :key="setup.storeId"
+                  :draft="setup.faq.rows[field.topic]!.draft"
+                  :workspace="runtime.snapshot.workspaceId"
+                />
               </section>
+            </div>
+            <div
+              class="field-section"
+              data-policy-topic="warranty"
+              tabindex="-1"
+              :class="{ targeted: setup.focusTopic === 'warranty' }"
+            >
+              <label class="field-label"
+                >保修政策（选填）<el-input
+                  v-model="setup.draft.warrantyPolicy"
+                  type="textarea"
+                  aria-label="保修政策"
+                  maxlength="2000"
+              /></label>
+              <SetupFaqFieldGroup
+                v-if="setup.faq.rows.warranty && setup.draft.warrantyPolicy.trim()"
+                :key="setup.storeId"
+                :draft="setup.faq.rows.warranty.draft"
+                :workspace="runtime.snapshot.workspaceId"
+              />
             </div>
             <p class="quiet-note">
               请核对以上政策，保存后将写入本店客服规则；不会自动处理退款、返现或补偿。
@@ -789,7 +925,13 @@ const afterSales = [
           show-icon
         />
         <el-button
-          v-if="setup.error"
+          v-if="setup.faq.conflict"
+          :disabled="navigationBusy"
+          @click="acceptLatestFaq"
+          >载入本项最新问答</el-button
+        >
+        <el-button
+          v-else-if="setup.error"
           class="conditional-field"
           :loading="setup.loading"
           :disabled="navigationBusy"
@@ -812,6 +954,19 @@ const afterSales = [
           >核对本店最新间隔</el-button
         >
         <footer v-if="setup.step > 0 && setup.step < 5" class="wizard-footer">
+          <el-button
+            v-if="setup.focusTopic && setupStepFor(setup.focusTopic) === setup.step"
+            type="primary"
+            :disabled="
+              setup.loading ||
+              !setup.loaded ||
+              navigationBusy ||
+              setup.faq.loading ||
+              !!setup.faq.error
+            "
+            @click="setup.saveFocusedTopic()"
+            >保存本项并返回知识库</el-button
+          >
           <el-button
             data-back
             :disabled="navigationBusy"
@@ -1387,6 +1542,20 @@ const afterSales = [
 }
 .shipping-extras {
   margin-top: 24px;
+}
+.field-section.targeted {
+  outline: 2px solid #4774ec;
+  outline-offset: 4px;
+  border-radius: 6px;
+  background: #f1f6ff;
+}
+.after-sales-form .faq-fields {
+  grid-column: 2;
+}
+@container shop-guide (max-width: 600px) {
+  .after-sales-form .faq-fields {
+    grid-column: 1;
+  }
 }
 .after-sales-form {
   margin-top: 16px;

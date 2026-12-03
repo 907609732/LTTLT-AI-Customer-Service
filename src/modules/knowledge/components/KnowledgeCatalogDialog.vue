@@ -6,6 +6,8 @@ const props = defineProps<{
   catalog: KnowledgeCatalogPage
   storeName: string
   search: string
+  viewOnly?: boolean
+  error?: string
   busy: boolean
   loadThumbnail?: (productId: string) => Promise<string>
 }>()
@@ -13,7 +15,7 @@ const selected = defineModel<string[]>('selected', { required: true })
 const all = defineModel<boolean>('all', { required: true })
 const emit = defineEmits<{
   close: []
-  next: [cursor: string]
+  retry: []
   search: [value: string]
   collect: []
 }>()
@@ -31,9 +33,9 @@ watch(
       class="knowledge-modal knowledge-catalog-dialog"
       role="dialog"
       aria-modal="true"
-      aria-label="选择在售商品后采集"
+      :aria-label="viewOnly ? '在售商品目录' : '选择在售商品后采集'"
     >
-      <h2>选择在售商品后采集</h2>
+      <h2>{{ viewOnly ? '在售商品目录' : '选择在售商品后采集' }}</h2>
       <p class="knowledge-muted">{{ storeName }} · 在售商品</p>
       <form class="catalog-search" @submit.prevent="emit('search', filter.trim())">
         <label for="catalog-search">搜索平台商品</label>
@@ -47,38 +49,41 @@ watch(
         />
         <button type="submit" :disabled="busy">搜索</button>
       </form>
-      <p>{{ catalog.range }} · 筛选总量 {{ catalog.total ?? '未知' }}</p>
-      <p>已明确选择 {{ all ? catalog.total : selected.length }} 项（含其他目录页的选择）</p>
-      <label
+      <p>
+        已读取 {{ catalog.items.length }} 件 · 筛选总量 {{ catalog.total ?? '未知'
+        }}{{ busy && catalog.nextCursor ? ' · 正在读取后续页…' : '' }}
+      </p>
+      <p v-if="!viewOnly">已明确选择 {{ all ? catalog.total : selected.length }} 项</p>
+      <label v-if="!viewOnly"
         ><input
           type="checkbox"
           v-model="all"
           :disabled="busy || !catalog.complete || catalog.total === null || catalog.total > 1000"
         />明确采集当前筛选全部 {{ catalog.total ?? '未知' }} 项</label
       >
-      <p v-if="!catalog.complete || catalog.total === null">
+      <p v-if="!viewOnly && (!catalog.complete || catalog.total === null)">
         全部筛选采集须先核对全部页及总量；可以逐项选择已核对商品。
       </p>
-      <p v-else-if="catalog.total > 1000">单任务最多1000项，请明确分批选择。</p>
+      <p v-else-if="!viewOnly && catalog.total !== null && catalog.total > 1000">
+        单任务最多1000项，请明确分批选择。
+      </p>
       <KnowledgeCatalogTable
         v-model:selected="selected"
         :catalog="catalog"
         :all="all"
+        :view-only="viewOnly"
         :busy="busy"
         :load-thumbnail="loadThumbnail"
       />
-      <p v-if="!catalog.items.length">
-        当前核对页没有符合筛选的商品。{{ catalog.nextCursor ? '可继续读取下一页。' : '' }}
-      </p>
+      <p v-if="!catalog.items.length">已读取的目录中没有符合筛选的商品。</p>
+      <p v-if="error" role="alert">{{ error }}</p>
       <footer>
-        <button :disabled="busy" @click="$emit('close')">取消</button
-        ><button
-          v-if="catalog.nextCursor"
-          :disabled="busy"
-          @click="$emit('next', catalog.nextCursor)"
-        >
-          下一页目录</button
-        ><button
+        <button :disabled="busy && !catalog.nextCursor" @click="$emit('close')">
+          {{ viewOnly ? '关闭' : '取消' }}
+        </button>
+        <button v-if="error" :disabled="busy" @click="$emit('retry')">重试读取</button>
+        <button
+          v-if="!viewOnly"
           class="primary"
           :disabled="busy || (!all && !selected.length)"
           @click="$emit('collect')"

@@ -239,6 +239,10 @@ export function inspectKnowledgeBackup(backupDirectory: string): KnowledgeBackup
             .get(ref.sourceId, ref.revision)
         )
           throw Error('历史知识引用缺失')
+      for (const assetId of version.answerImageIds ?? []) {
+        if (!probe.prepare("SELECT id FROM assets WHERE id=? AND json_extract(body,'$.mimeType') LIKE 'image/%'").get(assetId))
+          throw Error('历史问答图片缺失')
+      }
       const imageId = version.modelEvidence?.imageAssetId
       if (imageId && !probe.prepare('SELECT id FROM assets WHERE id=?').get(imageId))
         throw Error('历史图像依据缺失')
@@ -259,7 +263,7 @@ export function inspectKnowledgeBackup(backupDirectory: string): KnowledgeBackup
         entry_id: z.string().min(1),
         revision: z.number().int().positive(),
         at: z.number().int().nonnegative(),
-        reason: z.enum(['human-review', 'legacy-preserved', 'manual-correction']),
+        reason: z.enum(['human-review', 'legacy-preserved', 'manual-correction', 'shop-policy', 'shop-policy-edit']),
       })
       .strict()
     for (const raw of probe.prepare('SELECT * FROM reviews').all()) {

@@ -16,6 +16,16 @@ const page = {
 }
 export const agentToolSchemas = {
   lingtu_status: z.object({}).strict(),
+  lingtu_simulate_question: z.object({
+    ...store,
+    requestId: id,
+    question: z.string().trim().min(1).max(2000),
+    productId: z.string().trim().min(1).max(100).optional(),
+    history: z.array(z.object({
+      from: z.enum(['buyer', 'seller']),
+      content: z.string().min(1).max(2000),
+    }).strict()).max(20).default([]),
+  }).strict(),
   lingtu_list_stores: z.object(workspace).strict(),
   lingtu_open_store: z.object(store).strict(),
   lingtu_summary: z.object(store).strict(),
@@ -63,6 +73,7 @@ export const agentToolSchemas = {
   lingtu_apply_config: agentConfigApplySchema,
 } as const
 export const agentCallSchema = z.discriminatedUnion('tool', [
+  z.object({ tool: z.literal('lingtu_simulate_question'), args: agentToolSchemas.lingtu_simulate_question }).strict(),
   z.object({ tool: z.literal('lingtu_status'), args: agentToolSchemas.lingtu_status }).strict(),
   z
     .object({ tool: z.literal('lingtu_list_stores'), args: agentToolSchemas.lingtu_list_stores })
@@ -131,6 +142,7 @@ export const agentConnectionSchema = z
   .refine((v) => v.url === `http://127.0.0.1:${v.port}/v1/tools/call`, '连接必须使用本机受限入口')
 export type AgentToolName = keyof typeof agentToolSchemas
 export const agentToolDescriptions: Record<AgentToolName, string> = {
+  lingtu_simulate_question: '只在本机模拟店铺提交一个训练问题，使用当前店铺模型，托管调用会消耗算力。返回模拟答复，不发送给买家。仅在用户要求模拟测试时使用。',
   lingtu_status: '读取灵兔AI版本、当前工作区和登录状态。先调用此工具获取workspaceId；不返回凭据。',
   lingtu_list_stores: '列出当前账号已登记的店铺及连接状态，不读取其他账号。',
   lingtu_open_store: '打开已登记店铺的平台窗口；登录/验证码由用户完成，不开启AI。',

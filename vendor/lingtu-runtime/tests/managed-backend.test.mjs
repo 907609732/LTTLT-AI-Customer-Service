@@ -14,6 +14,23 @@ test('training respects managed transport and blocks further requests while outc
  await assert.rejects(backend.execute(input));assert.equal(backend.snapshot().modelIssue.code,'request_uncertain');
  await assert.rejects(backend.execute(input),/核对/);assert.equal(calls,2);
 });
+test('a rejected training request does not suspend reception, with or without a store',async t=>{
+ const {ManagedSessionError}=require('../electron/managed-session.cjs');
+ let limited=true;
+ const {backend}=await setup(t,{managedChat:async()=>{
+  if(limited)throw new ManagedSessionError('rate_limited');
+  return {choices:[{message:{content:'{"reply":"ok"}'}}]};
+ }});
+ await backend.execute({action:'add-store',values:{storeName:'fixture',platform:'pdd-web'}});
+ for(const storeId of [undefined,backend.snapshot().stores[0].id]){
+  const command={action:'start-training',storeId,values:{question:'hello',history:[]}};
+  limited=true;
+  await assert.rejects(backend.execute(command),e=>e.code==='rate_limited');
+  assert.equal(backend.snapshot().modelIssue,null);
+  limited=false;
+  assert.equal((await backend.execute(command)).data.reply,'ok');
+ }
+});
 test('training with an unusable managed result retains the existing review protection',async t=>{
  let calls=0;const {backend}=await setup(t,{managedChat:async()=>{calls++;return {choices:[{message:{content:'{"reply":""}'}}]}}});
  const input={action:'start-training',values:{question:'你好',history:[]}};

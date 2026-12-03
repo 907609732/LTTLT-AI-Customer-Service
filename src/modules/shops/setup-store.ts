@@ -4,7 +4,8 @@ import { defaultReplyPacing, replyPacingSchema, type ReplyPacing } from '@/share
 import { defineStore } from 'pinia'
 import { useRuntimeStore } from '@/shared/state/runtime'
 import { SIM_PLATFORM_ID } from '@/shared/contracts/simulation'
-import { useKnowledgeOnboarding } from '@/modules/knowledge'
+import { setupStepFor, type SetupTopic } from '@/shared/knowledge/setup-questions'
+import { createSetupFaqDrafts, useKnowledgeOnboarding } from '@/modules/knowledge'
 import {
   createReceptionSetupSaver,
   copyHandoff,
@@ -16,7 +17,12 @@ import {
   type ReceptionSetupTarget,
   type ReceptionWelcome,
 } from '@/modules/reception'
-import { createBlankSetupDraft, createSetupRules, type SetupDraft } from './setup-rules'
+import {
+  createBlankSetupDraft,
+  createSetupRules,
+  topicFields,
+  type SetupDraft,
+} from './setup-rules'
 import {
   cloneSetupDraft,
   defaultReuseSelection,
@@ -51,10 +57,40 @@ interface ReuseApplied {
   parts: { policy: PartState; welcome: PartState; handoff: PartState }
 }
 interface SessionDraft {
+  faq: ReturnType<ReturnType<typeof createSetupFaqDrafts>['pending']>
+  baseline: SetupDraft
   draft: SetupDraft
   step: number
   reuse: ReuseApplied | null
 }
+
+/** Reapply only local field edits to the current persisted shop policy. */
+function mergeSessionDraft(
+  base: SetupDraft,
+  local: SetupDraft,
+  latest: SetupDraft,
+  useLatestOnConflict: boolean,
+) {
+  const draft = cloneSetupDraft(latest)
+  const baseline = cloneSetupDraft(latest)
+  let conflict = false
+  function merge<K extends keyof SetupDraft>(key: K) {
+    const original = JSON.stringify(base[key])
+    const edited = JSON.stringify(local[key])
+    const current = JSON.stringify(latest[key])
+    if (original === edited || edited === current) return
+    if (current !== original) {
+      if (useLatestOnConflict) return
+      conflict = true
+      baseline[key] = base[key]
+    }
+    draft[key] = local[key]
+  }
+  for (const key of Object.keys(local) as (keyof SetupDraft)[]) merge(key)
+  return { draft: cloneSetupDraft(draft), baseline: cloneSetupDraft(baseline), conflict }
+}
+const draftConflictMessage =
+  '部分设置已在其他位置修改。当前草稿已保留，点击「重新载入」采用这些项目的最新值，其他修改会保留。'
 
 function cloneReceptionDraft(draft: ReceptionSetupDraft): ReceptionSetupDraft {
   return {
@@ -99,7 +135,10 @@ export const useShopSetupStore = defineStore('shop-setup', () => {
   const storeId = ref(''),
     workspaceId = ref(''),
     visible = ref(false),
+    keepKnowledgeOpen = ref(false),
     step = ref(0)
+  const focusTopic = ref<SetupTopic>()
+  const faq = createSetupFaqDrafts()
   const onboardingPhase = ref<'login' | 'import' | 'settings' | 'complete' | null>(null)
   const onboarding = useKnowledgeOnboarding({ storeId, workspaceId })
   const onboardingIndex = computed(() =>
@@ -142,6 +181,8 @@ export const useShopSetupStore = defineStore('shop-setup', () => {
   const sessionDrafts = new Map<string, SessionDraft>()
   let cacheWorkspace = runtime.snapshot.workspaceId,
     restoreDraft = false
+  let policyBaseline = createBlankSetupDraft()
+  let draftConflict = false
   let version = 0
   // 同一来源也可能被连续选择；店铺ID不能区分 B→C→B 的迟到响应。
   let sourceRequest = 0
@@ -262,9 +303,12 @@ export const useShopSetupStore = defineStore('shop-setup', () => {
   }
   function resetSession() {
     version++
+    focusTopic.value = undefined
+    faq.reset()
     storeId.value = ''
     workspaceId.value = ''
     visible.value = false
+    keepKnowledgeOpen.value = false
     returnAvailable.value = false
     awaitingLogin.value = false
     onboardingPhase.value = null
@@ -274,11 +318,24 @@ export const useShopSetupStore = defineStore('shop-setup', () => {
     loaded.value = false
     saving.value = false
     rules = undefined
+    policyBaseline = createBlankSetupDraft()
+    draftConflict = false
     resetReuse()
   }
   function finish() {
     sessionDrafts.delete(storeId.value)
     resetSession()
+  }
+  function cacheCurrentDraft() {
+    if (valid() && !saved.value && (loaded.value || !runtime.available)) {
+      sessionDrafts.set(storeId.value, {
+        faq: faq.pending(),
+        baseline: cloneSetupDraft(policyBaseline),
+        draft: cloneSetupDraft(draft.value),
+        step: Math.min(step.value, 4),
+        reuse: reuseApplied.value ? cloneApplied(reuseApplied.value) : null,
+      })
+    }
   }
   function dismiss() {
     if (onboardingPhase.value && valid()) {
@@ -287,23 +344,11 @@ export const useShopSetupStore = defineStore('shop-setup', () => {
       returnAvailable.value = true
       return
     }
-    if (valid() && !saved.value && (loaded.value || !runtime.available)) {
-      sessionDrafts.set(storeId.value, {
-        draft: cloneSetupDraft(draft.value),
-        step: Math.min(step.value, 4),
-        reuse: reuseApplied.value ? cloneApplied(reuseApplied.value) : null,
-      })
-    }
+    cacheCurrentDraft()
     resetSession()
   }
-  function open(id: string) {
-    if (valid() && !saved.value && (loaded.value || !runtime.available)) {
-      sessionDrafts.set(storeId.value, {
-        draft: cloneSetupDraft(draft.value),
-        step: Math.min(step.value, 4),
-        reuse: reuseApplied.value ? cloneApplied(reuseApplied.value) : null,
-      })
-    }
+  function open(id: string, options: { keepKnowledgeOpen?: boolean; topic?: SetupTopic } = {}) {
+    cacheCurrentDraft()
     // Hiding the same onboarding keeps its task; opening a target always starts a new lease.
     resetSession()
     if (!runtime.snapshot.workspaceId || !runtime.snapshot.stores.some((item) => item.id === id))
@@ -311,11 +356,15 @@ export const useShopSetupStore = defineStore('shop-setup', () => {
     workspaceId.value = runtime.snapshot.workspaceId
     storeId.value = id
     const previous = sessionDrafts.get(id)
-    step.value = previous?.step ?? 0
+    focusTopic.value = options.topic
+    faq.reset(previous?.faq)
+    step.value = options.topic ? setupStepFor(options.topic) : (previous?.step ?? 0)
     draft.value = previous ? cloneSetupDraft(previous.draft) : createBlankSetupDraft()
     reuseApplied.value = previous?.reuse ? cloneApplied(previous.reuse) : null
+    policyBaseline = previous ? cloneSetupDraft(previous.baseline) : createBlankSetupDraft()
     restoreDraft = Boolean(previous)
     saved.value = false
+    keepKnowledgeOpen.value = Boolean(options.keepKnowledgeOpen)
     visible.value = true
   }
   function queueAfterLogin(id: string) {
@@ -375,8 +424,8 @@ export const useShopSetupStore = defineStore('shop-setup', () => {
     }
     const service = createSetupRules({ execute: (command) => runtime.run(command), assertCurrent })
     // 复用草稿是一次性导入内容，“重新载入”只刷新保存基线，不能静默丢回导入内容。
-    const keepDraft = restoreDraft || Boolean(reuseApplied.value)
-    restoreDraft = false
+    const keepDraft = loaded.value || restoreDraft || draftConflict || Boolean(reuseApplied.value)
+    const resolveConflict = draftConflict
     loading.value = true
     loaded.value = false
     error.value = ''
@@ -384,7 +433,24 @@ export const useShopSetupStore = defineStore('shop-setup', () => {
     try {
       const next = await service.load(id)
       if (!current()) return
-      if (!keepDraft) setDraft(next)
+      if (keepDraft) {
+        const merged = mergeSessionDraft(policyBaseline, draft.value, next, resolveConflict)
+        if (reuseApplied.value)
+          reuseApplied.value.before.draft = mergeSessionDraft(
+            policyBaseline,
+            reuseApplied.value.before.draft,
+            next,
+            true,
+          ).draft
+        policyBaseline = merged.baseline
+        draftConflict = merged.conflict
+        if (draftConflict) error.value = draftConflictMessage
+        setDraft(merged.draft)
+      } else {
+        setDraft(next)
+        policyBaseline = cloneSetupDraft(next)
+      }
+      restoreDraft = false
       rules = service
       loaded.value = true
     } catch (cause) {
@@ -643,6 +709,10 @@ export const useShopSetupStore = defineStore('shop-setup', () => {
   }
   async function saveReplyStyle(): Promise<boolean> {
     if (!valid() || loading.value || saving.value || !rules) return false
+    if (draftConflict) {
+      error.value = draftConflictMessage
+      return false
+    }
     const lease = version
     const id = storeId.value
     const current = () => lease === version && valid() && storeId.value === id
@@ -660,8 +730,58 @@ export const useShopSetupStore = defineStore('shop-setup', () => {
       if (current()) saving.value = false
     }
   }
+  async function saveFocusedTopic() {
+    const topic = focusTopic.value
+    if (!topic || !rules || !valid() || saving.value || loading.value || !loaded.value) return
+    if (draftConflict) {
+      error.value = draftConflictMessage
+      return
+    }
+    const id = storeId.value,
+      lease = version
+    const current = () => lease === version && valid() && storeId.value === id
+    saving.value = true
+    error.value = ''
+    let policyWritten = false
+    try {
+      const fields = topicFields[topic]
+      if (
+        fields.some(
+          (key) => JSON.stringify(draft.value[key]) !== JSON.stringify(policyBaseline[key]),
+        )
+      ) {
+        await rules.saveTopic(id, topic, draft.value)
+        if (!current()) return
+        policyWritten = true
+        const confirmed = await rules.load(id)
+        if (!current()) return
+        for (const key of fields) {
+          Object.assign(policyBaseline, { [key]: confirmed[key] })
+          Object.assign(draft.value, { [key]: confirmed[key] })
+        }
+      }
+      if (topic === 'warranty' && !draft.value.warrantyPolicy.trim()) faq.clearWarranty()
+      await faq.save(
+        workspaceId.value,
+        id,
+        () => {
+          if (!current()) throw Error('店铺已切换，请重新打开基础设置')
+        },
+        topic,
+      )
+      if (current()) dismiss()
+    } catch (e) {
+      if (current()) error.value = (policyWritten ? '政策已保存。' : '') + message(e)
+    } finally {
+      if (current()) saving.value = false
+    }
+  }
   async function saveRules(): Promise<boolean> {
     if (!valid() || loading.value || saving.value) return false
+    if (draftConflict) {
+      error.value = draftConflictMessage
+      return false
+    }
     if (!rules) {
       error.value = '请先载入店铺设置后再保存'
       return false
@@ -670,6 +790,16 @@ export const useShopSetupStore = defineStore('shop-setup', () => {
       id = storeId.value
     const current = () => lease === version && valid() && storeId.value === id
     const applied = reuseApplied.value
+    const saveFaq = async () => {
+      if (!draft.value.warrantyPolicy.trim()) faq.clearWarranty()
+      try {
+        await faq.save(workspaceId.value, id, () => {
+          if (!current()) throw Error('店铺已切换，请重新打开基础设置')
+        })
+      } catch (cause) {
+        throw Error('政策已保存，问答设置尚未全部保存。' + message(cause))
+      }
+    }
     saving.value = true
     error.value = ''
     try {
@@ -677,7 +807,11 @@ export const useShopSetupStore = defineStore('shop-setup', () => {
       if (!applied) {
         await rules.save(id, { ...draft.value, maxReplyChars: 2000 })
         if (!current()) return false
-        setDraft(await rules.load(id))
+        const confirmed = await rules.load(id)
+        if (!current()) return false
+        setDraft(confirmed)
+        policyBaseline = cloneSetupDraft(confirmed)
+        await saveFaq()
         if (!current()) return false
         saved.value = true
         sessionDrafts.delete(id)
@@ -740,8 +874,10 @@ export const useShopSetupStore = defineStore('shop-setup', () => {
           applied.writeStarted = true
           await rules.save(id, { ...draft.value, maxReplyChars: 2000 })
           if (!current()) return false
-          setDraft(await rules.load(id))
+          const confirmed = await rules.load(id)
           if (!current()) return false
+          setDraft(confirmed)
+          policyBaseline = cloneSetupDraft(confirmed)
           applied.parts.policy = 'saved'
         } catch (cause) {
           failures.push(saveFailure(cause))
@@ -769,6 +905,8 @@ export const useShopSetupStore = defineStore('shop-setup', () => {
         (!applied.sections.includes('reception') ||
           (applied.parts.welcome === 'saved' && applied.parts.handoff === 'saved'))
       if (complete) {
+        await saveFaq()
+        if (!current()) return false
         saved.value = true
         sessionDrafts.delete(id)
         return true
@@ -901,6 +1039,8 @@ export const useShopSetupStore = defineStore('shop-setup', () => {
     }
   })
   return {
+    focusTopic,
+    faq,
     onboardingPhase,
     onboardingIndex,
     onboardingImportNote,
@@ -910,6 +1050,7 @@ export const useShopSetupStore = defineStore('shop-setup', () => {
     completeOnboarding,
     storeId,
     visible,
+    keepKnowledgeOpen,
     step,
     returnAvailable,
     awaitingLogin,
@@ -932,6 +1073,7 @@ export const useShopSetupStore = defineStore('shop-setup', () => {
     receptionDeferred,
     loadRules,
     saveRules,
+    saveFocusedTopic,
     saveReplyStyle,
     shop,
     open,

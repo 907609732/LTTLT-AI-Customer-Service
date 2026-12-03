@@ -1,4 +1,6 @@
 import type { WebContents } from 'electron'
+import { readShopCatalog } from './catalog'
+import { readShopDetail } from './detail'
 import type { XianyuBridgeLogger } from './bridge-client'
 
 /**
@@ -380,6 +382,31 @@ export class XianyuAdapter {
     }
   }
 
+  async readOnSaleCatalog(signal: AbortSignal) {
+    signal.throwIfAborted()
+    const owner = this._wc()
+    if (!owner || !this.#createBridge) throw Error('请先打开并登录当前闲鱼店铺')
+    const sellerId = await this.#cookie('unb')
+    if (!/^\d+$/.test(sellerId)) throw Error('未取得当前闲鱼卖家身份，请先登录')
+    const result = await readShopCatalog(owner, this.#createBridge, sellerId, signal)
+    if (this._wc() !== owner || (await this.#cookie('unb')) !== sellerId)
+      throw Error('闲鱼店铺已切换，请重新读取')
+    signal.throwIfAborted()
+    return result
+  }
+
+  async readOnSaleDetail(sellerId: string, productId: string, signal: AbortSignal) {
+    signal.throwIfAborted()
+    const owner = this._wc()
+    if (!owner || !this.#createBridge) throw Error('请先打开并登录当前闲鱼店铺')
+    if ((await this.#cookie('unb')) !== sellerId) throw Error('闲鱼店铺身份已变化，请重新读取')
+    const result = await readShopDetail(owner, this.#createBridge, sellerId, productId, signal)
+    if (this._wc() !== owner || (await this.#cookie('unb')) !== sellerId)
+      throw Error('闲鱼店铺已切换，请重新读取')
+    signal.throwIfAborted()
+    return result
+  }
+
   async #cookie(name: string): Promise<string> {
     const value = recordOf(await this.#invoke('cookieValue', { name }, 4_000))
     return value?.found === true && typeof value.value === 'string' ? value.value.trim() : ''
@@ -444,6 +471,8 @@ export class XianyuAdapter {
     messages: XianyuLocalMessage[]
     username: string
     claimedAt: number
+    productId: string
+    goodsTitle: string
   } | null> {
     const pending = await this.#pendingChats()
     const targets = [...pending.pending]
@@ -485,6 +514,8 @@ export class XianyuAdapter {
         messages: fresh,
         username: conversation.nick || target,
         claimedAt: this.#now(),
+        productId: conversation.productId,
+        goodsTitle: conversation.productTitle,
       }
     }
     return null
@@ -804,8 +835,8 @@ export class XianyuAdapter {
   }
 
   async #readiness(): Promise<Record<string, unknown> | null> {
-    return recordOf(
-      await this.#invoke(
+    const read = () =>
+      this.#invoke(
         'readiness',
         {
           chatArea: XIANYU_SELECTORS.chatArea,
@@ -823,8 +854,14 @@ export class XianyuAdapter {
           activePlaceholderPrefix: '',
         },
         10_000,
-      ),
-    )
+      )
+    try {
+      return recordOf(await read())
+    } catch (error) {
+      // 登录跳转会替换聊天文档；只重试这一次只读就绪检查。
+      if (!messageOf(error).includes('xianyu_bridge_missing')) throw error
+      return recordOf(await read())
+    }
   }
 
   async #pendingChats(): Promise<{ itemCount: number; pending: string[] }> {
@@ -884,7 +921,7 @@ export class XianyuAdapter {
     if (!record) return null
     const nick = typeof record.buyerNick === 'string' ? record.buyerNick.trim() : ''
     const activeCount = Number(record.activeCount)
-    if (!nick || (Number.isFinite(activeCount) && activeCount !== 1)) return null
+    if (!nick || activeCount !== 1) return null
     return parseConversation(raw, nick, this.#now())
   }
 

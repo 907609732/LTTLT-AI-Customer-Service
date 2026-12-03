@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { platformProductUrlSchema } from '../src/shared/contracts/platform-product'
 import type { NativeHistoryDebugger } from './platform-learning-chat'
 import { sanitizePddDiagnostic } from './pdd-collection-diagnostics'
 import type { PddMetadataEvidence } from './pdd-product-metadata'
@@ -45,7 +46,7 @@ const schema = z.object({
           price: decimalInput.nullish(),
           quantity: decimalInput.nullish(),
           is_onsale: decimalInput.nullish(),
-          thumb_url: z.string().url().max(4000).nullish(),
+          thumb_url: platformProductUrlSchema.nullable().catch(null).optional(),
         }),
       )
       .max(10000),

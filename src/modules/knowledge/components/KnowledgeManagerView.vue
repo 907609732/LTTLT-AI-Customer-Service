@@ -1,6 +1,11 @@
 <script setup lang="ts">
+import { setupTopicFor } from '@/shared/knowledge/setup-questions'
+import { useShopSetupStore } from '@/modules/shops'
 import KnowledgeStoreSelect from './KnowledgeStoreSelect.vue'
+import type { KnowledgeEntry } from '@/shared/contracts/knowledge'
 import { computed, ref, watch } from 'vue'
+import IconSearch from '@/UI/icons/IconSearch.vue'
+import { knowledgeCollectionResultsSchema } from '@/shared/contracts/knowledge-pipeline'
 import KnowledgeToolbar from './KnowledgeToolbar.vue'
 import KnowledgeProductRawMetadata from './KnowledgeProductRawMetadata.vue'
 import { platformProductDetailSchema } from '@/shared/contracts/platform-product'
@@ -25,6 +30,7 @@ import {
 import { sourceFileLabel } from '@/shared/knowledge/source-locator-label'
 import { knowledgeSourceGroup } from '@/shared/knowledge/source-group'
 import KnowledgeDraftEditor from './KnowledgeDraftEditor.vue'
+import { createProductPackageActions } from '../product-package-actions'
 import KnowledgeProductPackage from './KnowledgeProductPackage.vue'
 import KnowledgeReviewDialog from './KnowledgeReviewDialog.vue'
 import type {
@@ -41,8 +47,11 @@ import {
   missStatusLabel,
 } from '../manager-labels'
 import { useKnowledgeManager } from '../manager-controller'
-import { onBeforeRouteLeave, useRouter } from 'vue-router'
-const props = withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
+import { onBeforeRouteLeave } from 'vue-router'
+const props = withDefaults(
+  defineProps<{ embedded?: boolean }>(),
+  { embedded: false },
+)
 const runtime = useRuntimeStore()
 // 仅已知商品快照使用结构化查看；其余原料仍保留原文，不以任意JSON冒充采集成功。
 function productMaterial(source: KnowledgeSource) {
@@ -123,12 +132,14 @@ const {
   catalogAll,
   catalogOpen,
   catalogSearch,
+  preparingLearning,
   estimate,
   stores,
   currentStore,
   client,
   run,
   refresh,
+  saveEditorAnswer,
   saveDraft,
   discardDraft,
   saveSettings,
@@ -189,8 +200,8 @@ const {
   chooseRestore,
   chooseStoreRestore,
   restoreBackup,
-  exportEntries,
-  loadCatalog,
+  readCatalog,
+  retryRead,
   collectCatalog,
   learnProduct,
   saveImageDescriptions,
@@ -213,8 +224,81 @@ const {
   changed,
 } = useKnowledgeManager()
 // 图片加载器仅随店铺、工作区或显示范围变化。普通进度刷新不应取消预览。
+const packageActions = computed(() =>
+  detailBinding.value
+    ? createProductPackageActions(client(), storeId.value, detailBinding.value.id)
+    : undefined,
+)
 const loadAsset = computed(() => client().asset)
-const router = props.embedded ? useRouter() : undefined
+const productListVisible = computed(() => view.value === 'library' && tab.value === 'products')
+const policyTab = computed(() => view.value === 'library' && tab.value === 'general')
+const shopSetup = useShopSetupStore()
+function editPolicy(entry: KnowledgeEntry) {
+  const item = entry.approved
+  const topic = item && setupTopicFor(item.conflictKey)
+  if (topic && item?.scope.kind === 'store' && item.scope.storeId === storeId.value && !summary.value?.readOnly)
+    shopSetup.open(storeId.value, { keepKnowledgeOpen: true, topic })
+}
+watch(() => shopSetup.visible, (visible, wasVisible) => {
+  if (!visible && wasVisible && policyTab.value) void refresh()
+})
+const collectionReceipt = computed(() => {
+  if (view.value !== 'library' || tab.value !== 'products') return undefined
+  const collected = jobs.value
+    .filter((job) => job.kind === 'collect' && job.storeId === storeId.value)
+    .sort((a, b) => b.createdAt - a.createdAt)
+  for (const job of collected) {
+    if (
+      job.status !== 'needs-confirmation' ||
+      job.progress.total === null ||
+      job.progress.completed !== job.progress.total
+    )
+      continue
+    const results = knowledgeCollectionResultsSchema.safeParse(job.checkpoint.results)
+    const pending = results.success ? results.data.filter((row) => row.limitations.length) : []
+    if (pending.length) return { job, pending }
+  }
+  const job = collected.find((job) => job.status === 'succeeded')
+  return job ? { job, pending: [] } : undefined
+})
+const selectedLearningJobs = computed(() => {
+  const selected = jobs.value
+    .filter(
+      (job) =>
+        job.storeId === storeId.value &&
+        job.kind === 'learn' &&
+        Array.isArray(job.payload.bindingIds) &&
+        job.payload.bindingIds.length &&
+        !job.payload.productLearning &&
+        !job.payload.organize &&
+        !job.payload.automaticFill,
+    )
+    .sort((a, b) => b.createdAt - a.createdAt)
+  return selected.filter(
+    (job, index) =>
+      (index === 0 && job.status !== 'succeeded') ||
+      ['queued', 'running', 'paused', 'needs-confirmation'].includes(job.status),
+  )
+})
+const inlineJobs = computed(() => {
+  const receipt = collectionReceipt.value
+  if (!receipt) return backgroundJobs.value
+  return backgroundJobs.value.filter(
+    (job) =>
+      job.id !== receipt.job.id &&
+      !(
+        job.kind === 'collect' &&
+        job.status === 'paused' &&
+        job.progress.completed === 0 &&
+        job.createdAt < receipt.job.createdAt
+      ),
+  )
+})
+function issueLabel(reason: string) {
+  return reason
+    .replace(/^0个SKU动态字段未完整核对；缺失值不补零；/, '')
+    .replace('attributes：页面属性与本轮原生属性响应冲突', '商品页面与平台返回的属性不一致')
+}
 if (props.embedded) onBeforeRouteLeave(prepareLeave)
 const packagePanel = ref<{ saveBeforeClose(): Promise<void> }>()
 watch(packagePanel, (panel) =>
@@ -328,21 +412,18 @@ const sourceGroups = computed(() => {
       title: '当前商品资料',
       rows: current,
       expanded: true,
-      format: 'source-current-json' as const,
     },
     {
       id: 'other',
       title: '其他来源资料',
       rows: other,
       expanded: false,
-      format: 'source-materials-json' as const,
     },
     {
       id: 'history',
       title: '历史 / 已移除资料',
       rows: history,
       expanded: false,
-      format: 'source-history-json' as const,
     },
   ]
     .filter((group) => group.rows.length)
@@ -531,6 +612,7 @@ async function confirmUnlink() {
 
 <template>
   <main class="knowledge-manager" :class="{ 'knowledge-manager--embedded': embedded }">
+
     <KnowledgeOcrPreview
       v-if="ocrPreview"
       :preview="ocrPreview"
@@ -574,9 +656,6 @@ async function confirmUnlink() {
           :disabled="busy"
           @change="changeStore"
         />
-        <button v-if="embedded" aria-label="返回工作台" @click="router?.push('/')">
-          返回工作台
-        </button>
       </div>
     </header>
     <nav class="knowledge-tabs">
@@ -605,16 +684,7 @@ async function confirmUnlink() {
     </nav>
     <p v-if="error" class="knowledge-alert error" role="alert">
       {{ error }}
-      <button
-        @click="
-          () => {
-            error = ''
-            refresh()
-          }
-        "
-      >
-        重试读取
-      </button>
+      <button :disabled="busy" @click="retryRead">重试读取</button>
     </p>
     <p v-if="notice" class="knowledge-alert">
       {{ notice }} <button @click="notice = ''">×</button>
@@ -623,12 +693,16 @@ async function confirmUnlink() {
       知识迁移失败，当前只读：{{ summary.migration.error }}。原文件已保留，请核对迁移备份。
     </p>
     <div v-if="view !== 'library' || tab !== 'training'" class="knowledge-toolbar">
-      <input
-        v-model="search"
-        aria-label="搜索商品或问答"
-        :placeholder="view === 'misses' ? '搜索待学问题（问题原文）' : '搜索商品名称、编号或问答'"
-      />
+      <label class="knowledge-search">
+        <IconSearch />
+        <input
+          v-model="search"
+          aria-label="搜索商品或问答"
+          :placeholder="view === 'misses' ? '搜索待学问题（问题原文）' : '搜索商品名称、编号或问答'"
+        />
+      </label>
       <KnowledgeToolbar
+        v-if="!policyTab"
         :busy="busy"
         :store-id="storeId"
         :store-name="currentStore?.storeName"
@@ -636,19 +710,18 @@ async function confirmUnlink() {
         :context-key="`${runtime.snapshot.workspaceId}:${storeId}:${tab}:${view}`"
         :read-only="summary?.readOnly"
         :capabilities="capabilities"
-        @catalog="run(() => loadCatalog('', ''))"
+        @catalog="readCatalog('', '')"
         @archive="run(archiveChats)"
         @sources="run(chooseSources)"
         @write="run(writeOne)"
-        @export-json="run(() => exportEntries('json', 'shop'))"
-        @export-csv="run(() => exportEntries('csv', 'shop'))"
-        @export-image-training-jsonl="run(() => exportEntries('image-training-jsonl', 'shop'))"
         @backup="run(backupStore)"
         @restore="run(chooseStoreRestore)"
       />
     </div>
-    <div v-if="view === 'library' && tab === 'general'" class="knowledge-general-heading">
-      <h2>通用问答</h2>
+    <p v-if="policyTab" class="knowledge-muted">
+      发货地、物流和售后政策与本店基础设置同步。
+    </p>
+    <div v-if="view === 'settings'" class="knowledge-general-heading">
       <button
         data-testid="learn-store-materials"
         :disabled="busy || !storeId || summary?.readOnly || !capabilities?.learn"
@@ -658,7 +731,8 @@ async function confirmUnlink() {
       </button>
     </div>
     <div
-      v-if="(view === 'library' && tab !== 'training') || view === 'review'"
+      v-if="(view === 'library' && tab === 'products') || view === 'review'"
+      v-show="!productListVisible || selection.length"
       class="knowledge-selection"
     >
       <label
@@ -687,13 +761,42 @@ async function confirmUnlink() {
         解除关联</button
       ><button :disabled="!selection.length" @click="run(bulkReview)">审核所选草稿</button>
     </div>
+    <p v-if="preparingLearning" role="status" class="knowledge-alert">{{ preparingLearning }}</p>
     <section
-      v-if="backgroundJobs.length"
+      v-if="view === 'library' && tab === 'products' && selectedLearningJobs.length"
+      aria-label="商品学习进度"
+      class="knowledge-inline-status"
+    >
+      <KnowledgeJobProgress
+        v-for="job in selectedLearningJobs"
+        :key="job.id"
+        :job="job"
+        :pending="busy"
+        @action="(input) => run(() => jobAction(input))"
+      />
+    </section>
+    <section v-if="collectionReceipt" class="collection-receipt" aria-label="本次采集结果">
+      <details v-if="collectionReceipt.pending.length" :key="collectionReceipt.job.id">
+        <summary>
+          已采集 {{ collectionReceipt.job.progress.completed }} 件商品 ·
+          {{ collectionReceipt.pending.length }} 件待确认
+        </summary>
+        <ul>
+          <li v-for="item in collectionReceipt.pending" :key="item.productId">
+            <strong>{{ item.title }}</strong> <small>{{ item.productId }}</small>
+            <div>{{ item.limitations.map(issueLabel).join('；') }}</div>
+          </li>
+        </ul>
+      </details>
+      <span v-else>已采集 {{ collectionReceipt.job.progress.completed }} 件商品</span>
+    </section>
+    <section
+      v-if="inlineJobs.length"
       class="knowledge-inline-status"
       aria-label="采集与通用资料进度"
     >
       <KnowledgeJobProgress
-        v-for="job in backgroundJobs"
+        v-for="job in inlineJobs"
         :key="job.id"
         :job="job"
         :pending="busy"
@@ -706,6 +809,7 @@ async function confirmUnlink() {
           :store-id="storeId"
           :store-name="currentStore?.storeName || storeId"
           :products="trainingProducts"
+          :load-asset="loadAsset"
           :product-id="trainingProductId"
           :session="trainingSession"
           :product-loading="trainingLoading"
@@ -728,7 +832,8 @@ async function confirmUnlink() {
           @select="select"
           @edit="openProductProfile"
           @knowledge="(row) => run(() => openProduct(row))"
-          @training="(row) => run(() => openTraining(row))"
+          @bindings="(row) => run(() => openProduct(row, 'bindings'))"
+          @training="(row) => run(() => openTraining(row.binding))"
           @learn="(row) => run(() => learnProduct(row.binding))"
           @ocr="(row) => run(() => recognizeProduct(row.binding))"
           @remove="
@@ -751,13 +856,19 @@ async function confirmUnlink() {
         >
           <span class="knowledge-first-import-icon" aria-hidden="true">▣</span>
           <h2>还没有商品</h2>
-          <p>从店铺后台读取商品目录，选择商品后采集资料；也可以自己写一件。</p>
+          <p>
+            {{
+              currentStore.platform === 'xianyu' && !capabilities?.collect
+                ? '可查看本店在售商品目录，也可以手动录入商品资料。'
+                : '从店铺后台读取商品目录，选择商品后采集资料；也可以自己写一件。'
+            }}
+          </p>
           <div class="knowledge-first-import-actions">
             <button
               data-testid="read-store-products"
               class="primary"
               :disabled="busy || summary.readOnly"
-              @click="run(() => loadCatalog('', ''))"
+              @click="readCatalog('', '')"
             >
               从店铺后台读取
             </button>
@@ -781,7 +892,31 @@ async function confirmUnlink() {
           }}
         </p>
       </template>
-      <template v-else-if="view === 'library' || view === 'review'"
+      <template v-else-if="policyTab">
+        <template v-for="entry in entries" :key="entry.id">
+          <article v-if="entry.approved" class="knowledge-card" data-testid="setup-answer">
+            <div class="knowledge-card-body">
+              <b>{{ entry.approved.question }}</b> <span class="badge">基础设置</span>
+              <small v-if="entry.approved.matchEnabled === false">已停用匹配</small>
+              <p>{{ entry.approved.answer }}</p>
+            </div>
+            <div v-if="currentStore" class="knowledge-card-actions">
+              <button
+                type="button"
+                data-testid="setup-answer-edit"
+                :aria-label="'编辑「' + entry.approved.question + '」'"
+                :disabled="busy || summary?.readOnly" @click="editPolicy(entry)"
+              >
+                编辑
+              </button>
+            </div>
+          </article>
+        </template>
+        <p v-if="!entries.length" class="knowledge-empty">
+          {{ search ? '没有匹配的问答。' : '当前店铺的基础设置暂无可显示的问答。' }}
+        </p>
+      </template>
+      <template v-else-if="view === 'review'"
         ><article v-for="entry in entries" :key="entry.id" class="knowledge-card">
           <input
             type="checkbox"
@@ -790,12 +925,25 @@ async function confirmUnlink() {
           />
           <div class="knowledge-card-body">
             <b>{{ entry.draft.question }}</b
-            ><span class="badge"
-              >{{ entryStatusLabel(entry.status) }} · {{ scopeLabel(entry.draft.scope.kind) }} · v{{
-                entry.revision
-              }}</span
+            ><span v-if="entry.draft.origin === 'setup'" class="badge">基础设置</span
+            ><span v-if="entry.draft.category && !(entry.draft.category === '基础设置' && entry.draft.origin === 'setup')" class="badge">{{ entry.draft.category }}</span>
+            <span v-if="entry.draft.matchEnabled === false" class="badge">未参与匹配</span>
+            <span class="badge"
+              >{{
+                entry.draft.origin === 'setup' && entry.status === 'approved'
+                  ? '已生效'
+                  : entryStatusLabel(entry.status)
+              }}
+              · {{ scopeLabel(entry.draft.scope.kind) }} · v{{ entry.revision }}</span
             >
+            <p
+              v-if="entry.draft.scope.kind === 'store' && entry.draft.keywords.length"
+              class="knowledge-muted"
+            >
+              {{ entry.draft.keywords.join(' · ') }}
+            </p>
             <p>{{ entry.draft.answer }}</p>
+            <KnowledgeThumbnail v-for="id in entry.draft.answerImageIds" :key="id" :asset-id="id" :load="loadAsset" />
             <p v-if="entry.draft.scope.kind === 'template'" class="knowledge-muted">
               {{
                 entry.draft.scope.storeIds.includes(storeId)
@@ -827,7 +975,12 @@ async function confirmUnlink() {
               @click="run(() => createOverride(entry))"
             >
               为本店创建覆盖</button
-            ><button class="primary" @click="run(() => prepareReview([entry]))">审核</button
+            ><button
+              v-if="entry.status !== 'approved'"
+              class="primary"
+              @click="run(() => prepareReview([entry]))"
+            >
+              审核</button
             ><button
               :disabled="!entry.approved"
               @click="
@@ -900,7 +1053,6 @@ async function confirmUnlink() {
               @click="
                 run(async () => {
                   await saveDraft()
-                  tab = 'general'
                   await writeOne()
                   if (draft) {
                     draft.question = miss.question
@@ -1084,119 +1236,18 @@ async function confirmUnlink() {
         商品训练目前仅支持本机 Key 模式的拼多多商品；当前通道可查看已有知识包，暂不能训练或发布。
       </p>
       <KnowledgeProductPackage
-        v-if="detailTab === 'package' && detailBinding"
+        v-if="detailTab === 'package' && detailBinding && packageActions"
         :key="`${runtime.snapshot.workspaceId}:${detailBinding.id}`"
         ref="packagePanel"
         :binding="detailBinding"
         :jobs="jobs"
         :default-mode="settings?.learningDefaults?.mode"
-        :unlimited-calls="
-          runtime.snapshot.capabilities.modelMode === 'local' &&
-          currentStore?.platform === 'pdd-web'
-        "
-        :auto-retry="
-          runtime.snapshot.capabilities.modelMode === 'local' &&
-          currentStore?.platform === 'pdd-web'
-        "
-        :read-only="
-          summary?.readOnly ||
-          runtime.snapshot.capabilities.modelMode !== 'local' ||
-          currentStore?.platform !== 'pdd-web'
-        "
-        :load="
-          () => client().productPackage({ action: 'read', storeId, bindingId: detailBinding!.id })
-        "
-        :history="() => client().productPackageHistory(storeId, detailBinding!.id)"
-        :images="() => client().productPackageImages(storeId, detailBinding!.id)"
-        :save="(input) => client().productPackage({ action: 'save', storeId, draft: input })"
-        :publish="
-          (draftId, expectedRevision, manualReviewEdits) =>
-            client().productPackage({
-              action: 'publish',
-              storeId,
-              bindingId: detailBinding!.id,
-              draftId,
-              expectedRevision,
-              manualReviewEdits,
-            })
-        "
-        :withdraw="
-          (expectedRevision) =>
-            client().productPackage({
-              action: 'withdraw',
-              storeId,
-              bindingId: detailBinding!.id,
-              expectedRevision,
-            })
-        "
-        :rollback="
-          (versionId, expectedRevision) =>
-            client().productPackage({
-              action: 'rollback',
-              storeId,
-              bindingId: detailBinding!.id,
-              versionId,
-              expectedRevision,
-            })
-        "
-        :estimate="
-          (mode, force, options) =>
-            client().pipeline({
-              action: 'product-estimate',
-              storeId,
-              bindingId: detailBinding!.id,
-              mode,
-              force,
-              unlimitedCalls: options.unlimitedCalls,
-              autoRetry: options.autoRetry,
-              collectQuestions: options.collectQuestions,
-            })
-        "
-        :start="
-          (estimateId) =>
-            client().pipeline({
-              action: 'product-start',
-              storeId,
-              bindingId: detailBinding!.id,
-              estimateId,
-            })
-        "
+        :unlimited-calls="supportsProductPackages"
+        :auto-retry="supportsProductPackages"
+        :read-only="summary?.readOnly || !supportsProductPackages"
+        v-bind="packageActions"
         :job-action="jobAction"
-        :review-read="
-          (jobId) => client().pipeline({ action: 'product-review-read', storeId, jobId })
-        "
         :load-asset="loadAsset"
-        :review-save="
-          (jobId, input) =>
-            client().pipeline({ action: 'product-review-save', storeId, jobId, ...input })
-        "
-        :review-complete="
-          (jobId, input) =>
-            client().pipeline({ action: 'product-review-complete', storeId, jobId, ...input })
-        "
-        :review-auto-fill="
-          (jobId, input) =>
-            client().pipeline({ action: 'product-review-auto-fill', storeId, jobId, ...input })
-        "
-        :review-organize="
-          (jobId, input) =>
-            client().pipeline({ action: 'product-review-organize', storeId, jobId, ...input })
-        "
-        :review-organize-read="
-          (jobId) => client().pipeline({ action: 'product-review-organize-read', storeId, jobId })
-        "
-        :review-organize-save="
-          (jobId, input) =>
-            client().pipeline({ action: 'product-review-organize-save', storeId, jobId, ...input })
-        "
-        :review-organize-approve="
-          (jobId) =>
-            client().pipeline({ action: 'product-review-organize-approve', storeId, jobId })
-        "
-        :review-organize-withdraw="
-          (jobId) =>
-            client().pipeline({ action: 'product-review-organize-withdraw', storeId, jobId })
-        "
         @changed="refresh"
         @source="
           (id) =>
@@ -1264,7 +1315,7 @@ async function confirmUnlink() {
           "
           @scope="setScope"
           @template="templateShop"
-          @save="run(saveDraft)"
+          @save="run(saveEditorAnswer)"
           @review="run(() => prepareReview())"
           @discard="discardDraft"
         />
@@ -1293,16 +1344,7 @@ async function confirmUnlink() {
           :data-source-group="group.id"
           :open="group.expanded"
         >
-          <summary>
-            {{ group.title }}（{{ group.rows.length }}）
-            <button
-              class="knowledge-source-export"
-              :disabled="busy"
-              @click.stop.prevent="run(() => exportEntries(group.format))"
-            >
-              导出 JSON
-            </button>
-          </summary>
+          <summary>{{ group.title }}（{{ group.rows.length }}）</summary>
           <article v-for="(source, index) in group.rows" :key="source.id">
             <details :open="group.id === 'current' && index === 0">
               <summary>
@@ -1597,13 +1639,18 @@ v{{ source.revision }} · {{ source.hash }}
       :catalog="catalog"
       :store-name="currentStore?.storeName || ''"
       :search="catalogSearch"
+      :view-only="
+        capabilities?.collect !== true &&
+        (capabilities?.catalog === true || currentStore?.platform === 'xianyu')
+      "
       :busy="busy"
       :load-thumbnail="loadCatalogThumbnail"
       v-model:selected="catalogIds"
       v-model:all="catalogAll"
       @close="catalogOpen = false"
-      @next="(cursor) => run(() => loadCatalog(cursor))"
-      @search="(value) => run(() => loadCatalog('', value))"
+      :error="error"
+      @retry="retryRead"
+      @search="(value) => readCatalog('', value)"
       @collect="run(collectCatalog)"
     />
     <KnowledgeImageEditorDialog
@@ -1637,10 +1684,13 @@ v{{ source.revision }} · {{ source.hash }}
           {{ estimate.sources }} 份资料 · {{ estimate.images }} 张图片 ·
           {{ estimate.characters }} 字 · 预计 {{ estimate.estimatedTokens }} token
         </p>
-        <p>{{ estimate.message }}。将使用当前模型，结果仅为待审核草稿。</p>
+        <p>{{ estimate.message }}将使用当前模型，结果仅为待审核草稿。</p>
         <footer>
-          <button @click="estimate = undefined">取消</button
-          ><button class="primary" @click="run(startLearn)">明确开始模型学习</button>
+          <button :disabled="busy" @click="estimate = undefined">取消</button
+          ><button class="primary" :disabled="busy" @click="run(startLearn)">
+            {{ busy ? '正在创建学习任务…' : '明确开始模型学习' }}
+          </button>
+          <p v-if="error" role="alert" class="knowledge-alert error">{{ error }}</p>
         </footer>
       </section>
     </div>

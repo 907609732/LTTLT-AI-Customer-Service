@@ -1,3 +1,4 @@
+import { decodeProductImage } from './product-image-response'
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import type { Session } from 'electron'
@@ -106,6 +107,7 @@ export type PddProductCollectInput = PlatformLearningCollectInput & {
   /** IDs must all exist on the verified page addressed by cursor. */
   productIds?: readonly string[]
   /** Background collection must never steal focus on failure. */
+  showVerificationWindow?: boolean
   quiet?: boolean
   /** 主进程任务专用诊断回调，不通过 IPC 接收函数或页面原文。 */
   onDiagnostic?(entry: KnowledgeCollectionDiagnostic): void
@@ -375,6 +377,7 @@ function nativeDetail(
       : {}),
     images,
     imageGroups: native.imageGroups,
+    ...(native.skus.length > 0 && incomplete === 0 ? { skuInventoryKnown: true } : {}),
     skus: native.skus,
     capturedAt,
     sourceUrl,
@@ -388,6 +391,7 @@ function nativeDetail(
 }
 
 /** Owns only independent collection windows; chat reads reuse the fixed vendor platform-history call. */
+// 真实店铺须正常启动并沿用原登录资料，禁止调试启动或附加调试器。见 docs/PDD_COLLECTION.md。
 export function createPddLearningProvider(options: PddLearningProviderOptions) {
   const windows = new Map<string, PddLearningWindow>()
   const historyObservers = new Map<LearningPage, NativeHistoryObserver>()
@@ -458,6 +462,7 @@ export function createPddLearningProvider(options: PddLearningProviderOptions) {
     if (/\/(?:login|signin|passport)(?:\/|$)/i.test(new URL(page.getURL()).pathname))
       throw Error('拼多多登录已失效，请先登录')
   }
+  class ManualVerificationRequired extends Error {}
   async function captcha(
     page: Pick<LearningPage, 'getURL' | 'executeJavaScript'>,
     signal?: AbortSignal,
@@ -470,7 +475,7 @@ export function createPddLearningProvider(options: PddLearningProviderOptions) {
         signal,
       )) === true
     )
-      throw Error('平台需要人工验证，请在平台窗口完成后手动重试')
+      throw new ManualVerificationRequired('平台需要人工验证，请在拼多多窗口完成后手动重试')
     check(signal)
   }
   function normalizeIdentity(id: string, raw: unknown) {
@@ -1183,7 +1188,13 @@ export function createPddLearningProvider(options: PddLearningProviderOptions) {
           rangeComplete: dom.hasNext !== null && dom.page !== null && blocked.length === 0,
         }
       } catch (cause) {
-        if (!input.quiet && !input.signal.aborted && !win.isDestroyed()) win.show()
+        if (
+          (!input.quiet ||
+            (input.showVerificationWindow && cause instanceof ManualVerificationRequired)) &&
+          !input.signal.aborted &&
+          !win.isDestroyed()
+        )
+          win.show()
         throw Error(`商品采集未完成：${cause instanceof Error ? cause.message : '平台读取失败'}`, {
           cause,
         })
@@ -1480,52 +1491,14 @@ export function createPddLearningProvider(options: PddLearningProviderOptions) {
         input.signal,
       )
       check(input.signal)
-      const mimeType = (response.headers.get('content-type') ?? '')
-        .split(';')[0]!
-        .trim()
-        .toLowerCase()
-      const limit = 10 * 1024 * 1024
-      if (
-        !response.ok ||
-        !response.body ||
-        Number(response.headers.get('content-length') ?? 0) > limit ||
-        !['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(mimeType)
-      )
-        throw Error('图片响应失败、类型不受支持或超过10MB')
-      const reader = response.body.getReader(),
-        chunks: Uint8Array[] = []
-      let size = 0
-      try {
-        for (;;) {
-          const chunk = await bounded(reader.read(), input.signal)
-          check(input.signal)
-          if (chunk.done) break
-          size += chunk.value.byteLength
-          if (size > limit) throw Error('图片超过10MB')
-          chunks.push(chunk.value)
-        }
-      } finally {
-        await reader.cancel().catch(() => undefined)
-      }
-      const bytes = new Uint8Array(size)
-      let offset = 0
-      for (const chunk of chunks) {
-        bytes.set(chunk, offset)
-        offset += chunk.byteLength
-      }
-      const match =
-        mimeType === 'image/png'
-          ? [137, 80, 78, 71, 13, 10, 26, 10].every((byte, i) => bytes[i] === byte)
-          : mimeType === 'image/jpeg'
-            ? bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255
-            : mimeType === 'image/gif'
-              ? ['GIF87a', 'GIF89a'].includes(new TextDecoder().decode(bytes.subarray(0, 6)))
-              : new TextDecoder().decode(bytes.subarray(0, 4)) === 'RIFF' &&
-                new TextDecoder().decode(bytes.subarray(8, 12)) === 'WEBP'
-      if (!match) throw Error('图片字节与类型不符')
+      const image = await decodeProductImage(response, async (reader) => {
+        const chunk = await bounded(reader.read(), input.signal)
+        check(input.signal)
+        return chunk
+      })
       await verify(input.identity, input.signal)
       check(input.signal)
-      return { bytes, mimeType }
+      return image
     } finally {
       clearTimeout(timer)
       controller.abort()

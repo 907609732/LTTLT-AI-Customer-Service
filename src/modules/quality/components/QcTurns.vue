@@ -11,6 +11,8 @@ import {
   type turnChangeSchema,
 } from '@/shared/contracts/qc-turns'
 import type { z } from 'zod'
+import IconEditPen from '@/UI/icons/IconEditPen.vue'
+import IconDocument from '@/UI/icons/IconDocument.vue'
 import QcReplyEvidence from './QcReplyEvidence.vue'
 const props = defineProps<{
   record: QualityRecord
@@ -97,11 +99,11 @@ onMounted(() => request())
 </script>
 <template>
   <section class="qc-turns" aria-label="对话内容" :aria-busy="busy">
-    <article v-for="(m, index) in messages" :key="turnKey(m) + index">
+    <article v-for="(m, index) in messages" :key="turnKey(m) + index" :class="'turn-' + m.from">
       <header>
         <b>{{
           m.from === 'buyer'
-            ? '买家'
+            ? record.name || record.uid
             : m.from === 'seller'
               ? m.replySource === 'ai'
                 ? 'AI 回复'
@@ -110,7 +112,7 @@ onMounted(() => request())
         }}</b>
         <time>{{ new Date(m.ts).toLocaleString() }}</time>
       </header>
-      <p>{{ effective(m) }}</p>
+      <p class="turn-bubble">{{ effective(m) }}</p>
       <details v-if="entry(m)?.edit">
         <summary>查看原回复</summary>
         <p>{{ m.content }}</p>
@@ -118,9 +120,9 @@ onMounted(() => request())
       <QcReplyEvidence v-if="m.from === 'seller'" :evidence="m.qcEvidence" />
       <template v-if="editableTurn(m)">
         <div class="actions">
-          <el-button text type="primary" :disabled="busy" @click="open(m, 'edit')"
-            >改写回复</el-button
-          >
+          <el-button link :icon="IconEditPen" :disabled="busy" @click="open(m, 'edit')">
+            改写
+          </el-button>
           <el-button
             v-if="entry(m)?.edit"
             text
@@ -130,8 +132,9 @@ onMounted(() => request())
           >
           <el-button
             v-if="turnQuestion(messages, m)"
-            text
+            link
             type="primary"
+            :icon="IconDocument"
             :disabled="busy"
             @click="open(m, 'save')"
             >存入知识库</el-button
@@ -209,12 +212,72 @@ onMounted(() => request())
   </section>
 </template>
 <style scoped>
-.qc-turns article {
-  padding: 12px 0;
-  border-bottom: 1px solid #e3e9f0;
+.qc-turns {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(14px, 2.6dvh, 24px);
 }
-.qc-turns header,
+.qc-turns article {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+.qc-turns .turn-seller {
+  align-items: flex-end;
+}
+.qc-turns .turn-system {
+  align-items: center;
+}
+.qc-turns .turn-bubble {
+  max-width: min(82%, 600px);
+  margin: 0;
+  padding: 12px 16px;
+  border: 1px solid #dfe4ed;
+  border-radius: 5px 14px 14px;
+  box-shadow: 0 2px 5px #202c380a;
+  background: white;
+  color: #202c38;
+  font-size: 15px;
+  line-height: 1.55;
+}
+.qc-turns .turn-seller .turn-bubble {
+  border-color: #cbdcff;
+  border-radius: 14px 5px 14px 14px;
+  background: #edf3ff;
+}
+.qc-turns .turn-system .turn-bubble {
+  border: 0;
+  border-radius: 8px;
+  background: #f4f6f9;
+  color: #59697a;
+}
 .actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 12px;
+  padding-inline: 4px;
+}
+.actions .el-button {
+  min-height: 22px;
+  height: auto;
+  padding: 2px 0;
+  font-size: 13px;
+  font-weight: 500;
+  margin: 0;
+}
+.actions .el-button :deep(.el-icon + span) {
+  margin-left: 5px;
+}
+.qc-turns header b {
+  overflow-wrap: anywhere;
+}
+.qc-turns header time {
+  flex-shrink: 0;
+}
+.qc-turns header {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -222,7 +285,6 @@ onMounted(() => request())
 .qc-turns time {
   color: #697887;
   font-size: 12px;
-  margin-left: 8px;
 }
 .qc-turns p {
   white-space: pre-wrap;
@@ -236,7 +298,8 @@ onMounted(() => request())
 .form {
   display: grid;
   gap: 8px;
-  max-width: 580px;
+  width: min(100%, 580px);
+  box-sizing: border-box;
   padding: 12px;
   background: #f6f8fb;
 }

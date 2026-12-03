@@ -3451,7 +3451,7 @@
   //
   // 只有一个子节点的祖先容器，innerText 与标签一样。取后代最少的那个。
   // 点深层的 span 没问题：click 事件会冒泡到真正挂处理函数的那一层。
-  function findTabByText(needle) {
+  function findTabByText(needle, preferCount) {
     if (typeof needle !== 'string' || needle === '') { return null; }
     var nodes = document.querySelectorAll(
       'button, a, div, span, li, [role="tab"], [role="button"]'
@@ -3463,9 +3463,12 @@
       // 标签后面只允许跟数字（「在售1」）。「在售中的宝贝很多」这类正文
       // 不能算 —— 点它什么都不会发生，而我们会以为筛选生效了。
       var rest = t.slice(needle.length).trim();
+      if (preferCount) { rest = rest.replace(/^[（(]\s*([0-9]+)\s*[）)]$/, '$1'); }
       if (rest !== '' && !/^[0-9]+$/.test(rest)) { continue; }
       var kids = nodes[i].querySelectorAll('*').length;
-      if (best === null || kids < best.kids) {
+      var withCount = rest !== '';
+      var preferCandidate = preferCount && best && (best.count !== null) !== withCount;
+      if (best === null || (preferCandidate ? withCount : kids < best.kids)) {
         best = {
           el: nodes[i],
           kids: kids,
@@ -3478,9 +3481,9 @@
   }
 
   // 点一下「在售」。返回点没点到、以及三个标签各自的条数。
-  function clickOnSaleTab(onSaleText, soldText) {
-    var onSale = findTabByText(onSaleText);
-    var sold = findTabByText(soldText);
+  function clickOnSaleTab(onSaleText, soldText, preferCount) {
+    var onSale = findTabByText(onSaleText, preferCount);
+    var sold = findTabByText(soldText, preferCount);
     var info = {
       wanted: onSaleText,
       found: onSale !== null,
@@ -3616,8 +3619,8 @@
   // 「readOnly」的操作会点用户页面上的按钮 —— 名字撒谎的函数最难查。
   ops.readTabCounts = function (args) {
     var a = args || {};
-    var onSale = findTabByText(String(a.onSaleText || ''));
-    var sold = findTabByText(String(a.soldText || ''));
+    var onSale = findTabByText(String(a.onSaleText || ''), a.verifiedProfile === true);
+    var sold = findTabByText(String(a.soldText || ''), a.verifiedProfile === true);
     return {
       wanted: String(a.onSaleText || ''),
       found: onSale !== null,
@@ -3958,12 +3961,13 @@
     var sel = a.selectors || {};
     // **先点「在售」。** 这条路读的是 DOM，而 DOM 里是哪一批取决于当前筛选；
     // 不点就读，读到的是「综合」——已经卖掉的商品会一起进来。
-    var tab = clickOnSaleTab(String(a.onSaleText || ''), String(a.soldText || ''));
+    var strict = a.verifiedProfile === true;
+    var tab = strict ? null : clickOnSaleTab(String(a.onSaleText || ''), String(a.soldText || ''));
     // 卡片上带这些字样的当成已售出/已下架跳过。**双重保险**：万一点击没生效
     // （类名变了、标签挪走了），这一层还能拦住大部分。
     var soldNeedles = Array.isArray(a.soldNeedles) ? a.soldNeedles : [];
     var skippedSold = 0;
-    var maxCards = Number(a.maxCards) > 0 ? Math.min(Number(a.maxCards), 500) : 200;
+    var maxCards = Number(a.maxCards) > 0 ? Math.min(Number(a.maxCards), strict ? 10000 : 500) : 200;
     var idleRounds = Number(a.idleRounds) > 0 ? Number(a.idleRounds) : 5;
     var settleMs = Number(a.settleMs) >= 0 ? Number(a.settleMs) : 400;
     var maxRounds = Number(a.maxRounds) > 0 ? Number(a.maxRounds) : 120;
@@ -3990,8 +3994,64 @@
       return false;
     }
 
+    // For knowledge catalogs, only harvest after the UI acknowledges the on-sale tab.
+    function selectedTab() {
+      var hit = findTabByText(String(a.onSaleText || ''), true);
+      if (!hit) { return null; }
+      var node = hit.el;
+      for (var depth = 0; node && depth < 5; depth++, node = node.parentElement) {
+        if (node.getAttribute('aria-selected') === 'true' || node.getAttribute('data-state') === 'active' ||
+            /(?:^|[\s_-])(?:active|selected)(?:$|[\s_-])/i.test(node.className || '')) { return node; }
+        if (node.getAttribute('role') === 'tablist') { break; }
+      }
+      return null;
+    }
+
+    function checkVerification() {
+      var state = ops.sessionState({cookie:'unb', needles:['请完成安全验证','请滑动验证']});
+      if (!state.loggedIn || state.needles.length) {
+        throw new Error('请在闲鱼店铺页面登录或完成人工验证后重试');
+      }
+    }
+
+    // Some profile layouts virtualize cards inside a scroll panel rather than the window.
+    function scrollPanel() {
+      var active = selectedTab();
+      var region = active && document.getElementById(active.getAttribute('aria-controls') || '');
+      var first = queryTwoLevel(region || document, sel.card)[0];
+      for (var el = first || region; el && el !== document.body && el !== document.documentElement; el = el.parentElement) {
+        if (el.clientHeight > 0 && el.scrollHeight > el.clientHeight &&
+            /^(auto|scroll|overlay)$/.test(window.getComputedStyle(el).overflowY)) { return el; }
+      }
+      return null;
+    }
+
+    function prepare(attempt) {
+      checkVerification();
+      if (!tab || !tab.clicked) {
+        tab = clickOnSaleTab(String(a.onSaleText || ''), String(a.soldText || ''), true);
+      }
+      if (tab.clicked && selectedTab()) {
+        var panel = scrollPanel();
+        if (panel) { panel.scrollTop = 0; } else { window.scrollTo(0, 0); }
+        return sleep(settleMs).then(step);
+      }
+      if (attempt >= 24) { throw new Error('未能确认闲鱼在售标签已选中，请检查店铺商品页'); }
+      return sleep(400).then(function () { return prepare(attempt + 1); });
+    }
+
     function harvest() {
-      var cards = queryTwoLevel(document, sel.card);
+      var root = document;
+      if (strict) {
+        var active = selectedTab();
+        if (!active) { throw new Error('闲鱼在售标签已切换，请重新读取'); }
+        var controls = active.getAttribute('aria-controls');
+        if (controls) {
+          root = document.getElementById(controls);
+          if (!root) { throw new Error('闲鱼在售商品区域尚未就绪'); }
+        }
+      }
+      var cards = queryTwoLevel(root, sel.card);
       var fresh = 0;
       for (var i = 0; i < cards.length; i++) {
         if (items.length >= maxCards) { capped = true; break; }
@@ -4002,6 +4062,13 @@
         // 没标题的存不进去 —— 标题是知识库里认商品的主别名。
         if (title === '') { continue; }
         var itemId = itemIdOf(href);
+        if (strict) {
+          var link;
+          try { link = new URL(href, location.href); } catch (invalidLink) { continue; }
+          if (link.origin !== location.origin || link.pathname !== '/item' ||
+              !/^[0-9]+$/.test(link.searchParams.get('id') || '')) { continue; }
+          itemId = link.searchParams.get('id');
+        }
         var key = itemId !== '' ? itemId : title;
         if (Object.prototype.hasOwnProperty.call(seen, key)) { continue; }
         seen[key] = 1;
@@ -4018,6 +4085,12 @@
     }
 
     function step() {
+      if (strict) {
+        var owner = ops.cookieValue({name:'unb'});
+        if (location.pathname !== '/personal' || new URL(location.href).searchParams.get('userId') !== a.sellerId ||
+            !owner.found || owner.value !== a.sellerId) { throw new Error('闲鱼店铺身份已变化，请重新读取'); }
+        if (rounds % 4 === 0) { checkVerification(); }
+      }
       rounds += 1;
       var fresh = harvest();
       if (fresh > 0) { idle = 0; } else { idle += 1; }
@@ -4026,11 +4099,13 @@
       }
       // 滚一屏。**用 window 而不是某个容器** —— 容器选择器又是一条会失效的
       // 东西，而滚窗口对虚拟列表同样有效（它监听的是滚动事件，不是谁滚的）。
-      try { window.scrollBy(0, Math.max(200, window.innerHeight - 100)); } catch (e) { /* 忽略 */ }
+      var panel = strict && scrollPanel();
+      if (panel) { panel.scrollTop += Math.max(1, panel.clientHeight * 0.8); }
+      else { try { window.scrollBy(0, Math.max(200, window.innerHeight - 100)); } catch (e) { /* 忽略 */ } }
       return sleep(settleMs).then(step);
     }
 
-    return step().then(function () {
+    return (strict ? prepare(0) : step()).then(function () {
       return {
         items: items, rounds: rounds, capped: capped,
         tab: tab, skippedSold: skippedSold
@@ -8388,20 +8463,30 @@
     var a = args || {};
     var sel = a.selectors || {};
     var attrs = [];
+    var attrsPartial = false;
+    var imagesPartial = false;
+    var coverage = a.reportCoverage === true;
     var rows = queryTwoLevel(document, sel.detailAttrRow);
-    for (var i = 0; i < rows.length && attrs.length < 60; i++) {
+    for (var i = 0; i < rows.length && (coverage || attrs.length < 60); i++) {
       var label = textOf(rows[i], sel.detailAttrLabel);
       var value = textOf(rows[i], sel.detailAttrValue);
-      if (label === '' || value === '') { continue; }
+      if (label === '' || value === '') { attrsPartial = true; continue; }
+      if (attrs.length === 60) { attrsPartial = true; break; }
       attrs.push({ label: label, value: value });
     }
     var images = [];
     var imgs = queryTwoLevel(document, sel.detailImage);
-    for (var j = 0; j < imgs.length && images.length < 12; j++) {
+    for (var j = 0; j < imgs.length && (coverage || images.length < 12); j++) {
       var src = imgs[j].getAttribute('src') || '';
-      if (src !== '' && images.indexOf(src) === -1) { images.push(src); }
+      if (src === '') { imagesPartial = true; continue; }
+      if (images.indexOf(src) === -1) {
+        if (images.length === 12) { imagesPartial = true; break; }
+        images.push(src);
+      }
     }
-    return { attrs: attrs, images: images, href: location.href };
+    var result = { attrs: attrs, images: images, href: location.href };
+    if (coverage) { result.attrsPartial = attrsPartial; result.imagesPartial = imagesPartial; }
+    return result;
   };
 
   // 导航到另一个地址。

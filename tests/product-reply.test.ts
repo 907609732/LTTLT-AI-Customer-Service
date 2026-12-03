@@ -219,6 +219,7 @@ function fixture() {
   let modelMode: 'local' | 'managed' = 'local'
   let fingerprint = 'original'
   let stockAvailable = false
+  let managedTools = true
   const liveStock = vi.fn(
     async (_input: { storeId: string; productId: string; skuId?: string }) => ({
       productName: 'M4 螺丝',
@@ -233,16 +234,17 @@ function fixture() {
   )
   const captureStockGuard = vi.fn()
   const captureMaterialGuard = vi.fn()
+  const resolveSku = vi.fn((_storeId: string, _productId: string, _question: string) => '')
   const reply = createProductReply({
     repository: repo,
     assertStore: knowledge.assertStore,
     capture: knowledge.captureProductTrace,
     mode: () => modelMode,
-    resolveSku: () => '',
+    resolveSku,
     fingerprint: () => fingerprint,
     trace,
     managed,
-    managedSupported: () => true,
+    managedSupported: () => managedTools,
     stockSupported: () => stockAvailable,
     readLiveStock: liveStock,
     captureStockGuard,
@@ -256,6 +258,7 @@ function fixture() {
     question: string,
     purpose: 'reply' | 'training' = 'reply',
     systemPrompt = '客服规则',
+    productId?: string,
   ) =>
     reply({
       systemPrompt,
@@ -266,7 +269,7 @@ function fixture() {
         provider: 'openai',
       },
       traceId: 'trace',
-      reviewContext: { storeId: 's', uid: 'buyer', purpose },
+      reviewContext: { storeId: 's', uid: 'buyer', purpose, productId },
       prepare: (input) => compress({ ...input, complete: async () => '较早历史摘要' }),
       local,
     })
@@ -277,6 +280,7 @@ function fixture() {
     add,
     publish,
     approved,
+    resolveSku,
     local,
     managed,
     knowledge,
@@ -296,6 +300,9 @@ function fixture() {
     },
     switchMode: () => {
       modelMode = 'managed'
+    },
+    disableManagedTools: () => {
+      managedTools = false
     },
     newMessage: () => {
       fingerprint = 'new'
@@ -331,6 +338,48 @@ function bindStockVariants(f: ReturnType<typeof fixture>) {
     }),
   })
 }
+
+it.each([false, true])('answers an exact model from the selected product only when unique (duplicate=%s)', async (duplicate) => {
+  const f = fixture()
+  const variants = ['小米全自动 E10/E20/E30 锁芯', duplicate ? 'E30 加长锁芯' : 'E300 加长锁芯', '全自动/全自动Pro']
+  f.repo.saveSource({
+    kind: 'platform',
+    storeId: 's',
+    bindingId: f.m4.binding.id,
+    label: '平台商品详情',
+    text: JSON.stringify({
+      ...pddSample.expected,
+      title: '小米门锁锁芯',
+      merchantCode: '',
+      images: [],
+      capturedAt: f.now(),
+      sourceUrl: 'https://example.com/item',
+      productId: 'p4',
+      detailStatus: 'complete',
+      skus: variants.map((value, index) => ({
+        skuId: String(index + 10),
+        merchantCode: '',
+        barcode: '',
+        price: '',
+        stock: null,
+        specs: [{ name: '型号', value }],
+      })),
+    }),
+  })
+  expect(await f.run('e30买哪个', 'reply', '客服规则', 'p4')).toMatchObject(
+    duplicate
+      ? { handoff: true }
+      : { reply: '亲，您这款是小米 E30，下单时选「小米全自动 E10/E20/E30 锁芯」就可以。' },
+  )
+  if (!duplicate) expect(f.knowledge.citationsCurrent('trace')).toBe(true)
+  expect((await f.run('小米全自动智能门锁', 'reply', '客服规则', 'p4'))?.reply)
+    .toContain('选「全自动/全自动Pro」')
+  expect((await f.run('小米全自动门锁买哪一款？', 'training', '客服规则', 'p4'))?.reply)
+    .toContain('选「全自动/全自动Pro」')
+  expect((await f.run('小米全自动智能门锁', 'reply', '客服规则', ''))?.reply)
+    .toContain('商品链接')
+  expect(f.local).not.toHaveBeenCalled()
+})
 
 describe('reviewed product reply tools', () => {
   it.each([
@@ -435,6 +484,80 @@ describe('reviewed product reply tools', () => {
     if (!request || !('messages' in request)) throw Error('缺少首轮模型请求')
     expect(request.messages[0]?.content).toContain('查询已下单的发货进度')
     expect(f.repo.listMisses({ storeId: 's' }).total).toBe(0)
+  })
+
+  it.each(['按默认数量拍会发几颗？', '如果要16颗，商品说明也列了吗？'])(
+    '已确定商品的包装数量必须有商品依据：%s',
+    async (question) => {
+      const f = fixture()
+      f.switchMode()
+      f.managed.mockResolvedValueOnce(answer('商品说明没有这一档。'))
+      const result = await f.run(question, 'reply', '客服规则', 'p4')
+      expect(f.managed.mock.calls[0]?.[0]).toMatchObject({ requires_details: true })
+      expect(result).toMatchObject({ handoff: true, reply: '这项商品信息需要人工核实。' })
+    },
+  )
+
+  it('uses quantities printed on SKU options for selection while keeping default quantity unverified', async () => {
+    const f = fixture()
+    f.switchMode()
+    f.disableManagedTools()
+    const { binding } = f.add('s', 'bundle', '螺丝')
+    f.repo.saveSource({
+      kind: 'platform', storeId: 's', bindingId: binding.id, label: '螺丝',
+      text: JSON.stringify({ ...pddSample.expected, productId: 'bundle', title: '螺丝',
+        detailStatus: 'complete', capturedAt: Date.now(), sourceUrl: 'https://example.com/bundle',
+        merchantCode: '', images: [], skus: [{ skuId: '1', price: '2.00', stock: 3, merchantCode: '', barcode: '',
+          specs: [{ name: '规格', value: '全部型号各一颗' }] }] }),
+    })
+    expect(await f.run('我需要所有型号各一颗，页面有这样的套装吗？', 'training', '规则', 'bundle')).toBeUndefined()
+    expect(await f.run('这个商品默认发几颗？', 'training', '规则', 'bundle')).toMatchObject({
+      reply: '这项商品信息需要人工核实。',
+    })
+  })
+  it('旧托管通道的包装数量问答只在有本商品依据时交给原有回复流程', async () => {
+    const f = fixture()
+    f.switchMode()
+    f.disableManagedTools()
+    const { binding } = f.add('s', 'package', '硬盘架')
+    const question = '这款螺丝默认发几颗？'
+    f.publish({
+      scope: { kind: 'binding', bindingId: binding.id },
+      question: '这款螺丝的材质是什么？',
+      answer: '不锈钢。',
+    })
+    for (const text of ['好的，就要8颗，谢谢', '少了两颗，申请售后']) {
+      expect(await f.run(text, 'reply', '客服规则', 'package')).toBeUndefined()
+    }
+    expect(await f.run(question, 'reply', '客服规则', 'package')).toMatchObject({
+      handoff: true,
+      reply: '这项商品信息需要人工核实。',
+    })
+    expect(f.repo.listMisses({ storeId: 's' }).total).toBe(1)
+    const variant = f.repo.bindProduct({
+      storeId: 's',
+      canonicalId: binding.canonicalId,
+      productId: 'package',
+      skuId: 'red',
+      title: '红色款',
+    })
+    const skuQuestion = '红色款每包几颗？'
+    f.publish({
+      scope: { kind: 'binding', bindingId: variant.id },
+      question: skuQuestion,
+      answer: '红色款每包8颗。',
+    })
+    f.resolveSku.mockImplementation((_store, _product, text) =>
+      text.includes('红色款') ? 'red' : '',
+    )
+    expect(await f.run(skuQuestion, 'reply', '客服规则', 'package')).toBeUndefined()
+    f.publish({
+      scope: { kind: 'binding', bindingId: binding.id },
+      question,
+      answer: '默认发4颗。',
+    })
+    expect(await f.run(question, 'reply', '客服规则', 'package')).toBeUndefined()
+    expect(f.managed).not.toHaveBeenCalled()
   })
 
   it.each(['local', 'managed'] as const)(
@@ -896,20 +1019,23 @@ describe('reviewed product reply tools', () => {
     )
   })
 
-  it('routes real-time inventory questions to human verification when the channel has no stock tool', async () => {
-    const f = fixture()
-    f.disableStock()
-    const result = await f.run('M4 螺丝现在有库存吗')
-    expect(result).toMatchObject({
-      reply: expect.stringContaining('人工核实'),
-      handoff: true,
-      productReply: true,
-    })
-    expect(f.local).not.toHaveBeenCalled()
-    expect(f.repo.listMisses({ storeId: 's' }).items).toEqual(
-      expect.arrayContaining([expect.objectContaining({ reason: 'live-stock-unavailable' })]),
-    )
-  })
+  it.each(['M4 螺丝现在有库存吗', '这件还有吗？测试732', '你好，请问这件还在吗？'])(
+    '没有库存接口时，%s 要求人工核实',
+    async (question) => {
+      const f = fixture()
+      f.disableStock()
+      const result = await f.run(question)
+      expect(result).toMatchObject({
+        reply: expect.stringContaining('人工核实'),
+        handoff: true,
+        productReply: true,
+      })
+      expect(f.local).not.toHaveBeenCalled()
+      expect(f.repo.listMisses({ storeId: 's' }).items).toEqual(
+        expect.arrayContaining([expect.objectContaining({ reason: 'live-stock-unavailable' })]),
+      )
+    },
+  )
 
   it('lists exact SKU options instead of guessing when the buyer does not name a variant', async () => {
     const f = fixture()
@@ -988,4 +1114,13 @@ describe('reviewed product reply tools', () => {
     const errors = f.trace.mock.calls.map(([event]) => event).filter((event) => event.error)
     expect(errors.at(-1)?.error).toBe('ai_product_invalid_answer（sku_tool_missing）')
   })
+})
+
+it('acknowledges an explicit human request without claiming a completed transfer in training', async () => {
+  const f = fixture()
+  expect(await f.run('人工', 'training', '客服规则', 'p4')).toMatchObject({
+    reply: '收到，您需要人工客服。',
+    handoff: false,
+  })
+  expect(await f.run('转人工客服', 'reply', '客服规则', 'p4')).toMatchObject({ handoff: true })
 })

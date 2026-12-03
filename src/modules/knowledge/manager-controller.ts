@@ -1,3 +1,4 @@
+import { useKnowledgeTraining } from './training-controller'
 import { isRecoverableKnowledgeJob } from '@/shared/knowledge-progress'
 import { publishKnowledgeBatch, type BatchReviewResult } from './batch-review'
 import { useKnowledgeIngestion } from './ingestion-controller'
@@ -10,7 +11,6 @@ import { useKnowledgeProductProfile } from './product-profile-controller'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRuntimeStore } from '@/shared/state/runtime'
 import { getDesktop } from '@/shared/platform/desktop'
-import { downloadText } from '@/shared/platform/files'
 import { knowledgeDraftSchema, knowledgeScopeSchema } from '@/shared/contracts/knowledge'
 import { isKnowledgeProductProfileSource } from '@/shared/contracts/knowledge-product-profile'
 import type { KnowledgeProductProfilePanel } from '@/shared/contracts/knowledge-product-profile'
@@ -56,12 +56,21 @@ export function useKnowledgeManager() {
     notice = ref(''),
     loading = ref(false),
     busy = ref(false)
+  const reason = (cause: unknown) =>
+    (cause instanceof Error ? cause.message : String(cause)).replace(
+      /^Error invoking remote method 'knowledge:request': (?:Error: )?/,
+      '',
+    )
+  const training = useKnowledgeTraining({ workspace, storeId, client, reason })
+  const {
+    trainingProducts,
+    trainingProductId,
+    trainingSession,
+    trainingLoading,
+    trainingError,
+    loadTrainingProducts,
+  } = training
   const products = ref<KnowledgeProductCard[]>([]),
-    trainingProducts = ref<KnowledgeProductCard[]>([]),
-    trainingProductId = ref(''),
-    trainingSession = ref(0),
-    trainingLoading = ref(false),
-    trainingError = ref(''),
     entries = ref<KnowledgeEntry[]>([]),
     total = ref(0),
     summary = ref<KnowledgeSummary>(),
@@ -140,6 +149,7 @@ export function useKnowledgeManager() {
   const approveConfirm = ref<{ row: KnowledgeProductCard; count: number }>(),
     approvingId = ref('')
   const {
+    preparingLearning,
     estimate,
     ocrPreview,
     learnProduct,
@@ -206,8 +216,7 @@ export function useKnowledgeManager() {
   const leaseRevision = ref(0)
   let editGeneration = 0,
     draftSession = 0,
-    contextRevision = -1,
-    trainingTicket = 0
+    contextRevision = -1
   let activeRun: symbol | undefined
   const { misses, missStatus, missUpdating, changeMissStatus, updateMissDisposition } =
     useKnowledgeMiss({
@@ -272,11 +281,7 @@ export function useKnowledgeManager() {
     missStatus.value = 'open'
     missUpdating.value = ''
     total.value = 0
-    trainingTicket++
-    trainingProducts.value = []
-    trainingProductId.value = ''
-    trainingLoading.value = false
-    trainingError.value = ''
+    training.reset()
     resetLearning()
     productProfile.reset()
     ingestion.reset()
@@ -307,7 +312,7 @@ export function useKnowledgeManager() {
       productPackageImages: (shop: string, bindingId: string) =>
         guard(service.productPackageImages(shop, bindingId)),
       query: <T extends KnowledgeQuery>(query: T) => guard(service.query(query)),
-      general: (input: Parameters<typeof service.general>[0]) => guard(service.general(input)),
+      general: (...args: Parameters<typeof service.general>) => guard(service.general(...args)),
       command: (input: Parameters<typeof service.command>[0]) => guard(service.command(input)),
       saveDraft: (input: KnowledgeDraftInput) => guard(service.saveDraft(input)),
       publish: (input: KnowledgeVersion) => guard(service.publish(input)),
@@ -318,11 +323,6 @@ export function useKnowledgeManager() {
       recommendations: (id: string) => guard(service.recommendations(id)),
       deleteFamily: (input: Parameters<typeof service.deleteFamily>[0]) =>
         guard(service.deleteFamily(input)),
-      export: (
-        shop: string,
-        format: import('@/shared/contracts/knowledge-client').KnowledgeExportFormat,
-        canonicalId?: string,
-      ) => guard(service.export(shop, format, canonicalId)),
       pipeline: <T extends KnowledgePipelineInput>(input: T) => guard(service.pipeline(input)),
       backup: (canonicalId?: string, shop?: string) => guard(service.backup(canonicalId, shop)),
       restorePreview: (shop?: string) => guard(service.restorePreview(shop)),
@@ -348,11 +348,44 @@ export function useKnowledgeManager() {
     saveTail: Promise<void> = Promise.resolve(),
     offContext: (() => void) | undefined,
     offClose: (() => void) | undefined
-  const reason = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause))
+  let catalogRetry:
+    | { revision: number; message: string; cursor: string; filter: string }
+    | undefined
+
+  function readCatalog(cursor = '', filter = search.value) {
+    const revision = leaseRevision.value
+    return run(async () => {
+      if (cursor && catalog.value) catalogOpen.value = true
+      try {
+        await loadCatalog(cursor, filter)
+        while (catalogOpen.value && catalog.value?.nextCursor) {
+          cursor = catalog.value.nextCursor
+          await new Promise<void>((resolve) =>
+            setTimeout(resolve, 1000 + Math.floor(Math.random() * 2001)),
+          )
+          if (disposed || revision !== leaseRevision.value || !catalogOpen.value) return
+          await loadCatalog(cursor, filter)
+        }
+      } catch (cause) {
+        if (revision === leaseRevision.value)
+          catalogRetry = { revision, message: reason(cause), cursor, filter }
+        throw cause
+      }
+    })
+  }
+
+  function retryRead() {
+    const retry = catalogRetry
+    if (retry && retry.revision === leaseRevision.value && retry.message === error.value)
+      return readCatalog(retry.cursor, retry.filter)
+    return run(refresh)
+  }
+
   async function run(action: () => Promise<void>) {
     if (busy.value) return
     const token = Symbol()
     activeRun = token
+    catalogRetry = undefined
     busy.value = true
     error.value = ''
     try {
@@ -439,9 +472,7 @@ export function useKnowledgeManager() {
           job.status === 'succeeded' &&
           jobs.value.some((old) => old.id === job.id && old.status !== 'succeeded'),
       )
-      if (completed?.kind === 'collect')
-        notice.value =
-          '采集完成，商品已显示在列表。下一步：点击对应商品的“开始学习”，完成后到“待审核”核对草稿。'
+      if (completed?.kind === 'collect') notice.value = ''
       else if (
         completed?.kind === 'learn' &&
         (!Array.isArray(completed.payload.bindingIds) || !completed.payload.bindingIds.length)
@@ -499,12 +530,10 @@ export function useKnowledgeManager() {
         products.value = result.items
         total.value = result.total
       } else if (tab.value === 'general') {
-        const result = await service.general({
-          storeId: s,
-          search: search.value,
-          offset: page.value * 20,
-          limit: 20,
-        })
+        const result = await service.general(
+          { storeId: s, search: search.value, offset: page.value * 20, limit: 20 },
+          'setup',
+        )
         assertLease(w, s)
         if (id !== ticket) return
         entries.value = result.items
@@ -528,45 +557,6 @@ export function useKnowledgeManager() {
             void refresh()
           }, 1500)
       }
-    }
-  }
-  async function loadTrainingProducts() {
-    if (!storeId.value || !workspace.value) {
-      trainingProducts.value = []
-      return
-    }
-    const id = ++trainingTicket,
-      w = workspace.value,
-      shop = storeId.value,
-      service = client()
-    trainingLoading.value = true
-    trainingError.value = ''
-    try {
-      const items: KnowledgeProductCard[] = []
-      let offset = 0,
-        revision: number | undefined
-      while (true) {
-        const result = await service.query({
-          type: 'products',
-          page: { storeId: shop, search: '', offset, limit: 100 },
-        })
-        assertLease(w, shop)
-        if (id !== trainingTicket) return
-        if (revision !== undefined && revision !== result.revision)
-          throw Error('商品列表已变化，请重新读取')
-        revision = result.revision
-        items.push(...result.items.filter((row) => row.binding.storeId === shop))
-        offset += result.items.length
-        if (!result.items.length || offset >= result.total) break
-      }
-      if (id !== trainingTicket) return
-      trainingProducts.value = items
-      // Keep an invalid preset visible: clearing it would silently change a product test to a generic test.
-    } catch (cause) {
-      if (id === trainingTicket && workspace.value === w && storeId.value === shop)
-        trainingError.value = reason(cause)
-    } finally {
-      if (id === trainingTicket) trainingLoading.value = false
     }
   }
   function editable(version: KnowledgeVersion): KnowledgeDraftInput {
@@ -638,6 +628,16 @@ export function useKnowledgeManager() {
     saveTail = operation.catch(() => {})
     return operation
   }
+  async function saveEditorAnswer() {
+    const service = client()
+    await saveDraft()
+    const version = saved.value
+    if (!version || version.scope.kind !== 'store') return
+    if (version.scope.storeId !== storeId.value) throw Error('店铺已切换，请重新打开问答')
+    await service.publish(version)
+    autosave.value = '已保存并生效'
+    await refresh()
+  }
   async function saveDraft() {
     const revision = leaseRevision.value,
       w = workspace.value,
@@ -692,6 +692,7 @@ export function useKnowledgeManager() {
     saved.value = undefined
     detail.value = undefined
     recommendations.value = []
+    mappingCanonical.value = ''
     entryHistory.value = []
     detailBinding.value = undefined
     sources.value = []
@@ -728,34 +729,35 @@ export function useKnowledgeManager() {
       if (tab.value === 'training') void loadTrainingProducts()
     })
   }
+  function selectLibraryTab(next: KnowledgeManagerTab) {
+    tab.value = next
+    view.value = 'library'
+    selection.value = []
+    allScope.value = false
+    page.value = 0
+  }
   async function changeTab(next: KnowledgeManagerTab) {
     if (profileInteractionLocked()) return
     await run(async () => {
       await closeEditor()
-      tab.value = next
-      view.value = 'library'
-      selection.value = []
-      allScope.value = false
-      page.value = 0
+      selectLibraryTab(next)
       await refresh()
     })
     // Training must not hold the global busy lease while it walks product pages,
     // otherwise the shop selector becomes a silent no-op on a large catalog.
     if (tab.value === next && next === 'training') void loadTrainingProducts()
   }
-  async function openTraining(row: KnowledgeProductCard) {
-    await closeEditor()
-    if (row.binding.storeId !== storeId.value)
+  async function openTraining(target: Pick<ProductBinding, 'storeId' | 'productId'>) {
+    if (target.storeId !== storeId.value)
       throw Error('商品不属于当前知识库店铺，请刷新商品列表后重试')
-    tab.value = 'training'
-    view.value = 'library'
-    selection.value = []
-    allScope.value = false
-    page.value = 0
-    trainingProductId.value = row.binding.productId
-    trainingError.value = ''
+    const revision = leaseRevision.value
+    const owner = workspace.value
+    await closeEditor()
+    assertCapturedLease(revision, owner, target.storeId)
+    selectLibraryTab('training')
+    training.selectProduct(target.productId)
     await refresh()
-    if (tab.value === 'training' && trainingProductId.value === row.binding.productId)
+    if (tab.value === 'training' && trainingProductId.value === target.productId)
       void loadTrainingProducts()
   }
   async function setView(next: typeof view.value) {
@@ -775,7 +777,10 @@ export function useKnowledgeManager() {
     if (profileInteractionLocked()) return
     await run(() => setView(next))
   }
-  async function openProduct(row: KnowledgeProductCard, tab: 'qa' | 'sources' | 'package' = 'qa') {
+  async function openProduct(
+    row: Pick<KnowledgeProductCard, 'canonical' | 'binding'>,
+    tab: typeof detailTab.value = 'qa',
+  ) {
     if (row.binding.storeId !== storeId.value) throw Error('商品不属于当前店铺，请刷新后重试')
     await closeEditor()
     const w = workspace.value,
@@ -803,6 +808,7 @@ export function useKnowledgeManager() {
     question.value = ''
     trial.value = undefined
     trialSku.value = ''
+    if (tab === 'bindings') await loadCanonicals()
   }
   async function openProductProfile(row: KnowledgeProductCard, trigger?: HTMLElement) {
     if (row.binding.storeId !== storeId.value)
@@ -822,25 +828,19 @@ export function useKnowledgeManager() {
         return
       }
       if (productProfile.dirty.value) {
-        productProfile.setError('请先保存或取消商品资料修改，再进入知识点编辑')
+        productProfile.setError(
+          panel === 'trial'
+            ? '请先保存或取消商品资料修改，再进入 AI 训练场'
+            : '请先保存或取消商品资料修改，再进入知识点编辑',
+        )
         return
       }
-      const row: KnowledgeProductCard = {
-        canonical: current.canonical,
-        binding: current.binding,
-        sources: current.sources.count,
-        approved: current.knowledge.approved,
-        drafts: current.knowledge.drafts,
-        sourceSummary: {
-          count: current.sources.count,
-          kinds: current.sources.kinds,
-          thumbnailAssetId: current.images[0]?.assetId ?? null,
-        },
-      }
       await productProfile.close(false)
-      await openProduct(row)
-      detailTab.value = panel
-      if (panel === 'bindings') await loadCanonicals()
+      if (panel === 'trial') {
+        await openTraining(current.binding)
+        return
+      }
+      await openProduct(current, panel)
       if (create) await writeOne()
     })
   }
@@ -890,7 +890,7 @@ export function useKnowledgeManager() {
   }
   async function writeOne() {
     await saveDraft()
-    if (tab.value === 'products' && !detail.value) {
+    if (view.value === 'library' && tab.value === 'products' && !detail.value) {
       addingProduct.value = true
       await loadCanonicals()
       return
@@ -1027,10 +1027,6 @@ export function useKnowledgeManager() {
       await openProduct({
         canonical: detail.value.canonical!,
         binding: detailBinding.value,
-        sources: 0,
-        drafts: 0,
-        approved: 0,
-        sourceSummary: { count: 0, kinds: [], thumbnailAssetId: null },
       })
   }
   const pendingPage = (
@@ -1074,7 +1070,10 @@ export function useKnowledgeManager() {
             type: 'products',
             page: { storeId: scope.shop, search: scope.search, offset, limit },
           })
-        : service.general({ storeId: scope.shop, search: scope.search, offset, limit })
+        : service.general(
+            { storeId: scope.shop, search: scope.search, offset, limit },
+            'setup',
+          )
   }
   async function bulkReview() {
     const scope = listingScope(),
@@ -1259,45 +1258,6 @@ export function useKnowledgeManager() {
     assertLease(w, s)
     trial.value = result
   }
-  async function exportEntries(
-    format: import('@/shared/contracts/knowledge-client').KnowledgeExportFormat = 'json',
-    scope: 'shop' | 'detail' = 'detail',
-  ) {
-    const w = workspace.value,
-      shop = storeId.value,
-      name = currentStore.value?.storeName || shop
-    if (!shop) throw Error('请先选择店铺')
-    const result = await client().export(
-      shop,
-      format,
-      scope === 'shop' ? undefined : detail.value?.canonical?.id,
-    )
-    assertLease(w, shop)
-    const safeName = Array.from(name, (character) => {
-      const code = character.codePointAt(0)!
-      return /[<>:"/\\|?*]/.test(character) || code <= 0x1f || code === 0x7f ? '_' : character
-    }).join('')
-    const sourceNames: Partial<
-      Record<import('@/shared/contracts/knowledge-client').KnowledgeExportFormat, string>
-    > = {
-      'source-current-json': '当前商品资料',
-      'source-materials-json': '其他来源资料',
-      'source-history-json': '历史资料',
-    }
-    const sourceName = sourceNames[format]
-    const extension =
-      format === 'image-training-jsonl' ? 'jsonl' : format === 'csv' ? 'csv' : 'json'
-    downloadText(
-      `知识库-${safeName}${sourceName ? `-${sourceName}` : ''}.${extension}`,
-      result.text,
-      extension === 'json'
-        ? 'application/json'
-        : format === 'image-training-jsonl'
-          ? 'application/x-ndjson;charset=utf-8'
-          : 'text/csv;charset=utf-8',
-    )
-    notice.value = `店铺「${name}」已导出${result.count}条。${result.message}`
-  }
   async function collectCatalog() {
     // 目录校验与提交由 catalog controller 负责；这里只做采集后的跨视图切换。
     if (!(await collectCatalogSelection())) return
@@ -1347,13 +1307,8 @@ export function useKnowledgeManager() {
       return
     draft.value = undefined
     detail.value = undefined
-    selection.value = []
-    allScope.value = false
-    view.value = 'library'
-    tab.value = context.tab || 'products'
-    trainingProductId.value = tab.value === 'training' ? context.productId || '' : ''
-    trainingError.value = ''
-    page.value = 0
+    selectLibraryTab(context.tab || 'products')
+    training.selectProduct(tab.value === 'training' ? context.productId || '' : '')
     if (context.workspaceId === runtime.snapshot.workspaceId && currentStore.value) error.value = ''
     await refresh()
     if (tab.value === 'training') void loadTrainingProducts()
@@ -1488,11 +1443,7 @@ export function useKnowledgeManager() {
         question.value = ''
         trialSku.value = ''
         products.value = []
-        trainingTicket++
-        trainingProducts.value = []
-        trainingProductId.value = ''
-        trainingLoading.value = false
-        trainingError.value = ''
+        training.reset()
         entries.value = []
         jobs.value = []
         misses.value = []
@@ -1556,6 +1507,7 @@ export function useKnowledgeManager() {
   })
   onBeforeUnmount(() => {
     disposed = true
+    training.reset()
     for (const cancel of replacementWaiters) cancel()
     ticket++
     clearTimeout(timer)
@@ -1631,12 +1583,14 @@ export function useKnowledgeManager() {
     catalogAll,
     catalogOpen,
     catalogSearch,
+    preparingLearning,
     estimate,
     stores,
     currentStore,
     client,
     run,
     refresh,
+    saveEditorAnswer,
     saveDraft,
     prepareLeave,
     discardDraft,
@@ -1701,8 +1655,9 @@ export function useKnowledgeManager() {
     chooseRestore,
     chooseStoreRestore,
     restoreBackup,
-    exportEntries,
     loadCatalog,
+    readCatalog,
+    retryRead,
     loadCatalogThumbnail,
     collectCatalog,
     learnProduct,
