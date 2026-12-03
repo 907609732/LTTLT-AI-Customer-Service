@@ -395,6 +395,13 @@ const canUnlinkSelection = computed(
 const unlinkConfirm = ref(false)
 /** 商品卡“整理知识库”打开图片与AI训练说明弹层；草稿/已审核列表仍走原编辑工作区。 */
 const titlePairsOpen = ref(false)
+async function finishTitlePairs() {
+  titlePairsOpen.value = false
+  await run(async () => {
+    await closeEditor()
+    await refresh()
+  })
+}
 watch([storeId, () => runtime.snapshot.workspaceId], () => {
   titlePairsOpen.value = false
 })
@@ -1542,13 +1549,7 @@ v{{ source.revision }} · {{ source.hash }}
       :client="client"
       :load-asset="loadAsset"
       @close="titlePairsOpen = false"
-      @linked="
-        titlePairsOpen = false
-        run(async () => {
-          await closeEditor()
-          await refresh()
-        })
-      "
+      @linked="finishTitlePairs"
     />
     <KnowledgeReviewDialog
       v-if="reviewEntries.length"

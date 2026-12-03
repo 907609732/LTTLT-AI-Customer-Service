@@ -217,6 +217,7 @@ export interface KnowledgePage<T> {
   revision: number
 }
 export interface KnowledgeProductCard {
+  sharedAcrossStores?: boolean
   /** Store-local title from the dedicated manual source; binding/canonical stay unchanged. */
   displayTitle?: string
   /** List-only bounded projection; full copy stays in the dedicated editor read. */

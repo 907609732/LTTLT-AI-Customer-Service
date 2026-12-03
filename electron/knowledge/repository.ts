@@ -1411,9 +1411,11 @@ export class KnowledgeRepository {
     ).count
     const bindings = this.db
       .prepare(
-        `SELECT b.body FROM bindings b JOIN canonical c ON c.id=b.canonical_id WHERE ${where} ORDER BY b.rowid LIMIT ? OFFSET ?`,
+        `SELECT b.body, EXISTS(SELECT 1 FROM bindings peer WHERE peer.canonical_id=b.canonical_id
+          AND peer.store_id<>b.store_id AND peer.active=1 AND peer.sku_id='') AS shared
+          FROM bindings b JOIN canonical c ON c.id=b.canonical_id WHERE ${where} ORDER BY b.rowid LIMIT ? OFFSET ?`,
       )
-      .all(input.storeId, search, search, page.limit, page.offset) as { body: string }[]
+      .all(input.storeId, search, search, page.limit, page.offset) as { body: string; shared: number }[]
     const entries = this.rows<KnowledgeEntry>('entries')
     const bindingIds = bindings.map((row) => (JSON.parse(row.body) as ProductBinding).id)
     const placeholders = bindingIds.map(() => '?').join(',')
@@ -1577,6 +1579,7 @@ export class KnowledgeRepository {
         sources: sources.length,
         approved: knowledge.approved,
         drafts: knowledge.drafts,
+        sharedAcrossStores: Boolean(row.shared),
         sourceSummary: {
           count: sources.length,
           kinds: [...new Set(sources.map((source) => source.kind))],
