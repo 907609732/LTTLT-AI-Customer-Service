@@ -321,6 +321,9 @@ const supportsProductPackages = computed(
     runtime.snapshot.capabilities.modelMode === 'local' &&
     currentStore.value?.platform === 'pdd-web',
 )
+watch(supportsProductPackages, (supported) => {
+  if (!supported && detailTab.value === 'package') run(() => switchDetailTab('sources'))
+})
 /** 本机拼多多整件入口统一到包学习，避免旧问答管线重复付费理解同一份图片。 */
 async function learnDetailProduct() {
   if (!detailBinding.value) return
@@ -1227,16 +1230,10 @@ async function confirmUnlink() {
           @click="run(() => switchDetailTab('sources'))"
         >
           原始资料 / 来源版本</button
-        ><button
-          v-if="detailBinding"
-          :class="{ primary: detailTab === 'package' }"
-          data-testid="knowledge-detail-training"
-          @click="run(() => switchDetailTab('package'))"
-        >
-          商品训练</button
         ><button v-if="!detail" @click="run(() => switchDetailTab('trial'))">试问</button
         ><button
           v-if="detail"
+          :class="{ primary: detailTab === 'bindings' }"
           @click="
             run(async () => {
               await switchDetailTab('bindings')
@@ -1247,23 +1244,16 @@ async function confirmUnlink() {
           共享与SKU关联
         </button>
       </nav>
-      <p
-        v-if="detailTab === 'package' && !supportsProductPackages"
-        class="knowledge-alert"
-        role="status"
-      >
-        商品训练目前仅支持本机 Key 模式的拼多多商品；当前通道可查看已有知识包，暂不能训练或发布。
-      </p>
       <KnowledgeProductPackage
-        v-if="detailTab === 'package' && detailBinding && packageActions"
+        v-if="detailTab === 'package' && detailBinding && packageActions && supportsProductPackages"
         :key="`${runtime.snapshot.workspaceId}:${detailBinding.id}`"
         ref="packagePanel"
         :binding="detailBinding"
         :jobs="jobs"
         :default-mode="settings?.learningDefaults?.mode"
-        :unlimited-calls="supportsProductPackages"
-        :auto-retry="supportsProductPackages"
-        :read-only="summary?.readOnly || !supportsProductPackages"
+        unlimited-calls
+        auto-retry
+        :read-only="summary?.readOnly"
         v-bind="packageActions"
         :job-action="jobAction"
         :load-asset="loadAsset"
