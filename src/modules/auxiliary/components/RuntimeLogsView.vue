@@ -3,6 +3,7 @@ import { computed, ref, watch, nextTick, onMounted } from 'vue'
 import { useRuntimeStore } from '@/shared/state/runtime'
 import { useTask } from '@/shared/ui/use-task'
 import { getDesktop } from '@/shared/platform/desktop'
+import type { MessageAiState } from '@/shared/contracts/review'
 const runtime = useRuntimeStore(),
   task = useTask(),
   desktop = getDesktop()
@@ -28,24 +29,23 @@ async function clearLogs() {
     task.message.value = result.message
   })
 }
-const tab = ref('pending'),
-  storeId = ref(''),
-  query = ref(''),
-  traceId = ref('')
-const follow = ref(true),
-  logEnd = ref<HTMLElement>()
-watch(
-  () => [runtime.snapshot.review.logs.at(-1)?.id, tab.value],
-  async () => {
-    if (follow.value && tab.value === 'logs') {
-      await nextTick()
-      logEnd.value?.scrollIntoView({ block: 'end' })
-    }
-  },
+const tab = ref(
+  runtime.snapshot.review.replies.some((row) => row.status === 'pending') ? 'pending' : 'logs',
 )
-const matches = (row: { storeId: string; buyerName: string; uid: string }) =>
+const storeId = ref('')
+const query = ref('')
+const logKind = ref('')
+const traceId = ref('')
+const expandedLogId = ref('')
+const follow = ref(true)
+const logEnd = ref<HTMLElement>()
+const search = computed(() => query.value.trim().toLowerCase())
+const matches = (row: { storeId: string; buyerName: string; uid: string; text?: string }) =>
   (!storeId.value || row.storeId === storeId.value) &&
-  (!query.value || `${row.buyerName} ${row.uid}`.includes(query.value))
+  (!search.value ||
+    `${row.buyerName} ${row.uid} ${tab.value === 'logs' ? (row.text ?? '') : ''}`
+      .toLowerCase()
+      .includes(search.value))
 const replies = computed(() =>
   runtime.snapshot.review.replies
     .filter(matches)
@@ -55,12 +55,84 @@ const replies = computed(() =>
 const pendingCount = computed(
   () => runtime.snapshot.review.replies.filter((r) => r.status === 'pending').length,
 )
+const messageKinds = ['买家消息', '客服消息', '系统消息']
 const logs = computed(() =>
   runtime.snapshot.review.logs
-    .filter(matches)
-    .slice()
+    .filter((row) => {
+      if (!matches(row)) return false
+      if (!logKind.value) return true
+      return logKind.value === '运行事件'
+        ? !messageKinds.includes(row.kind)
+        : row.kind === logKind.value
+    })
+    .map((row) => {
+      const preview = messagePreview(row.text)
+      return {
+        ...row,
+        preview,
+        hasDetails:
+          !!row.ai || preview !== row.text || row.text.length > 48 || row.text.includes('\n'),
+      }
+    })
     .sort((a, b) => a.at - b.at),
 )
+const hasUnknown = computed(() => logs.value.some((row) => row.ai?.stage === 'unknown'))
+watch(
+  () => [
+    logs.value.at(-1)?.id,
+    logEnd.value,
+    tab.value,
+    follow.value,
+    storeId.value,
+    search.value,
+    logKind.value,
+  ],
+  async () => {
+    if (follow.value && tab.value === 'logs') {
+      await nextTick()
+      logEnd.value?.scrollIntoView({ block: 'end' })
+    }
+  },
+  { flush: 'post' },
+)
+const statusLabels: Record<MessageAiState['stage'], string> = {
+  unknown: '无记录',
+  waiting: '排队中',
+  blocked: '未接待',
+  preparing: '准备回复',
+  requesting: '生成中',
+  generated: '已生成',
+  confirming: '待确认',
+  sending: '发送中',
+  sent: '已发送',
+  skipped: '已跳过',
+  failed: '处理失败',
+  canceled: '已取消',
+}
+function messagePreview(text: string) {
+  const value = text.trim()
+  if (/^https?:\/\/[^\s]+$/i.test(value)) {
+    try {
+      const address = new URL(value)
+      const goodsId = address.searchParams.get('goods_id')
+      if (
+        address.hostname === 'mobile.yangkeduo.com' &&
+        address.pathname === '/goods.html' &&
+        goodsId &&
+        /^\d+$/.test(goodsId)
+      ) {
+        return '商品链接 · ' + goodsId
+      }
+      return '链接 · ' + address.hostname
+    } catch {
+      return text
+    }
+  }
+  return text
+}
+function toggleLog(id: string) {
+  expandedLogId.value = expandedLogId.value === id ? '' : id
+}
 const traces = computed(() =>
   runtime.snapshot.review.traces
     .filter(matches)
@@ -78,6 +150,13 @@ const labels = {
   expired: '已失效',
   failed: '需核对发送',
 }
+const clock = new Intl.DateTimeFormat('zh-CN', {
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hourCycle: 'h23',
+})
+const date = new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit' })
 const time = (at: number) => new Date(at).toLocaleString('zh-CN', { hour12: false })
 const duration = (milliseconds: number) =>
   milliseconds < 1000
@@ -101,7 +180,7 @@ async function resume(storeId: string, uid: string) {
 <template>
   <main class="logs-window">
     <header class="logs-header">
-      <div><b>实时日志与 AI 发送确认</b><small>消息按时间排列 · 按店铺发送模式处理回复</small></div>
+      <h1>接待日志</h1>
       <div class="runtime-actions" data-no-drag>
         <el-button :disabled="task.pending.value || !runtime.available" @click="clearLogs"
           >清除日志</el-button
@@ -133,27 +212,39 @@ async function resume(storeId: string, uid: string) {
         type="success"
         :closable="false"
       />
-      <p class="logs-note">
-        仅本次运行保留最近 500 条日志、40 次 AI
-        请求及最近确认记录。调试含买家消息，请勿随意分享。关闭此窗不会批准审核候选；审核发送逐条确认，自动发送按店铺设置执行。候选
-        10 分钟过期，新消息或人工回复会使旧候选失效。
-      </p>
-      <div class="runtime-actions">
-        <el-select v-model="storeId" placeholder="所有店铺" clearable style="width: 240px"
-          ><el-option
+      <div class="logs-toolbar runtime-actions">
+        <el-select v-model="storeId" aria-label="筛选店铺" placeholder="所有店铺" clearable>
+          <el-option
             v-for="shop in runtime.snapshot.stores"
             :key="shop.id"
             :label="shop.storeName"
-            :value="shop.id" /></el-select
-        ><el-input
-          v-model="query"
-          placeholder="按买家名称 / 用户 ID 筛选"
+            :value="shop.id"
+          />
+        </el-select>
+        <el-select
+          v-if="tab === 'logs'"
+          v-model="logKind"
+          aria-label="筛选消息类型"
+          placeholder="全部记录"
           clearable
-          style="width: 300px"
+          class="log-kind-filter"
+        >
+          <el-option
+            v-for="kind in [...messageKinds, '运行事件']"
+            :key="kind"
+            :label="kind"
+            :value="kind"
+          />
+        </el-select>
+        <el-input
+          v-model="query"
+          :placeholder="tab === 'logs' ? '搜索消息、买家或用户 ID' : '搜索买家或用户 ID'"
+          clearable
+          class="logs-search"
         />
-        <el-checkbox v-model="follow">跟随最新日志</el-checkbox>
+        <el-checkbox v-if="tab === 'logs'" v-model="follow">跟随最新</el-checkbox>
       </div>
-      <el-tabs v-model="tab">
+      <el-tabs v-model="tab" class="logs-tabs">
         <el-tab-pane :label="`发送确认（${pendingCount}）`" name="pending">
           <p v-if="!replies.length">
             暂无候选。开启店铺 AI 并收到买家消息后，审核模式的生成结果会在这里等待确认。
@@ -187,47 +278,84 @@ async function resume(storeId: string, uid: string) {
           </article>
         </el-tab-pane>
         <el-tab-pane label="消息与运行日志" name="logs">
-          <p v-if="!logs.length">尚未采集到消息。连接店铺后会实时更新。</p>
-          <article v-for="row in logs" :key="row.id" class="logs-card">
-            <div class="logs-meta">
-              <b>{{ row.kind }} · {{ row.storeName }} / {{ row.buyerName }}</b
-              ><span>{{ time(row.at) }} · 用户 {{ row.uid || '—' }}</span>
-            </div>
-            <pre>{{ row.text }}</pre>
-            <div v-if="row.ai" class="message-ai-state">
-              <b>{{
-                row.ai.submitted === true
-                  ? '已发起 AI 请求'
-                  : row.ai.submitted === false
-                    ? '尚未交给 AI'
-                    : '当时是否交给 AI：未知'
-              }}</b>
-              <p>{{ row.ai.reason }}</p>
-              <div class="runtime-actions">
-                <el-button v-if="row.ai.traceId" size="small" @click="showTrace(row.ai.traceId)"
-                  >查看对应 AI 请求</el-button
-                >
-                <el-button
-                  v-if="row.ai.code.startsWith('suppressed_')"
-                  size="small"
-                  :disabled="task.pending.value"
-                  @click="resume(row.storeId, row.uid)"
-                  >恢复本会话 AI</el-button
-                >
+          <p v-if="!logs.length" class="logs-empty">
+            {{ storeId || query || logKind ? '没有符合条件的记录。' : '暂无接待记录。' }}
+          </p>
+          <template v-else>
+            <p v-if="hasUnknown" class="history-note">无记录表示该消息没有可核实的 AI 处理记录。</p>
+            <div class="message-list">
+              <div class="message-grid message-heading" aria-hidden="true">
+                <span>时间</span><span>会话</span><span>消息</span><span>AI 处理</span><span></span>
               </div>
+              <article v-for="row in logs" :key="row.id" class="message-row" :data-log-id="row.id">
+                <div class="message-grid">
+                  <time class="message-time" :title="time(row.at)">
+                    {{ clock.format(row.at) }}<small>{{ date.format(row.at) }}</small>
+                  </time>
+                  <div class="message-session">
+                    <b>{{ row.storeName || '应用' }}</b>
+                    <small v-if="row.buyerName || row.uid">{{ row.buyerName || row.uid }}</small>
+                  </div>
+                  <div class="message-body">
+                    <span class="message-kind" :class="{ buyer: row.kind === '买家消息' }">
+                      {{
+                        row.kind === '买家消息'
+                          ? '买家'
+                          : row.kind === '客服消息'
+                            ? '店铺侧'
+                            : row.kind
+                      }}
+                    </span>
+                    <div class="message-preview" :class="{ clamped: row.hasDetails }">
+                      {{ row.preview }}
+                    </div>
+                  </div>
+                  <div v-if="row.ai" class="message-ai-state">
+                    <span class="state-label" :data-stage="row.ai.stage">
+                      {{ statusLabels[row.ai.stage] }}
+                    </span>
+                  </div>
+                  <div v-else class="message-ai-state muted">—</div>
+                  <button
+                    v-if="row.hasDetails"
+                    type="button"
+                    class="message-details-button"
+                    :aria-expanded="expandedLogId === row.id"
+                    @click="toggleLog(row.id)"
+                  >
+                    {{ expandedLogId === row.id ? '收起' : '详情' }}
+                  </button>
+                </div>
+                <div v-if="expandedLogId === row.id" class="message-detail">
+                  <pre>{{ row.text }}</pre>
+                  <template v-if="row.ai">
+                    <p v-if="row.ai.reason">{{ row.ai.reason }}</p>
+                    <div class="runtime-actions">
+                      <el-button
+                        v-if="row.ai.traceId"
+                        size="small"
+                        @click="showTrace(row.ai.traceId)"
+                      >
+                        查看 AI 请求
+                      </el-button>
+                      <el-button
+                        v-if="row.ai.code.startsWith('suppressed_')"
+                        size="small"
+                        :disabled="task.pending.value"
+                        @click="resume(row.storeId, row.uid)"
+                      >
+                        恢复本会话 AI
+                      </el-button>
+                    </div>
+                  </template>
+                </div>
+              </article>
             </div>
-          </article>
+          </template>
           <div ref="logEnd"></div>
         </el-tab-pane>
         <el-tab-pane label="AI 上下文调试" name="traces">
-          <p>
-            AI
-            回复耗时：从收到本次生成请求到正文生成完成，包含上下文准备及压缩，不含人工确认、逐字输入和发送时间。
-          </p>
-          <p>
-            这里显示实际发给模型的
-            messages：系统规则、输出协议、检索到的知识、时间排序的最近对话和图片输入。未记录请求头和密钥。候选区展示待审核的回复正文。
-          </p>
+          <p>查看发给 AI 的消息、知识资料及生成结果。记录含买家消息，请勿随意分享。</p>
           <p v-if="!traces.length">暂无 AI 上下文调试记录。</p>
           <article
             v-for="row in traces"
@@ -338,27 +466,181 @@ async function resume(storeId: string, uid: string) {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 18px 24px;
-  background: #e9f2ff;
+  padding: 10px 20px;
+  background: #edf4fd;
   border-bottom: 1px solid #ccdcf4;
 }
-.logs-header b {
-  font-size: 18px;
-}
-.logs-header small {
-  display: block;
-  margin-top: 6px;
-  color: #647a9c;
+.logs-header h1 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 650;
 }
 .logs-body {
-  padding: 20px 24px;
-  overflow: auto;
+  display: flex;
   flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 20px 0;
 }
-.logs-note {
+.logs-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.logs-toolbar .el-select {
+  width: 155px;
+}
+.logs-toolbar .log-kind-filter {
+  width: 130px;
+}
+.logs-toolbar .logs-search {
+  width: min(275px, 100%);
+}
+.logs-tabs {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+}
+.logs-tabs :deep(.el-tabs__header) {
+  order: -1;
+  flex-shrink: 0;
+  margin-bottom: 6px;
+}
+.logs-tabs :deep(.el-tabs__content) {
+  flex: 1;
+  overflow: auto;
+}
+.history-note,
+.logs-empty {
+  margin: 8px 0;
+  color: #586b87;
+}
+.message-list {
+  --message-columns: 90px minmax(96px, 132px) minmax(0, 1fr) 88px 42px;
+  background: #fff;
+  border: 1px solid #dbe4f1;
+  border-radius: 8px;
+}
+.message-grid {
+  display: grid;
+  grid-template-columns: var(--message-columns);
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
   font-size: 13px;
-  line-height: 1.7;
-  color: #687e9e;
+}
+.message-heading {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  border-bottom: 1px solid #dbe4f1;
+  border-radius: 8px 8px 0 0;
+  background: #edf3fb;
+  color: #4f6380;
+  font-weight: 600;
+}
+.message-row + .message-row {
+  border-top: 1px solid #e6edf6;
+}
+.message-row:hover {
+  background: #f8faff;
+}
+.message-time {
+  color: #40546f;
+  font-variant-numeric: tabular-nums;
+}
+.message-time small,
+.message-session small {
+  display: block;
+  margin-top: 2px;
+  color: #63748c;
+}
+.message-session {
+  overflow-wrap: anywhere;
+}
+.message-body {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+.message-kind,
+.state-label {
+  flex: 0 0 auto;
+  border-radius: 4px;
+  padding: 2px 6px;
+  background: #eef2f7;
+  color: #4e6079;
+  font-size: 11px;
+  line-height: 17px;
+}
+.message-kind.buyer,
+.state-label[data-stage='requesting'],
+.state-label[data-stage='sending'] {
+  background: #e8f1ff;
+  color: #245eaf;
+}
+.state-label[data-stage='confirming'],
+.state-label[data-stage='blocked'] {
+  background: #fff2d7;
+  color: #795015;
+}
+.state-label[data-stage='sent'] {
+  background: #e4f5eb;
+  color: #236145;
+}
+.state-label[data-stage='failed'] {
+  background: #ffedee;
+  color: #a43844;
+}
+.message-preview {
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.message-preview.clamped {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.muted {
+  color: #63748c;
+}
+.message-details-button {
+  width: fit-content;
+  padding: 3px 0;
+  border: 0;
+  background: transparent;
+  color: #245eaf;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.message-detail {
+  margin: 0 12px 10px;
+  padding: 0 12px 8px;
+  border-left: 2px solid #d9e8ff;
+}
+.message-detail pre {
+  margin: 0;
+  font-family: inherit;
+}
+@media (max-width: 650px) {
+  .logs-body {
+    padding-inline: 10px;
+  }
+  .message-list {
+    --message-columns: 57px 68px minmax(0, 1fr) 58px 30px;
+  }
+  .message-grid {
+    gap: 6px;
+    padding-inline: 7px;
+  }
+  .message-body {
+    display: block;
+  }
 }
 .logs-card {
   padding: 18px;

@@ -173,3 +173,48 @@ it('在商品工具续轮显示本店快照，旧记录及资料未取得的调�
   expect(view.text()).toContain('实际续轮模型请求')
   view.unmount()
 })
+
+it('用紧凑状态显示买家消息，历史原因和商品链接原文按需展开', async () => {
+  const { view, runtime } = await setup()
+  const original = 'https://mobile.yangkeduo.com/goods.html?goods_id=748885844809&tracking=fixture'
+  const base = runtime.snapshot.review.logs[0]!
+  runtime.snapshot.review.logs = [
+    {
+      ...base,
+      id: 'historical',
+      kind: '买家消息',
+      text: original,
+      ai: {
+        stage: 'unknown',
+        submitted: null,
+        code: 'historical_unknown',
+        reason: '仅旧记录，无法还原调用。',
+        updatedAt: 1,
+      },
+    },
+    {
+      ...base,
+      id: 'confirmed',
+      kind: '买家消息',
+      text: '什么时候发货？',
+      ai: {
+        stage: 'confirming',
+        submitted: true,
+        code: 'awaiting_confirmation',
+        reason: '等待你确认后才发送。',
+        updatedAt: 2,
+      },
+    },
+  ]
+  await view.get('.el-tabs__item:nth-child(2)').trigger('click')
+  const history = view.get('[data-log-id="historical"]')
+  expect(history.text()).toContain('商品链接 · 748885844809')
+  expect(history.text()).toContain('无记录')
+  expect(history.text()).not.toContain('无法还原调用')
+  expect(history.text()).not.toContain('tracking=fixture')
+  expect(view.get('[data-log-id="confirmed"]').text()).toContain('待确认')
+  await history.get('button').trigger('click')
+  expect(history.text()).toContain(original)
+  expect(history.text()).toContain('无法还原调用')
+  view.unmount()
+})
