@@ -604,11 +604,13 @@
   flex: 1;
   overflow: hidden;
 }
+.product-editor-workspace .knowledge-review-grid {
+  grid-template-columns: minmax(300px, 1.1fr) minmax(300px, 0.9fr);
+}
 .knowledge-entry-list,
 .knowledge-editor,
 .knowledge-sources,
-.knowledge-trial,
-.knowledge-bindings {
+.knowledge-trial {
   padding: 18px 20px;
   min-height: 0;
   min-width: 0;
@@ -634,8 +636,7 @@
 }
 .knowledge-editor label,
 .knowledge-settings label,
-.knowledge-modal label,
-.knowledge-bindings label {
+.knowledge-modal label {
   display: flex;
   flex-direction: column;
   gap: 5px;
@@ -707,10 +708,6 @@
   background: #f5f7fa;
   border-radius: 8px;
   white-space: pre-wrap;
-}
-.knowledge-bindings > div {
-  padding: 8px;
-  border-bottom: 1px solid var(--km-border);
 }
 .knowledge-settings {
   max-width: 650px;
@@ -823,7 +820,8 @@
   .knowledge-workspace {
     inset: 86px 10px 10px;
   }
-  .knowledge-review-grid {
+  .knowledge-review-grid,
+  .product-editor-workspace .knowledge-review-grid {
     grid-template-columns: 1fr;
     overflow: auto;
   }

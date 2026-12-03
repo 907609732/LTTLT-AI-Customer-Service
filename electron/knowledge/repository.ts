@@ -1229,7 +1229,7 @@ export class KnowledgeRepository {
           : Math.min(previous, parsed.data.capturedAt),
       )
     }
-    const prices = [...priceTimes.keys()].slice(0, 8)
+    const prices = [...priceTimes.keys()].slice(0, includeSpecifications ? 8 : undefined)
     const capturedAt = prices.length
       ? Math.min(...prices.map((price) => priceTimes.get(price)!))
       : null
@@ -1394,6 +1394,12 @@ export class KnowledgeRepository {
       )
       .get(binding.storeId, binding.productId) as { at: number | null }
     const platformPrice = this.productPlatformPrice(binding)
+    const numericPrices = platformPrice.prices
+      .map((text) => ({ text, value: /^\d+(?:\.\d+)?$/.test(text) ? Number(text) : NaN }))
+      .filter((price) => Number.isFinite(price.value))
+      .sort((a, b) => a.value - b.value)
+    const minimum = numericPrices[0]
+    const maximum = numericPrices.at(-1)
     const capturedAt = capture.at,
       expiresAt =
         capturedAt === null ? null : capturedAt + this.getSettings().dynamicTtlMinutes * 60000
@@ -1405,7 +1411,10 @@ export class KnowledgeRepository {
       expired: expiresAt !== null && expiresAt <= this.now(),
       ...(platformPrice.prices.length
         ? {
-            price: platformPrice.prices[0] + (platformPrice.prices.length > 1 ? ' 等' : ''),
+            price: minimum?.text ?? platformPrice.prices[0],
+            ...(minimum && maximum && minimum.value < maximum.value
+              ? { priceMax: maximum.text }
+              : {}),
             priceExpired: platformPrice.expired,
           }
         : {}),

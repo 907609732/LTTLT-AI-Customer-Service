@@ -207,9 +207,7 @@ onBeforeUnmount(() => {
             </span>
           </label>
           <p v-if="!rows.length && !error">没有可批量关联的商品</p>
-          <p v-if="unmatched && !error" class="note">
-            另有 {{ unmatched }} 件商品未找到唯一匹配，可在商品的「手动关联与共享设置」中选择。
-          </p>
+          <p v-if="unmatched && !error" class="note">另有 {{ unmatched }} 件商品未找到唯一匹配。</p>
         </template></template
       >
       <p v-if="error" role="alert">

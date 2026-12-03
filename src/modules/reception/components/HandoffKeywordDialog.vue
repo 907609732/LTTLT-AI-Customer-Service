@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import shortTakeoverPhrases from '../../../../vendor/lingtu-runtime/desk-v1/src/shared/manual-takeover-short-phrases.json'
 import { factoryHandoffGroups, type HandoffGroup } from '@/shared/handoff-groups'
 
 const props = defineProps<{
@@ -21,7 +22,12 @@ const problem = ref('')
 const manualWords = ref<string[]>([])
 const manualOn = ref(false)
 const manualInput = ref('')
-const suggestions = ['我来帮您细看一下', '这边我替您再核一遍', '这个细节我帮您跟一下']
+const suggestions = [
+  ...shortTakeoverPhrases,
+  '我来帮您细看一下',
+  '这边我替您再核一遍',
+  '这个细节我帮您跟一下',
+]
 function addManual(text: string) {
   const word = text.trim()
   if (!word) return true
@@ -170,7 +176,7 @@ function apply() {
           <h3>客服接管关键词</h3>
           <el-switch v-model="manualOn" :disabled="busy" aria-label="启用客服接管关键词" />
         </header>
-        <p>客服发出的消息包含以下短语时，AI 暂停回复当前会话。</p>
+        <p>客服发出接管短语后，AI 暂停回复当前会话。推荐的短词需单独发送。</p>
         <div v-if="manualWords.length" class="tags">
           <span v-for="(word, i) in manualWords" :key="word"
             >{{ word
