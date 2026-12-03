@@ -857,7 +857,7 @@ async function confirmUnlink() {
           :load-asset="loadAsset"
           @select="select"
           @edit="openProductProfile"
-          @knowledge="(row) => run(() => openProduct(row))"
+          @knowledge="(row) => run(() => openProduct(row, 'qa'))"
           @bindings="titlePairsOpen = true"
           @training="(row) => run(() => openTraining(row.binding))"
           @learn="(row) => run(() => learnProduct(row.binding))"
