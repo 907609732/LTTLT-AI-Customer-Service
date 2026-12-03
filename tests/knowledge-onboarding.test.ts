@@ -100,7 +100,8 @@ it('未知总数不伪造百分比，部分完成不能显示导入成功', asyn
   await c.refreshJob()
   expect(c.percent.value).toBe(50)
   expect(c.imported.value).toBe(false)
-  expect(c.notice.value).toContain('待确认')
+  expect(c.notice.value).toBe('')
+  expect(c.error.value).toContain('待确认')
 })
 it('文件必须预览确认，导入后不自动学习，点击开始学习后自动估算且只提交一次', async () => {
   const { controller: c, pipeline, job } = fixture()

@@ -291,6 +291,7 @@ export const knowledgeCollectionResultsSchema = z
         skuCount: z.number().int().nonnegative().nullable(),
         skuPrices: z.number().int().nonnegative(),
         skuStocks: z.number().int().nonnegative(),
+        thumbnailAssetId: z.string().optional(),
         acquiredImages: z.number().int().nonnegative(),
         expectedImages: z.number().int().nonnegative(),
         limitations: z.array(z.string()),

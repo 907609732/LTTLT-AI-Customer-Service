@@ -686,10 +686,27 @@ export function createKnowledgeLearner(options: {
         !closed && !controller.signal.aborted && repo.getJob(id)?.status === 'running'
       if (!['queued', 'running'].includes(job.status)) return
       validate(plan)
+      function progressCheckpoint() {
+        const call = plan.calls[cp.index]
+        const source = call && repo.getSource(call.sourceId)
+        if (!source || source.storeId !== plan.storeId) return { ...cp, learningMaterial: null }
+        const binding = source.bindingId ? repo.getBinding(source.bindingId) : null
+        const product = binding?.storeId === plan.storeId ? binding : null
+        return {
+          ...cp,
+          learningMaterial: {
+            product: product?.title ?? '',
+            productId: product?.productId ?? '',
+            label: source.label,
+            image: call.assetIds.length > 0,
+            excerpt: call.assetIds.length ? '' : call.text.trim().slice(0, 160),
+          },
+        }
+      }
       job = patch(job, {
         expectedRevision: job.revision,
         status: 'running',
-        checkpoint: { ...cp },
+        checkpoint: progressCheckpoint(),
         progress: { completed: cp.index, total: plan.calls.length },
       })
       while (cp.index < plan.calls.length) {
@@ -729,7 +746,7 @@ export function createKnowledgeLearner(options: {
             validate(plan)
             assertCallLimit(plan, approval.maxCallsPerProduct)
             cp = { ...cp, state: 'submitted' }
-            job = patch(job, { expectedRevision: job.revision, checkpoint: { ...cp } })
+            job = patch(job, { expectedRevision: job.revision, checkpoint: progressCheckpoint() })
             submitted = true
           }
           // Managed learning marks submission from inside the adapter only after
@@ -771,12 +788,12 @@ export function createKnowledgeLearner(options: {
             // the paid request. A response already arrived, so record submission
             // before surfacing the contract failure; never pretend it was free.
             cp = { ...cp, state: 'submitted' }
-            job = patch(job, { expectedRevision: job.revision, checkpoint: { ...cp } })
+            job = patch(job, { expectedRevision: job.revision, checkpoint: progressCheckpoint() })
             throw Error('学习适配器未在付费调用前确认提交；请求结果不确定，需要人工核对')
           }
           if (!current()) return
           cp = { ...cp, state: 'received', response }
-          job = patch(job, { expectedRevision: job.revision, checkpoint: { ...cp } })
+          job = patch(job, { expectedRevision: job.revision, checkpoint: progressCheckpoint() })
           validate(plan)
         }
         // PDD image descriptions use their own exact path contract. Q/A sources retain the
@@ -946,7 +963,7 @@ export function createKnowledgeLearner(options: {
           }
           job = patch(job, {
             expectedRevision: job.revision,
-            checkpoint: { ...cp },
+            checkpoint: progressCheckpoint(),
             progress: { completed: cp.index, total: plan.calls.length },
           })
         })

@@ -611,7 +611,10 @@ export function createKnowledgeCollector(
           issues.push(...limitations)
           // Record what this attempt actually obtained, even when older source bytes remain available.
           const detail = item.platformDetail
+          const thumbnailAssetId = images.find((image) => image.assetId && image.url === item.thumbnailUrl)?.assetId
+            ?? images.find((image) => image.assetId)?.assetId
           results.set(item.id, {
+            ...(thumbnailAssetId ? { thumbnailAssetId } : {}),
             productId: item.id,
             title: item.title,
             detail: detail?.detailStatus ?? 'unavailable',

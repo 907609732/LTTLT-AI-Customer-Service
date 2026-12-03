@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { ElMessageBox } from 'element-plus'
+import KnowledgeThumbnail from '@/modules/knowledge/components/KnowledgeThumbnail.vue'
 import { KnowledgeCatalogTable } from '@/modules/knowledge'
 import {
   knowledgeCollectionDiagnosticsSchema,
@@ -24,6 +25,16 @@ const steps = [
 ]
 const showing = computed(() => Boolean(setup.onboardingPhase && !setup.returnAvailable))
 const importing = computed(() => setup.onboarding)
+const learningMaterial = computed(() => {
+  const job = importing.value.job
+  const data = job?.checkpoint.learningMaterial
+  if (job?.kind !== 'learn' || job.status !== 'running' || !data || typeof data !== 'object') return null
+  const field = (key: string) => {
+    const value = (data as Record<string, unknown>)[key]
+    return typeof value === 'string' ? value : ''
+  }
+  return { product: field('product'), id: field('productId'), label: field('label'), excerpt: field('excerpt'), image: 'image' in data && data.image === true }
+})
 const collectionDetails = computed(() => {
   const job = importing.value.job
   if (job?.kind !== 'collect') return null
@@ -61,6 +72,10 @@ const supportsCatalog = computed(
 const catalogStage = computed(
   () => supportsCatalog.value && !importing.value.jobId && !importing.value.submissionUnknown,
 )
+const readyToLearn = computed(() => {
+  const { imported, job } = importing.value
+  return imported && job?.status === 'succeeded' && job.kind !== 'learn'
+})
 const readPercent = computed(() => {
   const progress = importing.value.readProgress
   if (!importing.value.busy) return null
@@ -349,11 +364,21 @@ async function finish() {
           </div>
         </div>
         <div class="job-summary">
-          <h2>{{ importing.job?.kind === 'learn' ? '模型学习' : '资料导入' }}</h2>
+          <h2>{{ importing.job?.kind === 'learn' || (!importing.job && importing.imported) ? '模型学习' : '资料导入' }}</h2>
       <p v-if="importing.job">
         已处理 {{ importing.job.progress.completed }} /
         {{ importing.job.progress.total ?? '总数待确认' }}
       </p>
+          <div v-if="learningMaterial" class="learning-material">
+            <p v-if="learningMaterial.product || learningMaterial.id">正在学习 <strong>{{ learningMaterial.product }}</strong> <small v-if="learningMaterial.id">商品 ID {{ learningMaterial.id }}</small></p>
+            <p>{{ learningMaterial.image ? '图片资料' : '文字资料' }} · {{ learningMaterial.label }}</p>
+            <p v-if="learningMaterial.excerpt" class="learning-note">{{ learningMaterial.excerpt }}</p>
+          </div>
+          <div v-if="readyToLearn">
+            <el-button type="primary" :loading="Boolean(importing.learningStatus)" :disabled="importing.busy || importing.submissionUnknown" @click="importing.startLearning">{{ importing.learningStatus || '开始学习' }}</el-button>
+            <el-alert v-if="importing.error" :title="importing.error" type="error" :closable="false" />
+            <p class="learning-note">学习会消耗模型调用额度，结果需审核后才能用于接待。</p>
+          </div>
         <p v-if="collectionDetails?.id">
           正在读取 <strong>{{ collectionDetails.title || collectionDetails.id }}</strong>
           <span v-if="collectionDetails.title">（商品 ID {{ collectionDetails.id }}）</span>
@@ -364,7 +389,10 @@ async function finish() {
       <div v-if="collectionDetails" class="collection-details">
         <div v-if="collectionDetails.rows.length" class="collection-results">
           <article v-for="row in collectionDetails.rows" :key="row.productId">
-            <strong>{{ row.title }}</strong> · 商品 ID {{ row.productId }}
+            <KnowledgeThumbnail v-if="row.thumbnailAssetId" :asset-id="row.thumbnailAssetId" :load="importing.assetThumbnail" />
+            <KnowledgeThumbnail v-else-if="importing.catalog?.items.some(item => item.productId === row.productId && item.hasThumbnail)" :asset-id="row.productId" :load="importing.thumbnail" />
+            <span v-else class="result-no-image">暂无图</span>
+            <div><strong>{{ row.title }}</strong> · 商品 ID {{ row.productId }}
             <p>
               {{
                 { complete: '已读取详情', partial: '部分详情已读取', unavailable: '未取得详情' }[
@@ -374,41 +402,19 @@ async function finish() {
               · SKU {{ row.skuCount ?? '数量未确认' }} · 已读价格 {{ row.skuPrices }} 项 · 已读库存
               {{ row.skuStocks }} 项 · 图片 {{ row.acquiredImages }} / {{ row.expectedImages }} 张
             </p>
-            <p v-for="(issue, index) in row.limitations" :key="index">{{ issue }}</p>
+            <p v-for="(issue, index) in row.limitations" :key="index">{{ issue }}</p></div>
           </article>
         </div>
       </div>
-      <el-button :disabled="importing.busy" @click="importing.refreshJob">刷新进度</el-button>
-      <el-button
-        v-if="importing.activeJob || importing.job?.status === 'paused'"
-        :disabled="importing.busy"
-        @click="importing.cancel"
-        >取消任务</el-button
-      >
     </div>
     <p v-if="importing.notice && !catalogStage" role="status">{{ importing.notice }}</p>
     <el-alert
-      v-if="importing.error && (!catalogStage || importing.catalog)"
+      v-if="!readyToLearn && importing.error && (!catalogStage || importing.catalog)"
       :title="importing.error"
       type="error"
       :closable="false"
     />
-    <div
-      v-if="
-        importing.imported &&
-        importing.job?.status === 'succeeded' &&
-        importing.job.kind !== 'learn'
-      "
-    >
-      <p>学习会消耗模型调用额度，结果需审核后才能用于接待。</p>
-      <el-button
-        type="primary"
-        :disabled="importing.busy || importing.submissionUnknown"
-        @click="importing.startLearning"
-        >开始学习</el-button
-      >
-    </div>
-    <footer v-if="!catalogStage || importing.catalog || setup.shop?.platform === 'xianyu'">
+    <footer v-if="!readyToLearn && (!catalogStage || importing.catalog || setup.shop?.platform === 'xianyu')">
       <el-button
         :disabled="importing.busy"
         type="primary"
@@ -443,7 +449,9 @@ async function finish() {
   overflow: auto;
   margin: 10px 0;
 }
+.result-no-image { width: 52px; height: 52px; display: grid; place-items: center; border-radius: 6px; background: #f4f6fa; color: #667085; font-size: 12px; }
 .collection-results article {
+  display: grid; grid-template-columns: 54px minmax(0, 1fr); gap: 12px; align-items: center;
   border-top: 1px solid #e2e6ed;
   padding: 8px 0;
 }
@@ -672,6 +680,7 @@ async function finish() {
   }
 }
 .job-overview { display: grid; grid-template-columns: minmax(250px, 42%) minmax(0, 1fr); align-items: center; gap: 24px; }
+.learning-note { color: #61728a; font-size: 13px; }
 .job-summary { overflow-wrap: anywhere; }
 .job-summary p { margin: 8px 0; line-height: 1.6; }
 .job-scene { padding: 24px 0; }

@@ -26,6 +26,7 @@ export function useKnowledgeOnboarding(options: {
     jobId = ref(''),
     imported = ref(false)
   const sourceIds = ref<string[]>([])
+  const learningStatus = ref('')
   const submissionUnknown = ref(false)
   const readProgress = ref<{ count: number; total: number | null }>()
   let generation = 0
@@ -41,6 +42,7 @@ export function useKnowledgeOnboarding(options: {
   })
   function reset() {
     generation++
+    learningStatus.value = ''
     busy.value = false
     error.value = notice.value = jobId.value = ''
     readProgress.value = undefined
@@ -232,17 +234,18 @@ export function useKnowledgeOnboarding(options: {
       if (found.kind === 'learn' && found.status === 'succeeded')
         notice.value = '学习完成，请到知识库审核草稿'
       if (found.status === 'paused') notice.value = '任务已暂停，可从知识库继续或取消本次任务'
-      if (['failed', 'needs-confirmation', 'cancelled'].includes(found.status))
-        notice.value =
-          found.status === 'needs-confirmation'
-            ? `部分完成或待确认：${found.error}`
-            : found.status === 'cancelled'
-              ? '任务已取消'
-              : `任务失败：${found.error}`
+      if (found.status === 'cancelled') notice.value = '任务已取消'
+      if (found.status === 'failed' || found.status === 'needs-confirmation') {
+        notice.value = ''
+        const status = found.status === 'failed' ? '任务失败' : '部分完成或待确认'
+        error.value = found.error?.trim() ? status + '：' + found.error.trim() : status
+      }
     })
   }
   async function startLearning() {
-    if (activeJob.value || submissionUnknown.value) return
+    if (busy.value || activeJob.value || submissionUnknown.value) return
+    const owner = generation
+    learningStatus.value = '正在核对学习资料…'
     await run(async (service, store, current) => {
       const completed = job.value
       if (!completed || completed.kind === 'learn' || completed.status !== 'succeeded')
@@ -308,8 +311,10 @@ export function useKnowledgeOnboarding(options: {
         bindingIds: [...matchedBindings],
         sourceIds: [...collectedSources],
       }
+      learningStatus.value = '正在估算学习用量…'
       const estimate = await service.pipeline({ action: 'estimate', ...scope })
       current()
+      learningStatus.value = '正在提交学习任务…'
       submissionUnknown.value = true
       const result = await service.pipeline({
         action: 'start',
@@ -323,7 +328,9 @@ export function useKnowledgeOnboarding(options: {
       submissionUnknown.value = false
       jobId.value = result.jobId
       job.value = undefined
+      notice.value = '学习任务已提交，正在读取进度'
     })
+    if (owner === generation) learningStatus.value = ''
   }
   async function cancel() {
     await run(async (service, store, current) => {
@@ -334,12 +341,14 @@ export function useKnowledgeOnboarding(options: {
     await refreshJob()
   }
   return {
+    learningStatus,
     busy,
     error,
     notice,
     catalog,
     canCollect,
     readProgress,
+    assetThumbnail: (assetId: string) => client().asset(assetId),
     thumbnail: createCatalogThumbnailLoader(catalog, options.storeId, client),
     selected,
     preview,
