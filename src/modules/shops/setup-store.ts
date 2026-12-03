@@ -445,9 +445,22 @@ export const useShopSetupStore = defineStore('shop-setup', () => {
     if (!valid() || onboarding.busy.value || (onboarding.activeJob.value && !backgroundConfirmed))
       return
     onboardingPhase.value = 'settings'
-    step.value = 1
+    step.value = 0
     visible.value = true
   }
+  watch(
+    () => [
+      onboardingPhase.value, returnAvailable.value, onboarding.busy.value,
+      onboarding.job.value?.status, onboarding.jobId.value,
+    ] as const,
+    () => {
+      const job = onboarding.job.value
+      if (onboardingPhase.value === 'import' && !returnAvailable.value && !onboarding.busy.value &&
+          job?.kind === 'learn' && job.status === 'succeeded' &&
+          job.id === onboarding.jobId.value && job.storeId === storeId.value)
+        startOnboardingSettings()
+    },
+  )
   async function completeOnboarding() {
     if (await saveRules()) onboardingPhase.value = 'complete'
   }

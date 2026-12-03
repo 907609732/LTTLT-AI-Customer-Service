@@ -177,7 +177,7 @@ async function finish() {
 }
 </script>
 <template>
-  <section v-if="showing" class="new-store-header" aria-label="新店铺引导">
+  <section v-if="showing && !(setup.onboardingPhase === 'settings' && setup.step === 0)" class="new-store-header" aria-label="新店铺引导">
     <div class="new-store-title">
       <strong
         >{{ setup.shop?.storeName || '添加店铺' }}

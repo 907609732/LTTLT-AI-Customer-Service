@@ -380,7 +380,7 @@ const afterSales = [
     class="shop-setup-page"
     :class="{
       'policy-dialog': !!setup.focusTopic,
-      'new-store-settings': setup.onboardingPhase === 'settings',
+      'new-store-settings': setup.onboardingPhase === 'settings' && setup.step > 0,
     }"
     :role="setup.focusTopic ? 'dialog' : 'region'"
     :aria-label="setup.focusTopic ? '编辑问答组' : '店铺信息助手'"
@@ -398,7 +398,7 @@ const afterSales = [
       </button>
     </header>
     <div ref="guideBody" class="wizard-scroll" :class="{ 'finish-scroll': setup.step === 5 }">
-      <div v-if="!setup.focusTopic && setup.onboardingPhase !== 'settings'" class="wizard-step-row">
+      <div v-if="!setup.focusTopic && (setup.onboardingPhase !== 'settings' || setup.step === 0)" class="wizard-step-row">
         <nav class="wizard-steps" aria-label="店铺设置步骤">
           <button
             v-for="(label, index) in steps"
@@ -1035,11 +1035,7 @@ const afterSales = [
           <el-button
             data-back
             :disabled="navigationBusy"
-            @click="
-              setup.onboardingPhase && setup.step === 1
-                ? (setup.onboardingPhase = 'import')
-                : setup.step--
-            "
+            @click="setup.step--"
             >上一步</el-button
           ><span>{{
             setup.step === 3
