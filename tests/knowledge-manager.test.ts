@@ -348,7 +348,9 @@ it('商品卡保留资料编辑与训练场，知识点窗口没有独立商品�
   await organize.trigger('click')
   await flushPromises()
   expect(wrapper.find('[aria-label="编辑图片与AI训练内容"]').exists()).toBe(true)
-  await wrapper.get('[aria-label="关闭编辑弹窗"]').trigger('click')
+  expect(wrapper.findAll('[role="dialog"]')).toHaveLength(1)
+  await wrapper.get('.knowledge-workspace-save').trigger('click')
+  await flushPromises()
   await wrapper.get('[data-testid="product-knowledge"]').trigger('click')
   await flushPromises()
   expect(wrapper.find('[data-testid="knowledge-detail-training"]').exists()).toBe(false)
@@ -2380,6 +2382,20 @@ it('opens the product profile modal from the row, saves once and returns to the 
   await wrapper.get('[aria-label="AI上下文"]').setValue('保存说明')
   expect(wrapper.find('[aria-label="手工价格"]').exists()).toBe(false)
   const tab = (label: string) => editor.findAll('nav button').find((item) => item.text() === label)!
+  await tab('整理知识库').trigger('click')
+  await flushPromises()
+  const panel = editor.get('.knowledge-image-editor')
+  expect(panel.isVisible()).toBe(true)
+  expect(editor.find('[role="dialog"]').exists()).toBe(false)
+  await tab('商品资料').trigger('click')
+  await flushPromises()
+  expect(panel.isVisible()).toBe(false)
+  await tab('整理知识库').trigger('click')
+  await flushPromises()
+  expect(editor.get('.knowledge-image-editor').element).toBe(panel.element)
+  await tab('商品资料').trigger('click')
+  await flushPromises()
+  expect(editor.get<HTMLInputElement>('[aria-label="商品标题"]').element.value).toBe('本店标题')
   await tab('共享与SKU关联').trigger('click')
   await flushPromises()
   expect(editor.get('.knowledge-bindings').isVisible()).toBe(true)
@@ -2632,6 +2648,7 @@ it.each(['local', 'managed'] as const)(
       '原始资料 / 来源版本',
       '共享与SKU关联',
       ...(modelMode === 'managed' ? ['发送上下文'] : []),
+      '整理知识库',
     ])
     if (modelMode === 'local') {
       await wrapper

@@ -280,6 +280,7 @@ async function send() {
         <span class="training-product-label">训练商品</span>
         <div
           class="training-product-current"
+          :class="{ 'has-product': productId }"
           data-testid="training-product-current"
           :data-product-id="productId"
         >
@@ -488,6 +489,11 @@ async function send() {
 .training-product-current {
   min-width: 0;
   max-width: min(520px, 100%);
+}
+.training-product-current:not(.has-product) {
+  color: var(--km-muted, #606e80);
+}
+.training-product-current.has-product {
   min-height: 36px;
   padding: 6px 12px;
   border: 1px solid var(--km-border, #dfe6ef);
