@@ -328,52 +328,6 @@ async function learnDetailProduct() {
   if (supportsProductPackages.value) await switchDetailTab('package')
   else await learnProduct(detailBinding.value)
 }
-const usesLocalModel = computed(() => runtime.snapshot.capabilities.modelMode === 'local')
-const modelWindow = ref<number | undefined>()
-const currentModelIdentity = computed(() =>
-  JSON.stringify(['local', runtime.snapshot.config.ai.baseUrl, runtime.snapshot.config.ai.model]),
-)
-watch([settings, currentModelIdentity], () => {
-  modelWindow.value = settings.value?.verifiedModelWindows?.find(
-    (item) => item.modelIdentity === currentModelIdentity.value,
-  )?.contextWindowTokens
-})
-function updateModelWindow() {
-  if (!settings.value) return
-  const others = (settings.value.verifiedModelWindows ?? []).filter(
-    (item) => item.modelIdentity !== currentModelIdentity.value,
-  )
-  settings.value.verifiedModelWindows = modelWindow.value
-    ? [
-        ...others,
-        {
-          modelIdentity: currentModelIdentity.value,
-          contextWindowTokens: modelWindow.value,
-          source: 'user',
-        },
-      ]
-    : others
-}
-function setLearningMode(event: Event) {
-  if (!settings.value) return
-  const mode = (event.target as HTMLSelectElement).value
-  if (mode !== 'quick' && mode !== 'standard' && mode !== 'high') return
-  settings.value.learningDefaults = {
-    mode,
-    maxRepairs: 1,
-    maxConcurrency: settings.value.learningDefaults?.maxConcurrency ?? 1,
-    maxImageRechecks: 2,
-  }
-}
-function setLearningConcurrency(event: Event) {
-  if (!settings.value) return
-  settings.value.learningDefaults = {
-    mode: settings.value.learningDefaults?.mode ?? 'standard',
-    maxRepairs: 1,
-    maxConcurrency: Number((event.target as HTMLInputElement).value),
-    maxImageRechecks: 2,
-  }
-}
 const missFilters = [
   { value: 'open', label: '待处理' },
   { value: 'resolved', label: '已解决' },
@@ -1128,41 +1082,6 @@ async function confirmUnlink() {
         </p>
       </template>
       <form v-else-if="settings" class="knowledge-settings" @submit.prevent="run(saveSettings)">
-        <template v-if="usesLocalModel">
-          <label
-            >商品学习默认策略<select
-              :value="settings.learningDefaults?.mode ?? 'standard'"
-              @change="setLearningMode"
-            >
-              <option value="quick">快速</option>
-              <option value="standard">标准（默认）</option>
-              <option value="high">高精度</option>
-            </select></label
-          >
-          <label
-            >学习并发（1～4）<input
-              :value="settings.learningDefaults?.maxConcurrency ?? 1"
-              type="number"
-              min="1"
-              max="4"
-              @change="setLearningConcurrency"
-          /></label>
-          <p class="knowledge-muted">标准最多修订一轮，高精度最多复看两次。</p>
-          <label
-            >当前本机模型上下文容量（Token，可留空）<input
-              v-model.number="modelWindow"
-              type="number"
-              min="8192"
-              max="2097152"
-              @change="updateModelWindow"
-          /></label>
-          <p class="knowledge-muted">
-            {{
-              runtime.snapshot.config.ai.model || '尚未配置模型'
-            }}：填写服务商支持或你明确指定的容量；256K 填
-            262144。此项是用户设置，留空采用保守预算，不按模型名称推测。
-          </p>
-        </template>
         <label
           >动态资料有效期（分钟）<input
             v-model.number="settings.dynamicTtlMinutes"
