@@ -63,7 +63,7 @@ const catalogStage = computed(
 )
 const readPercent = computed(() => {
   const progress = importing.value.readProgress
-  if (!importing.value.busy) return 0
+  if (!importing.value.busy) return null
   if (!progress?.total) return null
   return Math.min(100, Math.floor((progress.count * 100) / progress.total))
 })
@@ -220,31 +220,46 @@ async function finish() {
     />
     <template v-if="!importing.jobId && !importing.submissionUnknown">
       <div v-if="catalogStage && !importing.catalog" class="catalog-start">
-        <div
-          class="catalog-ring"
-          :class="{ spinning: importing.busy && readPercent === null }"
-          role="progressbar"
-          aria-label="读取在售商品"
-          :aria-valuenow="readPercent ?? undefined"
-        >
-          <svg viewBox="0 0 100 100" aria-hidden="true">
-            <circle cx="50" cy="50" r="44" />
-            <circle
-              class="arc"
-              cx="50"
-              cy="50"
-              r="44"
-              pathLength="100"
-              :stroke-dasharray="(readPercent ?? 24) + ' 100'"
-            />
-          </svg>
-          <b>{{
-            readPercent === null
-              ? importing.readProgress?.count
-                ? importing.readProgress.count + ' 件'
-                : '读取中'
-              : readPercent + '%'
-          }}</b>
+        <div class="catalog-scene">
+          <div
+            v-if="importing.busy && setup.shop?.storeName"
+            class="catalog-echoes"
+            aria-hidden="true"
+          >
+            <span v-for="position in 3" :key="position" class="catalog-echo">{{
+              setup.shop.storeName
+            }}</span>
+          </div>
+          <div
+            class="catalog-ring"
+            :class="{ spinning: importing.busy && readPercent === null }"
+            :role="importing.busy ? 'progressbar' : undefined"
+            aria-label="读取在售商品"
+            :aria-valuenow="readPercent ?? undefined"
+          >
+            <svg viewBox="0 0 100 100" aria-hidden="true">
+              <circle cx="50" cy="50" r="44" />
+              <circle
+                v-if="importing.busy"
+                class="arc"
+                cx="50"
+                cy="50"
+                r="44"
+                pathLength="100"
+                :stroke-dasharray="(readPercent ?? 24) + ' 100'"
+              />
+            </svg>
+            <span v-if="!importing.busy" class="catalog-prompt"
+              >点击下方按钮<br /><strong>开始读取</strong></span
+            >
+            <b v-else>{{
+              readPercent === null
+                ? importing.readProgress?.count
+                  ? importing.readProgress.count + ' 件'
+                  : '读取中'
+                : readPercent + '%'
+            }}</b>
+          </div>
         </div>
         <el-button
           type="primary"
@@ -543,6 +558,7 @@ async function finish() {
   padding-top: 100px;
 }
 .catalog-start {
+  container: catalog-start / inline-size;
   min-height: 100%;
   display: flex;
   align-items: center;
@@ -555,14 +571,102 @@ async function finish() {
   height: 42px;
   border-radius: 9px;
 }
+.catalog-scene {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: min(100%, 850px);
+  padding: 44px 0;
+  isolation: isolate;
+  background: radial-gradient(ellipse closest-side, #e6edff99, transparent);
+}
+.catalog-prompt {
+  text-align: center;
+  font-size: 14px;
+  line-height: 1.7;
+  color: #526987;
+}
+.catalog-prompt strong {
+  display: block;
+  font-size: 24px;
+  color: #213959;
+}
+.catalog-prompt br {
+  display: none;
+}
+.catalog-echoes {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.catalog-echo {
+  position: absolute;
+  max-width: 25%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: clamp(14px, 2vw, 21px);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: #4769ab;
+  opacity: 0;
+  animation: catalog-echo 6s ease-in-out infinite;
+}
+.catalog-echo:nth-child(1) {
+  left: 7%;
+  top: 22%;
+}
+.catalog-echo:nth-child(2) {
+  right: 7%;
+  bottom: 23%;
+  animation-delay: 2s;
+}
+.catalog-echo:nth-child(3) {
+  right: 17%;
+  top: 5%;
+  animation-delay: 4s;
+}
+@keyframes catalog-echo {
+  0%,
+  33%,
+  100% {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  7%,
+  20% {
+    opacity: 0.85;
+    transform: translateY(0);
+  }
+  32% {
+    opacity: 0;
+    transform: translateY(-5px);
+  }
+}
+@container catalog-start (max-width: 560px) {
+  .catalog-echo:nth-child(1),
+  .catalog-echo:nth-child(3) {
+    top: 2%;
+  }
+  .catalog-echo:nth-child(2) {
+    bottom: 2%;
+  }
+  .catalog-echo {
+    max-width: 60%;
+  }
+}
 .catalog-ring {
-  width: 108px;
-  height: 108px;
+  width: clamp(160px, 18vw, 206px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fff 0%, #fff9 66%, transparent 68%);
+
   display: grid;
   place-items: center;
   position: relative;
   color: #253a62;
-  font-size: 21px;
+  font-size: 30px;
   font-variant-numeric: tabular-nums;
 }
 .catalog-ring svg {
@@ -573,7 +677,7 @@ async function finish() {
 .catalog-ring circle {
   fill: none;
   stroke: #dfe6f4;
-  stroke-width: 6;
+  stroke-width: 3;
 }
 .catalog-ring .arc {
   stroke: #486cf0;
@@ -589,8 +693,14 @@ async function finish() {
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  .catalog-echo,
   .spinning svg {
     animation: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .catalog-echo:first-child {
+    opacity: 0.8;
   }
 }
 .catalog-picker {
