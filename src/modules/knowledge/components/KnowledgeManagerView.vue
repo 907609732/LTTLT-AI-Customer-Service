@@ -328,6 +328,7 @@ async function learnDetailProduct() {
   if (supportsProductPackages.value) await switchDetailTab('package')
   else await learnProduct(detailBinding.value)
 }
+const usesLocalModel = computed(() => runtime.snapshot.capabilities.modelMode === 'local')
 const modelWindow = ref<number | undefined>()
 const currentModelIdentity = computed(() =>
   JSON.stringify(['local', runtime.snapshot.config.ai.baseUrl, runtime.snapshot.config.ai.model]),
@@ -1127,58 +1128,58 @@ async function confirmUnlink() {
         </p>
       </template>
       <form v-else-if="settings" class="knowledge-settings" @submit.prevent="run(saveSettings)">
-        <label
-          >商品学习默认策略<select
-            :value="settings.learningDefaults?.mode ?? 'standard'"
-            @change="setLearningMode"
+        <template v-if="usesLocalModel">
+          <label
+            >商品学习默认策略<select
+              :value="settings.learningDefaults?.mode ?? 'standard'"
+              @change="setLearningMode"
+            >
+              <option value="quick">快速</option>
+              <option value="standard">标准（默认）</option>
+              <option value="high">高精度</option>
+            </select></label
           >
-            <option value="quick">快速</option>
-            <option value="standard">标准（默认）</option>
-            <option value="high">高精度</option>
-          </select></label
-        >
-        <label
-          >学习并发（1～4）<input
-            :value="settings.learningDefaults?.maxConcurrency ?? 1"
-            type="number"
-            min="1"
-            max="4"
-            @change="setLearningConcurrency"
-        /></label>
-        <p class="knowledge-muted">
-          默认单并发，标准最多一轮修订，高精度最多复看两次。首期仅本机拼多多，人工发布。
-        </p>
-        <label
-          >当前本机模型上下文容量（Token，可留空）<input
-            v-model.number="modelWindow"
-            type="number"
-            min="8192"
-            max="2097152"
-            @change="updateModelWindow"
-        /></label>
-        <p class="knowledge-muted">
-          {{
-            runtime.snapshot.config.ai.model || '尚未配置模型'
-          }}：填写服务商支持或你明确指定的容量；256K 填
-          262144。此项是用户设置，留空采用保守预算，不按模型名称推测。
-        </p>
+          <label
+            >学习并发（1～4）<input
+              :value="settings.learningDefaults?.maxConcurrency ?? 1"
+              type="number"
+              min="1"
+              max="4"
+              @change="setLearningConcurrency"
+          /></label>
+          <p class="knowledge-muted">标准最多修订一轮，高精度最多复看两次。</p>
+          <label
+            >当前本机模型上下文容量（Token，可留空）<input
+              v-model.number="modelWindow"
+              type="number"
+              min="8192"
+              max="2097152"
+              @change="updateModelWindow"
+          /></label>
+          <p class="knowledge-muted">
+            {{
+              runtime.snapshot.config.ai.model || '尚未配置模型'
+            }}：填写服务商支持或你明确指定的容量；256K 填
+            262144。此项是用户设置，留空采用保守预算，不按模型名称推测。
+          </p>
+        </template>
         <label
           >动态资料有效期（分钟）<input
             v-model.number="settings.dynamicTtlMinutes"
             type="number"
             min="1"
-            max="10080" /></label
-        ><label
-          >每日资料检查时间（Asia/Shanghai）<input
-            v-model="settings.dailyCheckTime"
-            type="time" /></label
-        ><label
-          ><input v-model="settings.dailyCheckEnabled" type="checkbox" />
-          应用运行时每日检查（默认关闭，每次启动需手动开启）；只采集比较，学习需另行确认</label
-        >
-        <p v-if="!capabilities?.dailyCheck" class="knowledge-muted">
-          当前每日检查执行器尚未接入，保存时间不会声称后台已运行。
-        </p>
+            max="10080"
+        /></label>
+        <template v-if="capabilities?.dailyCheck">
+          <label>
+            每日资料检查时间（北京时间）
+            <input v-model="settings.dailyCheckTime" type="time" />
+          </label>
+          <label>
+            <input v-model="settings.dailyCheckEnabled" type="checkbox" />
+            应用运行时每日检查
+          </label>
+        </template>
         <button class="primary">保存设置</button>
         <details class="knowledge-advanced-settings">
           <summary>高级备份与恢复</summary>
