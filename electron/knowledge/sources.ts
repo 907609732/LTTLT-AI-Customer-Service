@@ -2,6 +2,8 @@ import { extname, dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { z } from 'zod'
 import type { KnowledgeSourceLocator } from '../../src/shared/contracts/knowledge'
+import { originalFileType } from './import-identity'
+import { learningImageParts } from './learning-image-layout'
 import { knowledgeRequire } from './node-loader'
 const mammoth = knowledgeRequire('mammoth') as typeof import('mammoth')
 const readExcel = knowledgeRequire('read-excel-file/node') as typeof import('read-excel-file/node')
@@ -57,12 +59,41 @@ export function decodeKnowledgeText(bytes: Uint8Array) {
 export async function imageParts(
   bytes: Uint8Array,
   locator: KnowledgeSourceLocator,
-  options: { upscaleSmallImages?: boolean; rotatedViews?: boolean } = {},
+  options: {
+    importMimeType?: string
+    learning?: boolean
+    upscaleSmallImages?: boolean
+    rotatedViews?: boolean
+  } = {},
 ): Promise<ParsedPart[]> {
   const lib = canvasLib(),
     image = await lib.loadImage(Buffer.from(bytes))
   if (!image.width || !image.height || image.width * image.height > 100_000_000)
     throw Error('图片尺寸无效或超过1亿像素')
+  // Keep a large imported bitmap as one learning source so its tiles can be planned together.
+  if (
+    options.importMimeType &&
+    ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/bmp'].includes(
+      options.importMimeType,
+    ) &&
+    Math.max(image.width, image.height) > 1400
+  ) {
+    // Store a PNG visual for BMP previews while retaining the registered original file.
+    let visual = { bytes, mimeType: options.importMimeType }
+    if (visual.mimeType === 'image/bmp') {
+      const c = lib.createCanvas(image.width, image.height)
+      c.getContext('2d').drawImage(image, 0, 0)
+      visual = { bytes: c.toBuffer('image/png'), mimeType: 'image/png' }
+    }
+    return [
+      {
+        text: `图片区域 x=0, y=0, 宽=${image.width}, 高=${image.height}`,
+        locator: { ...locator, tile: 1 },
+        image: visual,
+      },
+    ]
+  }
+  if (options.learning) return learningImageParts(image, locator)
   const parts: ParsedPart[] = []
   // 长图仍按原像素完整分块；可选放大只改变送模PNG，不能裁图、改原定位或增加模型区域数。
   for (let y = 0; y < image.height; y += 1400)
@@ -176,7 +207,11 @@ export async function parseKnowledgeFile(name: string, bytes: Uint8Array): Promi
       externalFileAccess: false,
       convertImage: mammoth.images.imgElement(async (image) => {
         const imageIndex = ++index
-        const parts = await imageParts(await image.readAsBuffer(), { image: imageIndex })
+        const parts = await imageParts(
+          await image.readAsBuffer(),
+          { image: imageIndex },
+          { importMimeType: image.contentType },
+        )
         result.parts.push(...parts)
         return { src: `embedded-image-${imageIndex}` }
       }),
@@ -205,7 +240,11 @@ export async function parseKnowledgeFile(name: string, bytes: Uint8Array): Promi
       })
     result.encoding = 'XLSX（所有工作表）'
   } else if (['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp'].includes(extension)) {
-    result.parts = await imageParts(bytes, { image: 1 })
+    result.parts = await imageParts(
+      bytes,
+      { image: 1 },
+      { importMimeType: originalFileType(name).mimeType },
+    )
     result.encoding = '图片'
     if (extension === '.gif')
       result.warnings.push('GIF仅读取首帧；动画后续帧未导入，请拆分为静态图片后补充。')

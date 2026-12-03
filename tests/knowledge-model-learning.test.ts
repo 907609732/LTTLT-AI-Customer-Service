@@ -43,6 +43,51 @@ function setup(
   cleanup.push(() => learner.dispose())
   return { repo, b, learner }
 }
+it('combines the complete local PDD image description from each ordered request range', async () => {
+  const ranges: number[][] = []
+  const imagePath = 'images/long.png'
+  const { repo, b, learner } = setup(async ({ messages }) => {
+    const content = messages[1]!.content
+    if (!Array.isArray(content) || content[0]?.type !== 'text')
+      throw Error('missing image metadata')
+    const group = JSON.parse(content[0].text)
+    ranges.push([
+      group.tile,
+      group.endTile,
+      content.filter((part) => part.type === 'image_url').length,
+    ])
+    return JSON.stringify({
+      image_path: imagePath,
+      description: group.tile === 1 ? '上部' : '下部',
+    })
+  })
+  const png = createCanvas(30, 5800).toBuffer('image/png')
+  const asset = repo.addAsset(png, { name: 'long.png', mimeType: 'image/png' }, 's')
+  const source = repo.saveSource({
+    storeId: 's',
+    bindingId: b.id,
+    kind: 'platform',
+    label: '平台商品图片学习资料：detail:1:',
+    text: JSON.stringify({
+      productId: '1',
+      image: { image_path: imagePath, assetId: asset.id, download_status: 'saved' },
+    }),
+    assetIds: [asset.id],
+    locator: { image: 1, imageAssetId: asset.id },
+  })
+  const estimate = await learner.estimate('s', [b.id], [source.id])
+  expect(estimate.message).toContain('预计2次')
+  const { jobId } = await learner.start('s', [b.id], [source.id], estimate.estimateId)
+  await vi.waitFor(() => expect(repo.getJob(jobId)?.status).toBe('succeeded'), { timeout: 10000 })
+  expect(repo.getJob(jobId)?.progress).toEqual({ completed: 2, total: 2 })
+  expect(ranges).toEqual([
+    [1, 4, 4],
+    [5, 5, 1],
+  ])
+  expect(repo.listEntries({ storeId: 's' }).items.map((e) => e.draft.answer)).toEqual([
+    '上部\n下部',
+  ])
+})
 it('pins managed learning metadata and budgets, and rejects changed policy before a paid submission', async () => {
   let calls = 0
   let version = 2

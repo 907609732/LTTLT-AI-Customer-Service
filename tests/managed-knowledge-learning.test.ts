@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomFillSync } from 'node:crypto'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createCanvas } from '@napi-rs/canvas'
@@ -38,6 +38,7 @@ function fixture(
     complete?: Complete
     policy?: Policy
     minimumIntervalMs?: number
+    imageFile?: string
     image?: { width: number; height: number; noise?: boolean }
   } = {},
 ) {
@@ -64,11 +65,12 @@ function fixture(
       ctx.fillRect(0, y, canvas.width, 1)
     }
   }
+  const bytes = options.imageFile ? readFileSync(options.imageFile) : canvas?.toBuffer('image/png')
   const asset =
-    canvas &&
-    repo.addAsset(canvas.toBuffer('image/png'), {
-      name: 'detail.png',
-      mimeType: 'image/png',
+    bytes &&
+    repo.addAsset(bytes, {
+      name: options.imageFile ? 'detail.jpg' : 'detail.png',
+      mimeType: options.imageFile ? 'image/jpeg' : 'image/png',
     })
   const source = repo.saveSource({
     storeId: 's',
@@ -402,6 +404,39 @@ it('spaces concurrent managed jobs from the actual submit checkpoint after a que
     vi.useRealTimers()
   }
 })
+
+it.runIf(process.env.LINGTU_LEARNING_ACCEPTANCE_IMAGE)(
+  'estimates and submits the supplied detail image in one ordered request',
+  async () => {
+    const file = process.env.LINGTU_LEARNING_ACCEPTANCE_IMAGE!
+    const f = fixture({ imageFile: file })
+    const ids = [f.source.id]
+    const estimate = await f.learner.estimate('s', [f.binding.id], ids)
+    expect(estimate.images).toBe(1)
+    expect(estimate.message).toContain('预计1次模型调用')
+    const { jobId } = await f.learner.start('s', [f.binding.id], ids, estimate.estimateId)
+    expect(await settled(f.repo, jobId)).toMatchObject({
+      status: 'succeeded',
+      progress: { completed: 1, total: 1 },
+    })
+    expect(f.baseComplete).toHaveBeenCalledTimes(1)
+    const messages = f.baseComplete.mock.calls[0]![0].messages
+    const content = messages[1]!.content
+    if (!Array.isArray(content)) throw Error('missing pixels')
+    const sizes = content.flatMap((part) => {
+      if (part.type !== 'image_url') return []
+      const png = Buffer.from(part.image_url.url.split(',')[1]!, 'base64')
+      return [[png.readUInt32BE(16), png.readUInt32BE(20)]]
+    })
+    expect(sizes).toHaveLength(2)
+    expect(sizes[0]![1]).toBeGreaterThanOrEqual(595)
+    expect(sizes[0]![1]).toBeLessThanOrEqual(650)
+    expect(sizes[0]![0]).toBe(750)
+    expect(sizes[1]).toEqual([750, 1500 - sizes[0]![1]!])
+    expect(Buffer.from(f.repo.readAsset(f.source.assetIds[0]!))).toEqual(readFileSync(file))
+    console.info('样例请求体（消息字节）', Buffer.byteLength(JSON.stringify(messages)))
+  },
+)
 
 it('splits a dense long image before the grouped request would exceed the gateway limit', async () => {
   const f = fixture({ image: { width: 220, height: 2800, noise: true } })
