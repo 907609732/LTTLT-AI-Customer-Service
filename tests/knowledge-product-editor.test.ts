@@ -29,6 +29,7 @@ const profile: KnowledgeProductProfile = {
   manualSourceId: null,
   manualSourceRevision: null,
   images: [],
+  knowledgePoints: [],
   knowledge: { approved: 2, drafts: 1 },
   platformPrice: {
     prices: ['39.90'],
@@ -151,18 +152,43 @@ it('opens each existing knowledge panel and creates a knowledge point from insid
     expect(button).toBeDefined()
     await button!.trigger('click')
   }
-  await click('知识点')
+  expect(wrapper.get('[aria-label="商品知识点"]').text()).toContain('暂无知识点')
   await click('原始资料')
   await click('AI训练场')
   await click('共享与SKU')
   await click('＋ 增加一个知识点')
   expect(wrapper.emitted('open-panel')).toEqual([
-    ['qa'],
     ['sources'],
     ['trial'],
     ['bindings'],
     ['qa', true],
   ])
+  wrapper.unmount()
+})
+
+it('shows the question and answer below the copy and opens the selected point', async () => {
+  const wrapper = mount(KnowledgeProductProfileDialog, {
+    props: {
+      profile: {
+        ...profile,
+        knowledgePoints: [
+          { id: 'entry-a', question: '适用什么型号？', answer: 'A款', status: 'approved' },
+        ],
+      },
+      saving: false,
+      error: '',
+      loadAsset: async () => '',
+    },
+  })
+  const card = wrapper.get('.product-knowledge-cards button')
+  expect(card.text()).toContain('适用什么型号？')
+  expect(card.text()).toContain('A款')
+  expect(
+    wrapper.get('[aria-label="商品文案"]').element.compareDocumentPosition(card.element) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy()
+  await card.trigger('click')
+  expect(wrapper.emitted('open-panel')).toEqual([['qa', false, 'entry-a']])
   wrapper.unmount()
 })
 

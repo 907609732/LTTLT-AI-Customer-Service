@@ -1130,6 +1130,26 @@ export class KnowledgeRepository {
       revision: this.revision,
     }
   }
+  productKnowledgePoints(binding: ProductBinding) {
+    return this.db
+      .prepare(
+        `
+      SELECT id, json_extract(body,'$.draft.question') AS question,
+        json_extract(body,'$.draft.answer') AS answer, json_extract(body,'$.status') AS status
+      FROM entries WHERE json_extract(body,'$.draft.scope.canonicalId') = ?
+        OR json_extract(body,'$.draft.scope.bindingId') IN (
+          SELECT id FROM bindings WHERE store_id = ? AND product_id = ? AND active = 1
+        )
+      ORDER BY json_extract(body,'$.draft.updatedAt') DESC, id
+    `,
+      )
+      .all(binding.canonicalId, binding.storeId, binding.productId) as Array<{
+      id: string
+      question: string
+      answer: string
+      status: KnowledgeEntry['status']
+    }>
+  }
   productKnowledgeCounts(binding: ProductBinding) {
     const count = (part: 'draft' | 'approved') =>
       (

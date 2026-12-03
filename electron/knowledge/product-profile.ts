@@ -149,6 +149,7 @@ export function createKnowledgeProductProfileService(options: {
       manualSourceId: current?.source.id ?? null,
       manualSourceRevision: current?.source.revision ?? null,
       images,
+      knowledgePoints: repo.productKnowledgePoints(binding),
       knowledge: repo.productKnowledgeCounts(binding),
       platformPrice: repo.productPlatformPrice(binding, true),
       sources: {

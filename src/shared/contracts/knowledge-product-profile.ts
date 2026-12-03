@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { CanonicalProduct, KnowledgeSource, ProductBinding } from './knowledge'
+import type { CanonicalProduct, KnowledgeEntry, KnowledgeSource, ProductBinding } from './knowledge'
 
 /** A dedicated, structured manual source. Existing generic sources keep their old interpretation. */
 export const KNOWLEDGE_PRODUCT_PROFILE_SOURCE_LABEL = '商品手工资料'
@@ -60,6 +60,12 @@ export interface KnowledgeProductProfile {
   manualSourceId: string | null
   manualSourceRevision: number | null
   images: KnowledgeProductProfileImage[]
+  knowledgePoints: Array<{
+    id: string
+    question: string
+    answer: string
+    status: KnowledgeEntry['status']
+  }>
   knowledge: { approved: number; drafts: number }
   platformPrice: {
     rows?: { skuId: string; label: string; price: string }[]

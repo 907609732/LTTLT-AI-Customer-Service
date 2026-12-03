@@ -300,6 +300,7 @@ describe('knowledge AI training tab', () => {
         manualSourceId: null,
         manualSourceRevision: null,
         images: [],
+        knowledgePoints: [],
         knowledge: { approved: 0, drafts: 0 },
         platformPrice: { prices: [], capturedAt: null, expiresAt: null, expired: false },
         sources: { count: 0, kinds: [] },

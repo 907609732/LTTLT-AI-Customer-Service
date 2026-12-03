@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { sourceLabel } from '../manager-labels'
+import { sourceLabel, entryStatusLabel } from '../manager-labels'
 import type {
   KnowledgeProductProfile,
   KnowledgeProductProfileForm,
@@ -21,7 +21,7 @@ const emit = defineEmits<{
   change: [form: KnowledgeProductProfileForm]
   cancel: []
   save: []
-  'open-panel': [panel: KnowledgeProductProfilePanel, create?: boolean]
+  'open-panel': [panel: KnowledgeProductProfilePanel, create?: boolean, entryId?: string]
 }>()
 const form = ref<KnowledgeProductProfileForm>({
   title: props.profile.title,
@@ -242,14 +242,13 @@ onBeforeUnmount(() => {
         </label>
         <section class="knowledge-product-profile-knowledge" aria-label="商品知识点">
           <div>
-            <b>知识点</b>
+            <b id="product-knowledge-heading" tabindex="-1"
+              >知识点 · {{ profile.knowledgePoints.length }}</b
+            >
             <span>{{ profile.knowledge.approved }} 条已审核</span>
             <span>{{ profile.knowledge.drafts }} 条草稿</span>
           </div>
           <div class="knowledge-product-profile-panels">
-            <button type="button" :disabled="saving" @click="emit('open-panel', 'qa')">
-              知识点
-            </button>
             <button type="button" :disabled="saving" @click="emit('open-panel', 'sources')">
               原始资料
             </button>
@@ -268,6 +267,20 @@ onBeforeUnmount(() => {
               ＋ 增加一个知识点
             </button>
           </div>
+          <ul v-if="profile.knowledgePoints.length" class="product-knowledge-cards">
+            <li v-for="point in profile.knowledgePoints" :key="point.id">
+              <button
+                type="button"
+                :disabled="saving"
+                @click="emit('open-panel', 'qa', false, point.id)"
+              >
+                <strong>{{ point.question }}</strong>
+                <span class="point-answer">{{ point.answer }}</span>
+                <small>{{ entryStatusLabel(point.status) }}</small>
+              </button>
+            </li>
+          </ul>
+          <p v-else class="product-knowledge-empty">暂无知识点</p>
         </section>
       </div>
       <footer class="knowledge-product-profile-footer">
@@ -542,6 +555,7 @@ onBeforeUnmount(() => {
 }
 .knowledge-product-profile-knowledge {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
@@ -550,6 +564,42 @@ onBeforeUnmount(() => {
   background: #f7f8fa;
   border: 1px solid var(--km-border, #e1dfda);
   border-radius: 10px;
+}
+.product-knowledge-cards {
+  display: grid;
+  width: 100%;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 215px), 1fr));
+  gap: 10px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.product-knowledge-cards li {
+  min-width: 0;
+}
+.product-knowledge-cards button {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  width: 100%;
+  height: 100%;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.product-knowledge-cards .point-answer,
+.product-knowledge-cards strong {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+.product-knowledge-cards small,
+.product-knowledge-empty {
+  color: var(--km-muted, #62656b);
+}
+.product-knowledge-empty {
+  width: 100%;
+  margin: 0;
 }
 .knowledge-product-profile-knowledge > div {
   display: flex;

@@ -129,6 +129,8 @@ it('isolates the same canonical product id between two shops and projects manual
   expect(bProfile.binding.canonicalId).toBe(canonical.id)
   expect(aProfile.binding.productId).toBe('same-product')
   expect(bProfile.binding.productId).toBe('same-product')
+  expect(aProfile.knowledgePoints).toMatchObject([{ question: '甲店问题', answer: '甲店答案' }])
+  expect(bProfile.knowledgePoints).toEqual([])
   expect(aProfile.manualPrice).toBe('')
   expect(bProfile.manualPrice).toBe('')
   expect(aProfile.knowledge).toEqual({ approved: 0, drafts: 1 })

@@ -826,7 +826,11 @@ export function useKnowledgeManager() {
       await productProfile.open(row)
     })
   }
-  async function openProductPanel(panel: KnowledgeProductProfilePanel, create = false) {
+  async function openProductPanel(
+    panel: KnowledgeProductProfilePanel,
+    create = false,
+    entryId?: string,
+  ) {
     await run(async () => {
       const current = productProfile.profile.value
       if (!current) return
@@ -848,7 +852,11 @@ export function useKnowledgeManager() {
         return
       }
       await openProduct(current, panel)
-      if (create) await writeOne()
+      if (entryId) {
+        const point = editableEntries.value.find((entry) => entry.id === entryId)
+        if (!point) throw Error('该知识点已变化，请重新打开商品')
+        editEntry(point)
+      } else if (create) await writeOne()
     })
   }
   function editEntry(entry: KnowledgeEntry) {
