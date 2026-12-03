@@ -2929,3 +2929,24 @@ it('shows off-page learning progress and removes the card once the job succeeds'
   expect(wrapper.find(progress).exists()).toBe(false)
   wrapper.unmount()
 })
+
+it('only shows local model settings in local mode and hides unavailable daily checks', async () => {
+  const { wrapper } = await setup()
+  const runtime = useRuntimeStore()
+  runtime.snapshot.capabilities.modelMode = 'managed'
+  await wrapper
+    .findAll('button')
+    .find((button) => button.text() === '设置')!
+    .trigger('click')
+  await flushPromises()
+  const settings = wrapper.get('.knowledge-settings')
+  expect(settings.text()).toContain('动态资料有效期')
+  expect(settings.text()).not.toContain('学习并发')
+  expect(settings.text()).not.toContain('本机模型上下文容量')
+  expect(settings.find('input[type="time"]').exists()).toBe(false)
+  runtime.snapshot.capabilities.modelMode = 'local'
+  await flushPromises()
+  expect(settings.text()).toContain('学习并发')
+  expect(settings.text()).toContain('本机模型上下文容量')
+  wrapper.unmount()
+})
