@@ -5,15 +5,12 @@ import type {
   KnowledgeProductProfile,
   KnowledgeProductProfileForm,
   KnowledgeProductProfilePanel,
-  KnowledgeStagedProductImage,
 } from '@/shared/contracts/knowledge-product-profile'
 import KnowledgeProductImage from './KnowledgeProductImage.vue'
 const props = withDefaults(
   defineProps<{
     profile: KnowledgeProductProfile
-    staged: KnowledgeStagedProductImage[]
     saving: boolean
-    staging: boolean
     error: string
     loadAsset: (id: string) => Promise<string>
     returnFocus?: HTMLElement
@@ -22,8 +19,6 @@ const props = withDefaults(
 )
 const emit = defineEmits<{
   change: [form: KnowledgeProductProfileForm]
-  'add-images': []
-  'remove-staged': [token: string]
   cancel: []
   save: []
   'open-panel': [panel: KnowledgeProductProfilePanel, create?: boolean]
@@ -39,22 +34,7 @@ const dialog = ref<HTMLElement>(),
   titleInput = ref<HTMLInputElement>(),
   selected = ref(0),
   previousFocus = ref<HTMLElement>()
-const gallery = computed(() => [
-  ...props.profile.images.map((image) => ({
-    key: image.assetId,
-    name: image.name,
-    assetId: image.assetId,
-    preview: '',
-    stagedToken: '',
-  })),
-  ...props.staged.map((image) => ({
-    key: image.token,
-    name: image.name,
-    assetId: '',
-    preview: image.preview,
-    stagedToken: image.token,
-  })),
-])
+const gallery = computed(() => props.profile.images)
 const currentImage = computed(
   () => gallery.value[Math.min(selected.value, gallery.value.length - 1)],
 )
@@ -76,7 +56,7 @@ const platformPrice = computed(() => {
 })
 watch(form, (value) => emit('change', { ...value }), { deep: true, immediate: true })
 watch(
-  () => props.staged.length,
+  () => gallery.value.length,
   () => {
     if (selected.value >= gallery.value.length)
       selected.value = Math.max(gallery.value.length - 1, 0)
@@ -84,9 +64,6 @@ watch(
 )
 function requestClose() {
   if (!props.saving) emit('cancel')
-}
-function removeCurrentStaged() {
-  if (currentImage.value?.stagedToken) emit('remove-staged', currentImage.value.stagedToken)
 }
 function focusables() {
   return [
@@ -142,9 +119,8 @@ onBeforeUnmount(() => {
         <span class="knowledge-product-profile-head-thumb">
           <KnowledgeProductImage
             v-if="gallery.length"
-            :key="gallery[0]!.key"
-            :asset-id="gallery[0]!.assetId || undefined"
-            :src="gallery[0]!.preview || undefined"
+            :key="gallery[0]!.assetId"
+            :asset-id="gallery[0]!.assetId"
             :alt="`${profile.title}商品图片`"
             :load-asset="loadAsset"
           />
@@ -170,15 +146,12 @@ onBeforeUnmount(() => {
             <div class="knowledge-product-profile-main-image">
               <KnowledgeProductImage
                 v-if="currentImage"
-                :key="currentImage.key"
-                :asset-id="currentImage.assetId || undefined"
-                :src="currentImage.preview || undefined"
+                :key="currentImage.assetId"
+                :asset-id="currentImage.assetId"
                 :alt="`${currentImage.name}主图`"
                 :load-asset="loadAsset"
               />
-              <span v-else class="knowledge-product-profile-empty">
-                暂无图片<br /><small>从本地选择图片后保存</small>
-              </span>
+              <span v-else class="knowledge-product-profile-empty"> 暂无平台商品图 </span>
             </div>
             <div
               v-if="gallery.length"
@@ -187,7 +160,7 @@ onBeforeUnmount(() => {
             >
               <button
                 v-for="(image, index) in gallery"
-                :key="image.key"
+                :key="image.assetId"
                 type="button"
                 :class="{ active: index === selected }"
                 :aria-label="`查看图片 ${image.name}`"
@@ -195,33 +168,15 @@ onBeforeUnmount(() => {
                 @click="selected = index"
               >
                 <KnowledgeProductImage
-                  :asset-id="image.assetId || undefined"
-                  :src="image.preview || undefined"
+                  :asset-id="image.assetId"
                   :alt="image.name"
                   :load-asset="loadAsset"
                 />
               </button>
             </div>
-            <div class="knowledge-product-profile-gallery-actions">
-              <button
-                type="button"
-                data-testid="add-product-images"
-                :disabled="saving || staging"
-                @click="emit('add-images')"
-              >
-                {{ staging ? '正在选择…' : '从本地加图' }}
-              </button>
-              <button
-                v-if="currentImage?.stagedToken"
-                type="button"
-                data-testid="remove-staged-image"
-                :disabled="saving"
-                @click="removeCurrentStaged"
-              >
-                移除这张
-              </button>
-              <small>图集 {{ gallery.length }} 张 · 新增 {{ staged.length }} 张</small>
-            </div>
+            <small v-if="gallery.length" class="knowledge-product-profile-image-count"
+              >图集 {{ gallery.length }} 张</small
+            >
           </section>
           <section class="knowledge-product-profile-fields">
             <label>
@@ -318,11 +273,8 @@ onBeforeUnmount(() => {
       <footer class="knowledge-product-profile-footer">
         <p v-if="error" class="knowledge-product-profile-error" role="alert">{{ error }}</p>
         <span v-else-if="saving">正在保存商品资料…</span>
-        <span v-else-if="staging">正在读取图片…</span>
         <button type="button" :disabled="saving" @click="requestClose">取消</button>
-        <button type="button" class="primary" :disabled="saving || staging" @click="emit('save')">
-          保存
-        </button>
+        <button type="button" class="primary" :disabled="saving" @click="emit('save')">保存</button>
       </footer>
     </section>
   </div>
@@ -503,15 +455,8 @@ onBeforeUnmount(() => {
   border-color: var(--km-accent, #405fe5);
   box-shadow: 0 0 0 1px var(--km-accent, #405fe5);
 }
-.knowledge-product-profile-gallery-actions {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 10px;
-}
-.knowledge-product-profile-gallery-actions small {
-  flex-basis: 100%;
+.knowledge-product-profile-image-count {
+  display: block;
   color: var(--km-muted, #62656b);
   font-size: 12px;
 }

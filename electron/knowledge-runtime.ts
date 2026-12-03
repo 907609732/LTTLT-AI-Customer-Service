@@ -174,7 +174,6 @@ export function createKnowledgeRuntime(options: {
   changed(): void
   chooseRestore?(): Promise<string | undefined>
   /** Native file picker owned by the knowledge runtime; renderer receives only staged previews/tokens. */
-  chooseProductImages?(): Promise<{ name: string; bytes: Uint8Array }[]>
   resolveSku?(storeId: string, productId: string, question: string): string
   /**
    * Managed reception reads the current safe projection from the main-process
@@ -245,10 +244,8 @@ export function createKnowledgeRuntime(options: {
   }
   const productProfile = createKnowledgeProductProfileService({
     repository: repo,
-    workspaceId: options.workspaceId,
     assertActive: active,
     assertStore: store,
-    chooseProductImages: options.chooseProductImages,
   })
   const skuIdentity = (storeId: string, productId: string, query: string, requested = '') =>
     requested ||
@@ -1317,16 +1314,6 @@ export function createKnowledgeRuntime(options: {
       }
       if (request.operation === 'product-profile')
         return productProfile.read(request.storeId, request.bindingId)
-      if (request.operation === 'product-image-stage')
-        return productProfile.stage({
-          storeId: request.storeId,
-          bindingId: request.bindingId,
-          expectedBindingRevision: request.expectedBindingRevision,
-          expectedManualSourceId: request.expectedManualSourceId,
-          expectedManualSourceRevision: request.expectedManualSourceRevision,
-        })
-      if (request.operation === 'product-image-discard')
-        return productProfile.discard(request.tokens)
       if (request.operation === 'product-profile-save') {
         const result = await productProfile.save(request.input)
         options.changed()
@@ -1459,7 +1446,6 @@ export function createKnowledgeRuntime(options: {
       }
       // In-memory staged images and citations are also store data; keep other stores'
       // pending edits and traces intact.
-      productProfile.removeStore(storeId)
       for (const map of [resolutions, traces])
         for (const [id, citations] of map)
           if (citations.some((citation) => citation.context.storeId === storeId)) map.delete(id)
@@ -1480,7 +1466,6 @@ export function createKnowledgeRuntime(options: {
       controllers.clear()
       resolutions.clear()
       traces.clear()
-      productProfile.clear()
       productBindings.clear()
       packageTraces.clear()
       pipeline?.dispose()

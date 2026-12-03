@@ -334,8 +334,6 @@ export function useKnowledgeManager() {
         guard(service.productProfile(storeId, bindingId)),
       // The profile controller discards any tokens returned after its editor lease ends.
       // The main process validates the workspace and product on every staging request.
-      stageProductImages: service.stageProductImages,
-      discardProductImages: service.discardProductImages,
       saveProductProfile: (input: Parameters<typeof service.saveProductProfile>[0]) =>
         guard(service.saveProductProfile(input)),
       context: () => guard(Promise.resolve(service.context())),
@@ -823,7 +821,7 @@ export function useKnowledgeManager() {
     await run(async () => {
       const current = productProfile.profile.value
       if (!current) return
-      if (productProfile.saving.value || productProfile.staging.value) {
+      if (productProfile.saving.value) {
         productProfile.setError('正在保存商品资料，请稍候')
         return
       }
@@ -835,7 +833,7 @@ export function useKnowledgeManager() {
         )
         return
       }
-      await productProfile.close(false)
+      await productProfile.close()
       if (panel === 'trial') {
         await openTraining(current.binding)
         return
@@ -1596,16 +1594,12 @@ export function useKnowledgeManager() {
     openProductProfile,
     productProfile: productProfile.profile,
     productProfileForm: productProfile.form,
-    productProfileStaged: productProfile.staged,
     productProfileLoading: productProfile.loading,
     productProfileSaving: productProfile.saving,
-    productProfileStaging: productProfile.staging,
     productProfileError: productProfile.error,
     productProfileFocus,
     closeProductProfile: productProfile.close,
     updateProductProfileForm: productProfile.updateForm,
-    addProductImages: productProfile.addImages,
-    removeStagedProductImage: productProfile.removeStaged,
     saveProductProfile: productProfile.save,
     openProductPanel,
     openTraining,

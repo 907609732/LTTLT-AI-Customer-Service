@@ -1428,9 +1428,9 @@ export class KnowledgeRepository {
       const summary = copySource?.copyPreview?.replace(/\s+/g, ' ').trim()
       const platformImages = sources.find((source) => source.label === '平台图片资料')
       const visibleImages = new Set<string>()
-      for (const source of [manual, platformImages, catalogSource, ...sources]) {
+      for (const source of [platformImages, catalogSource, ...sources]) {
         if (visibleImages.size >= 6) break
-        if (!source) continue
+        if (source?.kind !== 'platform') continue
         for (const id of JSON.parse(source.images) as string[]) {
           visibleImages.add(id)
           if (visibleImages.size >= 6) break
@@ -1444,7 +1444,8 @@ export class KnowledgeRepository {
         .prepare(
           `SELECT s.id,s.body,json_extract(s.body,'$.kind') AS kind,json_extract(s.body,'$.assetIds[0]') AS assetId
            FROM sources s JOIN bindings b ON b.id=s.binding_id
-           WHERE b.store_id=? AND b.product_id=? AND b.active=1 AND json_extract(s.body,'$.label') LIKE '平台商品图片学习资料：%' AND COALESCE(json_extract(s.body,'$.removed'),0)=0
+           WHERE b.store_id=? AND b.product_id=? AND b.active=1 AND json_extract(s.body,'$.kind')='platform'
+             AND json_extract(s.body,'$.label') LIKE '平台商品图片学习资料：%' AND COALESCE(json_extract(s.body,'$.removed'),0)=0
              AND NOT EXISTS(SELECT 1 FROM metadata m WHERE m.key='cleared-source:'||s.id AND m.value='1')`,
         )
         .all(binding.storeId, binding.productId) as {
