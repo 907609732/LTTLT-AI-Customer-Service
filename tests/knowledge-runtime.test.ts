@@ -728,20 +728,49 @@ describe('knowledge runtime boundary and exact request evidence', () => {
     ).rejects.toThrow('知识迁移失败')
   })
   it('applies checked cross-store title pairs atomically and refuses a changed target', async () => {
-    const {repository, runtime} = fixture({stores: () => ['s', 't'].map(id => ({id,storeName:id,platform:'sim-local'}))})
-    const rows = ['A','B'].map(title => {
-      const from = repository.saveCanonical({title})
-      const to = repository.saveCanonical({title})
-      const root = repository.bindProduct({canonicalId:from.id,storeId:'s',productId:title})
-      const sku = repository.bindProduct({canonicalId:from.id,storeId:'s',productId:title,skuId:'sku'})
-      const target = repository.bindProduct({canonicalId:to.id,storeId:'t',productId:title})
-      return {root,sku,pair:{rootBindingId:root.id,targetBindingId:target.id,targetBindingRevision:target.revision,canonicalId:to.id,expectedCanonicalRevision:to.revision,bindings:[root,sku].map(b=>({id:b.id,expectedRevision:b.revision}))}}
+    const { repository, runtime } = fixture({
+      stores: () => ['s', 't'].map((id) => ({ id, storeName: id, platform: 'sim-local' })),
     })
-    const request = {workspaceId:'workspace',operation:'associate-title-pairs' as const,storeId:'s',targetStoreId:'t',pairs:rows.map(r=>r.pair)}
-    await expect(runtime.request({...request,pairs:[rows[0]!.pair,{...rows[1]!.pair,targetBindingRevision:99}]})).rejects.toThrow()
+    const rows = ['A', 'B'].map((title) => {
+      const from = repository.saveCanonical({ title })
+      const to = repository.saveCanonical({ title })
+      const root = repository.bindProduct({ canonicalId: from.id, storeId: 's', productId: title })
+      const sku = repository.bindProduct({
+        canonicalId: from.id,
+        storeId: 's',
+        productId: title,
+        skuId: 'sku',
+      })
+      const target = repository.bindProduct({ canonicalId: to.id, storeId: 't', productId: title })
+      return {
+        root,
+        sku,
+        pair: {
+          rootBindingId: root.id,
+          targetBindingId: target.id,
+          targetBindingRevision: target.revision,
+          canonicalId: to.id,
+          expectedCanonicalRevision: to.revision,
+          bindings: [root, sku].map((b) => ({ id: b.id, expectedRevision: b.revision })),
+        },
+      }
+    })
+    const request = {
+      workspaceId: 'workspace',
+      operation: 'associate-title-pairs' as const,
+      storeId: 's',
+      targetStoreId: 't',
+      pairs: rows.map((r) => r.pair),
+    }
+    await expect(
+      runtime.request({
+        ...request,
+        pairs: [rows[0]!.pair, { ...rows[1]!.pair, targetBindingRevision: 99 }],
+      }),
+    ).rejects.toThrow()
     expect(repository.getBinding(rows[0]!.root.id)).toEqual(rows[0]!.root)
     await runtime.request(request)
-    for(const {root,sku,pair} of rows) {
+    for (const { root, sku, pair } of rows) {
       expect(repository.getBinding(root.id)?.canonicalId).toBe(pair.canonicalId)
       expect(repository.getBinding(sku.id)?.canonicalId).toBe(pair.canonicalId)
     }

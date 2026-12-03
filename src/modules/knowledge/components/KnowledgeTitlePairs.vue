@@ -197,6 +197,16 @@ onBeforeUnmount(() => {
                 alt=""
               />{{ title(row.right) }}</span
             ><small>标题相近</small>
+            <span
+              v-if="row.left.sharedAcrossStores || row.right.sharedAcrossStores"
+              class="group-note"
+            >
+              {{
+                row.left.sharedAcrossStores
+                  ? '本店商品已关联其他店铺，勾选后将移入右侧共享组。'
+                  : '右侧商品已关联其他店铺，勾选后将加入同一共享组。'
+              }}
+            </span>
           </label>
           <p v-if="!rows.length && !error">没有可批量关联的商品</p>
           <p v-if="unmatched && !error" class="note">
@@ -312,6 +322,11 @@ small {
   object-fit: cover;
   flex: none;
   border-radius: 5px;
+}
+.group-note {
+  grid-column: 2 / -1;
+  color: #626975;
+  font-size: 13px;
 }
 .pair i {
   color: #386ae0;
