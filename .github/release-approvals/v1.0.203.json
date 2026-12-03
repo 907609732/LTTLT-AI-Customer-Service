@@ -1,0 +1,9 @@
+{
+  "tag": "v1.0.203",
+  "source_sha": "c9ca00772db6f509a00ee12fa50c0edc1cc5febd",
+  "run_id": "47208045620",
+  "checksums_sha256": "fc32b494ea98d84eef507a94824ab21bdadb90dd534f406b98d70a3139a80e59",
+  "title": "灵兔 AI 电商客服 v1.0.203",
+  "notes": "- 修复新手引导遮挡灵兔登录弹窗，店铺菜单可继续引导。\n- 商品学习支持图片分片合批、限流等待和受控并发。\n- 改善知识库商品编辑、缩略图、资料查看及价格区间显示。\n- Windows 卸载支持选择是否删除本地数据。",
+  "prerelease": false
+}
