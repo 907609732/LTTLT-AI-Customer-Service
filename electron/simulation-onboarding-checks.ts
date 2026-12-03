@@ -71,8 +71,11 @@ export async function simulationOnboardingChecks(options: {
         await options.load('/')
         await wait(`Boolean(document.querySelector('[data-store="${store.id}"]'))`, '模拟店卡片')
         await evaluate(`document.querySelector('[data-store="${store.id}"]').click()`)
-        await wait(`document.body.innerText.includes('继续导入')`, '模拟登录步骤')
-        await clickText('继续导入')
+        await wait(
+          `Boolean(document.querySelector('.login-confirm button:not(:disabled)'))`,
+          '模拟登录步骤',
+        )
+        await clickText('我已登录')
         await wait(`Boolean(document.querySelector('[data-onboarding-start]'))`, '导入步骤')
         await evaluate(`document.querySelector('[data-onboarding-start]').click()`)
         await wait(`Boolean(document.querySelector('.import-selection'))`, '测试商品预览')
@@ -100,11 +103,17 @@ export async function simulationOnboardingChecks(options: {
         await runtime.execute({ workspaceId, action: 'close-store', storeId: store.id, values: {} })
         await options.load('/')
         await evaluate(`document.querySelector('[data-store="${store.id}"]').click()`)
-        await wait(`document.body.innerText.includes('继续导入')`, '重进模拟流程')
-        await clickText('继续导入')
+        await wait(
+          `Boolean(document.querySelector('.login-confirm button:not(:disabled)'))`,
+          '重进模拟流程',
+        )
+        await clickText('我已登录')
         await wait(`Boolean(document.querySelector('[data-onboarding-skip]'))`, '跳过入口')
         await evaluate(`document.querySelector('[data-onboarding-skip]').click()`)
-        await wait(`document.body.innerText.includes('AI 客服回复风格设置')`, '跳过进入客服设置')
+        await wait(
+          `Boolean(document.querySelector('[aria-label="客服回复要求"]'))`,
+          '跳过进入客服设置',
+        )
       }
       assert.equal(fileDialogs, 0)
       for (const before of original) {

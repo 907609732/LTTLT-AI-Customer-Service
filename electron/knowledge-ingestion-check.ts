@@ -235,7 +235,10 @@ app
       'native chooser adapter through trusted IPC previews CSV targets and imports individual products',
     )
     const before = calls.length
-    await click('开始学习')
+    await evaluate(
+      `document.querySelector('.knowledge-card input[aria-label="选择隔离导入衬衫"]').click()`,
+    )
+    await click('学习选中的 1 件商品')
     await until(`document.body.innerText.includes('明确开始模型学习')`)
     assert.equal(calls.length, before)
     await screenshot('learning-estimate.png')
@@ -248,11 +251,11 @@ app
     )
       await delay(20)
     assert(repo.listJobs().items.some((job) => job.kind === 'learn' && job.status === 'succeeded'))
-    assert(
-      repo
-        .listEntries({ storeId: a })
-        .items.some((entry) => entry.draft.answer === '纯棉50毫米' && entry.approved === null),
-    )
+    const learnedEntry = repo
+      .listEntries({ storeId: a })
+      .items.find((entry) => entry.draft.answer === '纯棉50毫米' && entry.approved === null)
+    assert(learnedEntry?.draft.scope.kind === 'binding')
+    assert.equal(repo.getBinding(learnedEntry.draft.scope.bindingId)?.productId, '1')
     assert(calls.slice(before).every((call) => estimateContextTokens(call.messages) <= 8192))
     checks.push(
       'explicit estimate/manual start calls actual configured AiClient loopback transport with bounded input and draft-only result',
