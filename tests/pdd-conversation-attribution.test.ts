@@ -37,6 +37,7 @@ interface StoreConversation {
     from: { role: string }
     content: string
     ts: number
+    show_auto?: boolean
   }>
 }
 
@@ -339,4 +340,30 @@ it('结构化消息缺少明确角色时不把卖家回显记成买家', () => {
     ts: Date.now(),
   })
   expect(f.api.pending()[BUYER_A].messages.map((m) => m.content)).toContain('明确角色的买家新消息')
+})
+
+it('WS 缺少机器人来源时仅使用同一买家同一消息 ID 的已加载来源证据', () => {
+  const first = conversation(BUYER_A, '买家问题')
+  const f = fixture({
+    initialUid: BUYER_A,
+    conversations: [first],
+    domTexts: ['买家问题'],
+    withWebSocket: true,
+  })
+  const socket = new f.window.WebSocket('wss://example.test') as unknown as FakeWebSocket
+  const platformMessage = {
+    msg_id: '9000000000010',
+    from: { role: 'mall_cs', uid: 'seller1' },
+    to: { uid: BUYER_A },
+    content: '同文客服回复',
+    ts: Date.now(),
+    manual_reply: 1,
+    is_aut: 0,
+  }
+  first.messageList.push({ ...platformMessage, show_auto: true })
+  socket.push(platformMessage)
+  expect(f.api.sent(BUYER_A)).toEqual([])
+
+  socket.push({ ...platformMessage, msg_id: '9000000000011' })
+  expect(f.api.sent(BUYER_A).map(({ msgId }) => msgId)).toEqual(['9000000000011'])
 })

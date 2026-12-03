@@ -26,6 +26,11 @@ interface StoreMessage {
   from?: { role?: string; uid?: string }
   content: string
   ts: number
+  is_aut?: number
+  manual_reply?: number
+  show_auto?: boolean
+  template_name?: string
+  biz_context?: { robot_msg_id: string }
 }
 interface Conversation {
   userInfo: { uid: string; nickname?: string }
@@ -33,6 +38,7 @@ interface Conversation {
 }
 interface HookApi {
   pending(): Record<string, { messages: Array<{ msgId?: string; from: string; content: string }> }>
+  popMerchantSent(): Array<{ uid: string; message: { content: string } }>
   sent(uid: string): Array<{ from: string; content: string }>
   reviewHistory(uid: string): {
     known: boolean
@@ -469,4 +475,112 @@ it('延迟 DOM 扫描复用原生 msgId，不以独立前缀重复入队', () =>
   const rows = api.pending()[A].messages.filter((m) => m.content === 'A 的问题')
   expect(rows).toHaveLength(1)
   expect(rows[0].msgId).toBe('9000000000001')
+})
+
+it('平台机器人先回复时保留买家问题，回复基线和人工已回复台账只计入实际客服', () => {
+  const a = convA()
+  Object.assign(a.messageList[1]!, {
+    is_aut: 0,
+    manual_reply: 1,
+    show_auto: true,
+    template_name: 'mall_robot_text_msg',
+    biz_context: { robot_msg_id: 'test-bot' },
+  })
+  a.messageList.push({
+    msg_id: '9000000000003',
+    from: { role: 'mall_cs', uid: 'seller1' },
+    content: '人工补充',
+    ts: now + 2,
+    is_aut: 0,
+    manual_reply: 1,
+  })
+  const { api } = mount({
+    currentUid: A,
+    conversations: [a],
+    previews: [preview(A, '人工补充')],
+    rows: [
+      row('9000000000001', 'buyer', 'A 的问题'),
+      row('9000000000002', 'cs', 'A 的答复'),
+      row('9000000000003', 'cs', '人工补充'),
+    ],
+  })
+
+  api.scanNow()
+  expect(api.pending()[A]?.messages.map((message) => message.content)).toEqual(['A 的问题'])
+  expect(api.popMerchantSent().map(({ message }) => message.content)).toEqual(['人工补充'])
+  expect(api.sent(A).map(({ content }) => content)).toEqual(['人工补充'])
+  expect(api.reviewHistory(A).messages.map(({ content }) => content)).toEqual([
+    'A 的问题',
+    '人工补充',
+  ])
+})
+
+it('平台机器人把买家移出待回复分组后仍采集该买家，普通已答复会话不补入', () => {
+  const a = convA()
+  Object.assign(a.messageList[1]!, { is_aut: 1 })
+  a.messageList.push({
+    msg_id: '9000000000003',
+    from: { role: 'system' },
+    content: '平台提示',
+    ts: now + 2,
+  })
+  const b = convB()
+  const ordinary = convA()
+  ordinary.userInfo.uid = '333333'
+  ordinary.messageList = ordinary.messageList.map((message) => ({
+    ...message,
+    msg_id: message.msg_id.replace(/^9/, '7'),
+  }))
+  const { api } = mount({
+    currentUid: B,
+    todayChatList: [a, b, ordinary],
+    getters: { 'l/todayChatFilter': { fiveMinutesList: [b] } },
+    previews: [preview(B, 'B 的私有问题')],
+    rows: [row('8000000000001', 'buyer', 'B 的私有问题')],
+  })
+
+  api.scanNow()
+  api.scanNow()
+  expect(api.pending()[A]?.messages.map(({ content }) => content)).toEqual(['A 的问题'])
+  expect(api.pending()[B]?.messages.map(({ content }) => content)).toEqual(['B 的私有问题'])
+  expect(api.pending()['333333']).toBeUndefined()
+  expect(api.popMerchantSent()).toEqual([])
+})
+
+it('平台机器人在发送后出现的同文气泡不能确认灵兔已送达', async () => {
+  const conversation = convA()
+  const { api } = mount({
+    currentUid: A,
+    conversations: [conversation],
+    previews: [],
+    rows: [row('9000000000001', 'buyer', 'A 的问题'), row('9000000000010', 'cs', '同文回复')],
+  })
+
+  const sending = api.sendText(A, '同文回复')
+  await new Promise((resolve) => setTimeout(resolve, 700))
+  conversation.messageList.push({
+    msg_id: '9000000000010',
+    from: { role: 'mall_cs', uid: 'seller-a' },
+    content: '同文回复',
+    ts: now + 6,
+    template_name: 'mall_robot_text_msg',
+  })
+
+  await expect(sending).resolves.toMatchObject({ ok: false, reason: 'send_unconfirmed' })
+}, 15000)
+
+it('已核实同一会话的机器人标签可识别 Vuex 未传来源字段的卖家消息', () => {
+  const { api } = mount({
+    currentUid: A,
+    conversations: [convA()],
+    previews: [],
+    rows: [
+      row('9000000000001', 'buyer', 'A 的问题'),
+      row('9000000000002', 'cs', 'A 的答复', '<span class="robot-text">机器人</span>'),
+    ],
+  })
+
+  expect(api.popMerchantSent()).toEqual([])
+  expect(api.sent(A)).toEqual([])
+  expect(api.reviewHistory(A).messages.map(({ content }) => content)).toEqual(['A 的问题'])
 })

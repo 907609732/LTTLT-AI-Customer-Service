@@ -22,7 +22,7 @@
 (function () {
   'use strict';
 
-  var VER = 15;
+  var VER = 17;
   var reviewPageId=Date.now().toString(36)+Math.random().toString(36).slice(2);
   window.__PDD_WEB_VER = VER;
 
@@ -443,13 +443,32 @@
     return out;
   }
 
+  // 拼多多机器人也可能带 manual_reply=1、is_aut=0。沿用已实测的原生来源标志，
+  // 不用正文/客服昵称猜来源，也不让买家侧同名字段影响消息方向。
+  function isPlatformRobot(node) {
+    if (!node) return false;
+    return node.is_aut === 1 || node.is_aut === true || node.is_aut === '1' ||
+      node.show_auto === true ||
+      /^mall_robot_/i.test(trimStr(node.template_name)) ||
+      !!(node.biz_context && typeof node.biz_context === 'object' && node.biz_context.robot_msg_id);
+  }
+
+  function nativeRole(node) {
+    var sender = node && (node.from || node.sender) || {};
+    return roleToFrom(sender.role || sender.type || (node && (node.role || node.send_type)));
+  }
+
+  function nativePlatformRobot(node) {
+    return isPlatformRobot(node) && nativeRole(node) !== 'buyer';
+  }
+
   function normalizeNode(node) {
-    if (!node || typeof node !== 'object') return null;
+    if (!node || typeof node !== 'object' || nativePlatformRobot(node)) return null;
     var from = node.from || node.sender || {};
     var to = node.to || node.receiver || {};
     var fromUid = trimStr(from.uid || node.from_uid || node.uid || '');
     var toUid = trimStr(to.uid || node.to_uid || node.uid || '');
-    var dir = roleToFrom(from.role || from.type || node.role || node.send_type);
+    var dir = nativeRole(node);
     if (!dir) {
       if (state.selfUid && fromUid && fromUid === state.selfUid) dir = 'seller';
       else if (node.manual_reply === 1 || node.is_aut === 0) dir = 'seller';
@@ -512,7 +531,10 @@
       if (looksLikeMessage(cur)) {
         try {
           var norm = normalizeNode(cur);
-          if (norm && norm.message.content) ingestMessage(norm);
+          if (norm && norm.message.content &&
+              (norm.from !== 'seller' || !knownPlatformRobot(norm.uid, norm.message.msgId))) {
+            ingestMessage(norm);
+          }
         } catch (e) {
           fail('collectMessages.normalize', e);
         }
@@ -598,7 +620,9 @@
     }
     // self-send 回环
     if (isSelfEcho(uid, m)) {
-      state.lastEcho = { uid: uid, text: trimStr(m.content, 2000), at: Date.now() };
+      if (m.from === 'seller') {
+        state.lastEcho = { uid: uid, msgId: m.msgId, text: trimStr(m.content, 2000), at: Date.now() };
+      }
       absorb(uid, m);
       return;
     }
@@ -1084,6 +1108,28 @@
     } catch (e) {}
     return trimStr(parts.join(' '), max || 500);
   }
+  function platformRobotRow(row, known) {
+    var stored = known[rowMessageId(row)];
+    if (stored && stored.platformRobot) return true;
+    return platformRobotBadge(row);
+  }
+  function platformRobotBadge(row) {
+    var badge = row.querySelector('.robot-text');
+    if (!visible(row) || !visible(badge) || hiddenByStyle(badge)) return false;
+    var style = window.getComputedStyle(badge);
+    return style.visibility !== 'hidden' && style.visibility !== 'collapse' &&
+      style.display !== 'none' &&
+      /^(机器人|此消息由机器人发送)$/.test(trimStr(badge.textContent || ''));
+  }
+  function knownPlatformRobot(uid, msgId, known) {
+    var key = normUid(uid);
+    if (!key || !hasNativeMessageId(msgId)) return false;
+    known = known || knownMessageIndex(key);
+    if (known[msgId] && known[msgId].platformRobot) return true;
+    var row = document.getElementById('middlePanel_list_' + msgId);
+    return !!row && rowRole(row, known) === 'seller' && platformRobotBadge(row) &&
+      identityUid() === key && panelMatchesUid(key);
+  }
   function hiddenByStyle(el) {
     try {
       var n = el;
@@ -1137,6 +1183,7 @@
       var product = productOf(m);
       byId[id] = {
         role: role,
+        platformRobot: nativePlatformRobot(m),
         ts: isFinite(ts) && ts > 0 ? ts : 0,
         type: body && body.type ? body.type : 'unknown',
         content: storeMessageText(m),
@@ -1294,29 +1341,32 @@
     if (title) return { type: 'card', content: '[商品] ' + title };
     return { type: 'text', content: '' };
   }
-  function ingestConv(conv) {
+  function ingestConv(conv, buyerStart, robotIds) {
     var uid = normUid(conv.userInfo && conv.userInfo.uid);
     if (!uid) return;
     var uinfo = conv.userInfo || {};
     var nick = trimStr(uinfo.nickname || uinfo.nickName || uinfo.nick || uinfo.user_name || uinfo.username || '');
     var list = Array.isArray(conv.messageList) ? conv.messageList : [];
     if (!list.length && conv.lastMessage) list = [conv.lastMessage];
-    var start = Math.max(0, list.length - STORE_TAIL);
+    var start = Math.max(buyerStart || 0, list.length - STORE_TAIL);
     for (var i = start; i < list.length; i++) {
       var m = list[i];
-      if (!m || typeof m !== 'object') continue;
+      if (!m || typeof m !== 'object' || nativePlatformRobot(m)) continue;
       var role = (m.from && m.from.role) || '';
-      var from = roleToFrom(role);
+      var from = nativeRole(m);
+      if (buyerStart !== undefined && from !== 'buyer') continue;
       if (!from) from = /user|buyer/.test(String(role).toLowerCase()) ? 'buyer' : 'seller';
       if (from === 'system') continue;
       var body = bodyOf(m);
       if (!body.content) continue;
       state.stats.storeMsgs++;
       var msgId = trimStr(m.msg_id || m.msgId || m.message_id || '');
+      if (from === 'seller' && robotIds && robotIds.has(msgId)) continue;
       var ts = Number(m.ts || m.time || m.timestamp || 0);
       if (isFinite(ts) && ts > 0) {
         if (ts < 1e12) ts = ts * 1000;
       } else {
+        if (buyerStart !== undefined) continue;
         // 缺时间：只有最后一条按「刚发生」，其余当历史（由水位/基线筛掉）
         ts = i === list.length - 1 ? nowSec() * 1000 : 0;
       }
@@ -1345,7 +1395,55 @@
       }
     }
   }
-  function scanStore() {
+  function robotAnsweredBuyerStart(conv) {
+    var list = messageListOf(conv);
+    var floor = Math.max(0, list.length - STORE_TAIL);
+    var summary = conv && conv.lastMessage;
+    var summaryId = summary && latestMessageId([summary]);
+    if (summary && summary !== list[list.length - 1] &&
+        (!summaryId || summaryId !== latestMessageId(list)) &&
+        !nativePlatformRobot(summary) && nativeRole(summary) !== 'system') {
+      // 列表摘要比明细更新时，旧机器人末条不能盖过新的人工回复或方向不明的消息。
+      var summaryTs = Number(summary.ts || summary.time || summary.timestamp || 0);
+      var tail = list[list.length - 1] || {};
+      var tailTs = Number(tail.ts || tail.time || tail.timestamp || 0);
+      if (summaryTs > 0 && summaryTs < 1e12) summaryTs *= 1000;
+      if (tailTs > 0 && tailTs < 1e12) tailTs *= 1000;
+      if (!summaryTs || !tailTs || summaryTs >= tailTs) return -1;
+    }
+    var hasRobot = false, firstBuyer = -1;
+    for (var i = list.length - 1; i >= floor; i--) {
+      var message = list[i], role = nativeRole(message);
+      if (nativePlatformRobot(message)) {
+        hasRobot = true;
+        continue;
+      }
+      if (role === 'system') continue;
+      if (!hasRobot || role !== 'buyer') break;
+      firstBuyer = i;
+    }
+    return firstBuyer;
+  }
+  function scanRobotAnsweredConversations(store, grouped) {
+    var scanned = new Set(grouped.map(function(conv) { return normUid(conv.userInfo.uid); }));
+    var st = store.state || {};
+    var lists = [st.todayChatList, st.chatList];
+    for (var i = 0; i < lists.length; i++) {
+      if (!Array.isArray(lists[i])) continue;
+      for (var j = 0; j < lists[i].length; j++) {
+        var listed = lists[i][j];
+        var uid = normUid(listed && listed.userInfo && listed.userInfo.uid);
+        if (!uid || scanned.has(uid)) continue;
+        if (robotAnsweredBuyerStart(listed) < 0) continue;
+        scanned.add(uid);
+        // 已被平台机器人移出待回复的会话，沿用多份列表冲突时拒绝归属的保护。
+        var conv = conversationFor(uid);
+        var start = robotAnsweredBuyerStart(conv);
+        if (start >= 0) ingestConv(conv, start);
+      }
+    }
+  }
+  function scanStore(activeUid, robotIds) {
     var store = storeOf();
     if (!store) {
       state.stats.storeMiss++;
@@ -1357,7 +1455,11 @@
     var convs = conversationsOf(store);
     state.convCache = convs;
     state.stats.storeConvs = convs.length;
-    for (var i = 0; i < convs.length; i++) ingestConv(convs[i]);
+    for (var i = 0; i < convs.length; i++) {
+      var conv = convs[i];
+      ingestConv(conv, undefined, normUid(conv.userInfo.uid) === activeUid ? robotIds : null);
+    }
+    scanRobotAnsweredConversations(store, convs);
   }
 
   /* ------------------------------------------------------------------ *
@@ -1429,6 +1531,7 @@
       // 未知方向绝不落成买家：既不能冒充待回复，也不能被当成已发送。
       var from = rowRole(row, known);
       if (from !== 'seller' && from !== 'buyer') continue;
+      if (from === 'seller' && platformRobotRow(row, known)) continue;
       var ts = (stored && stored.ts) || timeNear(row);
       if (!ts && i >= rows.length - 3) ts = Date.now();
       var type = MEDIA_RE.test(text) ? (typeFromContent(text) === 'text' ? 'card' : typeFromContent(text)) : typeFromContent(text);
@@ -1544,12 +1647,7 @@
   }
 
   function scanDom() {
-    try {
-      scanStore();
-    } catch (e) {
-      fail('scanStore.timer', e);
-    }
-    var uid = '';
+    var uid = '', robotIds = new Set();
     try {
       uid = identityUid();
       // 选择状态、currentUserInfo 与列表面板一致还不够：已知会话数据时，
@@ -1558,9 +1656,21 @@
         state.stats.domIdentityBlocked++;
         uid = '';
       }
+      if (uid) {
+        var known = knownMessageIndex(uid);
+        messageRows().forEach(function(row) {
+          var id = rowMessageId(row);
+          if (id && rowRole(row, known) === 'seller' && platformRobotBadge(row)) robotIds.add(id);
+        });
+      }
     } catch (e) {
       fail('scanDom.identity', e);
       uid = '';
+    }
+    try {
+      scanStore(uid, robotIds);
+    } catch (e) {
+      fail('scanStore.timer', e);
     }
     if (!uid) return;
     var nativeHit = false;
@@ -1706,7 +1816,7 @@
     // 与 reviewHistory/scanBubbles 同一投影：只有明确 seller 的当前会话行才算回显。
     for(var i=0;i<rows.length;i++){
       var row=rows[i];
-      if(rowRole(row,known)!=='seller')continue;
+      if(rowRole(row,known)!=='seller'||platformRobotRow(row,known))continue;
       if(rowContent(row,known,2000)===target)count++;
     }
     return count;
@@ -1718,7 +1828,8 @@
     var deadline = Date.now() + (timeoutMs || CONF.sendConfirmMs);
     while (Date.now() < deadline) {
       var e = state.lastEcho;
-      if (e && e.text === target && e.at >= from && e.uid === key) return true;
+      if (e && e.text === target && e.at >= from && e.uid === key &&
+          !knownPlatformRobot(key, e.msgId)) return true;
       if(sellerEchoCount(key,target)>baseline)return true;
       await sleep(80);
     }
@@ -2072,7 +2183,11 @@
       });
     },
     popMerchantSent: function () {
-      var out = state.merchantSent.map(function (r) {
+      var indexes = new Map();
+      var out = state.merchantSent.filter(function(r) {
+        if (!indexes.has(r.uid)) indexes.set(r.uid, knownMessageIndex(r.uid));
+        return !knownPlatformRobot(r.uid, r.message.msgId, indexes.get(r.uid));
+      }).map(function (r) {
         return { uid: r.uid, ts: r.ts, message: r.message };
       });
       state.merchantSent = [];
@@ -2149,6 +2264,7 @@
         // 页面仍有无法归属的可见行时不能声称基线完整，否则批准后新未知消息会被指纹忽略。
         var from=rowRole(row,known);
         if(from!=='seller'&&from!=='buyer'){complete=false;continue;}
+        if(from==='seller'&&platformRobotRow(row,known))continue;
         var content=rowContent(row,known,2000),media=rowMedia(row);
         if(!content&&!media.length)continue;
         out.push({from:from,content:content,media:media});
@@ -2170,10 +2286,12 @@
           (r.data && r.data.messages) ||
           null;
         if (!Array.isArray(rows)) return {ok:false,reason:'hook_not_ready',detail:'history_invalid_response'};
-        var out = [];
+        var out = [], known = knownMessageIndex(key);
         for (var i = 0; i < rows.length; i++) {
           var node = normalizeNode(rows[i]);
-          if (node) out.push(node.message);
+          if (node && (node.from !== 'seller' || !knownPlatformRobot(key, node.message.msgId, known))) {
+            out.push(node.message);
+          }
         }
         return out.slice(-n);
       } catch (e) {
