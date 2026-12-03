@@ -2335,7 +2335,7 @@ it('opens the product profile modal from the row, saves once and returns to the 
     storeId: 'a',
     copy: '列表文案摘要',
     copySource: 'platform' as const,
-    manualPrice: '',
+    manualPrice: '18.00',
     notes: '',
     manualSourceId: null,
     manualSourceRevision: null,
@@ -2365,7 +2365,7 @@ it('opens the product profile modal from the row, saves once and returns to the 
   expect(fake.productProfile).toHaveBeenCalledWith('a', 'b')
   expect(wrapper.get('[role="dialog"]').classes()).toContain('knowledge-product-profile')
   await wrapper.get('[aria-label="商品标题"]').setValue('保存后的标题')
-  await wrapper.get('[data-testid="product-manual-price"]').setValue('18.00')
+  expect(wrapper.find('[aria-label="手工价格"]').exists()).toBe(false)
   const beforeRefresh = queryCalls
   await wrapper.get('footer .primary').trigger('click')
   await flushPromises()

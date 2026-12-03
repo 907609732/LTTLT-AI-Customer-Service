@@ -39,7 +39,7 @@ const profile: KnowledgeProductProfile = {
   sources: { count: 1, kinds: ['platform'] },
 }
 
-it('renders the dark product editor with empty manual price, separate expired platform price, counts and char count', async () => {
+it('renders the product editor with platform SKU prices, counts and char count', async () => {
   const wrapper = mount(KnowledgeProductProfileDialog, {
     props: {
       profile: {
@@ -70,9 +70,8 @@ it('renders the dark product editor with empty manual price, separate expired pl
   expect(wrapper.find('.knowledge-product-profile-head-thumb').exists()).toBe(true)
   expect(wrapper.get('.knowledge-product-profile-source').text()).toContain('平台采集')
   expect(wrapper.get('[aria-label="商品标题"]').element).toBe(document.activeElement)
-  expect(wrapper.get('[data-testid="product-manual-price"]').attributes('placeholder')).toBe(
-    '未填写',
-  )
+  expect(wrapper.text()).not.toContain('手工价格')
+  expect(wrapper.text()).not.toContain('留空显示未填写')
   expect(wrapper.find('[aria-label="尺码规格"]').exists()).toBe(false)
   expect(wrapper.get('.platform-price-row').text()).toContain('型号 A')
   await wrapper.get('[aria-label="商品标题"]').setValue('新标题')
@@ -210,7 +209,6 @@ it('locks close, switching, image choice and every field while the save is in pr
     expect(wrapper.get(selector).attributes('disabled')).toBeDefined()
   for (const selector of [
     '[aria-label="商品标题"]',
-    '[data-testid="product-manual-price"]',
     '[aria-label="备注"]',
     '[aria-label="商品文案"]',
   ])

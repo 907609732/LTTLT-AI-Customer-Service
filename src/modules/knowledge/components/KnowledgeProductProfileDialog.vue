@@ -238,18 +238,6 @@ onBeforeUnmount(() => {
               商品 ID
               <input :value="profile.productId" aria-label="商品 ID" readonly tabindex="-1" />
             </label>
-            <label>
-              手工价格
-              <input
-                v-model="form.manualPrice"
-                data-testid="product-manual-price"
-                aria-label="手工价格"
-                maxlength="60"
-                placeholder="未填写"
-                :disabled="saving"
-              />
-              <small>留空显示未填写</small>
-            </label>
             <div class="knowledge-product-profile-platform" aria-label="平台采集价格">
               <div>
                 <span>平台采集价</span>
