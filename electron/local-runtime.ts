@@ -497,16 +497,7 @@ export function createLocalRuntime(options: {
   }
   const replyMonitor = createReplyMonitorWindow({
     getParent: options.getWindow,
-    create: (parent) => {
-      const win = createWindow({
-        compact: true,
-        parent,
-        // The preload only asks for the bridge in this window; the IPC owner lease is the authority.
-        developerDebug: !app.isPackaged,
-      })
-      developerDebug?.attach(win)
-      return win
-    },
+    create: (parent) => createWindow({ compact: true, parent }),
     load: (win) => loadRenderer(win, '/reply-monitor'),
   })
   const qcEvidence = new QcEvidenceArchive(dataDir)
@@ -789,8 +780,9 @@ export function createLocalRuntime(options: {
       logWindow.focus()
       return
     }
-    const win = createWindow({ native: true })
+    const win = createWindow({ native: true, developerDebug: !app.isPackaged })
     logWindow = win
+    developerDebug?.attach(win)
     win.setAlwaysOnTop(true)
     const parent = options.getWindow()
     const closeLog = () => {
@@ -855,7 +847,7 @@ export function createLocalRuntime(options: {
     developerDebug = createDeveloperDebugController({
       workspaceId,
       appVersion: app.getVersion(),
-      monitor: replyMonitor,
+      getLogWindow: () => logWindow,
       isWorkspaceActive: () => !closed && managed.canAccessWorkspace(),
       stores: () =>
         read().stores.map((store) => ({

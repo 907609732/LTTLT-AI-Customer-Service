@@ -2,7 +2,6 @@ import { ipcMain, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron'
 import { isAppWebContents, isTrustedRenderer } from '../windows'
 import {
   developerDebugChannels,
-  developerDebugExpandRequestSchema,
   developerDebugGmRequestSchema,
   developerDebugPtyConnectRequestSchema,
   developerDebugPtyResizeRequestSchema,
@@ -42,9 +41,9 @@ export function registerDeveloperDebugIpc(options: {
     } catch {
       throw new Error('不允许的调试接口调用来源')
     }
-    if (hash !== '#/reply-monitor') throw new Error('调试接口只允许回复监控窗口')
+    if (hash !== '#/logs') throw new Error('调试接口只允许高级日志窗口')
     const value = controller()
-    if (value.ownerId() !== event.sender.id) throw new Error('调试接口只允许当前回复监控窗口')
+    if (value.ownerId() !== event.sender.id) throw new Error('调试接口只允许当前高级日志窗口')
     return value
   }
   type Handler = (
@@ -67,10 +66,6 @@ export function registerDeveloperDebugIpc(options: {
     }
   }
   ipcMain.on(developerDebugChannels.capability, capability)
-  register(developerDebugChannels.expand, (event, input, value) => {
-    const request = developerDebugExpandRequestSchema.parse(input)
-    return value.expand(event.sender.id, request)
-  })
   register(developerDebugChannels.gm, (event, input, value) => {
     const request = developerDebugGmRequestSchema.parse(input)
     return value.gm(event.sender.id, request)

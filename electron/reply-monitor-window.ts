@@ -1,14 +1,7 @@
 import type { BrowserWindow, Rectangle } from 'electron'
 
 const COMPACT = { width: 340, height: 300 }
-const EXPANDED = { width: 960, height: 620 }
 const MARGIN = 12
-export interface ReplyMonitorSize {
-  expanded: boolean
-  width: number
-  height: number
-}
-
 function sameRect(a: Rectangle, b: Rectangle) {
   return a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height
 }
@@ -23,8 +16,6 @@ export function createReplyMonitorWindow(options: {
   let opening: Promise<void> | undefined
   let detach = () => {}
   let disposed = false
-  let expanded = false
-  let expandedSize = { ...EXPANDED }
   /** 用户在普通模式拖出的高度。父窗夹取和程序 setBounds 都不得改写它。 */
   let compactHeight = COMPACT.height
 
@@ -38,54 +29,22 @@ export function createReplyMonitorWindow(options: {
   }
   function bounds(parent: BrowserWindow): Rectangle {
     const area = parent.getContentBounds()
-    if (!expanded) {
-      const { width, height } = compactMetrics(area)
-      return {
-        x: area.x + Math.min(MARGIN, Math.max(0, area.width - width)),
-        y: area.y + Math.max(0, area.height - height - MARGIN),
-        width,
-        height,
-      }
-    }
-    const desired = {
-      width: Math.max(COMPACT.width, Math.min(expandedSize.width, area.width - MARGIN * 2)),
-      height: Math.max(COMPACT.height, Math.min(expandedSize.height, area.height - MARGIN * 2)),
-    }
+    const { width, height } = compactMetrics(area)
     return {
-      x: area.x + Math.min(MARGIN, Math.max(0, area.width - desired.width)),
-      y: area.y + Math.max(0, area.height - desired.height - MARGIN),
-      width: desired.width,
-      height: desired.height,
+      x: area.x + Math.min(MARGIN, Math.max(0, area.width - width)),
+      y: area.y + Math.max(0, area.height - height - MARGIN),
+      width,
+      height,
     }
   }
-  function applyMode(child: BrowserWindow, parent: BrowserWindow) {
-    // 两种模式都保留系统原生边缘缩放；普通模式只放开高度，宽度恒为 340。
+  function position(child: BrowserWindow, parent: BrowserWindow) {
+    // 高度由系统原生边缘缩放，宽度维持紧凑窗口。
     child.setResizable(true)
-    if (expanded) {
-      child.setMinimumSize(COMPACT.width, COMPACT.height)
-      child.setMaximumSize(
-        Math.max(COMPACT.width, EXPANDED.width),
-        Math.max(COMPACT.height, EXPANDED.height),
-      )
-    } else {
-      const maxHeight = compactMetrics(parent.getContentBounds()).maxHeight
-      const minimumHeight = Math.min(COMPACT.height, maxHeight)
-      child.setMinimumSize(COMPACT.width, minimumHeight)
-      child.setMaximumSize(COMPACT.width, Math.max(minimumHeight, maxHeight))
-    }
+    const maxHeight = compactMetrics(parent.getContentBounds()).maxHeight
+    const minimumHeight = Math.min(COMPACT.height, maxHeight)
+    child.setMinimumSize(COMPACT.width, minimumHeight)
+    child.setMaximumSize(COMPACT.width, Math.max(minimumHeight, maxHeight))
     child.setBounds(bounds(parent))
-  }
-  function currentSize(child?: BrowserWindow): ReplyMonitorSize {
-    const parent = options.getParent()
-    if (child && parent && !child.isDestroyed() && !parent.isDestroyed()) {
-      const value = bounds(parent)
-      return { expanded, width: value.width, height: value.height }
-    }
-    return {
-      expanded,
-      width: expanded ? EXPANDED.width : COMPACT.width,
-      height: expanded ? EXPANDED.height : compactHeight,
-    }
   }
 
   async function open() {
@@ -94,39 +53,29 @@ export function createReplyMonitorWindow(options: {
     const parent = options.getParent()
     if (!parent || parent.isDestroyed()) return
     if (window && !window.isDestroyed()) {
-      applyMode(window, parent)
+      position(window, parent)
       if (!parent.isMinimized() && parent.isVisible()) window.showInactive()
       return
     }
     const child = options.create(parent)
     window = child
     let ready = false
-    applyMode(child, parent)
+    position(child, parent)
     const follow = () => {
       if (child.isDestroyed() || parent.isDestroyed()) return
-      applyMode(child, parent)
+      position(child, parent)
       if (!ready || parent.isMinimized() || !parent.isVisible()) child.hide()
       else child.showInactive()
     }
     const rememberResize = (_event: unknown, proposed: Rectangle) => {
       if (child.isDestroyed() || parent.isDestroyed()) return
-      if (expanded) {
-        if (
-          proposed.width >= COMPACT.width &&
-          proposed.height >= COMPACT.height &&
-          proposed.width <= EXPANDED.width &&
-          proposed.height <= EXPANDED.height
-        )
-          expandedSize = { width: proposed.width, height: proposed.height }
-        return
-      }
       const maxHeight = compactMetrics(parent.getContentBounds()).maxHeight
       const height = Math.min(Math.max(COMPACT.height, proposed.height), maxHeight)
       // A lateral resize or a drag at the current limit must not discard the saved height.
       if (height !== child.getBounds().height) compactHeight = height
     }
     const anchorCompact = () => {
-      if (expanded || child.isDestroyed() || parent.isDestroyed()) return
+      if (child.isDestroyed() || parent.isDestroyed()) return
       const next = bounds(parent)
       if (!sameRect(child.getBounds(), next)) child.setBounds(next)
     }
@@ -160,12 +109,7 @@ export function createReplyMonitorWindow(options: {
     }
     child.once('closed', () => {
       detach()
-      if (window === child) {
-        window = undefined
-        // 关闭即结束调试会话；下次打开回到紧凑监控，但仍保留本次运行拖出的高度。
-        expanded = false
-        expandedSize = { ...EXPANDED }
-      }
+      if (window === child) window = undefined
     })
     opening = options
       .load(child)
@@ -186,18 +130,6 @@ export function createReplyMonitorWindow(options: {
   }
   return {
     open,
-    setExpanded(value: boolean): ReplyMonitorSize {
-      expanded = value
-      const child = window
-      const parent = options.getParent()
-      if (child && !child.isDestroyed() && parent && !parent.isDestroyed()) {
-        applyMode(child, parent)
-        if (!parent.isMinimized() && parent.isVisible()) child.showInactive()
-      }
-      return currentSize(child)
-    },
-    isExpanded: () => expanded,
-    window: () => window,
     dispose() {
       disposed = true
       detach()

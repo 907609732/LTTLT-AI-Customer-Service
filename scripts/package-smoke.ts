@@ -503,6 +503,29 @@ try {
   if (!monitorReady) throw new Error('Packaged monitor unavailable or exposes developer controls')
   await mainEvaluate(`globalThis.__lingtuPackageWindows.getAllWindows().find(window =>
     window.webContents.getURL().endsWith('#/reply-monitor'))?.close()`)
+  await evaluate(`(async () => {
+    const desktop = window.yunduoDesktop;
+    const snapshot = await desktop.backendSnapshot();
+    return desktop.backendExecute({ workspaceId: snapshot.workspaceId, action: 'open-runtime-logs', values: {} });
+  })()`)
+  let logsReady = false
+  for (let attempt = 0; attempt < 80; attempt++) {
+    logsReady =
+      (await mainEvaluate(`(async () => {
+        const logs = globalThis.__lingtuPackageWindows.getAllWindows().find(window =>
+          window.webContents.getURL().endsWith('#/logs'));
+        if (!logs) return false;
+        return logs.webContents.executeJavaScript(
+          "document.body.innerText.includes('接待日志') && typeof window.yunduoDesktop?.developerDebug === 'undefined' && !document.querySelector('#tab-commands')"
+        );
+      })()`)) === true
+    if (logsReady) break
+    await delay(250)
+  }
+  if (!logsReady)
+    throw new Error('Packaged advanced logs unavailable or exposes developer controls')
+  await mainEvaluate(`globalThis.__lingtuPackageWindows.getAllWindows().find(window =>
+    window.webContents.getURL().endsWith('#/logs'))?.close()`)
   const report = {
     status: 'passed',
     checkedAt: new Date().toISOString(),
@@ -510,6 +533,7 @@ try {
     archiveMembers: members.length,
     checks: [
       'ASAR required runtime/license',
+      'No packaged GM/CMD bridge or tab in advanced logs',
       'ASAR Apache/AGPL license texts and scope match source bytes',
       'ASAR private/development exclusion',
       'real packaged window/preload',

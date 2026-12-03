@@ -1,8 +1,6 @@
 import {
   developerDebugChannels,
   type DeveloperDebugBridge,
-  type DeveloperDebugExpandRequest,
-  type DeveloperDebugExpandResult,
   type DeveloperDebugGmRequest,
   type DeveloperDebugGmResult,
   type DeveloperDebugPtyConnectRequest,
@@ -36,8 +34,6 @@ export function createDeveloperDebugBridge(
   if (!available) return undefined
   const call = <T>(channel: string, input: unknown) => options.invoke(channel, input) as Promise<T>
   return Object.freeze({
-    expand: (input: DeveloperDebugExpandRequest) =>
-      call<DeveloperDebugExpandResult>(developerDebugChannels.expand, input),
     gm: (input: DeveloperDebugGmRequest) =>
       call<DeveloperDebugGmResult>(developerDebugChannels.gm, input),
     ptyConnect: (input: DeveloperDebugPtyConnectRequest) =>

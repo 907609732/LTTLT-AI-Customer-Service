@@ -111,47 +111,6 @@ it('加载期间父窗口关闭或运行时销毁，不会迟到弹出窗口', a
   manager.dispose()
 })
 
-it('展开到 960×620、可调整大小；收起恢复紧凑尺寸且不新建窗口', async () => {
-  const parent = new Window(),
-    child = new Window()
-  const create = vi.fn(() => asWindow(child))
-  const manager = createReplyMonitorWindow({
-    getParent: () => asWindow(parent),
-    create,
-    load: async () => {},
-  })
-  await manager.open()
-  let size = manager.setExpanded(true)
-  expect(size).toMatchObject({ expanded: true, width: 960, height: 620 })
-  expect(child.bounds).toEqual({ x: 112, y: 338, width: 960, height: 620 })
-  expect(child.resizable).toBe(true)
-  expect(child.maximum).toEqual({ width: 960, height: 620 })
-  child.dragResize({ x: 112, y: 438, width: 820, height: 520 })
-  child.dragResize({ x: 112, y: 338, width: 960, height: 620 })
-  await manager.open()
-  expect(child.bounds).toEqual({ x: 112, y: 338, width: 960, height: 620 })
-  parent.bounds = { x: 300, y: 20, width: 1000, height: 700 }
-  parent.emit('move')
-  expect(child.bounds.width).toBe(960)
-  expect(child.bounds.height).toBe(620)
-  expect(child.bounds.x).toBe(312)
-  expect(child.bounds.y).toBe(88)
-  parent.bounds = { x: 300, y: 20, width: 800, height: 500 }
-  parent.emit('resize')
-  expect(child.bounds.width).toBeLessThanOrEqual(776)
-  expect(child.bounds.height).toBeLessThanOrEqual(476)
-  size = manager.setExpanded(false)
-  expect(size).toMatchObject({ expanded: false, width: 340, height: 300 })
-  // 普通模式保留系统原生边缘缩放，但宽度由最小/最大尺寸锁在 340。
-  expect(child.resizable).toBe(true)
-  expect(child.minimum.width).toBe(340)
-  expect(child.maximum.width).toBe(340)
-  expect(create).toHaveBeenCalledTimes(1)
-  await manager.open()
-  expect(create).toHaveBeenCalledTimes(1)
-  manager.dispose()
-})
-
 it('普通模式只放开高度：宽度锁 340，用户上拖后父窗移动、新消息重新打开仍保留高度并可缩回', async () => {
   const parent = new Window(),
     child = new Window()
@@ -204,25 +163,5 @@ it('父窗变矮时夹取普通模式高度且不覆盖首选高度，父窗恢�
   parent.bounds = { x: 100, y: 50, width: 1440, height: 920 }
   parent.emit('resize')
   expect(child.bounds).toEqual({ x: 112, y: 258, width: 340, height: 700 })
-  manager.dispose()
-})
-
-it('切进 GM 再收起保持本次普通模式高度，GM 展开尺寸和可缩放范围不变', async () => {
-  const parent = new Window(),
-    child = new Window()
-  const manager = createReplyMonitorWindow({
-    getParent: () => asWindow(parent),
-    create: () => asWindow(child),
-    load: async () => {},
-  })
-  await manager.open()
-  child.dragResize({ x: 112, y: 558, width: 340, height: 400 })
-  expect(manager.setExpanded(true)).toMatchObject({ expanded: true, width: 960, height: 620 })
-  expect(child.bounds).toEqual({ x: 112, y: 338, width: 960, height: 620 })
-  expect(child.maximum).toEqual({ width: 960, height: 620 })
-  expect(manager.setExpanded(false)).toMatchObject({ expanded: false, width: 340, height: 400 })
-  expect(child.bounds).toEqual({ x: 112, y: 558, width: 340, height: 400 })
-  expect(child.resizable).toBe(true)
-  expect(child.maximum).toEqual({ width: 340, height: 896 })
   manager.dispose()
 })

@@ -69,7 +69,7 @@ export function createWindow(
     native?: boolean
     knowledge?: boolean
     parent?: BrowserWindow
-    /** Source-only reply monitor; app.isPackaged remains the main-process authority. */
+    /** Source-only advanced log window; app.isPackaged remains the main-process authority. */
     developerDebug?: boolean
   } = {},
 ): BrowserWindow {

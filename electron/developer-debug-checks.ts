@@ -32,16 +32,16 @@ async function waitFor<T>(
   }
   return value
 }
-const monitors = (win: BrowserWindow) =>
+const windowsAt = (win: BrowserWindow, route: string) =>
   BrowserWindow.getAllWindows().filter(
     (candidate) =>
       !candidate.isDestroyed() &&
       candidate !== win &&
-      candidate.webContents.getURL().endsWith('#/reply-monitor'),
+      candidate.webContents.getURL().endsWith('#' + route),
   )
 
 export async function developerDebugChecks(options: CheckOptions) {
-  await options.check('business:developer-console', '/reply-monitor', async () => {
+  await options.check('business:developer-console', '/logs', async () => {
     const created: BrowserWindow[] = []
     try {
       await options.load('/')
@@ -50,57 +50,42 @@ export async function developerDebugChecks(options: CheckOptions) {
       )
       assert.equal(mainBridge, 'undefined', '主工作台 preload 不得暴露源码调试桥')
       const workspaceId = options.runtime.snapshot().workspaceId
-      const open = () =>
-        options.runtime.execute({
-          workspaceId,
-          action: 'open-reply-monitor',
-          values: {},
-        })
-      await open()
-      let monitor = await waitFor(
-        () => monitors(options.win)[0],
-        (value) => Boolean(value),
+      const open = (action: 'open-reply-monitor' | 'open-runtime-logs') =>
+        options.runtime.execute({ workspaceId, action, values: {} })
+      await open('open-reply-monitor')
+      const monitor = await waitFor(
+        () => windowsAt(options.win, '/reply-monitor')[0],
+        Boolean,
         '回复监控窗口',
       )
       created.push(monitor!)
-      await waitFor(
-        () =>
-          monitor!.webContents.executeJavaScript(
-            "document.body.innerText.includes('回复监控') && Boolean(document.querySelector('[data-action=\"developer-toggle\"]'))",
-          ),
-        Boolean,
-        '源码监控展开入口',
-      )
-      let bounds = monitor!.getBounds()
-      assert.equal(bounds.width, 340)
-      assert.equal(bounds.height, 300)
+      assert.equal(monitor!.getBounds().width, 340)
       assert.equal(monitor!.getParentWindow(), options.win)
-      assert.equal(monitor!.isAlwaysOnTop(), false)
       assert.equal(
         await monitor!.webContents.executeJavaScript('typeof window.yunduoDesktop.developerDebug'),
+        'undefined',
+      )
+      assert.equal(
+        await monitor!.webContents.executeJavaScript(
+          'Boolean(document.querySelector(\'[data-action="developer-toggle"]\'))',
+        ),
+        false,
+      )
+      await open('open-runtime-logs')
+      let logs = await waitFor(() => windowsAt(options.win, '/logs')[0], Boolean, '高级日志窗口')
+      created.push(logs!)
+      assert.equal(
+        await logs!.webContents.executeJavaScript('typeof window.yunduoDesktop.developerDebug'),
         'object',
-        '源码监控必须获得窄调试桥',
       )
-      await monitor!.webContents.executeJavaScript(
-        'document.querySelector(\'[data-action="developer-toggle"]\').click()',
-      )
-      await waitFor(
-        () => monitor!.getBounds().width,
-        (value) => value === 960,
-        '展开宽度',
-      )
-      bounds = monitor!.getBounds()
-      assert.equal(bounds.height, 620)
-      assert.equal(monitor!.isResizable(), true)
+      await logs!.webContents.executeJavaScript("document.querySelector('#tab-commands').click()")
       await waitFor(
         () =>
-          monitor!.webContents.executeJavaScript(
-            "Boolean(document.querySelector('[data-gm-input]'))",
-          ),
+          logs!.webContents.executeJavaScript("Boolean(document.querySelector('[data-gm-input]'))"),
         Boolean,
         'GM 面板',
       )
-      await monitor!.webContents.executeJavaScript(`(() => {
+      await logs!.webContents.executeJavaScript(`(() => {
         const input = document.querySelector('[data-gm-input]');
         input.value = 'help';
         input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -108,66 +93,66 @@ export async function developerDebugChecks(options: CheckOptions) {
       })()`)
       await waitFor(
         () =>
-          monitor!.webContents.executeJavaScript(
+          logs!.webContents.executeJavaScript(
             "document.querySelector('[data-gm-output]').innerText.includes('pdd-popup')",
           ),
         Boolean,
         'GM help 输出',
       )
       assert.equal(
-        await monitor!.webContents.executeJavaScript(
+        await logs!.webContents.executeJavaScript(
           "document.querySelector('[data-gm-output]').innerText.includes('不提供任意 JS')",
         ),
         true,
       )
-      const help = await monitor!.webContents.executeJavaScript(
+      const help = await logs!.webContents.executeJavaScript(
         "document.querySelector('[data-gm-output]').innerText",
       )
       assert.match(help, /不提供任意 JS、exec 或发送买家消息/)
 
-      await monitor!.webContents.executeJavaScript(
+      await logs!.webContents.executeJavaScript(
         'document.querySelector(\'[data-debug-tab="cmd"]\').click()',
       )
       await waitFor(
         () =>
-          monitor!.webContents.executeJavaScript(
+          logs!.webContents.executeJavaScript(
             "Boolean(document.querySelector('[data-terminal-host]'))",
           ),
         Boolean,
         'xterm 容器',
       )
-      await monitor!.webContents.executeJavaScript(
+      await logs!.webContents.executeJavaScript(
         "document.querySelector('.terminal-toolbar button').click()",
       )
       await waitFor(
         () =>
-          monitor!.webContents.executeJavaScript(
+          logs!.webContents.executeJavaScript(
             "document.querySelector('[data-terminal-status]')?.dataset.terminalStatus",
           ),
         (value) => value === 'connected',
         'CMD 连接',
       )
       // Exercise xterm's actual input -> renderer bridge -> ConPTY path, not only direct IPC.
-      await monitor!.webContents.executeJavaScript(`(() => {
+      await logs!.webContents.executeJavaScript(`(() => {
         window.__lingtuKeyboardText = '';
         window.__lingtuKeyboardOff = window.yunduoDesktop.developerDebug.onPtyData(
           (event) => { window.__lingtuKeyboardText += event.data; },
         );
         document.querySelector('.xterm-helper-textarea').focus();
       })()`)
-      await monitor!.webContents.insertText('echo LINGTU_KEYBOARD_OK')
-      monitor!.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Return' })
-      monitor!.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Return' })
+      await logs!.webContents.insertText('echo LINGTU_KEYBOARD_OK')
+      logs!.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Return' })
+      logs!.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Return' })
       await waitFor(
         () =>
-          monitor!.webContents.executeJavaScript(
+          logs!.webContents.executeJavaScript(
             "window.__lingtuKeyboardText.split('LINGTU_KEYBOARD_OK').length",
           ),
         (value) => value >= 3,
         'xterm 键盘输入与真实 CMD 回显',
       )
-      await monitor!.webContents.executeJavaScript('void window.__lingtuKeyboardOff()')
-      const result = await monitor!.webContents.executeJavaScript(`(async () => {
+      await logs!.webContents.executeJavaScript('void window.__lingtuKeyboardOff()')
+      const result = await logs!.webContents.executeJavaScript(`(async () => {
         const api = window.yunduoDesktop.developerDebug;
         const snapshot = await window.yunduoDesktop.backendSnapshot();
         const session = await api.ptyConnect({ workspaceId: snapshot.workspaceId, cols: 100, rows: 30 });
@@ -208,56 +193,30 @@ export async function developerDebugChecks(options: CheckOptions) {
       )
       fs.writeFileSync(
         path.join(options.outputDir, 'developer-console.png'),
-        (await monitor!.capturePage()).toPNG(),
+        (await logs!.capturePage()).toPNG(),
       )
-      await monitor!.webContents.executeJavaScript(
-        'document.querySelector(\'[data-action="developer-toggle"]\').click()',
-      )
-      await waitFor(
-        () => monitor!.getBounds().width,
-        (value) => value === 340,
-        '收起宽度',
-      )
-      await monitor!.webContents.executeJavaScript(
-        'document.querySelector(\'[data-action="developer-toggle"]\').click()',
-      )
-      await waitFor(
-        () => monitor!.getBounds().width,
-        (value) => value === 960,
-        '再次展开宽度',
-      )
-      const preserved = await monitor!.webContents.executeJavaScript(`(async () => {
+      await logs!.webContents.executeJavaScript("document.querySelector('#tab-logs').click()")
+      await logs!.webContents.executeJavaScript("document.querySelector('#tab-commands').click()")
+      const preserved = await logs!.webContents.executeJavaScript(`(async () => {
         const api = window.yunduoDesktop.developerDebug;
         const snapshot = await window.yunduoDesktop.backendSnapshot();
         const session = await api.ptyConnect({ workspaceId: snapshot.workspaceId, cols: 100, rows: 30 });
         return session.sessionId;
       })()`)
-      assert.equal(preserved, result.sessionId, '收起/展开不能重新创建 CMD shell')
+      assert.equal(preserved, result.sessionId, '切换日志标签不能重新创建 CMD shell')
       const oldSession = result.sessionId as string
-      const oldId = monitor!.id
-      monitor!.destroy()
+      const oldId = logs!.id
+      logs!.destroy()
       created.pop()
       await waitFor(
-        () => monitors(options.win).every((window) => window.id !== oldId),
+        () => windowsAt(options.win, '/logs').every((window) => window.id !== oldId),
         Boolean,
-        '关闭监控窗口',
+        '关闭高级日志',
       )
-      await open()
-      monitor = await waitFor(
-        () => monitors(options.win)[0],
-        (value) => Boolean(value),
-        '重新打开回复监控',
-      )
-      created.push(monitor!)
-      await waitFor(
-        () =>
-          monitor!.webContents.executeJavaScript(
-            'Boolean(document.querySelector(\'[data-action="developer-toggle"]\'))',
-          ),
-        Boolean,
-        '重建监控的展开入口',
-      )
-      const reopened = await monitor!.webContents.executeJavaScript(`(async () => {
+      await open('open-runtime-logs')
+      logs = await waitFor(() => windowsAt(options.win, '/logs')[0], Boolean, '重新打开高级日志')
+      created.push(logs!)
+      const reopened = await logs!.webContents.executeJavaScript(`(async () => {
         const api = window.yunduoDesktop.developerDebug;
         const snapshot = await window.yunduoDesktop.backendSnapshot();
         const session = await api.ptyConnect({ workspaceId: snapshot.workspaceId, cols: 80, rows: 24 });
@@ -270,7 +229,8 @@ export async function developerDebugChecks(options: CheckOptions) {
       assert.match(reopened.stale, /会话/, '旧会话输入必须被拒绝')
     } finally {
       for (const window of created) if (!window.isDestroyed()) window.destroy()
-      for (const window of monitors(options.win)) if (!window.isDestroyed()) window.destroy()
+      for (const window of windowsAt(options.win, '/logs'))
+        if (!window.isDestroyed()) window.destroy()
     }
   })
 }

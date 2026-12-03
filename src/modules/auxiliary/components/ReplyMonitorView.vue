@@ -1,21 +1,14 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRuntimeStore } from '@/shared/state/runtime'
 import { getDesktop } from '@/shared/platform/desktop'
 import { useTask } from '@/shared/ui/use-task'
-import { getDeveloperDebugBridge } from '@/modules/auxiliary/services/developer-debug'
 import { selectReplyMonitor } from '../reply-monitor'
 
-const DeveloperConsolePanel = defineAsyncComponent(
-  () => import('@/modules/auxiliary/components/DeveloperConsolePanel.vue'),
-)
 const runtime = useRuntimeStore(),
   task = useTask(),
-  desktop = getDesktop(),
-  developerDebug = getDeveloperDebugBridge()
-const expanded = ref(false),
-  debugLoaded = ref(false),
-  bubbleZone = ref<HTMLElement>()
+  desktop = getDesktop()
+const bubbleZone = ref<HTMLElement>()
 const monitor = computed(() => selectReplyMonitor(runtime.snapshot))
 const status = computed(() => monitor.value.status),
   pendingCount = computed(() => monitor.value.pendingCount)
@@ -78,19 +71,6 @@ async function openLogs() {
     await runtime.run({ action: 'open-runtime-logs' })
   })
 }
-async function toggleDebug() {
-  if (!developerDebug) return
-  await task.run(async () => {
-    const next = !expanded.value
-    if (next) debugLoaded.value = true
-    const result = await developerDebug.expand({
-      workspaceId: runtime.snapshot.workspaceId,
-      expanded: next,
-    })
-    expanded.value = result.expanded
-    if (result.expanded) debugLoaded.value = true
-  })
-}
 async function close() {
   await task.run(async () => {
     await desktop.close()
@@ -99,11 +79,11 @@ async function close() {
 </script>
 
 <template>
-  <main :class="['reply-monitor', { expanded }]">
+  <main class="reply-monitor">
     <header data-window-drag>
       <b>回复监控</b>
       <span class="mode">{{ mode }}</span>
-      <span v-if="!expanded" class="resize-tip" data-no-drag>拖动上边缘调高度</span>
+      <span class="resize-tip" data-no-drag>拖动上边缘调高度</span>
       <button data-no-drag class="close" aria-label="关闭监控" @click="close">×</button>
     </header>
     <div class="monitor-body">
@@ -170,15 +150,6 @@ async function close() {
           <button data-action="logs" class="logs" :disabled="task.pending.value" @click="openLogs">
             高级日志
           </button>
-          <button
-            v-if="developerDebug"
-            data-action="developer-toggle"
-            class="developer-toggle"
-            :disabled="task.pending.value"
-            @click="toggleDebug"
-          >
-            {{ expanded ? '收起调试' : '开发调试' }}
-          </button>
           <template v-if="canReview">
             <button data-action="cancel" :disabled="task.pending.value" @click="decide(false)">
               取消
@@ -193,14 +164,6 @@ async function close() {
             </button>
           </template>
         </footer>
-      </section>
-      <section v-if="developerDebug && debugLoaded" v-show="expanded" class="debug-pane">
-        <DeveloperConsolePanel
-          :expanded="expanded"
-          :workspace-id="runtime.snapshot.workspaceId"
-          :stores="runtime.snapshot.stores"
-          :selected-store-id="monitor.store?.id || runtime.snapshot.stores[0]?.id || ''"
-        />
       </section>
     </div>
   </main>
@@ -458,37 +421,9 @@ footer {
   border: 0;
   color: #758399;
 }
-.developer-toggle {
-  color: #2563b8;
-}
 .primary {
   background: #397ff2;
   border-color: #397ff2;
   color: white;
-}
-.reply-monitor.expanded .monitor-body {
-  display: grid;
-  grid-template-columns: 340px minmax(0, 1fr);
-}
-.reply-monitor.expanded .monitor-pane {
-  width: 340px;
-  border-right: 1px solid #e7ecf3;
-}
-.debug-pane {
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  overflow: hidden;
-}
-@media (max-width: 719px) {
-  .reply-monitor.expanded .monitor-body {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(220px, 42%) minmax(0, 1fr);
-  }
-  .reply-monitor.expanded .monitor-pane {
-    width: auto;
-    border-right: 0;
-    border-bottom: 1px solid #e7ecf3;
-  }
 }
 </style>

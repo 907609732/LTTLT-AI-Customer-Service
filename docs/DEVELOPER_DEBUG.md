@@ -1,25 +1,25 @@
-# 源码开发调试（回复监控 GM / CMD）
+# 源码开发调试（高级日志 GM / CMD）
 
 ## 入口与边界
 
-工作台左下和配置中心左下提供同一个“回复监控”入口；打开的是现有 340×300 单例子窗口，仍随主窗口左下角锚定、`showInactive` 显示、不全局置顶。源码运行时底栏出现“开发调试”，在同一窗口展开到 960×620（受父窗口内容区约束），左侧 340px 保留回复与确认/取消，右侧为 GM 指令 / CMD 终端。宽度小于 720px 时上下排列。收起只隐藏调试区，终端会话保留；“收起调试”不会改变回复批准状态。
+工作台或配置中心左下「回复监控」中的「高级日志」打开独立日志窗口。日常接待按会话查看。源码版在日志窗口提供「GM / CMD」，切换标签保留当前 shell，关闭高级日志结束终端。回复监控继续负责回复确认及取消。
 
 打包版没有开发调试能力，且没有环境变量、命令行或渲染层开关可以开启：
 
-- 主进程以 `app.isPackaged` 为唯一权威。打包版不创建 `DeveloperDebugController`，不注册 `developer-debug:*` IPC，`ReplyMonitorView` 的调试入口也不会出现。
-- `scripts/build-electron.mjs` 只给监控窗口构建 `developer-preload.cjs`；普通 `preload.cjs` 的源码能力编译为 `false`。该文件不在 `config/electron-builder.json` 的 files 白名单内。
+- 主进程以 `app.isPackaged` 为唯一权威。打包版不创建 `DeveloperDebugController`，不注册 `developer-debug:*` IPC，高级日志的 GM / CMD 标签也不会出现。
+- `scripts/build-electron.mjs` 只给高级日志窗口构建 `developer-preload.cjs`；普通 `preload.cjs` 的源码能力编译为 `false`。该文件不在 `config/electron-builder.json` 的 files 白名单内。
 - 浏览器预览和任何平台网页都没有调试桥；不能用 URL、`window.yunduoDesktop` 参数或 `postMessage` 取得它。
 
 ## 窗口与 owner 租约
 
-唯一 owner 是当前回复监控窗口的**服务主 frame**：
+唯一 owner 是当前高级日志窗口的**服务主 frame**：
 
 1. `event.senderFrame === event.sender.mainFrame`；
-2. sender 必须是应用窗口（`isAppWebContents`），URL 必须是受信渲染页且 hash 恰为 `#/reply-monitor`；
-3. `BrowserWindow` 必须是 `replyMonitor-window` 当前持有的子窗，WebContents id 必须与 controller 当前 owner 一致；
+2. sender 必须是应用窗口（`isAppWebContents`），URL 必须是受信渲染页且 hash 恰为 `#/logs`；
+3. `BrowserWindow` 必须是 当前运行时持有的日志窗，WebContents id 必须与 controller 当前 owner 一致；
 4. 每个请求还带当前 `workspaceId`；controller 同时核对工作区仍可访问。
 
-关闭监控窗口、切换工作区、退出软件或重建 owner 会停止当前终端宿主。旧宿主注册的 data/exit 回调绑定旧 owner，不能把迟到输出投递给新窗口。监控窗口关闭后下次打开回到紧凑布局，需要重新连接 CMD；系统不会恢复旧 shell。
+关闭高级日志、切换工作区、退出软件或重建 owner 会停止当前终端宿主。旧宿主注册的 data/exit 回调绑定旧 owner，不能把迟到输出投递给新窗口。高级日志关闭后下次需要重新连接 CMD；系统不会恢复旧 shell。
 
 ## GM 指令注册表
 
@@ -56,14 +56,14 @@ onboarding export [csv|json]
 
 ### onboarding（模拟新店验收）
 
-只用于源码 GM 的新店全流程验收，入口在回复监控右侧 GM；界面同时提供模拟平台/样例下拉和“新建模拟店、写入样例、验收、导出知识库”按钮，避免手输长命令。
+只用于源码 GM 的新店全流程验收，入口在高级日志的 GM 标签；界面同时提供模拟平台/样例下拉和“新建模拟店、写入样例、验收、导出知识库”按钮，避免手输长命令。
 
 - `onboarding list` 列出固定允许平台（`pdd-web`、`xianyu`、`doudian-web`、`kuaishou`）、3 套固定样例（普通商品、多SKU/问答、特殊字符/无图）和已登记的模拟验收店。
 - `onboarding create <platform> <fixture>` 通过现有 `add-store` 创建一个实际平台为 `sim-local` 的模拟店。所选平台/样例只写入本机 `developer-onboarding.json` 元数据和快照只读标记，不代表真实平台登录、真实认证或真实店铺。
 - 创建后必须先在 GM 目标店铺下拉选中该模拟店，才能 `seed/verify/export`；真实店铺在任何参数下都明确拒绝。`seed` 复用现有 knowledge importer/仓库事务，只生成未审核草稿；`verify` 复用兼容导出核对样例问答；`export` 复用 `exportKnowledge` 写入本机 `developer-onboarding-exports/` 的真实临时文件，返回路径、条目数和字节数。
 - 模拟店点击侧栏/店铺列表后仍走正常新店登录→导入→配置→完成流程。模拟店没有平台认证，登录步骤只显示“模拟通道打开后继续”，不把 `sim-local` 伪造成已登录；不会自动开启 AI、调用模型、发布知识或发送买家消息。
 - 模拟店导入页“开始读取”按实际平台 `sim-local` 进入模拟分支，不再调用 `choose-sources`；正常知识管线增加固定 `simulation-sources` 动作：主进程必须同时通过 `!app.isPackaged`、店铺仍是 `sim-local`、存在 `developer-onboarding.json` 登记三项校验，才返回该店固定 fixture。随后复用现有 importer 登记来源，继续原 `preview-import` → 确认导入 → 任务进度/结果。未登记 `sim-local`、真实店铺和打包版都明确拒绝，不打开本地文件选择、不访问真实平台 provider 或模型。固定商品先按现有仓储幂等绑定，意图 JSON 才能映射到本店商品；重复读取/导入由 importer 去重并跳过，不重复生成问答。
-- 元数据读取有界（最多100店）并过滤未知平台/样例；导出/GM 输出仍受 12000 字符和既有脱敏限制。关闭源码服务、切换工作区或 owner 变化后，迟到的异步 seed/export 结果不会投递给新监控窗口。
+- 元数据读取有界（最多100店）并过滤未知平台/样例；导出/GM 输出仍受 12000 字符和既有脱敏限制。关闭源码服务、切换工作区或 owner 变化后，迟到的异步 seed/export 结果不会投递给新日志窗口。
 
 ## CMD 终端
 

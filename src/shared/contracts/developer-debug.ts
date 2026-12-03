@@ -6,7 +6,6 @@ import { z } from 'zod'
  */
 export const developerDebugChannels = {
   capability: 'developer-debug:capability',
-  expand: 'developer-debug:expand',
   gm: 'developer-debug:gm',
   ptyConnect: 'developer-debug:pty-connect',
   ptyWrite: 'developer-debug:pty-write',
@@ -17,16 +16,6 @@ export const developerDebugChannels = {
 } as const
 
 const workspaceIdSchema = z.string().uuid()
-export const developerDebugExpandRequestSchema = z
-  .object({ workspaceId: workspaceIdSchema, expanded: z.boolean() })
-  .strict()
-export type DeveloperDebugExpandRequest = z.infer<typeof developerDebugExpandRequestSchema>
-export interface DeveloperDebugExpandResult {
-  expanded: boolean
-  width: number
-  height: number
-}
-
 export const developerDebugGmRequestSchema = z
   .object({
     workspaceId: workspaceIdSchema,
@@ -91,7 +80,6 @@ export interface DeveloperDebugPtyExitEvent {
 
 /** 渲染层只看到固定方法；不接触 node-pty、任意 IPC 通道或 Electron 对象。 */
 export interface DeveloperDebugBridge {
-  expand(input: DeveloperDebugExpandRequest): Promise<DeveloperDebugExpandResult>
   gm(input: DeveloperDebugGmRequest): Promise<DeveloperDebugGmResult>
   ptyConnect(input: DeveloperDebugPtyConnectRequest): Promise<DeveloperDebugPtyConnectResult>
   ptyWrite(input: DeveloperDebugPtyWriteRequest): Promise<void>

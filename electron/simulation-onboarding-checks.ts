@@ -41,9 +41,9 @@ export async function simulationOnboardingChecks(options: {
     const testStores: string[] = []
     try {
       await options.load('/')
-      await runtime.execute({ workspaceId, action: 'open-reply-monitor', values: {} })
+      await runtime.execute({ workspaceId, action: 'open-runtime-logs', values: {} })
       monitor = BrowserWindow.getAllWindows().find((row) =>
-        row.webContents.getURL().endsWith('#/reply-monitor'),
+        row.webContents.getURL().endsWith('#/logs'),
       )
       assert.ok(monitor)
       for (let attempt = 0; attempt < 100; attempt++) {

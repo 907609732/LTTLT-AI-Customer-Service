@@ -4,6 +4,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import ElementPlus from 'element-plus'
 import { emptySnapshot } from '../src/shared/contracts/backend'
 import { useRuntimeStore } from '../src/shared/state/runtime'
+import { serializeLogRows } from '../src/modules/auxiliary/conversation-logs'
 import RuntimeLogsView from '../src/modules/auxiliary/components/RuntimeLogsView.vue'
 const desktop = vi.hoisted(() => ({
   isElectron: true,
@@ -217,4 +218,89 @@ it('用紧凑状态显示买家消息，历史原因和商品链接原文按需�
   expect(history.text()).toContain(original)
   expect(history.text()).toContain('无法还原调用')
   view.unmount()
+})
+
+it('按店铺和买家隔离同 ID 的会话，切换时只显示当前会话的完整时间线', async () => {
+  const { view, runtime } = await setup()
+  const fixture = runtime.snapshot.review.logs[0]!
+  runtime.snapshot.review.logs = [
+    { ...fixture, id: 'a1', storeId: 's1', storeName: '甲店', text: '甲店问句' },
+    { ...fixture, id: 'a2', at: 2, storeId: 's1', storeName: '甲店', text: '甲店答案' },
+    { ...fixture, id: 'b', at: 3, storeId: 's2', storeName: '乙店', text: '乙店问句' },
+  ]
+  await view.get('#tab-logs').trigger('click')
+  const sessions = view.findAll('[data-log-session]')
+  expect(sessions).toHaveLength(2)
+  await sessions.find((row) => row.text().includes('甲店'))!.trigger('click')
+  const timeline = view.get('[data-log-console]')
+  expect(timeline.text()).toContain('甲店问句')
+  expect(timeline.text()).toContain('甲店答案')
+  expect(timeline.text()).not.toContain('乙店问句')
+  expect(view.find('[data-jsonl-export]').exists()).toBe(true)
+  await view.get('.logs-search input').setValue('甲店问句')
+  expect(timeline.text()).toContain('甲店问句')
+  expect(timeline.text()).not.toContain('甲店答案')
+
+  const create = vi.fn((_data: Blob) => 'blob:fixture')
+  const revoke = vi.fn()
+  vi.stubGlobal(
+    'URL',
+    Object.assign(class extends URL {}, { createObjectURL: create, revokeObjectURL: revoke }),
+  )
+  const download = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+  try {
+    await view.get('[data-jsonl-export]').trigger('click')
+    const file = create.mock.calls[0]![0]
+    const serialized = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(String(reader.result))
+      reader.onerror = () => reject(reader.error)
+      reader.readAsText(file)
+    })
+    expect(
+      serialized
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line).id),
+    ).toEqual(['a1'])
+    expect(download).toHaveBeenCalledTimes(1)
+    expect(download.mock.instances[0]).toHaveProperty('download', 'reception-logs.jsonl')
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+    expect(revoke).toHaveBeenCalledWith('blob:fixture')
+  } finally {
+    download.mockRestore()
+    vi.unstubAllGlobals()
+    view.unmount()
+  }
+})
+
+it('JSONL 每行可单独解析，保留消息换行和明确的 AI 状态', () => {
+  const text = '第一行\n第二行'
+  const output = serializeLogRows([
+    {
+      id: 'one',
+      at: 1,
+      storeId: 's',
+      storeName: '测试店',
+      uid: 'u',
+      buyerName: '买家',
+      kind: '买家消息',
+      text,
+      ai: {
+        stage: 'confirming',
+        code: 'awaiting_confirmation',
+        submitted: true,
+        reason: '待审核',
+        updatedAt: 2,
+      },
+    },
+  ])
+  const [line, end] = output.split('\n')
+  expect(end).toBe('')
+  expect(JSON.parse(line!)).toMatchObject({
+    buyerId: 'u',
+    timestamp: '1970-01-01T00:00:00.001Z',
+    text,
+    ai: { stage: 'confirming', submitted: true },
+  })
 })

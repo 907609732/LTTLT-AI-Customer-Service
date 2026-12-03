@@ -17,7 +17,7 @@ const ipc = vi.hoisted(() => ({
 vi.mock('electron', () => ({ ipcMain: ipc }))
 vi.mock('../electron/windows', () => ({
   isAppWebContents: () => true,
-  isTrustedRenderer: () => true,
+  isTrustedRenderer: (url: string) => url.startsWith('file:///app/index.html'),
 }))
 import { registerDeveloperDebugIpc } from '../electron/developer-debug/ipc'
 import { developerDebugChannels } from '../src/shared/contracts/developer-debug'
@@ -98,7 +98,7 @@ describe('developer debug lifecycle regression', () => {
       (call) => call[0] === developerDebugChannels.capability,
     )
     expect(registration).toBeDefined()
-    const frame = { url: 'file:///app/index.html#/reply-monitor' }
+    const frame = { url: 'file:///app/index.html#/logs' }
     const event = {
       senderFrame: frame,
       sender: { id: 1, mainFrame: frame },
@@ -106,6 +106,17 @@ describe('developer debug lifecycle regression', () => {
     }
     registration![1](event)
     expect(event.returnValue).toBe(true)
+    const monitorFrame = { url: 'file:///app/index.html#/reply-monitor' }
+    const monitor = { senderFrame: monitorFrame, sender: { id: 1, mainFrame: monitorFrame } }
+    registration![1](monitor)
+    expect(monitor).toHaveProperty('returnValue', false)
+    const otherLogs = { senderFrame: frame, sender: { id: 2, mainFrame: frame } }
+    registration![1](otherLogs)
+    expect(otherLogs).toHaveProperty('returnValue', false)
+    const remoteFrame = { url: 'https://example.com/#/logs' }
+    const remote = { senderFrame: remoteFrame, sender: { id: 1, mainFrame: remoteFrame } }
+    registration![1](remote)
+    expect(remote).toHaveProperty('returnValue', false)
     const unauthorized = {
       ...event,
       senderFrame: { url: 'https://example.com' },
@@ -133,11 +144,7 @@ describe('developer debug lifecycle regression', () => {
     const controller = createDeveloperDebugController({
       workspaceId: 'w',
       appVersion: 'test',
-      monitor: {
-        window: () => current as never,
-        isExpanded: () => false,
-        setExpanded: () => ({}) as never,
-      },
+      getLogWindow: () => current as never,
       isWorkspaceActive: () => true,
       stores: () => [],
       logs: () => [],
@@ -149,7 +156,7 @@ describe('developer debug lifecycle regression', () => {
     controller.attach(first as never)
     await expect(
       controller.gm(2, { workspaceId: 'w', storeId: 'sim-1', input: 'onboarding list' }),
-    ).rejects.toThrow('只允许当前回复监控窗口')
+    ).rejects.toThrow('只允许当前高级日志窗口')
     await expect(
       controller.gm(1, { workspaceId: 'other', storeId: 'sim-1', input: 'onboarding list' }),
     ).rejects.toThrow('工作区已变化')
@@ -157,7 +164,7 @@ describe('developer debug lifecycle regression', () => {
     controller.attach(second as never)
     await expect(
       controller.gm(1, { workspaceId: 'w', storeId: 'sim-1', input: 'onboarding list' }),
-    ).rejects.toThrow('只允许当前回复监控窗口')
+    ).rejects.toThrow('只允许当前高级日志窗口')
     expect(onboarding.list).not.toHaveBeenCalled()
     controller.dispose()
   })
@@ -184,11 +191,7 @@ describe('developer debug lifecycle regression', () => {
       const controller = createDeveloperDebugController({
         workspaceId: 'w',
         appVersion: 'test',
-        monitor: {
-          window: () => current as never,
-          isExpanded: () => false,
-          setExpanded: () => ({}) as never,
-        },
+        getLogWindow: () => current as never,
         isWorkspaceActive: () => true,
         stores: () => [],
         logs: () => [],

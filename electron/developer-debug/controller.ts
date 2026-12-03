@@ -2,8 +2,6 @@ import type { BrowserWindow, WebContents } from 'electron'
 import type { LogEntry } from '../../src/shared/contracts/review'
 import {
   developerDebugChannels,
-  type DeveloperDebugExpandRequest,
-  type DeveloperDebugExpandResult,
   type DeveloperDebugGmRequest,
   type DeveloperDebugGmResult,
   type DeveloperDebugPtyConnectRequest,
@@ -16,15 +14,10 @@ import { createGmRegistry, type GmOnboardingPort, type GmStore } from './gm'
 import { createPopupPolicy } from './popup-policy'
 import { createTerminalHost, type TerminalHost } from './pty'
 
-interface MonitorWindow {
-  window(): BrowserWindow | undefined
-  isExpanded(): boolean
-  setExpanded(expanded: boolean): DeveloperDebugExpandResult
-}
 export interface DeveloperDebugControllerOptions {
   workspaceId: string
   appVersion: string
-  monitor: MonitorWindow
+  getLogWindow(): BrowserWindow | undefined
   isWorkspaceActive(): boolean
   stores(): GmStore[]
   logs(): LogEntry[]
@@ -35,7 +28,7 @@ export interface DeveloperDebugControllerOptions {
 }
 
 /**
- * 唯一 owner 是当前回复监控窗口的服务主 frame。每个方法再次核对 owner 与
+ * 唯一 owner 是当前高级日志窗口的服务主 frame。每个方法再次核对 owner 与
  * workspace；窗口重建会先结束旧终端，旧输出不会投递到新窗口。
  */
 export function createDeveloperDebugController(options: DeveloperDebugControllerOptions) {
@@ -58,6 +51,7 @@ export function createDeveloperDebugController(options: DeveloperDebugController
         if (
           !current ||
           current !== owner ||
+          current !== options.getLogWindow() ||
           terminal !== host ||
           current.isDestroyed() ||
           !options.isWorkspaceActive()
@@ -70,6 +64,7 @@ export function createDeveloperDebugController(options: DeveloperDebugController
         if (
           !current ||
           current !== owner ||
+          current !== options.getLogWindow() ||
           terminal !== host ||
           current.isDestroyed() ||
           !options.isWorkspaceActive()
@@ -96,15 +91,14 @@ export function createDeveloperDebugController(options: DeveloperDebugController
     onboarding: options.onboarding,
   })
   function assertWorkspace(workspaceId: string) {
-    if (!options.isWorkspaceActive()) throw new Error('工作区已变化，请重新打开回复监控')
-    if (workspaceId !== options.workspaceId) throw new Error('工作区已变化，请重新打开回复监控')
+    if (!options.isWorkspaceActive()) throw new Error('工作区已变化，请重新打开高级日志')
+    if (workspaceId !== options.workspaceId) throw new Error('工作区已变化，请重新打开高级日志')
   }
   function assertOwner(ownerId: number) {
     const current = owner
-    if (!current || current.isDestroyed()) throw new Error('回复监控窗口已关闭')
-    if (current.webContents.id !== ownerId) throw new Error('调试接口只允许当前回复监控窗口')
-    if (!isSameMonitorWindow(current, options.monitor.window()))
-      throw new Error('调试接口只允许当前回复监控窗口')
+    if (!current || current.isDestroyed()) throw new Error('高级日志窗口已关闭')
+    if (current.webContents.id !== ownerId) throw new Error('调试接口只允许当前高级日志窗口')
+    if (current !== options.getLogWindow()) throw new Error('调试接口只允许当前高级日志窗口')
   }
   const ready = (workspaceId: string, ownerId: number) => {
     assertOwner(ownerId)
@@ -124,14 +118,9 @@ export function createDeveloperDebugController(options: DeveloperDebugController
       })
     },
     ownerId(): number | undefined {
-      return owner && !owner.isDestroyed() ? owner.webContents.id : undefined
-    },
-    ownerWindow(): BrowserWindow | undefined {
-      return owner && !owner.isDestroyed() ? owner : undefined
-    },
-    expand(ownerId: number, request: DeveloperDebugExpandRequest): DeveloperDebugExpandResult {
-      ready(request.workspaceId, ownerId)
-      return options.monitor.setExpanded(request.expanded)
+      return owner && owner === options.getLogWindow() && !owner.isDestroyed()
+        ? owner.webContents.id
+        : undefined
     },
     async gm(ownerId: number, request: DeveloperDebugGmRequest): Promise<DeveloperDebugGmResult> {
       ready(request.workspaceId, ownerId)
@@ -171,9 +160,5 @@ export function createDeveloperDebugController(options: DeveloperDebugController
       return Promise.all([...cleanups]).then(() => {})
     },
   }
-}
-function isSameMonitorWindow(current: BrowserWindow, monitor: BrowserWindow | undefined) {
-  if (!monitor || monitor.isDestroyed()) return false
-  return current.id === monitor.id && current.webContents.id === monitor.webContents.id
 }
 export type DeveloperDebugController = ReturnType<typeof createDeveloperDebugController>

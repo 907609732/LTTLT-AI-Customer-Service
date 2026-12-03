@@ -1,6 +1,8 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
+import ElementPlus from 'element-plus'
+import RuntimeLogsView from '../src/modules/auxiliary/components/RuntimeLogsView.vue'
 import ReplyMonitorView from '../src/modules/auxiliary/components/ReplyMonitorView.vue'
 import { useRuntimeStore } from '../src/shared/state/runtime'
 import type { DesktopApi } from '../src/shared/contracts/desktop'
@@ -10,7 +12,7 @@ afterEach(() => {
   wrappers.splice(0).forEach((wrapper) => wrapper.unmount())
   delete window.yunduoDesktop
 })
-it('源码监控展开 GM 后 Enter 只执行命令，不触发回复批准', async () => {
+it('高级日志中 GM 的 Enter 只执行命令，不触发回复批准', async () => {
   const pinia = createPinia()
   setActivePinia(pinia)
   const runtime = useRuntimeStore()
@@ -41,15 +43,9 @@ it('源码监控展开 GM 后 Enter 只执行命令，不触发回复批准', as
     },
   ]
   const gm = vi.fn(async () => ({ ok: true, text: 'help output' }))
-  const expand = vi.fn(async (input: { expanded: boolean }) => ({
-    expanded: input.expanded,
-    width: input.expanded ? 960 : 340,
-    height: input.expanded ? 620 : 300,
-  }))
   window.yunduoDesktop = {
     isElectron: true,
     developerDebug: {
-      expand,
       gm,
       ptyConnect: vi.fn(),
       ptyWrite: vi.fn(),
@@ -60,18 +56,15 @@ it('源码监控展开 GM 后 Enter 只执行命令，不触发回复批准', as
     },
   } as unknown as DesktopApi
   const run = vi.spyOn(runtime, 'run').mockResolvedValue({ status: 'ok', message: '', data: {} })
-  const wrapper = mount(ReplyMonitorView, { global: { plugins: [pinia] } })
+  const monitor = mount(ReplyMonitorView, { global: { plugins: [pinia] } })
+  wrappers.push(monitor)
+  expect(monitor.find('[data-action="developer-toggle"]').exists()).toBe(false)
+  expect(monitor.find('[data-action="logs"]').exists()).toBe(true)
+  const wrapper = mount(RuntimeLogsView, { global: { plugins: [pinia, ElementPlus] } })
   wrappers.push(wrapper)
-  expect(wrapper.find('[data-action="developer-toggle"]').exists()).toBe(true)
-  await wrapper.get('[data-action="developer-toggle"]').trigger('click')
-  await flushPromises()
+  await wrapper.get('#tab-commands').trigger('click')
   await vi.dynamicImportSettled()
   await flushPromises()
-  expect(expand).toHaveBeenLastCalledWith({
-    workspaceId: runtime.snapshot.workspaceId,
-    expanded: true,
-  })
-  expect(wrapper.find('[data-panel="debug"]').exists()).toBe(true)
   const input = wrapper.get('[data-gm-input]')
   await input.setValue('help')
   await input.trigger('keydown', { key: 'Enter' })
@@ -109,7 +102,7 @@ it('源码监控展开 GM 后 Enter 只执行命令，不触发回复批准', as
   })
   await flushPromises()
   expect((wrapper.get('[data-gm-store]').element as HTMLSelectElement).value).toBe('sim-new')
-  await wrapper.get('[data-action="approve"]').trigger('click')
+  await monitor.get('[data-action="approve"]').trigger('click')
   await flushPromises()
   expect(run).toHaveBeenLastCalledWith({
     action: 'review-reply',
@@ -117,12 +110,10 @@ it('源码监控展开 GM 后 Enter 只执行命令，不触发回复批准', as
   })
 })
 
-it('开发调试入口只在 main 提供的源码能力存在时显示', async () => {
+it('高级日志没有源码权限时不显示 GM / CMD', async () => {
   const pinia = createPinia()
   setActivePinia(pinia)
-  useRuntimeStore().snapshot.workspaceId = '00000000-0000-4000-8000-000000000002'
-  const wrapper = mount(ReplyMonitorView, { global: { plugins: [pinia] } })
+  const wrapper = mount(RuntimeLogsView, { global: { plugins: [pinia, ElementPlus] } })
   wrappers.push(wrapper)
-  expect(wrapper.find('[data-action="developer-toggle"]').exists()).toBe(false)
-  expect(wrapper.find('[data-panel="debug"]').exists()).toBe(false)
+  expect(wrapper.find('#tab-commands').exists()).toBe(false)
 })

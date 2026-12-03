@@ -1,9 +1,15 @@
 <script setup lang="ts">
-import { computed, ref, watch, nextTick, onMounted } from 'vue'
+import { computed, defineAsyncComponent, ref, watch, nextTick, onMounted } from 'vue'
 import { useRuntimeStore } from '@/shared/state/runtime'
 import { useTask } from '@/shared/ui/use-task'
 import { getDesktop } from '@/shared/platform/desktop'
 import type { MessageAiState } from '@/shared/contracts/review'
+import { groupConversationLogs, serializeLogRows } from '../conversation-logs'
+import { getDeveloperDebugBridge } from '../services/developer-debug'
+
+const DeveloperConsolePanel = defineAsyncComponent(() => import('./DeveloperConsolePanel.vue'))
+const developerDebug = getDeveloperDebugBridge()
+const commandsOpened = ref(false)
 const runtime = useRuntimeStore(),
   task = useTask(),
   desktop = getDesktop()
@@ -36,9 +42,10 @@ const storeId = ref('')
 const query = ref('')
 const logKind = ref('')
 const traceId = ref('')
+const selectedLogKey = ref('')
 const expandedLogId = ref('')
 const follow = ref(true)
-const logEnd = ref<HTMLElement>()
+const consoleLines = ref<HTMLElement>()
 const search = computed(() => query.value.trim().toLowerCase())
 const matches = (row: { storeId: string; buyerName: string; uid: string; text?: string }) =>
   (!storeId.value || row.storeId === storeId.value) &&
@@ -56,10 +63,42 @@ const pendingCount = computed(
   () => runtime.snapshot.review.replies.filter((r) => r.status === 'pending').length,
 )
 const messageKinds = ['买家消息', '客服消息', '系统消息']
+const selectedStoreLogs = computed(() =>
+  runtime.snapshot.review.logs.filter((row) => !storeId.value || row.storeId === storeId.value),
+)
+function matchesLogSearch(row: {
+  storeName: string
+  buyerName: string
+  uid: string
+  text: string
+}) {
+  return (
+    !search.value ||
+    `${row.storeName} ${row.buyerName} ${row.uid} ${row.text}`.toLowerCase().includes(search.value)
+  )
+}
+const sessions = computed(() =>
+  groupConversationLogs(selectedStoreLogs.value).filter((session) =>
+    session.rows.some(matchesLogSearch),
+  ),
+)
+watch(
+  sessions,
+  (groups) => {
+    if (!groups.some((group) => group.key === selectedLogKey.value)) {
+      selectedLogKey.value = groups[0]?.key ?? ''
+      expandedLogId.value = ''
+    }
+  },
+  { immediate: true },
+)
+const selectedSession = computed(() =>
+  sessions.value.find((session) => session.key === selectedLogKey.value),
+)
 const logs = computed(() =>
-  runtime.snapshot.review.logs
+  (selectedSession.value?.rows ?? [])
     .filter((row) => {
-      if (!matches(row)) return false
+      if (!matchesLogSearch(row)) return false
       if (!logKind.value) return true
       return logKind.value === '运行事件'
         ? !messageKinds.includes(row.kind)
@@ -73,14 +112,33 @@ const logs = computed(() =>
         hasDetails:
           !!row.ai || preview !== row.text || row.text.length > 48 || row.text.includes('\n'),
       }
-    })
-    .sort((a, b) => a.at - b.at),
+    }),
 )
-const hasUnknown = computed(() => logs.value.some((row) => row.ai?.stage === 'unknown'))
+function chooseSession(key: string) {
+  selectedLogKey.value = key
+  expandedLogId.value = ''
+  if (!follow.value && consoleLines.value) consoleLines.value.scrollTop = 0
+}
+function exportJsonl() {
+  if (!logs.value.length) return
+  const data = new Blob([serializeLogRows(logs.value)], {
+    type: 'application/x-ndjson;charset=utf-8',
+  })
+  const url = URL.createObjectURL(data)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = 'reception-logs.jsonl'
+  link.click()
+  requestAnimationFrame(() => URL.revokeObjectURL(url))
+}
+watch(tab, (value) => {
+  if (value === 'commands') commandsOpened.value = true
+})
 watch(
   () => [
     logs.value.at(-1)?.id,
-    logEnd.value,
+    consoleLines.value,
+    selectedLogKey.value,
     tab.value,
     follow.value,
     storeId.value,
@@ -90,7 +148,8 @@ watch(
   async () => {
     if (follow.value && tab.value === 'logs') {
       await nextTick()
-      logEnd.value?.scrollIntoView({ block: 'end' })
+      const element = consoleLines.value
+      if (element) element.scrollTop = element.scrollHeight
     }
   },
   { flush: 'post' },
@@ -212,7 +271,7 @@ async function resume(storeId: string, uid: string) {
         type="success"
         :closable="false"
       />
-      <div class="logs-toolbar runtime-actions">
+      <div v-if="tab !== 'commands'" class="logs-toolbar runtime-actions">
         <el-select v-model="storeId" aria-label="筛选店铺" placeholder="所有店铺" clearable>
           <el-option
             v-for="shop in runtime.snapshot.stores"
@@ -278,81 +337,110 @@ async function resume(storeId: string, uid: string) {
           </article>
         </el-tab-pane>
         <el-tab-pane label="消息与运行日志" name="logs">
-          <p v-if="!logs.length" class="logs-empty">
-            {{ storeId || query || logKind ? '没有符合条件的记录。' : '暂无接待记录。' }}
-          </p>
-          <template v-else>
-            <p v-if="hasUnknown" class="history-note">无记录表示该消息没有可核实的 AI 处理记录。</p>
-            <div class="message-list">
-              <div class="message-grid message-heading" aria-hidden="true">
-                <span>时间</span><span>会话</span><span>消息</span><span>AI 处理</span><span></span>
-              </div>
-              <article v-for="row in logs" :key="row.id" class="message-row" :data-log-id="row.id">
-                <div class="message-grid">
-                  <time class="message-time" :title="time(row.at)">
-                    {{ clock.format(row.at) }}<small>{{ date.format(row.at) }}</small>
-                  </time>
-                  <div class="message-session">
-                    <b>{{ row.storeName || '应用' }}</b>
-                    <small v-if="row.buyerName || row.uid">{{ row.buyerName || row.uid }}</small>
-                  </div>
-                  <div class="message-body">
+          <div class="session-layout">
+            <aside class="session-list" aria-label="会话列表">
+              <p v-if="!sessions.length" class="empty-sessions">没有符合条件的会话。</p>
+              <button
+                v-for="session in sessions"
+                :key="session.key"
+                type="button"
+                class="session-button"
+                data-log-session
+                :aria-pressed="session.key === selectedLogKey"
+                @click="chooseSession(session.key)"
+              >
+                <span class="session-top"
+                  ><b>{{ session.buyerName }}</b
+                  ><time>{{ clock.format(session.lastAt) }}</time></span
+                >
+                <small>{{ session.storeName }}</small>
+              </button>
+            </aside>
+            <section class="console" aria-label="当前会话日志">
+              <header class="console-toolbar">
+                <div v-if="selectedSession" class="console-title">
+                  <b>{{ selectedSession.buyerName }}</b
+                  ><span>{{ selectedSession.storeName }}</span>
+                </div>
+                <el-button
+                  size="small"
+                  data-jsonl-export
+                  :disabled="!logs.length"
+                  @click="exportJsonl"
+                >
+                  下载 JSONL
+                </el-button>
+              </header>
+              <div ref="consoleLines" class="console-lines" data-log-console>
+                <p v-if="!logs.length" class="console-empty">
+                  {{ selectedSession ? '没有符合条件的记录。' : '请选择会话。' }}
+                </p>
+                <article
+                  v-for="row in logs"
+                  :key="row.id"
+                  class="console-entry"
+                  :data-log-id="row.id"
+                >
+                  <div class="console-line">
+                    <time :title="time(row.at)"
+                      >{{ date.format(row.at) }} {{ clock.format(row.at) }}</time
+                    >
                     <span class="message-kind" :class="{ buyer: row.kind === '买家消息' }">
-                      {{
+                      [{{
                         row.kind === '买家消息'
                           ? '买家'
                           : row.kind === '客服消息'
                             ? '店铺侧'
                             : row.kind
-                      }}
+                      }}]
                     </span>
-                    <div class="message-preview" :class="{ clamped: row.hasDetails }">
-                      {{ row.preview }}
-                    </div>
-                  </div>
-                  <div v-if="row.ai" class="message-ai-state">
-                    <span class="state-label" :data-stage="row.ai.stage">
-                      {{ statusLabels[row.ai.stage] }}
+                    <span class="message-preview" :class="{ clamped: row.hasDetails }">{{
+                      row.preview
+                    }}</span>
+                    <span v-if="row.ai" class="message-ai-state" :data-stage="row.ai.stage">
+                      [{{ statusLabels[row.ai.stage] }}]
                     </span>
+                    <button
+                      v-if="row.hasDetails"
+                      type="button"
+                      class="message-details-button"
+                      :aria-expanded="expandedLogId === row.id"
+                      @click="toggleLog(row.id)"
+                    >
+                      {{ expandedLogId === row.id ? '收起' : '详情' }}
+                    </button>
                   </div>
-                  <div v-else class="message-ai-state muted">—</div>
-                  <button
-                    v-if="row.hasDetails"
-                    type="button"
-                    class="message-details-button"
-                    :aria-expanded="expandedLogId === row.id"
-                    @click="toggleLog(row.id)"
-                  >
-                    {{ expandedLogId === row.id ? '收起' : '详情' }}
-                  </button>
-                </div>
-                <div v-if="expandedLogId === row.id" class="message-detail">
-                  <pre>{{ row.text }}</pre>
-                  <template v-if="row.ai">
-                    <p v-if="row.ai.reason">{{ row.ai.reason }}</p>
-                    <div class="runtime-actions">
-                      <el-button
-                        v-if="row.ai.traceId"
-                        size="small"
-                        @click="showTrace(row.ai.traceId)"
-                      >
-                        查看 AI 请求
-                      </el-button>
-                      <el-button
-                        v-if="row.ai.code.startsWith('suppressed_')"
-                        size="small"
-                        :disabled="task.pending.value"
-                        @click="resume(row.storeId, row.uid)"
-                      >
-                        恢复本会话 AI
-                      </el-button>
-                    </div>
-                  </template>
-                </div>
-              </article>
-            </div>
-          </template>
-          <div ref="logEnd"></div>
+                  <div v-if="expandedLogId === row.id" class="message-detail">
+                    <pre
+                      v-if="
+                        row.preview !== row.text || row.text.length > 48 || row.text.includes('\n')
+                      "
+                      >{{ row.text }}</pre
+                    >
+                    <template v-if="row.ai">
+                      <p v-if="row.ai.reason">{{ row.ai.reason }}</p>
+                      <div class="runtime-actions">
+                        <el-button
+                          v-if="row.ai.traceId"
+                          size="small"
+                          @click="showTrace(row.ai.traceId)"
+                        >
+                          查看 AI 请求
+                        </el-button>
+                        <el-button
+                          v-if="row.ai.code.startsWith('suppressed_')"
+                          size="small"
+                          :disabled="task.pending.value"
+                          @click="resume(row.storeId, row.uid)"
+                          >恢复本会话 AI</el-button
+                        >
+                      </div>
+                    </template>
+                  </div>
+                </article>
+              </div>
+            </section>
+          </div>
         </el-tab-pane>
         <el-tab-pane label="AI 上下文调试" name="traces">
           <p>查看发给 AI 的消息、知识资料及生成结果。记录含买家消息，请勿随意分享。</p>
@@ -449,6 +537,16 @@ async function resume(storeId: string, uid: string) {
           </article>
           <p v-if="traceId && !selectedTrace">该请求已超出最近 40 次的内存保留范围。</p>
         </el-tab-pane>
+        <el-tab-pane v-if="developerDebug" label="GM / CMD" name="commands">
+          <DeveloperConsolePanel
+            v-if="commandsOpened"
+            :key="runtime.snapshot.workspaceId"
+            :expanded="tab === 'commands'"
+            :workspace-id="runtime.snapshot.workspaceId"
+            :stores="runtime.snapshot.stores"
+            :selected-store-id="storeId || selectedSession?.rows[0]?.storeId || ''"
+          />
+        </el-tab-pane>
       </el-tabs>
     </section>
   </main>
@@ -512,92 +610,142 @@ async function resume(storeId: string, uid: string) {
   flex: 1;
   overflow: auto;
 }
-.history-note,
-.logs-empty {
-  margin: 8px 0;
-  color: #586b87;
+.logs-tabs :deep(#pane-logs),
+.logs-tabs :deep(#pane-commands) {
+  height: 100%;
+  box-sizing: border-box;
 }
-.message-list {
-  --message-columns: 90px minmax(96px, 132px) minmax(0, 1fr) 88px 42px;
+.session-layout {
+  display: grid;
+  height: 100%;
+  min-height: 0;
+  grid-template-columns: clamp(140px, 22vw, 254px) minmax(0, 1fr);
+  gap: 10px;
+  padding-bottom: 10px;
+  box-sizing: border-box;
+}
+.session-list {
+  min-height: 0;
+  overflow: auto;
   background: #fff;
   border: 1px solid #dbe4f1;
   border-radius: 8px;
 }
-.message-grid {
-  display: grid;
-  grid-template-columns: var(--message-columns);
+.session-button {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 9px;
+  border: 0;
+  border-bottom: 1px solid #e8edf5;
+  border-left: 3px solid transparent;
+  background: #fff;
+  color: #263958;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.session-button:hover,
+.session-button[aria-pressed='true'] {
+  background: #eef4ff;
+}
+.session-button[aria-pressed='true'] {
+  border-left-color: #2869cc;
+}
+.session-top {
+  display: flex;
+  width: 100%;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+.session-top b,
+.session-button small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.session-top time,
+.session-button small,
+.empty-sessions {
+  color: #536884;
+  font-size: 12px;
+}
+.empty-sessions {
+  padding: 0 12px;
+}
+.console {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  border: 1px solid #26394f;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #141e2a;
+  color: #dce6f4;
+}
+.console-toolbar {
+  display: flex;
   align-items: center;
-  gap: 12px;
+  justify-content: space-between;
+  gap: 10px;
   padding: 8px 12px;
-  font-size: 13px;
+  border-bottom: 1px solid #34465e;
+  background: #1d2b3e;
 }
-.message-heading {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  border-bottom: 1px solid #dbe4f1;
-  border-radius: 8px 8px 0 0;
-  background: #edf3fb;
-  color: #4f6380;
-  font-weight: 600;
-}
-.message-row + .message-row {
-  border-top: 1px solid #e6edf6;
-}
-.message-row:hover {
-  background: #f8faff;
-}
-.message-time {
-  color: #40546f;
-  font-variant-numeric: tabular-nums;
-}
-.message-time small,
-.message-session small {
-  display: block;
-  margin-top: 2px;
-  color: #63748c;
-}
-.message-session {
+.console-title {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: 10px;
   overflow-wrap: anywhere;
 }
-.message-body {
+.console-title span {
+  color: #b0c4df;
+  font-size: 12px;
+}
+.console-toolbar .el-button {
+  margin-left: auto;
+}
+.console-lines {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  padding: 8px 10px;
+  font:
+    13px/1.55 'Cascadia Mono',
+    Consolas,
+    'Microsoft YaHei',
+    monospace;
+}
+.console-entry + .console-entry {
+  border-top: 1px solid #263548;
+}
+.console-line {
   display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  min-width: 0;
+  align-items: baseline;
+  flex-wrap: wrap;
+  column-gap: 8px;
+  row-gap: 2px;
+  padding: 5px 3px;
 }
-.message-kind,
-.state-label {
-  flex: 0 0 auto;
-  border-radius: 4px;
-  padding: 2px 6px;
-  background: #eef2f7;
-  color: #4e6079;
-  font-size: 11px;
-  line-height: 17px;
+.console-line time {
+  color: #a6b9d2;
+  white-space: nowrap;
 }
-.message-kind.buyer,
-.state-label[data-stage='requesting'],
-.state-label[data-stage='sending'] {
-  background: #e8f1ff;
-  color: #245eaf;
+.console-line .message-kind {
+  color: #bee1bc;
 }
-.state-label[data-stage='confirming'],
-.state-label[data-stage='blocked'] {
-  background: #fff2d7;
-  color: #795015;
-}
-.state-label[data-stage='sent'] {
-  background: #e4f5eb;
-  color: #236145;
-}
-.state-label[data-stage='failed'] {
-  background: #ffedee;
-  color: #a43844;
+.console-line .message-kind.buyer {
+  color: #a5ceff;
 }
 .message-preview {
+  flex: 1 1 135px;
+  min-width: 0;
   overflow-wrap: anywhere;
-  line-height: 1.5;
 }
 .message-preview.clamped {
   display: -webkit-box;
@@ -605,40 +753,54 @@ async function resume(storeId: string, uid: string) {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
-.muted {
-  color: #63748c;
+.message-ai-state {
+  color: #bac7db;
+}
+.message-ai-state[data-stage='sent'] {
+  color: #9ee2bd;
+}
+.message-ai-state[data-stage='confirming'],
+.message-ai-state[data-stage='blocked'] {
+  color: #f3d490;
+}
+.message-ai-state[data-stage='failed'] {
+  color: #ffb4b8;
+}
+.console-empty {
+  margin: 3px 0;
+  color: #b0c4df;
 }
 .message-details-button {
-  width: fit-content;
-  padding: 3px 0;
+  padding: 0 2px;
   border: 0;
   background: transparent;
-  color: #245eaf;
+  color: #a5ceff;
   font: inherit;
-  font-size: 12px;
   cursor: pointer;
 }
 .message-detail {
-  margin: 0 12px 10px;
-  padding: 0 12px 8px;
-  border-left: 2px solid #d9e8ff;
+  margin: 4px 0 8px 10px;
+  padding: 4px 0 4px 10px;
+  border-left: 2px solid #45658e;
 }
 .message-detail pre {
   margin: 0;
+  background: #1d2b3e;
+  color: inherit;
   font-family: inherit;
 }
-@media (max-width: 650px) {
+@media (max-width: 600px) {
   .logs-body {
     padding-inline: 10px;
   }
-  .message-list {
-    --message-columns: 57px 68px minmax(0, 1fr) 58px 30px;
-  }
-  .message-grid {
+  .session-layout {
+    grid-template-columns: 120px minmax(0, 1fr);
     gap: 6px;
-    padding-inline: 7px;
   }
-  .message-body {
+  .session-top {
+    display: block;
+  }
+  .session-top b {
     display: block;
   }
 }
