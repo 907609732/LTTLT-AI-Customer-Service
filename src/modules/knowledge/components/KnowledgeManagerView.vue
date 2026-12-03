@@ -1199,6 +1199,7 @@ async function confirmUnlink() {
         'product-editor-workspace': detailBinding,
         'source-workspace': detailTab === 'sources' && detail,
       }"
+      :inert="Boolean(imageEditor)"
       aria-label="知识编辑与审核"
       :role="detailBinding ? 'dialog' : undefined"
       :aria-modal="detailBinding ? true : undefined"
@@ -1268,6 +1269,14 @@ async function confirmUnlink() {
           "
         >
           共享与SKU关联
+        </button>
+        <button
+          v-if="editorProduct"
+          type="button"
+          aria-haspopup="dialog"
+          @click="imageEditor = editorProduct"
+        >
+          整理知识库
         </button>
       </nav>
       <div

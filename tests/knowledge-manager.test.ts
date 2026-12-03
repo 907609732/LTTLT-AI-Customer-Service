@@ -2378,6 +2378,10 @@ it('opens the product profile modal from the row, saves once and returns to the 
   await wrapper.get('[aria-label="商品标题"]').setValue('保存后的标题')
   expect(wrapper.find('[aria-label="手工价格"]').exists()).toBe(false)
   const tab = (label: string) => editor.findAll('nav button').find((item) => item.text() === label)!
+  await tab('整理知识库').trigger('click')
+  await flushPromises()
+  await wrapper.get('[aria-label="关闭编辑弹窗"]').trigger('click')
+  expect(editor.get<HTMLInputElement>('[aria-label="商品标题"]').element.value).toBe('保存后的标题')
   await tab('共享与SKU关联').trigger('click')
   await flushPromises()
   expect(editor.get('.knowledge-bindings').isVisible()).toBe(true)
@@ -2622,7 +2626,7 @@ it.each(['local', 'managed'] as const)(
     await flushPromises()
     expect(
       wrapper.findAll('.knowledge-workspace > nav button').map((button) => button.text()),
-    ).toEqual(['商品资料', '知识问答', '原始资料 / 来源版本', '共享与SKU关联'])
+    ).toEqual(['商品资料', '知识问答', '原始资料 / 来源版本', '共享与SKU关联', '整理知识库'])
     if (modelMode === 'local') {
       await wrapper
         .findAll('.source-actions button')
