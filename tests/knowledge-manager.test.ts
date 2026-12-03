@@ -2930,7 +2930,7 @@ it('shows off-page learning progress and removes the card once the job succeeds'
   wrapper.unmount()
 })
 
-it('only shows local model settings in local mode and hides unavailable daily checks', async () => {
+it('keeps model settings out of the knowledge library across modes', async () => {
   const { wrapper } = await setup()
   const runtime = useRuntimeStore()
   runtime.snapshot.capabilities.modelMode = 'managed'
@@ -2946,7 +2946,8 @@ it('only shows local model settings in local mode and hides unavailable daily ch
   expect(settings.find('input[type="time"]').exists()).toBe(false)
   runtime.snapshot.capabilities.modelMode = 'local'
   await flushPromises()
-  expect(settings.text()).toContain('学习并发')
-  expect(settings.text()).toContain('本机模型上下文容量')
+  expect(settings.text()).not.toContain('商品学习默认策略')
+  expect(settings.text()).not.toContain('学习并发')
+  expect(settings.text()).not.toContain('本机模型上下文容量')
   wrapper.unmount()
 })
