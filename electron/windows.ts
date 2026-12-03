@@ -103,6 +103,7 @@ export function createWindow(
       sandbox: true,
       webviewTag: false,
       backgroundThrottling: false,
+      ...(auxiliary ? { autoplayPolicy: 'no-user-gesture-required' as const } : {}),
       offscreen: options.smoke ?? false,
     },
   })

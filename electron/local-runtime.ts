@@ -111,6 +111,7 @@ import { turnChangeSchema } from '../src/shared/contracts/qc-turns'
 import { QcTurnRepository } from './qc-turns'
 import { QcSignals } from './qc-signals'
 import { QcReviewed } from './qc-reviewed'
+import { HandoffAlerts } from './handoff-alerts'
 import { HandoffTimes } from './handoff-times'
 import { FirstResponses } from './first-responses'
 import { ReplySources } from './reply-sources'
@@ -479,6 +480,7 @@ export function createLocalRuntime(options: {
     if (!managed.canAccessWorkspace() || managed.snapshot().restartRequired)
       knowledge.cancelCompletions()
   }
+  let updateStoreNote: ((id: string, note: string) => void) | undefined
   const sendModes = new StoreSendModes(dataDir)
   const sendAuthorizations = new SendModeAuthorizations((id) => sendModes.read(id))
   let developerDebug: DeveloperDebugController | undefined
@@ -535,6 +537,7 @@ export function createLocalRuntime(options: {
   }
   const qcReviewed = new QcReviewed(dataDir)
   const handoffTimes = new HandoffTimes(dataDir)
+  const handoffAlerts = new HandoffAlerts(dataDir)
   const firstResponses = new FirstResponses(dataDir)
   const replySources = new ReplySources(dataDir)
   const reporting = createReportingPipeline(dataDir)
@@ -830,7 +833,7 @@ export function createLocalRuntime(options: {
     if (closed) return []
     return read()
       .stores.filter((store) => store.platform === SIM_PLATFORM_ID)
-      .map((store) => ({ storeId: store.id, storeName: store.storeName }))
+      .map((store) => ({ storeId: store.id, storeName: store.note?.trim() || store.storeName }))
   }
   // 顾客模拟页只监听回环地址、只服务本机模拟店铺，地址里带本次运行的一次性口令。
   const simServer = createSimServer({
@@ -994,9 +997,27 @@ export function createLocalRuntime(options: {
           )
         }
         const registry = deps.registry as {
-          get(id: string): { id: string; platform: string } | null
+          get(id: string): { id: string; platform: string; note?: string } | null
           list(): { id: string; platform: string }[]
-          update(id: string, patch: { platform: string; aiEnabled: boolean }): unknown
+          update(
+            id: string,
+            patch: { platform: string; aiEnabled: boolean } | { note: string },
+          ): unknown
+        }
+        updateStoreNote = (id, note) => {
+          const previous = registry.get(id)?.note || ''
+          if (previous === note) return
+          try {
+            registry.update(id, { note })
+          } catch (error) {
+            // The registry sets memory before its atomic file write. Restore the old value on failure.
+            try {
+              registry.update(id, { note: previous })
+            } catch {
+              /* memory is already restored */
+            }
+            throw error
+          }
         }
         const legacy: Record<string, string> = {
           'doudian-client': 'doudian-web',
@@ -1216,6 +1237,21 @@ export function createLocalRuntime(options: {
       }
       try {
         handoffTimes.observe(event)
+        if (
+          backendRef.current &&
+          managed.canAccessWorkspace() &&
+          event &&
+          typeof event === 'object' &&
+          'uid' in event &&
+          ['reply:transfer', 'reply:needs-manual', 'reply:sent', 'message:in'].includes(
+            String(Reflect.get(event, 'type')),
+          )
+        ) {
+          const row = read().conversations.find(
+            (c) => c.uid === event.uid && c.storeId === Reflect.get(event, 'storeId'),
+          )
+          if (row) handoffAlerts.sync([row], event)
+        }
       } catch {
         console.warn('人工处理时效记录失败')
       }
@@ -1710,6 +1746,7 @@ export function createLocalRuntime(options: {
       replyPacing.removeStore(storeId)
       shopKeywords.remove(storeId)
       handoffTimes.removeStore(storeId)
+      handoffAlerts.removeStore(storeId)
       firstResponses.removeStore(storeId)
       replySources.removeStore(storeId)
       // PDD assist reuses the main store partition; non-PDD assist uses its own prefix.
@@ -1816,6 +1853,21 @@ export function createLocalRuntime(options: {
       if (managed.canAccessWorkspace() && backendRef.current) {
         try {
           handoffTimes.reconcile(current.conversations)
+          const lastTransfer = handoffTimes.entryLookup()
+          const qualityTimes = new Map(
+            current.quality
+              .filter((q) => q.events.length)
+              .map((q) => [JSON.stringify([q.storeId, q.uid]), q.events.at(-1)?.at ?? 0] as const),
+          )
+          handoffAlerts.sync(
+            current.conversations,
+            undefined,
+            (c) =>
+              Math.max(
+                lastTransfer(c.storeId, c.uid) ?? 0,
+                qualityTimes.get(JSON.stringify([c.storeId, c.uid])) ?? 0,
+              ) || undefined,
+          )
         } catch {
           console.warn('人工队列时效同步失败')
         }
@@ -1842,13 +1894,14 @@ export function createLocalRuntime(options: {
         })),
         handoffTimes: managed.canAccessWorkspace() ? handoffTimes.snapshot() : [],
         firstResponses: managed.canAccessWorkspace() ? firstResponses.snapshot() : [],
-        conversations: qcEvidence
-          .attach(replySources.attach(current.conversations))
-          .map((c) =>
+        conversations: qcEvidence.attach(replySources.attach(current.conversations)).map((c) => ({
+          ...c,
+          handoffAlert: handoffAlerts.status(c),
+          handoffAcceptedAt:
             c.status === 'handoff'
-              ? { ...c, handoffAcceptedAt: handoffTimes.accepted(c.storeId, c.uid) ?? undefined }
-              : c,
-          ),
+              ? (handoffTimes.accepted(c.storeId, c.uid) ?? undefined)
+              : undefined,
+        })),
         review: managed.canAccessWorkspace() ? review.snapshot() : emptyReview(),
         reporting: managed.canAccessWorkspace()
           ? reporting.snapshot(assist.collectorSnapshot())
@@ -2061,6 +2114,26 @@ export function createLocalRuntime(options: {
         await replyMonitor.open()
         return { status: 'ok', message: '回复监控已打开', data: {} }
       }
+      if (command.action === 'set-store-note') {
+        const id = command.storeId
+        if (
+          !managed.canAccessWorkspace() ||
+          !id ||
+          !read().stores.some((shop) => shop.id === id) ||
+          !updateStoreNote
+        )
+          throw new Error('店铺不可用，请刷新后重试')
+        const value = command.values.note
+        if (typeof value !== 'string' || value.trim().length > 200)
+          throw new Error('店铺备注最多 200 个字符')
+        updateStoreNote(id, value.trim())
+        notifyReview()
+        return {
+          status: 'ok',
+          message: value.trim() ? '店铺备注已保存' : '店铺备注已清除',
+          data: {},
+        }
+      }
       if (command.action === 'set-store-send-mode') {
         const storeId = command.values.storeId
         const mode = command.values.mode
@@ -2212,8 +2285,10 @@ export function createLocalRuntime(options: {
         command.storeId &&
         command.conversationId &&
         result.status === 'ok'
-      )
+      ) {
         handoffTimes.resume(command.storeId, command.conversationId)
+        handoffAlerts.resume(command.storeId, command.conversationId)
+      }
       if (command.action === 'open-store' && command.storeId)
         developerDebug?.syncPopupPolicy(command.storeId)
       // 删除店铺时同步清空本机模拟数据，避免残留顾客被下一次同名店铺复用。

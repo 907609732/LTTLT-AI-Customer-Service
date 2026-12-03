@@ -389,10 +389,11 @@ export const useShopSetupStore = defineStore('shop-setup', () => {
       await runtime.run({ action: 'open-store', storeId: id })
       if (!current()) return
       // run refreshes the snapshot; an open page or online connection alone is insufficient.
+      const platformName = shop.value?.platformStoreName ?? shop.value?.storeName
       if (
         !loginReady.value ||
-        !shop.value?.storeName.trim() ||
-        (shop.value.platform === 'xianyu' && shop.value.storeName === '闲鱼店铺')
+        !platformName?.trim() ||
+        (shop.value?.platform === 'xianyu' && platformName === '闲鱼店铺')
       )
         throw Error('尚未确认登录和店铺身份，请在下方完成登录后重试')
       awaitingLogin.value = false

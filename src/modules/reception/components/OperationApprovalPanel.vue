@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { storeLabelKey } from '@/shared/platform/store-labels'
+import { inject, computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { SchedulerRun } from '@/shared/contracts/scheduler'
 import type { ReceptionCommand } from '@/shared/contracts/platform-operations'
+const storeLabel = inject(storeLabelKey, (_id: string, fallback: string) => fallback)
 const props = defineProps<{
   workspaceId: string
   runs: SchedulerRun[]
@@ -127,7 +129,11 @@ onUnmounted(() => {
           <dl class="approval-target">
             <div>
               <dt>目标店铺</dt>
-              <dd>{{ current.prepared.target.storeName }}（{{ current.storeId }}）</dd>
+              <dd>
+                {{ storeLabel(current.storeId, current.prepared.target.storeName) }}（{{
+                  current.storeId
+                }}）
+              </dd>
             </div>
             <div>
               <dt>目标买家</dt>

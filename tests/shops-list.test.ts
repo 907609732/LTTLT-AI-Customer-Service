@@ -1,3 +1,5 @@
+import { toRaw } from 'vue'
+import { withStoreLabels } from '../src/shared/platform/store-labels'
 import { expect, it, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
@@ -236,5 +238,44 @@ it('最终确认期间切换工作区时取消删除', async () => {
   finish()
   await flushPromises()
   expect(run).not.toHaveBeenCalled()
+  wrapper.unmount()
+})
+
+it('同名店铺按 ID 保存备注，可用原名搜索、取消编辑和清空', async () => {
+  const { wrapper, runtime } = await fixture()
+  const raw = structuredClone(toRaw(runtime.snapshot))
+  raw.stores[1]!.storeName = raw.stores[0]!.storeName
+  const run = vi.spyOn(runtime, 'run').mockImplementation(async (command) => {
+    raw.stores.find((shop) => shop.id === command.storeId)!.note = String(command.values?.note)
+    runtime.snapshot = withStoreLabels(raw)
+    return { status: 'ok', message: '已保存', data: {} }
+  })
+  const row = wrapper.get('[data-store="s0"]')
+  await row.get('.note-edit').trigger('click')
+  await row.get('[aria-label="店铺备注"]').setValue('  一号店  ')
+  await row.get('.note-form').trigger('submit')
+  await flushPromises()
+  expect(run).toHaveBeenCalledWith({
+    action: 'set-store-note',
+    storeId: 's0',
+    values: { note: '一号店' },
+  })
+  expect(row.get('strong').text()).toBe('一号店（店铺0）')
+  expect(runtime.snapshot.stores[1]!.storeName).toBe('店铺0')
+  expect(raw.stores[0]!.storeName).toBe('店铺0')
+  await wrapper.get('[aria-label="搜索店铺"]').setValue('店铺0')
+  expect(wrapper.findAll('.shop-card')).toHaveLength(2)
+  await wrapper.get('[aria-label="搜索店铺"]').setValue('一号店')
+  expect(wrapper.findAll('.shop-card')).toHaveLength(1)
+  await wrapper.get('[aria-label="搜索店铺"]').setValue('')
+  await row.get('.note-edit').trigger('click')
+  await row.get('[aria-label="店铺备注"]').setValue('放弃')
+  await row.get('[aria-label="店铺备注"]').trigger('keydown.esc')
+  expect(run).toHaveBeenCalledTimes(1)
+  await row.get('.note-edit').trigger('click')
+  await row.get('[aria-label="店铺备注"]').setValue('')
+  await row.get('.note-form').trigger('submit')
+  await flushPromises()
+  expect(row.get('strong').text()).toBe('店铺0')
   wrapper.unmount()
 })

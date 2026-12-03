@@ -26,6 +26,7 @@ export const actions = [
   'set-store-send-mode',
   'review-reply',
   'set-store-group',
+  'set-store-note',
   'remove-store',
   'select-store',
   'open-store',
@@ -142,6 +143,8 @@ export type CommandInput = Omit<BackendCommand, 'workspaceId' | 'values'> & {
 export const storeSchema = z.object({
   id: z.string(),
   storeName: z.string(),
+  note: z.string().max(200).optional(),
+  platformStoreName: z.string().optional(),
   platform: z.string(),
   group: z.string().default(''),
   aiEnabled: z.boolean(),
@@ -241,6 +244,7 @@ export const messageSchema = z.object({
   msgId: z.string().optional(),
 })
 export const conversationSchema = z.object({
+  handoffAlert: z.enum(['pending', 'replied']).optional(),
   handoffAcceptedAt: z.number().optional(),
   storeId: z.string(),
   uid: z.string(),
@@ -270,6 +274,7 @@ export const qualitySchema = z.object({
   events: z.array(
     z.object({
       code: z.string(),
+      at: z.number().optional(),
       buyerMessage: z.string(),
       reply: z.string(),
       delivery: z.string(),

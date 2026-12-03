@@ -1,4 +1,5 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { ElMessage } from 'element-plus'
 import { useRoute, useRouter } from 'vue-router'
 import { getDesktop } from '@/shared/platform/desktop'
 import { useRuntimeStore } from '@/shared/state/runtime'
@@ -24,7 +25,7 @@ import {
   createAssistAlertTracker,
   type AssistTab,
 } from './assist-model'
-import { playAssistSound } from './services/assist-sound'
+import { playAssistSound, type AlertSoundKind } from './services/assist-sound'
 
 export function useAssistCenter() {
   const runtime = useRuntimeStore(),
@@ -32,7 +33,7 @@ export function useAssistCenter() {
     task = useTask(),
     router = useRouter(),
     route = useRoute()
-  const tab = ref<AssistTab>('consult'),
+  const tab = ref<AssistTab>('handoff'),
     consultStatus = ref('pending'),
     ticketMode = ref('platform')
   const storeFilter = ref(''),
@@ -46,7 +47,6 @@ export function useAssistCenter() {
     isAssistWindow: false,
   })
   const settingsOpen = ref(false),
-    soundOpen = ref(false),
     closeOpen = ref(false),
     phrasesOpen = ref(false)
   const correctionOpen = ref(false),
@@ -76,23 +76,25 @@ export function useAssistCenter() {
         (!storeFilter.value || storeFilter.value === row.storeId),
     ),
   )
-  const byStatus = (status: string) => scoped.value.filter((row) => row.status === status)
-  const pending = computed(() => byStatus('pending')),
-    replied = computed(() => byStatus('replied')),
-    handoffs = computed(() => byStatus('handoff'))
+  const pending = computed(() =>
+    scoped.value.filter(
+      (row) =>
+        (row.handoffAlert ?? (row.status === 'handoff' ? 'pending' : undefined)) === 'pending',
+    ),
+  )
+  const replied = computed(() =>
+    scoped.value.filter(
+      (row) =>
+        row.handoffAlert === 'replied' &&
+        hidden.value[conversationKey(row)] !== conversationVersion(row),
+    ),
+  )
   const rows = computed(() =>
-    (tab.value === 'handoff'
-      ? handoffs.value
-      : consultStatus.value === 'pending'
-        ? pending.value
-        : replied.value
-    )
-      .filter((row) => hidden.value[conversationKey(row)] !== conversationVersion(row))
-      .sort((a, b) =>
-        preferences.value.sort === 'newest'
-          ? conversationTime(b) - conversationTime(a)
-          : conversationTime(a) - conversationTime(b),
-      ),
+    [...(consultStatus.value === 'pending' ? pending.value : replied.value)].sort((a, b) =>
+      preferences.value.sort === 'newest'
+        ? conversationTime(b) - conversationTime(a)
+        : conversationTime(a) - conversationTime(b),
+    ),
   )
   const current = computed(() => scoped.value.find((row) => conversationKey(row) === chosen.value))
   const currentStore = computed(() =>
@@ -151,14 +153,15 @@ export function useAssistCenter() {
       (row) => row.storeId === current.value?.storeId && row.uid === current.value?.uid,
     ),
   )
-  const storeName = (id: string) =>
-    runtime.snapshot.stores.find((shop) => shop.id === id)?.storeName || '店铺已移除'
+  const storeName = (id: string, fallback = '店铺已移除') =>
+    runtime.snapshot.stores.find((shop) => shop.id === id)?.storeName || fallback
   const storePlatform = (id: string) =>
     runtime.snapshot.stores.find((shop) => shop.id === id)?.platform || ''
   function receptionState(row: Conversation): string {
     const shop = runtime.snapshot.stores.find((item) => item.id === row.storeId)
     if (!shop?.runtime.online) return '离线'
-    if (row.status === 'handoff') return '待人工'
+    if (row.handoffAlert === 'replied') return '已回复'
+    if (row.handoffAlert === 'pending' || row.status === 'handoff') return '待人工'
     if (!shop.aiEnabled) return 'AI关闭'
     if (runtime.snapshot.engine[row.storeId]?.paused) return 'AI暂停'
     if (!runtime.snapshot.engine[row.storeId]?.running) return '待就绪'
@@ -208,6 +211,7 @@ export function useAssistCenter() {
           (draft) => draft.storeId === row.storeId && draft.uid === row.uid,
         )?.text ??
         ''
+      if (preferences.value.isAssistWindow) await focusCurrent()
     }
   }
   async function saveDraft() {
@@ -274,6 +278,8 @@ export function useAssistCenter() {
   }
   function selectTab(value: AssistTab) {
     remember()
+    if (value === 'consult') value = 'handoff'
+    if (value === 'handoff') consultStatus.value = 'pending'
     if (tab.value !== value) {
       chosen.value = ''
       text.value = ''
@@ -283,7 +289,10 @@ export function useAssistCenter() {
     task.message.value = ''
   }
   function navigateAssist(target: AssistOpenTarget) {
-    if (target.tab === 'consult') consultStatus.value = 'pending'
+    if (target.tab === 'consult' || target.tab === 'handoff') {
+      storeFilter.value = ''
+      consultStatus.value = 'pending'
+    }
     if (target.tab === 'ticket') ticketMode.value = target.ticketMode ?? 'platform'
     selectTab(target.tab)
   }
@@ -316,8 +325,7 @@ export function useAssistCenter() {
         })
       })
   }
-  async function resume() {
-    const row = current.value
+  async function resume(row: Conversation) {
     if (row)
       await runTask(async () => {
         await runtime.run({
@@ -325,20 +333,37 @@ export function useAssistCenter() {
           storeId: row.storeId,
           conversationId: row.uid,
         })
+        task.message.value = '该会话已转回 AI'
       })
   }
-  async function updatePreferences(patch: AssistPreferencesPatch) {
+  let preferenceSave = Promise.resolve()
+  function updatePreferences(patch: AssistPreferencesPatch) {
     const version = epoch
-    await runTask(async () => {
-      if (!desktop.updateAssistPreferences || !preferences.value.isAssistWindow)
-        throw new Error('请从桌面主窗口打开辅助中心浮窗后设置')
-      const state = await desktop.updateAssistPreferences(patch, preferences.value.workspaceId)
-      if (version === epoch && state.workspaceId === runtime.snapshot.workspaceId)
+    const workspaceId = preferences.value.workspaceId
+    preferenceSave = preferenceSave
+      .then(async () => {
+        if (disposed || version !== epoch) return
+        if (!desktop.updateAssistPreferences || !preferences.value.isAssistWindow)
+          throw new Error('请从桌面主窗口打开辅助中心浮窗后设置')
+        const state = await desktop.updateAssistPreferences(patch, workspaceId)
+        if (disposed || version !== epoch || state.workspaceId !== runtime.snapshot.workspaceId)
+          return
         preferences.value = state
-    })
+        task.error.value = ''
+        if (settingsOpen.value)
+          ElMessage.success({ message: '保存成功', duration: 1200, grouping: true })
+      })
+      .catch((error) => {
+        if (!disposed && version === epoch)
+          task.error.value = error instanceof Error ? error.message : '保存失败'
+      })
+    return preferenceSave
   }
-  async function soundTest() {
-    await runTask(() => playAssistSound(preferences.value.volume))
+  async function soundTest(kind: AlertSoundKind = 'handoff') {
+    await preferenceSave
+    await runTask(() =>
+      playAssistSound(preferences.value.volume, kind, preferences.value.handoffSound),
+    )
   }
   function insertPhrase(phrase: GenericPhrase) {
     if (!current.value || task.pending.value) return
@@ -432,12 +457,6 @@ export function useAssistCenter() {
         if (orderNote.value.trim() === note) orderNote.value = ''
         workOrder.value = runtime.snapshot.workOrders.find((row) => row.id === order.id)
       }
-    })
-  }
-  async function openMain(section: 'settings') {
-    await runTask(async () => {
-      if (!desktop.openMainSection) throw new Error('请从桌面主窗口进入配置中心')
-      await desktop.openMainSection(section)
     })
   }
   async function syncPlatform(refresh = false) {
@@ -535,7 +554,6 @@ export function useAssistCenter() {
       phrasesOpen.value = false
       storeFilter.value = ''
       settingsOpen.value = false
-      soundOpen.value = false
       closeOpen.value = false
       correctionAnswer.value = ''
       correctionMessageTs.value = undefined
@@ -566,6 +584,13 @@ export function useAssistCenter() {
     },
     { flush: 'sync' },
   )
+  watch(rows, () => {
+    if (chosen.value && !rows.value.some((row) => conversationKey(row) === chosen.value)) {
+      remember()
+      chosen.value = ''
+      text.value = ''
+    }
+  })
   watch(current, (next, old) => {
     if (!next && old) {
       chosen.value = ''
@@ -591,23 +616,38 @@ export function useAssistCenter() {
   const alertEvents = computed(() => {
     const kinds = preferences.value.alertKinds,
       events: string[] = []
-    if (kinds.includes('consult'))
-      for (const row of pending.value)
-        events.push(`consult:${conversationKey(row)}:${conversationVersion(row)}`)
     if (kinds.includes('handoff'))
-      for (const row of handoffs.value)
+      for (const row of runtime.snapshot.conversations.filter(
+        (row) =>
+          runtime.snapshot.stores.some((shop) => shop.id === row.storeId) &&
+          (row.handoffAlert ?? (row.status === 'handoff' ? 'pending' : undefined)) === 'pending',
+      ))
         events.push(`handoff:${conversationKey(row)}:${conversationVersion(row)}`)
     if (kinds.includes('ticket'))
-      for (const order of orders.value)
+      for (const order of runtime.snapshot.workOrders.filter(
+        (row) =>
+          row.status !== 'done' && runtime.snapshot.stores.some((shop) => shop.id === row.storeId),
+      ))
         events.push(`local-ticket:${order.id}:${order.status}:${order.updatedAt}`)
     return events
   })
-  function playAlert() {
+  let playing = Promise.resolve()
+  function playAlert(kind: AlertSoundKind) {
     const version = epoch
-    void playAssistSound(preferences.value.volume).catch((error) => {
-      if (version === epoch && !disposed)
-        task.error.value = error instanceof Error ? error.message : '提示音播放失败'
-    })
+    playing = playing
+      .then(async () => {
+        if (
+          version === epoch &&
+          !disposed &&
+          preferences.value.soundEnabled &&
+          preferences.value.alertKinds.includes(kind)
+        )
+          await playAssistSound(preferences.value.volume, kind, preferences.value.handoffSound)
+      })
+      .catch((error) => {
+        if (version === epoch && !disposed)
+          task.error.value = error instanceof Error ? error.message : '提示音播放失败'
+      })
   }
   watch(
     () => JSON.stringify([preferences.value.soundEnabled, preferences.value.alertKinds]),
@@ -621,15 +661,23 @@ export function useAssistCenter() {
   )
   watch(
     alertEvents,
-    (events) => {
+    (events, previous) => {
       const fresh = alertTracker.update(runtime.snapshot.workspaceId, events)
-      if (fresh && preferences.value.isAssistWindow && preferences.value.soundEnabled) playAlert()
+      if (fresh && preferences.value.isAssistWindow) {
+        if (events.some((id) => id.startsWith('handoff:') && !previous?.includes(id)))
+          task.message.value = '有会话需要人工处理，请查看待回复列表'
+        if (preferences.value.soundEnabled) {
+          const added = events.filter((id) => !previous?.includes(id))
+          if (added.some((id) => id.startsWith('handoff:'))) playAlert('handoff')
+          if (added.some((id) => id.startsWith('local-ticket:'))) playAlert('ticket')
+        }
+      }
     },
     { immediate: true },
   )
   watch(platform, (snapshot) => {
     if (snapshot.workspaceId !== runtime.snapshot.workspaceId) return
-    let fresh = false
+    const fresh = new Set<AlertSoundKind>()
     for (const record of snapshot.stores) {
       if (record.status !== 'success') continue
       const key = `${record.storeId}:${record.kind}`
@@ -642,9 +690,10 @@ export function useAssistCenter() {
         snapshot.workspaceId,
         record.items.map((item) => `${item.id}:${item.status}:${item.updatedAt ?? ''}`),
       )
-      if (added && preferences.value.alertKinds.includes(record.kind)) fresh = true
+      if (added && preferences.value.alertKinds.includes(record.kind)) fresh.add(record.kind)
     }
-    if (fresh && preferences.value.isAssistWindow && preferences.value.soundEnabled) playAlert()
+    if (preferences.value.isAssistWindow && preferences.value.soundEnabled)
+      for (const kind of fresh) playAlert(kind)
   })
   onMounted(async () => {
     const version = epoch
@@ -692,7 +741,6 @@ export function useAssistCenter() {
     text,
     preferences,
     settingsOpen,
-    soundOpen,
     closeOpen,
     phrasesOpen,
     correctionOpen,
@@ -712,7 +760,6 @@ export function useAssistCenter() {
     ticketCount,
     pending,
     replied,
-    handoffs,
     rows,
     current,
     currentStore,
@@ -738,7 +785,6 @@ export function useAssistCenter() {
     correct,
     setOrderStatus,
     addOrderNote,
-    openMain,
     syncPlatform,
     openPlatform,
     confirmClose,

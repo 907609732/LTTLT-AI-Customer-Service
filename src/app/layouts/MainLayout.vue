@@ -33,6 +33,12 @@ const router = useRouter(),
 const pendingReplyCount = computed(
   () => runtime.snapshot.review.replies.filter((reply) => reply.status === 'pending').length,
 )
+const handoffCount = computed(
+  () =>
+    runtime.snapshot.conversations.filter(
+      (c) => c.handoffAlert === 'pending' || (!c.handoffAlert && c.status === 'handoff'),
+    ).length,
+)
 const zoomPercent = ref(100)
 watch(
   () => runtime.platformStoreId,
@@ -102,7 +108,9 @@ const shops = computed(() =>
   runtime.snapshot.stores.filter(
     (shop) =>
       (shopStatus.value === 'online' ? shop.runtime.online : !shop.runtime.online) &&
-      [shop.storeName, shop.platform].some((value) => value.includes(shopQuery.value)),
+      [shop.storeName, shop.platformStoreName || '', shop.platform].some((value) =>
+        value.includes(shopQuery.value),
+      ),
   ),
 )
 const platformViewVisible = computed(
@@ -289,7 +297,7 @@ async function navigate(path: string) {
   }
   await task.run(async () => {
     if (!desktop.openAssist) throw new Error('辅助中心窗口尚未接入，请更新桌面程序')
-    await desktop.openAssist()
+    await desktop.openAssist({ tab: 'handoff' })
   })
 }
 </script>
@@ -305,7 +313,13 @@ async function navigate(path: string) {
           @click="navigate(item.path)"
         >
           <el-icon class="nav-icon"><component :is="item.icon" /></el-icon
-          ><span>{{ item.label }}</span>
+          ><span>{{ item.label }}</span
+          ><strong
+            v-if="item.path === '/float/assist' && handoffCount"
+            class="handoff-count"
+            :aria-label="`转人工待回复 ${handoffCount} 条`"
+            >{{ handoffCount }}</strong
+          >
         </button>
       </nav>
       <TopComputeCapsule
@@ -553,5 +567,16 @@ async function navigate(path: string) {
 }
 .store-sidebar {
   position: relative;
+}
+</style>
+
+<style scoped>
+.handoff-count {
+  border-radius: 10px;
+  padding: 1px 6px;
+  color: white;
+  background: #bd372b;
+  font-size: 12px;
+  line-height: 16px;
 }
 </style>

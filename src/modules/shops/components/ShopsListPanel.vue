@@ -23,6 +23,32 @@ const page = ref(1),
   adding = ref(false),
   removing = ref<LocalStore | null>(null)
 const drafts = reactive<Record<string, string>>({})
+const vFocusNote = {
+  mounted(el: HTMLInputElement) {
+    el.focus()
+    el.select()
+  },
+}
+const editingNote = ref('')
+const noteDraft = ref('')
+function editNote(shop: LocalStore) {
+  editingNote.value = shop.id
+  noteDraft.value = shop.note || ''
+}
+async function saveNote(shop: LocalStore) {
+  const workspace = runtime.snapshot.workspaceId
+  await task.run(async () => {
+    const result = await runtime.run({
+      action: 'set-store-note',
+      storeId: shop.id,
+      values: { note: noteDraft.value.trim() },
+    })
+    if (workspace === runtime.snapshot.workspaceId) {
+      editingNote.value = ''
+      task.message.value = result.message
+    }
+  })
+}
 const saved = ref('')
 const savingStore = ref('')
 const stores = computed(() => runtime.snapshot.stores)
@@ -45,7 +71,7 @@ const filtered = computed(() =>
       (!platform.value || s.platform === platform.value) &&
       (!group.value || (group.value === '__none__' ? !s.group : s.group === group.value)) &&
       (!status.value || loginState(s) === status.value) &&
-      `${s.storeName} ${s.group}`
+      `${s.storeName} ${s.platformStoreName || ''} ${s.group}`
         .toLocaleLowerCase()
         .includes(search.value.trim().toLocaleLowerCase()),
   ),
@@ -63,6 +89,8 @@ watch(pages, (value) => {
 watch(
   () => runtime.snapshot.workspaceId,
   () => {
+    editingNote.value = ''
+    noteDraft.value = ''
     Object.keys(drafts).forEach((key) => Reflect.deleteProperty(drafts, key))
     saved.value = ''
     page.value = 1
@@ -205,7 +233,7 @@ const reception = [
             v-model="search"
             type="search"
             aria-label="搜索店铺"
-            placeholder="搜索店名、分组"
+            placeholder="搜索店名、备注、分组"
           />
         </div>
       </div>
@@ -226,8 +254,22 @@ const reception = [
             }}</span>
             <div class="store-identity">
               <div class="store-name">
-                <strong>{{ shop.storeName || '待识别店铺' }}</strong
-                ><input
+                <strong
+                  >{{ shop.storeName || '待识别店铺'
+                  }}<span v-if="shop.note?.trim()" class="platform-name"
+                    >（{{ shop.platformStoreName || '待识别店铺' }}）</span
+                  ></strong
+                >
+                <button
+                  class="note-edit"
+                  type="button"
+                  :aria-label="`编辑${shop.storeName}的备注`"
+                  :disabled="!runtime.available || task.pending.value"
+                  @click="editNote(shop)"
+                >
+                  备注
+                </button>
+                <input
                   :value="drafts[shop.id] ?? shop.group"
                   list="shop-group-options"
                   maxlength="20"
@@ -239,6 +281,25 @@ const reception = [
                   @keydown.enter.prevent="saveGroup(shop)"
                 />
               </div>
+              <form
+                v-if="editingNote === shop.id"
+                class="note-form"
+                @submit.prevent="saveNote(shop)"
+              >
+                <input
+                  v-model="noteDraft"
+                  v-focus-note
+                  aria-label="店铺备注"
+                  placeholder="输入备注名"
+                  maxlength="200"
+                  :disabled="task.pending.value"
+                  @keydown.esc.prevent="editingNote = ''"
+                />
+                <button type="submit" :disabled="task.pending.value">保存</button>
+                <button type="button" :disabled="task.pending.value" @click="editingNote = ''">
+                  取消
+                </button>
+              </form>
               <small
                 >{{ platformName(shop.platform) }} ·
                 {{
@@ -558,6 +619,32 @@ const reception = [
   gap: 6px;
   flex-wrap: wrap;
   font-size: 14px;
+}
+.platform-name {
+  color: #667085;
+  font-weight: 400;
+  font-size: 12px;
+}
+.note-edit,
+.note-form button {
+  color: #315ebc;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+.note-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-top: 5px;
+}
+.note-form input {
+  min-width: 0;
+  width: 9em;
+  padding: 4px 6px;
+  border: 1px solid #bac8db;
+  border-radius: 4px;
 }
 .store-name strong {
   overflow-wrap: anywhere;
