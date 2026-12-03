@@ -263,6 +263,19 @@ it('仅在其他店铺存在时显示复用入口，对话框默认四类全选'
   expect(wrapper.find('[data-reuse-apply]').attributes('disabled')).toBeDefined()
 })
 
+it('店铺登录后尚未读取商品时，可以先退出导入引导', async () => {
+  const { setup, router } = await fixture()
+  setup.onboardingPhase = 'import'
+  const guide = mount(ShopOnboardingGuide, { global: { plugins: [ElementPlus, router] } })
+  try {
+    const later = guide.findAll('button').find((button) => button.text() === '稍后继续')
+    expect(later).toBeDefined()
+    await later!.trigger('click')
+    expect(setup.returnAvailable).toBe(true)
+  } finally {
+    guide.unmount()
+  }
+})
 it('学习成功后自动显示引导首页，复用入口只在首页出现', async () => {
   const { setup, router, wrapper, run } = await fixture()
   setup.onboardingPhase = 'import'

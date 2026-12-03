@@ -202,18 +202,7 @@ async function finish() {
       <strong
         >{{ setup.shop?.storeName || '添加店铺' }}
         <small>{{ setup.onboardingImportNote }}</small></strong
-      ><button
-        v-if="
-          !(
-            setup.onboardingPhase === 'import' &&
-            catalogStage &&
-            !importing.catalog &&
-            !importing.error
-          )
-        "
-        :disabled="setup.pending || importing.busy || setup.saving"
-        @click="leave"
-      >
+      ><button :disabled="setup.pending || importing.busy || setup.saving" @click="leave">
         稍后继续
       </button>
     </div>
