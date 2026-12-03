@@ -1,14 +1,14 @@
 import { afterEach, expect, it, vi } from 'vitest'
 
 const windows = vi.hoisted(
-  () => [] as { ready?: () => void; calls: string[]; options?: { icon?: string } }[],
+  () => [] as { ready?: () => void; calls: string[]; options?: { icon?: string; frame?: boolean } }[],
 )
 vi.mock('electron', () => ({
   app: { isPackaged: false },
   BrowserWindow: class {
     calls: string[] = []
     ready?: () => void
-    options?: { icon?: string }
+    options?: { icon?: string; frame?: boolean }
     webContents = {
       id: 1,
       once: vi.fn(),
@@ -16,7 +16,7 @@ vi.mock('electron', () => ({
       setWindowOpenHandler: vi.fn(),
       session: { setPermissionRequestHandler: vi.fn() },
     }
-    constructor(options?: { icon?: string }) {
+    constructor(options?: { icon?: string; frame?: boolean }) {
       this.options = options
       windows.push(this)
     }
