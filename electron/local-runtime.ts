@@ -17,6 +17,8 @@ import { createProductCatalog } from './product-catalog'
 import { applyStoreZoom } from './store-zoom'
 import { merchantWebEntries, isMerchantWebPlatform } from '../src/shared/contracts/merchant-web'
 import { createStoreBackendOpener } from './store-backend'
+import { readPddMonitorMessages } from './pdd-monitor-messages'
+import { monitorRobotMessagesSchema } from '../src/shared/contracts/backend'
 import { createReplyMonitorWindow } from './reply-monitor-window'
 import {
   createDeveloperDebugController,
@@ -2081,6 +2083,38 @@ export function createLocalRuntime(options: {
           status: 'ok',
           message: `已清除 ${cleared.logs} 条日志、${cleared.traces} 条调试记录及 ${cleared.replies} 条历史确认；待确认、发送中和运行中的请求已保留。`,
           data: cleared,
+        }
+      }
+      if (command.action === 'read-monitor-robot-messages') {
+        assertActive()
+        const { storeId, conversationId } = command
+        const current = read()
+        if (
+          !storeId ||
+          !conversationId ||
+          !managed.canAccessWorkspace() ||
+          !current.stores.some((s) => s.id === storeId && s.platform === 'pdd-web') ||
+          !current.conversations.some((c) => c.storeId === storeId && c.uid === conversationId)
+        )
+          throw Error('会话不可用')
+        const wc = vendorManager?.webContentsOf?.(storeId)
+        const rows =
+          wc && !wc.isDestroyed() && wc.getURL().startsWith('https://mms.pinduoduo.com/')
+            ? await wc.executeJavaScript(
+                '(' +
+                  readPddMonitorMessages.toString() +
+                  ')(' +
+                  JSON.stringify(conversationId) +
+                  ')',
+              )
+            : []
+        assertActive()
+        if (!managed.canAccessWorkspace() || wc !== vendorManager?.webContentsOf?.(storeId))
+          throw Error('店铺已切换')
+        return {
+          status: 'ok',
+          message: '',
+          data: { messages: monitorRobotMessagesSchema.parse(rows) },
         }
       }
       if (command.action === 'open-runtime-logs') {

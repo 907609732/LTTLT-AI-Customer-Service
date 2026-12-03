@@ -56,6 +56,10 @@ export interface KnowledgeVersion {
   updatedAt: number
 }
 export interface KnowledgeEntry {
+  /** Current-store product associations supplied by the review list only. */
+  reviewProducts?: (Pick<ProductBinding, 'id' | 'title' | 'productId' | 'skuId'> & {
+    thumbnailAssetId?: string
+  })[]
   id: string
   revision: number
   status: 'draft' | 'approved' | 'withdrawn' | 'stale'

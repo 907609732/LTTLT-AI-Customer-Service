@@ -10,6 +10,7 @@ import KnowledgeToolbar from './KnowledgeToolbar.vue'
 import KnowledgeProductRawMetadata from './KnowledgeProductRawMetadata.vue'
 import { platformProductDetailSchema } from '@/shared/contracts/platform-product'
 import { useRuntimeStore } from '@/shared/state/runtime'
+import ReviewProductSummary from './ReviewProductSummary.vue'
 import KnowledgeSourceImage from './KnowledgeSourceImage.vue'
 import KnowledgeImportPreview from './KnowledgeImportPreview.vue'
 import KnowledgeBatchResult from './KnowledgeBatchResult.vue'
@@ -219,8 +220,18 @@ const packageActions = computed(() =>
 )
 const loadAsset = computed(() => client().asset)
 const productListVisible = computed(() => view.value === 'library' && tab.value === 'products')
+const reviewEditor = computed(() => view.value === 'review' && !!draft.value && !detail.value)
+const editedProducts = computed(
+  () => entries.value.find((entry) => entry.id === draft.value?.id)?.reviewProducts,
+)
 const policyTab = computed(() => view.value === 'library' && tab.value === 'general')
 const shopSetup = useShopSetupStore()
+function questionGroupTitle(item: KnowledgeVersion) {
+  const questions = [item.question, ...(item.keywords ?? [])]
+    .map((text) => text.trim())
+    .filter(Boolean)
+  return [...new Set(questions)].join(' || ')
+}
 function editPolicy(entry: KnowledgeEntry) {
   const item = entry.approved
   const topic = item && setupTopicFor(item.conflictKey)
@@ -872,7 +883,8 @@ async function confirmUnlink() {
         <template v-for="entry in entries" :key="entry.id">
           <article v-if="entry.approved" class="knowledge-card" data-testid="setup-answer">
             <div class="knowledge-card-body">
-              <b>{{ entry.approved.question }}</b> <span class="badge">基础设置</span>
+              <b class="knowledge-question-group-title">{{ questionGroupTitle(entry.approved) }}</b>
+              <span class="badge">基础设置</span>
               <small v-if="entry.approved.matchEnabled === false">已停用匹配</small>
               <p>{{ entry.approved.answer }}</p>
             </div>
@@ -901,6 +913,7 @@ async function confirmUnlink() {
             @change="select(entry.id, ($event.target as HTMLInputElement).checked)"
           />
           <div class="knowledge-card-body">
+            <ReviewProductSummary :products="entry.reviewProducts" :load="loadAsset" />
             <b>{{ entry.draft.question }}</b
             ><span v-if="entry.draft.origin === 'setup'" class="badge">基础设置</span
             ><span
@@ -1183,16 +1196,26 @@ async function confirmUnlink() {
       ><button @click="refresh">刷新</button>
     </footer>
 
-    <section v-if="detail || draft" class="knowledge-workspace" aria-label="知识编辑与审核">
+    <section
+      v-if="detail || draft"
+      class="knowledge-workspace"
+      :class="{ 'compact-review-editor': reviewEditor }"
+      aria-label="知识编辑与审核"
+    >
       <header>
         <div>
-          <h2>{{ detail?.canonical?.title || '通用问答编辑' }}</h2>
+          <h2>
+            {{ detail?.canonical?.title || (reviewEditor ? '编辑待审核问答' : '通用问答编辑') }}
+          </h2>
           <span class="knowledge-muted"
             >{{ detailBinding?.productId || currentStore?.storeName }} · {{ autosave }}</span
           >
         </div>
         <button @click="run(closeEditor)">保存并关闭</button>
       </header>
+      <div v-if="reviewEditor && editedProducts?.length" class="review-editor-products">
+        <ReviewProductSummary :products="editedProducts" :load="loadAsset" />
+      </div>
       <nav>
         <button v-if="!detail" @click="run(() => switchDetailTab('qa'))">知识问答</button
         ><button v-if="detail" @click="run(() => switchDetailTab('sources'))">

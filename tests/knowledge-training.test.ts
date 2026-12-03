@@ -546,8 +546,20 @@ describe('shop training panel isolation', () => {
         productId: 'P1',
       },
     })
-    await wrapper.get('[aria-label="模拟买家问题"]').setValue('旧商品问题')
-    await wrapper.get('form.runtime-form').trigger('submit')
+    const question = wrapper.get('[aria-label="模拟买家问题"]')
+    await question.setValue('旧商品问题')
+    for (const options of [{ shiftKey: true }, { isComposing: true }, { keyCode: 229 }]) {
+      const event = new KeyboardEvent('keydown', {
+        key: 'Enter',
+        bubbles: true,
+        cancelable: true,
+        ...options,
+      })
+      question.element.dispatchEvent(event)
+      expect(event.defaultPrevented).toBe(false)
+    }
+    expect(backend.execute).not.toHaveBeenCalled()
+    await question.trigger('keydown', { key: 'Enter' })
     await flushPromises()
     expect(backend.execute).toHaveBeenCalledTimes(1)
     await wrapper.setProps({ productId: 'P2' })

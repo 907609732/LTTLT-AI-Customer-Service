@@ -1025,7 +1025,7 @@ it('opens the matching basic setting for the knowledge store', async () => {
       answer: '来自当前店铺',
       revision: 1,
       updatedAt: 0,
-      keywords: [],
+      keywords: [question, '仓库在哪', '哪里发的货'],
       scope: { kind: 'store', storeId: 'a' },
       sourceRefs: [],
       expiresAt: null,
@@ -1052,9 +1052,16 @@ it('opens the matching basic setting for the knowledge store', async () => {
   await flushPromises()
   const row = wrapper.get('[data-testid="setup-answer"]')
   expect(row.text()).toContain('基础设置')
-  expect(row.text()).toContain('从哪里发货')
+  expect(row.get('b').text()).toBe('从哪里发货？ || 仓库在哪 || 哪里发的货')
   expect(row.find('input').exists()).toBe(false)
   expect(row.text()).not.toContain('撤回')
+  const delayedPage = deferred<{ items: KnowledgeEntry[]; total: number; revision: number }>()
+  fake.general.mockReturnValueOnce(delayedPage.promise)
+  runtime.snapshot = { ...runtime.snapshot }
+  await flushPromises()
+  expect(wrapper.get('[data-testid="setup-answer"]').element).toBe(row.element)
+  delayedPage.resolve({ items: [makeEntry('system', 'setup', '从哪里发货？')], total: 1, revision: 1 })
+  await flushPromises()
   await row.get('[data-testid="setup-answer-edit"]').trigger('click')
   expect(useShopSetupStore()).toMatchObject({
     visible: true,

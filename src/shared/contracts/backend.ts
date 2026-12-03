@@ -23,6 +23,7 @@ export const actions = [
   'open-runtime-logs',
   'clear-runtime-logs',
   'open-reply-monitor',
+  'read-monitor-robot-messages',
   'set-store-send-mode',
   'review-reply',
   'set-store-group',
@@ -234,6 +235,17 @@ export const profilesSchema = z.object({
   globalPrompt: z.string(),
   globalMaxReplyChars: z.number(),
 })
+export const monitorRobotMessagesSchema = z
+  .array(
+    z.object({
+      msgId: z.string().min(1).max(200),
+      content: z.string().min(1).max(10000),
+      ts: z.number().positive().finite(),
+    }),
+  )
+  .max(100)
+export type MonitorRobotMessage = z.infer<typeof monitorRobotMessagesSchema>[number]
+
 export const messageSchema = z.object({
   qcEvidence: qcEvidenceSchema.optional(),
   replySource: z.enum(['ai', 'human', 'unknown']).optional(),
