@@ -1,4 +1,4 @@
-name: Upload verified Windows release assets
+name: Prepare or publish an approved Windows release
 on:
   workflow_dispatch:
     inputs:
@@ -14,15 +14,23 @@ on:
         description: Exact application source commit
         required: true
         type: string
+      publish:
+        description: Publish the draft using the two-person release approval on main
+        type: boolean
+        default: false
+      approval_pr:
+        description: Merged release approval PR number (required to publish)
+        type: string
 permissions:
   actions: read
   contents: write
+  pull-requests: read
 concurrency:
   group: release-assets-${{ inputs.tag }}
   cancel-in-progress: false
 jobs:
   upload:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && github.ref_protected
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -31,15 +39,21 @@ jobs:
       TAG: ${{ inputs.tag }}
       SOURCE_RUN_ID: ${{ inputs.run_id }}
       SOURCE_SHA: ${{ inputs.source_sha }}
+      APPROVAL_PR: ${{ inputs.approval_pr }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - name: Test release approval rules
+        run: node --test .github/verify-release-approval.test.mjs
       - name: Validate existing tag, successful source run and draft release
         shell: bash
         run: |
           set -euo pipefail
-          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]
           [[ "$SOURCE_RUN_ID" =~ ^[0-9]+$ ]]
           [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
           mkdir -p .local/artifacts/release-check
@@ -87,9 +101,15 @@ jobs:
             if (actual !== match[1]) throw Error(`Checksum mismatch: ${match[2]}`);
           }
           NODE
+      - name: Check approved release contents before uploading
+        if: inputs.publish
+        run: node .github/verify-release-approval.mjs check
       - name: Upload only to the existing draft
         shell: bash
         run: |
           set -euo pipefail
           [[ $(gh release view "$TAG" --json isDraft --jq '.isDraft') == true ]]
           gh release upload "$TAG" .local/release/* --clobber
+      - name: Recheck approvals and publish the verified draft
+        if: inputs.publish
+        run: node .github/verify-release-approval.mjs publish
