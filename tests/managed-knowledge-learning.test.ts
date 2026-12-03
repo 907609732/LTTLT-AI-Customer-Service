@@ -7,6 +7,7 @@ import { createCanvas } from '@napi-rs/canvas'
 import { afterEach, expect, it, vi } from 'vitest'
 import { createKnowledgeRepository } from '../electron/knowledge'
 import { createKnowledgeLearner } from '../electron/knowledge/learning'
+import { productLearningJobView } from '../electron/knowledge/product-learning-view'
 import { createKnowledgeImageOcr } from '../electron/knowledge/image-ocr'
 import { createKnowledgeSourcePipeline } from '../electron/knowledge/source-pipeline'
 import type { KnowledgeLearningSource, KnowledgeModelPort } from '../electron/knowledge-runtime'
@@ -1163,4 +1164,202 @@ it.each(['rate_limited', 'learning_rate_limited_unbilled'])(
     await expect(f.learner.resume('s', jobId)).rejects.toThrow('结果不确定')
     expect(f.baseComplete).toHaveBeenCalledTimes(1)
   },
+)
+
+function controlledLearning(slots?: number) {
+  const sent: string[] = []
+  const releases = new Map<string, { answer(response?: string): void; fail(error: Error): void }>()
+  let peak = 0
+  const f = fixture({
+    policy: async () => ({
+      policyVersion: 7,
+      maxCallsPerProduct: 20,
+      maxTokens: 2048,
+      ...(slots ? { maxConcurrency: slots } : {}),
+    }),
+    complete: async (input) => {
+      expect(input.isCurrent?.()).toBe(true)
+      const content = input.messages[1]!.content
+      if (!Array.isArray(content) || content[0]?.type !== 'text') throw Error('missing source')
+      const id = JSON.parse(content[0].text).sourceId as string
+      sent.push(id)
+      return new Promise<string>((resolve, reject) => {
+        releases.set(id, {
+          answer(response = '{"candidates":[]}') {
+            releases.delete(id)
+            resolve(response)
+          },
+          fail(error) {
+            releases.delete(id)
+            reject(error)
+          },
+        })
+        peak = Math.max(peak, releases.size)
+      })
+    },
+  })
+  const sources = [f.source.id]
+  for (let i = 1; i < 5; i++)
+    sources.push(
+      f.repo.saveSource({
+        storeId: 's',
+        bindingId: f.binding.id,
+        kind: 'platform',
+        label: '平台静态资料',
+        text: '独立资料' + i,
+        locator: f.source.locator,
+      }).id,
+    )
+  const start = async (count: number) => {
+    const selected = sources.slice(0, count)
+    const e = await f.learner.estimate('s', [f.binding.id], selected)
+    const { jobId } = await f.learner.start('s', [f.binding.id], selected, e.estimateId)
+    return jobId
+  }
+  return { ...f, sent, releases, peak: () => peak, sources, start }
+}
+
+it.each([1, 2, 4])(
+  'uses the admitted %i simultaneous requests and checkpoints out-of-order responses',
+  async (slots) => {
+    const f = controlledLearning(slots === 1 ? undefined : slots)
+    const id = await f.start(5)
+    await vi.waitFor(() => expect(f.sent).toHaveLength(slots), { interval: 10 })
+    expect(f.peak()).toBe(slots)
+    // Let the other paid reads finish ahead of the first; all are durable and no draft cursor jumps.
+    for (const source of f.sent.slice(1)) f.releases.get(source)!.answer()
+    if (slots > 1)
+      await vi.waitFor(() => {
+        expect(f.repo.getJob(id)!.checkpoint.ahead).toMatchObject({ 1: { state: 'received' } })
+        expect(f.repo.getJob(id)!.progress.completed).toBe(0)
+      })
+    f.releases.get(f.sent[0]!)!.answer()
+    await vi.waitFor(() => {
+      for (const held of f.releases.values()) held.answer()
+      expect(f.repo.getJob(id)?.status).toBe('succeeded')
+    })
+    expect(f.sent).toEqual(f.sources)
+    expect(f.peak()).toBe(slots)
+    expect(f.repo.getJob(id)!.progress).toEqual({ completed: 5, total: 5 })
+  },
+  15000,
+)
+
+it('restores an already received second response after disconnection on the first, without replaying it', async () => {
+  const f = controlledLearning(2)
+  const id = await f.start(2)
+  await vi.waitFor(() => expect(f.sent).toHaveLength(2))
+  f.releases.get(f.sent[1]!)!.answer()
+  await vi.waitFor(() =>
+    expect(f.repo.getJob(id)!.checkpoint.ahead).toMatchObject({ 1: { state: 'received' } }),
+  )
+  const stored = f.repo.getJob(id)!
+  const view = productLearningJobView(f.repo, stored)
+  expect(view.checkpoint).not.toHaveProperty('ahead')
+  expect(stored.checkpoint).toHaveProperty('ahead')
+  f.releases.get(f.sent[0]!)!.fail(Error('uncertain after send'))
+  await vi.waitFor(() => expect(f.repo.getJob(id)!.status).toBe('needs-confirmation'))
+  await expect(f.learner.resume('s', id)).rejects.toThrow('结果不确定')
+  await f.learner.resolveUncertain('s', id, 'skip')
+  await vi.waitFor(() =>
+    expect(f.repo.getJob(id)).toMatchObject({
+      status: 'succeeded',
+      progress: { completed: 2, total: 2 },
+      checkpoint: { skipped: 1 },
+    }),
+  )
+  expect(f.sent).toHaveLength(2)
+}, 15000)
+
+it('requires a separate decision for each unknown call after restart, even when both were in flight', async () => {
+  const f = controlledLearning(2)
+  const id = await f.start(2)
+  await vi.waitFor(() => expect(f.sent).toHaveLength(2))
+  f.learner.dispose()
+  for (const call of f.releases.values()) call.answer()
+  await f.learner.quiesceStore('s')
+  const restored = createKnowledgeLearner({
+    repository: f.repo,
+    getStore: () => ({ platform: 'pdd-web' }),
+    assertActive() {},
+    changed() {},
+    model: f.port,
+  })
+  cleanup.push(() => restored.dispose())
+  await restored.resolveUncertain('s', id, 'skip')
+  expect(f.repo.getJob(id)).toMatchObject({
+    status: 'needs-confirmation',
+    progress: { completed: 1, total: 2 },
+    checkpoint: { index: 1, state: 'submitted' },
+  })
+  await expect(restored.resume('s', id)).rejects.toThrow('结果不确定')
+  await restored.resolveUncertain('s', id, 'skip')
+  await vi.waitFor(() =>
+    expect(f.repo.getJob(id)).toMatchObject({ status: 'succeeded', checkpoint: { skipped: 2 } }),
+  )
+  expect(f.sent).toHaveLength(2)
+}, 15000)
+
+it('keeps a second item rate deadline independent and does not replay the successful first item', async () => {
+  const f = controlledLearning(2)
+  const id = await f.start(2)
+  await vi.waitFor(() => expect(f.sent).toHaveLength(2))
+  const earliest = Date.now() + 300
+  f.releases.get(f.sent[1]!)!.fail(unbilledRateLimit(300))
+  await vi.waitFor(() =>
+    expect(f.repo.getJob(id)!.checkpoint.ahead).toMatchObject({
+      1: { state: 'ready', rateLimitRetryAt: expect.any(Number) },
+    }),
+  )
+  f.releases.get(f.sent[0]!)!.answer()
+  await vi.waitFor(() => expect(f.sent).toHaveLength(3))
+  expect(Date.now()).toBeGreaterThanOrEqual(earliest)
+  expect(f.sent).toEqual([f.sources[0], f.sources[1], f.sources[1]])
+  f.releases.get(f.sent[2]!)!.answer()
+  expect((await settled(f.repo, id)).status).toBe('succeeded')
+}, 15000)
+
+it('honors a live policy decrease before the second paid call', async () => {
+  const f = controlledLearning(2)
+  f.policy.mockImplementation(async () => ({
+    policyVersion: 7,
+    maxCallsPerProduct: 20,
+    maxTokens: 2048,
+    maxConcurrency: f.sent.length ? 1 : 2,
+  }))
+  const id = await f.start(2)
+  await vi.waitFor(() => expect(f.sent).toHaveLength(1))
+  await new Promise((resolve) => setTimeout(resolve, 160))
+  expect(f.sent).toHaveLength(1)
+  f.releases.get(f.sent[0]!)!.answer()
+  await vi.waitFor(() => expect(f.sent).toHaveLength(2))
+  f.releases.get(f.sent[1]!)!.answer()
+  expect((await settled(f.repo, id)).status).toBe('succeeded')
+  expect(f.peak()).toBe(1)
+}, 15000)
+
+it.each(['pause', 'cancel'] as const)(
+  'keeps %s effective with two in-flight responses',
+  async (action) => {
+    const f = controlledLearning(2)
+    const id = await f.start(3)
+    await vi.waitFor(() => expect(f.sent).toHaveLength(2))
+    f.learner[action]('s', id)
+    f.releases.get(f.sent[1]!)!.answer()
+    f.releases.get(f.sent[0]!)!.fail(unbilledRateLimit(10))
+    await f.learner.quiesceStore('s')
+    expect(f.sent).toHaveLength(2)
+    const job = f.repo.getJob(id)!
+    expect(job.status).toBe(action === 'pause' ? 'paused' : 'cancelled')
+    if (action === 'pause') {
+      expect(job.checkpoint.ahead).toMatchObject({ 1: { state: 'received' } })
+      await f.learner.resume('s', id)
+      await vi.waitFor(() => {
+        for (const held of f.releases.values()) held.answer()
+        expect(f.repo.getJob(id)?.status).toBe('succeeded')
+      })
+      expect(f.sent.filter((source) => source === f.sources[1])).toHaveLength(1)
+    }
+  },
+  15000,
 )

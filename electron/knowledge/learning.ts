@@ -21,6 +21,12 @@ import type { createKnowledgeImageOcr } from './image-ocr'
 import { learningSubmissionClock, withKnowledgeLearningSlot } from './image-understanding'
 import { parseKnowledgeModelOutput } from './model-output'
 import {
+  createLearningWindow,
+  learningConcurrency,
+  nextLearningItem,
+  type LearningItem,
+} from './learning-window'
+import {
   modelEvidenceSchema,
   validateEvidence,
   visualPosition,
@@ -60,12 +66,11 @@ export interface LearningPlan {
   coverageWarnings: string[]
   /** Optional for legacy/local plans; new managed estimates pin the admitted learning policy. */
   policy?: KnowledgeLearningPolicy
+  maxConcurrency?: number
 }
-interface Checkpoint {
+interface Checkpoint extends LearningItem {
   index: number
-  state: 'ready' | 'submitted' | 'received'
-  response?: string
-  rateLimitRetryAt?: number
+  ahead?: Record<number, LearningItem>
   skipped: number
   entryIds: string[]
   rejected?: number
@@ -103,7 +108,6 @@ const pddImageOutputSchema = z.union([
   z.object({ image_path: z.string(), description: z.string().trim().min(1).max(30000) }).strict(),
   z.object({ error: z.literal('未找到该图片的描述信息') }).strict(),
 ])
-const unbilledRateLimit = Symbol('unbilled learning rate limit')
 const initial = (): Checkpoint => ({
   index: 0,
   state: 'ready',
@@ -171,7 +175,8 @@ export function createKnowledgeLearner(options: {
       throw Error('来源或商品关联已变化，请重新估算')
   }
   async function preflight(plan: LearningPlan, signal?: AbortSignal, isCurrent?: () => boolean) {
-    if (!options.model.prepareLearning) return
+    if (!options.model.prepareLearning) return learningConcurrency(plan.policy?.maxConcurrency)
+    let maxConcurrency = 4
     const checked = new Set<string>()
     let maxCallsPerProduct = Number.POSITIVE_INFINITY
     for (const call of plan.calls) {
@@ -188,9 +193,11 @@ export function createKnowledgeLearner(options: {
       if (!Number.isSafeInteger(approval.maxCallsPerProduct) || approval.maxCallsPerProduct < 1)
         throw Error('托管学习策略返回了无效的单商品调用上限；未发送学习请求')
       maxCallsPerProduct = Math.min(maxCallsPerProduct, approval.maxCallsPerProduct)
+      maxConcurrency = Math.min(maxConcurrency, learningConcurrency(approval.maxConcurrency))
     }
     if (signal?.aborted || isCurrent?.() === false) throw Error('知识任务已取消')
     assertCallLimit(plan, maxCallsPerProduct)
+    return maxConcurrency
   }
   /**
    * Count every planned chunk/tile under the real store product. Root, SKU,
@@ -218,8 +225,11 @@ export function createKnowledgeLearner(options: {
       current && plan.policy && current.maxCallsPerProduct > plan.policy.maxCallsPerProduct
         ? { ...current, maxCallsPerProduct: plan.policy.maxCallsPerProduct }
         : current
-    if (JSON.stringify(comparable ?? null) !== JSON.stringify(plan.policy ?? null))
+    const budget = (policy?: KnowledgeLearningPolicy | null) =>
+      JSON.stringify(policy ? { ...policy, maxConcurrency: undefined } : null)
+    if (budget(comparable) !== budget(plan.policy))
       throw Error('托管学习策略已变化，请重新估算；未提交模型请求')
+    return current
   }
   function messages(call: LearningCall, withPixels = true): ModelMessages {
     // The tokenizer assigns a fixed cost per image, so estimates need no disk reads or Base64.
@@ -692,7 +702,12 @@ export function createKnowledgeLearner(options: {
     if (!job || job.kind !== 'learn' || job.storeId !== storeId) throw Error('学习任务不属于本店')
     return job
   }
-  function patch(job: KnowledgeJob, values: Parameters<KnowledgeRepository['updateJob']>[1]) {
+  function patch(
+    job: KnowledgeJob,
+    values: Omit<Parameters<KnowledgeRepository['updateJob']>[1], 'expectedRevision'> & {
+      expectedRevision?: number
+    },
+  ) {
     const value = repo.updateJob(job.id, { ...values, expectedRevision: job.revision })
     options.changed()
     return value
@@ -735,6 +750,7 @@ export function createKnowledgeLearner(options: {
     }, 0)
   }
   async function run(id: string, controller: AbortController) {
+    let scheduler: ReturnType<typeof createLearningWindow> | undefined
     try {
       let job = repo.getJob(id)!
       const plan = job.payload as unknown as LearningPlan
@@ -745,22 +761,33 @@ export function createKnowledgeLearner(options: {
         !closed && !controller.signal.aborted && repo.getJob(id)?.status === 'running'
       if (!['queued', 'running'].includes(job.status)) return
       validate(plan)
+      let materialIndex = -1
+      let learningMaterial: {
+        product: string
+        productId: string
+        label: string
+        image: boolean
+        excerpt: string
+      } | null = null
       function progressCheckpoint() {
+        if (materialIndex === cp.index) return { ...cp, learningMaterial }
+        materialIndex = cp.index
         const call = plan.calls[cp.index]
         const source = call && repo.getSource(call.sourceId)
-        if (!source || source.storeId !== plan.storeId) return { ...cp, learningMaterial: null }
+        if (!source || source.storeId !== plan.storeId) {
+          learningMaterial = null
+          return { ...cp, learningMaterial }
+        }
         const binding = source.bindingId ? repo.getBinding(source.bindingId) : null
         const product = binding?.storeId === plan.storeId ? binding : null
-        return {
-          ...cp,
-          learningMaterial: {
-            product: product?.title ?? '',
-            productId: product?.productId ?? '',
-            label: source.label,
-            image: call.assetIds.length > 0,
-            excerpt: call.assetIds.length ? '' : call.text.trim().slice(0, 160),
-          },
+        learningMaterial = {
+          product: product?.title ?? '',
+          productId: product?.productId ?? '',
+          label: source.label,
+          image: call.assetIds.length > 0,
+          excerpt: call.assetIds.length ? '' : call.text.trim().slice(0, 160),
         }
+        return { ...cp, learningMaterial }
       }
       job = patch(job, {
         expectedRevision: job.revision,
@@ -768,30 +795,52 @@ export function createKnowledgeLearner(options: {
         checkpoint: progressCheckpoint(),
         progress: { completed: cp.index, total: plan.calls.length },
       })
-      while (cp.index < plan.calls.length) {
-        if (!current()) return
-        validate(plan)
-        if (cp.rateLimitRetryAt !== undefined) {
-          // Long Retry-After dates can exceed the range of a single Node timer.
-          while (Date.now() < cp.rateLimitRetryAt && current())
-            await delay(Math.min(2_147_483_647, cp.rateLimitRetryAt - Date.now()), undefined, {
-              signal: controller.signal,
-            })
-          if (!current()) return
-          cp = { ...cp, rateLimitRetryAt: undefined }
-          job = patch(job, {
-            expectedRevision: job.revision,
-            checkpoint: progressCheckpoint(),
-            error: '',
-          })
-          validate(plan)
+      const itemAt = (index: number): LearningItem =>
+        index === cp.index ? cp : (cp.ahead?.[index] ?? { state: 'ready' })
+
+      function saveItem(index: number, item: LearningItem, allowStopped = false) {
+        if (closed || index < cp.index) return
+        const latest = repo.getJob(id)
+        if (
+          !latest ||
+          (!allowStopped && (controller.signal.aborted || latest.status !== 'running'))
+        )
+          return
+        if (index === cp.index) {
+          cp = {
+            ...cp,
+            state: item.state,
+            response: item.response,
+            rateLimitRetryAt: item.rateLimitRetryAt,
+            manualRateLimit: item.manualRateLimit,
+          }
+        } else {
+          cp = { ...cp, ahead: { ...cp.ahead, [index]: item } }
         }
-        const call = plan.calls[cp.index]!
-        if (cp.state === 'submitted') throw Error('模型调用结果不确定，必须明确选择重试或跳过')
-        if (cp.state === 'ready') {
-          const request = messages(call)
+        // A definitive unbilled answer may arrive concurrently with a pause; keep that pause effective.
+        const wasStopped = latest.status === 'needs-confirmation' || latest.status === 'paused'
+        job = patch(latest, {
+          checkpoint: progressCheckpoint(),
+          ...(wasStopped && cp.state !== 'submitted' ? { status: 'paused' as const } : {}),
+        })
+      }
+
+      const managed = Boolean(options.model.prepareLearning || plan.policy)
+      scheduler = createLearningWindow({
+        calls: plan.calls,
+        limit: managed ? (plan.maxConcurrency ?? 1) : 1,
+        current,
+        cursor: () => cp.index,
+        item: itemAt,
+        prepare(index) {
+          const request = messages(plan.calls[index]!)
           if (estimateContextTokens(request) > 8192) throw Error('学习请求超过预算，未发送')
-          await validatePolicy(plan)
+          return request
+        },
+        async request(index, request) {
+          const call = plan.calls[index]!
+          const livePolicy = await validatePolicy(plan)
+          if (livePolicy) scheduler!.narrow(livePolicy.maxConcurrency)
           if (!current()) return
           const configuredInterval = Math.max(
             options.model.minimumIntervalMs?.() ?? 0,
@@ -800,117 +849,140 @@ export function createKnowledgeLearner(options: {
           const interval = Number.isFinite(configuredInterval)
             ? Math.max(0, Math.min(60000, configuredInterval))
             : 0
+          const owner = id + ':' + index
           let submitted = false
-          const markSubmitted = (approval: { maxCallsPerProduct: number }) => {
+          const canSubmit = () => current() && (submitted || scheduler!.accepting())
+          const narrowed = Error('托管学习并发额度已调低，本次尚未提交')
+          const markSubmitted = (approval: {
+            maxCallsPerProduct: number
+            maxConcurrency?: number
+          }) => {
             if (submitted) return
-            if (!current()) throw Error('知识任务已取消')
-            // Policy waits may overlap source/binding changes. Revalidate the
-            // exact plan at the final queue boundary before writing submitted.
+            if (!canSubmit()) throw Error('知识任务已取消')
             validate(plan)
             assertCallLimit(plan, approval.maxCallsPerProduct)
-            cp = { ...cp, state: 'submitted' }
-            job = patch(job, { expectedRevision: job.revision, checkpoint: progressCheckpoint() })
+            if (options.model.prepareLearning) scheduler!.narrow(approval.maxConcurrency)
+            if (managed && scheduler!.otherSubmitted(index) >= scheduler!.limit()) throw narrowed
+            saveItem(index, { state: 'submitted' })
             submitted = true
             if (interval) submission.nextAt = Date.now() + interval
-            if (submission.pending === id) submission.pending = undefined
+            if (submission.pending === owner) submission.pending = undefined
+            scheduler!.afterSubmit()
           }
-          // Managed learning marks submission from inside the adapter only after
-          // source/policy/account checks. Local Key keeps its existing checkpoint order.
-          const managedLearning = options.model.prepareLearning
+          const typed = options.model.prepareLearning
             ? {
                 sourceId: call.sourceId,
-                withImages: call.assetIds.length > 0,
+                withImages: Boolean(call.assetIds.length),
                 beforeSubmit: markSubmitted,
               }
             : undefined
-          // 等到学习并发槽空闲后再记提交；托管仍由已核准的适配器触发提交回调。
-          const response = await withKnowledgeLearningSlot({
-            current,
-            receptionBusy: options.model.receptionBusy,
-            concurrency: repo.getSettings().learningDefaults?.maxConcurrency ?? 1,
-            canStart: () => submission.pending === undefined && Date.now() >= submission.nextAt,
-            work: async () => {
-              // Hold the next start until this call reaches the transport submission checkpoint.
-              if (interval) submission.pending = id
-              try {
-                if (!managedLearning)
-                  markSubmitted({ maxCallsPerProduct: Number.POSITIVE_INFINITY })
-                return await options.model.complete({
-                  messages: request,
-                  maxTokens: plan.policy?.maxOutputTokens ?? 4096,
-                  signal: controller.signal,
-                  isCurrent: current,
-                  ...(managedLearning ? { learning: managedLearning } : {}),
-                  ...(!managedLearning && plan.policy
-                    ? {
-                        purpose: 'learning' as const,
-                        policyVersion: plan.policy.version,
-                        learningSource: call.assetIds.length
-                          ? ('pdd_detail_image' as const)
-                          : ('pdd_detail_text' as const),
-                      }
-                    : {}),
-                })
-              } finally {
-                if (submission.pending === id) submission.pending = undefined
-              }
-            },
-          }).catch((cause: unknown): typeof unbilledRateLimit => {
-            if (
-              !(options.model.prepareLearning || plan.policy) ||
-              !(cause instanceof Error) ||
-              Reflect.get(cause, 'code') !== 'learning_rate_limited_unbilled' ||
-              Reflect.get(cause, 'knowledgeLearningNotCharged') !== true
-            )
+          try {
+            const response = await withKnowledgeLearningSlot({
+              current: canSubmit,
+              receptionBusy: options.model.receptionBusy,
+              concurrency: managed
+                ? scheduler!.limit()
+                : (repo.getSettings().learningDefaults?.maxConcurrency ?? 1),
+              canStart: () => submission.pending === undefined && Date.now() >= submission.nextAt,
+              work: async () => {
+                if (interval) submission.pending = owner
+                try {
+                  if (!typed) markSubmitted({ maxCallsPerProduct: Infinity })
+                  return await options.model.complete({
+                    messages: request,
+                    maxTokens: plan.policy?.maxOutputTokens ?? 4096,
+                    signal: controller.signal,
+                    isCurrent: canSubmit,
+                    ...(typed ? { learning: typed } : {}),
+                    ...(!typed && plan.policy
+                      ? {
+                          purpose: 'learning' as const,
+                          policyVersion: plan.policy.version,
+                          learningSource: call.assetIds.length
+                            ? ('pdd_detail_image' as const)
+                            : ('pdd_detail_text' as const),
+                        }
+                      : {}),
+                  })
+                } finally {
+                  if (submission.pending === owner) submission.pending = undefined
+                }
+              },
+            })
+            if (!current()) {
+              if (
+                submitted &&
+                !closed &&
+                ['paused', 'needs-confirmation'].includes(repo.getJob(id)?.status ?? '')
+              )
+                saveItem(index, { state: 'received', response }, true)
+              return
+            }
+            if (!submitted) {
+              saveItem(index, { state: 'submitted' })
+              throw Error('学习适配器未在付费调用前确认提交；请求结果不确定，需要人工核对')
+            }
+            saveItem(index, { state: 'received', response })
+          } catch (cause) {
+            if (cause === narrowed) {
+              await delay(100, undefined, { signal: controller.signal })
+              return
+            }
+            const notCharged =
+              managed &&
+              cause instanceof Error &&
+              Reflect.get(cause, 'knowledgeLearningNotCharged') === true
+            if (!notCharged) throw cause
+            if (Reflect.get(cause, 'code') !== 'learning_rate_limited_unbilled') {
+              saveItem(index, { state: 'ready' }, true)
               throw cause
-            if (closed) return unbilledRateLimit
-            const latest = repo.getJob(id)
-            if (
-              !latest ||
-              latest.checkpoint.index !== cp.index ||
-              !['running', 'paused', 'cancelled', 'needs-confirmation'].includes(latest.status)
-            )
-              return unbilledRateLimit
+            }
+            if (closed) return
             const wait: unknown = Reflect.get(cause, 'retryAfterMs')
-            // A zero delay is valid, with a one-second floor to avoid a tight rejection loop.
             const retryAt =
               typeof wait === 'number' && Number.isSafeInteger(wait) && wait >= 0
                 ? Date.now() + (wait || 1000)
                 : NaN
             const hasDeadline = Number.isFinite(new Date(retryAt).getTime())
-            const stopped =
-              controller.signal.aborted ||
-              ['needs-confirmation', 'paused', 'cancelled'].includes(latest.status)
-            const cancelled = latest.status === 'cancelled'
-            cp = {
-              ...cp,
-              state: 'ready',
-              rateLimitRetryAt: hasDeadline && !cancelled ? retryAt : undefined,
-            }
-            job = patch(latest, {
-              expectedRevision: latest.revision,
-              status: cancelled ? 'cancelled' : stopped || !hasDeadline ? 'paused' : 'running',
-              checkpoint: progressCheckpoint(),
-              error: cancelled
-                ? '任务已取消，本段限流未扣费。'
-                : stopped || !hasDeadline
-                  ? '服务限流，本段未扣费。请稍后继续学习。'
-                  : '',
-            })
-            return unbilledRateLimit
-          })
-          if (response === unbilledRateLimit) continue
-          if (!submitted) {
-            // A port that exposes the managed preflight must call the hook before
-            // the paid request. A response already arrived, so record submission
-            // before surfacing the contract failure; never pretend it was free.
-            cp = { ...cp, state: 'submitted' }
-            job = patch(job, { expectedRevision: job.revision, checkpoint: progressCheckpoint() })
-            throw Error('学习适配器未在付费调用前确认提交；请求结果不确定，需要人工核对')
+            const cancelled = repo.getJob(id)?.status === 'cancelled'
+            saveItem(
+              index,
+              {
+                state: 'ready',
+                ...(hasDeadline && !cancelled ? { rateLimitRetryAt: retryAt } : {}),
+                ...(!hasDeadline && !cancelled ? { manualRateLimit: true } : {}),
+              },
+              true,
+            )
           }
+        },
+      })
+      while (cp.index < plan.calls.length) {
+        if (!current()) return
+        validate(plan)
+        if (cp.manualRateLimit) {
+          cp = { ...cp, manualRateLimit: undefined }
+          job = patch(job, {
+            status: 'paused',
+            error: '服务限流，本段未扣费。请稍后继续学习。',
+            checkpoint: progressCheckpoint(),
+          })
+          return
+        }
+        if (cp.rateLimitRetryAt !== undefined) {
+          while (Date.now() < cp.rateLimitRetryAt && current())
+            await delay(Math.min(2_147_483_647, cp.rateLimitRetryAt - Date.now()), undefined, {
+              signal: controller.signal,
+            })
           if (!current()) return
-          cp = { ...cp, state: 'received', response }
-          job = patch(job, { expectedRevision: job.revision, checkpoint: progressCheckpoint() })
+          cp = { ...cp, rateLimitRetryAt: undefined }
+          job = patch(job, { checkpoint: progressCheckpoint(), error: '' })
+        }
+        const call = plan.calls[cp.index]!
+        if (cp.state !== 'received') {
+          await scheduler.advance(cp.index)
+          if (!current()) return
+          if ((cp as Checkpoint).state !== 'received') continue
           validate(plan)
         }
         // PDD image descriptions use their own exact path contract. Q/A sources retain the
@@ -1072,7 +1144,7 @@ export function createKnowledgeLearner(options: {
           }
           cp = {
             index: cp.index + 1,
-            state: 'ready',
+            ...nextLearningItem(cp.index + 1, cp.ahead),
             skipped: cp.skipped,
             entryIds: cp.entryIds,
             rejected: (cp.rejected ?? 0) + rejected,
@@ -1094,6 +1166,7 @@ export function createKnowledgeLearner(options: {
           error: `${new Set(cp.entryIds).size}条待审核候选；${cp.entryIds.length ? '请逐条核对后发布' : '模型未给出可核对答案，请检查原文/图片，不代表识别成功'}。${(plan.coverageWarnings ?? []).join('；')}${cp.imageFailures?.length ? `；图片描述失败：${cp.imageFailures.map((row) => `${row.imagePath}（${row.reason}）`).join('、')}` : ''}${cp.rejected ? `；${cp.rejected}条无有效依据的候选已拒绝，未写入草稿` : ''}${cp.skipped ? `；${cp.skipped}次不确定调用已明确跳过，资料覆盖不完整` : ''}`,
         })
     } catch (cause) {
+      await scheduler?.close()
       if (closed || controller.signal.aborted) return
       const job = repo.getJob(id)
       if (!job || !['running', 'queued'].includes(job.status)) return
@@ -1111,6 +1184,8 @@ export function createKnowledgeLearner(options: {
               ? '托管服务在计费前拒绝了学习请求，未产生不确定计费；'
               : '') + (cause instanceof Error ? cause.message : String(cause)),
       })
+    } finally {
+      await scheduler?.close()
     }
   }
   async function start(
@@ -1133,7 +1208,7 @@ export function createKnowledgeLearner(options: {
     await validatePolicy(plan)
     // Managed mode fails here, before a job or submitted checkpoint exists, when
     // the server lacks the policy contract or the source cannot be typed as PDD.
-    await preflight(plan)
+    plan.maxConcurrency = await preflight(plan)
     validate(plan)
     // Re-read and consume the estimate in one transaction. Concurrent starts
     // may both await policy, but only one can create a job from this estimate.
@@ -1155,7 +1230,14 @@ export function createKnowledgeLearner(options: {
       throw Error('结果不确定，必须明确选择重试或跳过')
     if (!['paused', 'failed'].includes(job.status)) throw Error('此任务不能继续')
     validate(job.payload as unknown as LearningPlan)
-    patch(job, { expectedRevision: job.revision, status: 'queued', error: '' })
+    patch(job, {
+      expectedRevision: job.revision,
+      status: 'queued',
+      error: '',
+      ...(job.checkpoint.manualRateLimit
+        ? { checkpoint: { ...job.checkpoint, manualRateLimit: undefined } }
+        : {}),
+    })
     schedule(id)
     return { jobId: id }
   }
@@ -1166,16 +1248,26 @@ export function createKnowledgeLearner(options: {
     if (workers.has(id)) throw Error('旧请求仍在停止，请稍后选择')
     validate(job.payload as unknown as LearningPlan)
     const cp = job.checkpoint as unknown as Checkpoint
+    const skipped = Number(decision === 'skip')
+    const index = cp.index + skipped
+    const next = skipped ? nextLearningItem(index, cp.ahead) : { state: 'ready' as const }
+    const uncertain = next.state === 'submitted'
     patch(job, {
       expectedRevision: job.revision,
-      status: 'paused',
+      status: uncertain ? 'needs-confirmation' : 'paused',
+      ...(uncertain ? { error: '下一项模型调用结果也不确定，请单独选择重试或跳过。' } : {}),
+      progress: { ...job.progress, completed: index },
       checkpoint: {
         ...cp,
-        state: 'ready',
-        index: cp.index + (decision === 'skip' ? 1 : 0),
-        skipped: cp.skipped + (decision === 'skip' ? 1 : 0),
+        response: undefined,
+        rateLimitRetryAt: undefined,
+        manualRateLimit: undefined,
+        ...next,
+        index,
+        skipped: cp.skipped + skipped,
       },
     })
+    if (uncertain) return { jobId: id }
     return resume(storeId, id)
   }
   async function retryReceived(storeId: string, id: string) {
@@ -1194,12 +1286,11 @@ export function createKnowledgeLearner(options: {
         status: 'paused',
         expectedRevision: job.revision,
         checkpoint: {
-          index: cp.index,
+          ...cp,
           state: 'ready',
-          skipped: cp.skipped,
-          entryIds: cp.entryIds,
-          rejected: cp.rejected ?? 0,
-          syntaxRepairs: cp.syntaxRepairs ?? 0,
+          response: undefined,
+          rateLimitRetryAt: undefined,
+          manualRateLimit: undefined,
         },
       })
     })
