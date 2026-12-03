@@ -179,11 +179,12 @@ export function createKnowledgeSnapshot(db: DatabaseSync, destination: string) {
   try {
     const tables = db
       .prepare(
-        "SELECT name,sql FROM main.sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name<>'current_sources'",
+        "SELECT name,sql FROM main.sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'",
       )
       .all() as { name: string; sql: string }[]
     for (const row of tables) {
       const name = String(row.name)
+      if (['current_sources', 'sources', 'source_versions'].includes(name)) continue
       const definition = String(row.sql).replace(
         /^CREATE TABLE\s+(?:"[^"]+"|[^\s(]+)/iu,
         `CREATE TABLE snapshot."${name}"`,
@@ -192,13 +193,19 @@ export function createKnowledgeSnapshot(db: DatabaseSync, destination: string) {
       db.exec(`INSERT INTO snapshot."${name}" SELECT * FROM main."${name}"`)
     }
     db.exec(`CREATE TABLE snapshot.sources(${sourceColumns},FOREIGN KEY(binding_id) REFERENCES bindings(id)) STRICT;
-      INSERT INTO snapshot.sources SELECT id,store_id,binding_id,body FROM sources ORDER BY rowid;
+      INSERT INTO snapshot.sources SELECT id,store_id,binding_id,body FROM temp.sources ORDER BY rowid;
       CREATE INDEX snapshot.source_binding ON sources(binding_id);
       CREATE TABLE snapshot.source_versions(id TEXT NOT NULL,revision INTEGER NOT NULL,body TEXT NOT NULL,PRIMARY KEY(id,revision)) STRICT;
       INSERT INTO snapshot.source_versions SELECT * FROM history.source_versions;`)
+    // 部分旧客户端在分库后仍向主库写入来源版本。仅在快照中合并，相同主键内容冲突时中止备份。
+    for (const name of ['sources', 'source_versions']) {
+      if (tables.some((table) => table.name === name))
+        db.exec(`INSERT INTO snapshot.${name} SELECT * FROM main.${name}
+          EXCEPT SELECT * FROM snapshot.${name}`)
+    }
     const indexes = db
       .prepare(
-        "SELECT sql FROM main.sqlite_master WHERE type='index' AND sql IS NOT NULL AND tbl_name<>'current_sources'",
+        "SELECT sql FROM main.sqlite_master WHERE type='index' AND sql IS NOT NULL AND tbl_name NOT IN ('current_sources','sources','source_versions')",
       )
       .all() as { sql: string }[]
     for (const row of indexes)

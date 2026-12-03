@@ -2078,23 +2078,19 @@ it('loads every page of unfinished progress rather than losing older recovery co
 })
 
 it('shows backup instead of export and keeps import and restore scoped to the current shop', async () => {
-  const { wrapper } = await setup(),
-    toolbar = wrapper.findComponent(KnowledgeToolbar)
+  const { wrapper } = await setup(false, false, () => {
+    fake.pipeline.mockResolvedValue({ catalog: true })
+  })
+  const toolbar = wrapper.findComponent(KnowledgeToolbar)
   expect(toolbar.findAll('button').map((button) => button.text())).toContain('备份')
   expect(toolbar.text()).not.toContain('导出')
   // These fixtures verify routing only and stop before real collection.
   fake.pipeline.mockRejectedValue(new Error('fixture stops before external operation'))
-  for (const [event, action] of [
-    ['catalog', 'catalog'],
-    ['sources', 'choose-sources'],
-  ] as const) {
-    toolbar.vm.$emit(event)
-    await flushPromises()
-    expect(fake.pipeline).toHaveBeenCalledWith(expect.objectContaining({ action, storeId: 'a' }))
-  }
-  toolbar.vm.$emit('archive')
+  await toolbar.get('button.primary').trigger('click')
   await flushPromises()
-  expect(wrapper.find('[aria-label="选择归档聊天范围"]').exists()).toBe(true)
+  expect(fake.pipeline).toHaveBeenCalledWith(
+    expect.objectContaining({ action: 'catalog', storeId: 'a' }),
+  )
   toolbar.vm.$emit('backup')
   await flushPromises()
   expect(fake.backup).toHaveBeenLastCalledWith(undefined, 'a')

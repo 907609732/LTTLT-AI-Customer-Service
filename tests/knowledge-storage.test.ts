@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { createKnowledgeRepository } from '../electron/knowledge/repository'
 import { knowledgeRequire } from '../electron/knowledge/node-loader'
+import { legacySourceSchema } from '../electron/knowledge/storage'
 import { exportKnowledge } from '../electron/knowledge/export'
 const { DatabaseSync } = knowledgeRequire('node:sqlite') as typeof import('node:sqlite')
 const disposals: (() => void)[] = []
@@ -182,5 +183,31 @@ it('迁移复制中途失败时原单库回滚，再次启动可完成迁移', (
     expect(migrated.listSources()).toEqual(f.repo.listSources())
   } finally {
     migrated.dispose()
+  }
+})
+
+it('backs up a split store with legacy source tables and history in both databases', () => {
+  const f = seed()
+  const db = new DatabaseSync(join(f.directory, 'knowledge.sqlite'))
+  try {
+    db.exec(legacySourceSchema)
+    db.prepare('ATTACH DATABASE ? AS history').run(join(f.directory, 'knowledge-history.sqlite'))
+    db.exec('INSERT INTO main.source_versions SELECT * FROM history.source_versions')
+    db.prepare('DELETE FROM history.source_versions WHERE id=?').run(f.current.id)
+  } finally {
+    db.close()
+  }
+  const backup = f.repo.createBackup(join(f.root, 'backups'), { storeId: 'shop' })
+  const snapshot = new DatabaseSync(join(backup.directory, 'knowledge.sqlite'), { readOnly: true })
+  try {
+    expect(snapshot.prepare('SELECT id FROM sources WHERE id=?').get(f.current.id)).toBeTruthy()
+    expect(
+      snapshot.prepare('SELECT id FROM source_versions WHERE id=?').all(f.current.id),
+    ).toHaveLength(1)
+    expect(
+      snapshot.prepare('SELECT id FROM source_versions WHERE id=?').all(f.history.id),
+    ).toHaveLength(2)
+  } finally {
+    snapshot.close()
   }
 })

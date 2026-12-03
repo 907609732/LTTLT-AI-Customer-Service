@@ -1266,10 +1266,6 @@ export function useKnowledgeManager() {
     await refresh()
   }
   const chooseSources = () => ingestion.choose()
-  const archiveChats = async () => {
-    ingestion.archiveOpen.value = true
-  }
-  const confirmArchive = () => ingestion.choose(true)
   const applyImport = ingestion.apply
   const contextStore = (context: KnowledgeWindowContext) =>
     context.storeId || stores.value[0]?.id || ''
@@ -1662,11 +1658,6 @@ export function useKnowledgeManager() {
     ocrPreview,
     startLearn,
     chooseSources,
-    archiveChats,
-    confirmArchive,
-    archiveOpen: ingestion.archiveOpen,
-    archiveFrom: ingestion.archiveFrom,
-    archiveTo: ingestion.archiveTo,
     learnStore,
     saveImageDescriptions,
     trainImageDescription,
