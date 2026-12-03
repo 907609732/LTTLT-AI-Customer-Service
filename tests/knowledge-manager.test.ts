@@ -1054,7 +1054,11 @@ it('opens the matching basic setting for the knowledge store', async () => {
   runtime.snapshot = { ...runtime.snapshot }
   await flushPromises()
   expect(wrapper.get('[data-testid="setup-answer"]').element).toBe(row.element)
-  delayedPage.resolve({ items: [makeEntry('system', 'setup', '从哪里发货？')], total: 1, revision: 1 })
+  delayedPage.resolve({
+    items: [makeEntry('system', 'setup', '从哪里发货？')],
+    total: 1,
+    revision: 1,
+  })
   await flushPromises()
   await row.get('[data-testid="setup-answer-edit"]').trigger('click')
   expect(useShopSetupStore()).toMatchObject({
@@ -2220,7 +2224,11 @@ it('guards unsaved product edits on route leave and closes cleanly on cancel', a
   }
   const original = fake.query.getMockImplementation()!
   fake.query.mockImplementation(async (input) =>
-    input.type === 'products' ? { items: [card], total: 1, revision: 1 } : original(input),
+    input.type === 'products'
+      ? { items: [card], total: 1, revision: 1 }
+      : input.type === 'detail'
+        ? { canonical: card.canonical, bindings: [card.binding], entries: [], sources: [] }
+        : original(input),
   )
   await manager.refresh()
   fake.productProfile.mockResolvedValue({
@@ -2311,18 +2319,31 @@ it('opens the product profile modal from the row, saves once and returns to the 
     const original = fake.query.getMockImplementation()!
     fake.query.mockImplementation(async (input) => {
       queryCalls++
-      return input.type === 'products' ? { items: [card], total: 1, revision: 1 } : original(input)
+      return input.type === 'products'
+        ? { items: [card], total: 1, revision: 1 }
+        : input.type === 'detail'
+          ? { canonical: card.canonical, bindings: [card.binding], entries: [], sources: [] }
+          : original(input)
     })
   })
   const row = wrapper.get('[data-testid="product-edit"]')
   await row.trigger('click')
   await flushPromises()
   expect(fake.productProfile).toHaveBeenCalledWith('a', 'b')
-  expect(wrapper.get('[role="dialog"]').classes()).toContain('knowledge-product-profile')
+  const editor = wrapper.get('.product-editor-workspace')
+  expect(editor.attributes('role')).toBe('dialog')
+  expect(editor.get('.knowledge-product-profile').isVisible()).toBe(true)
   await wrapper.get('[aria-label="商品标题"]').setValue('保存后的标题')
   expect(wrapper.find('[aria-label="手工价格"]').exists()).toBe(false)
+  const tab = (label: string) => editor.findAll('nav button').find((item) => item.text() === label)!
+  await tab('共享与SKU关联').trigger('click')
+  await flushPromises()
+  expect(editor.get('.knowledge-bindings').isVisible()).toBe(true)
+  await tab('商品资料').trigger('click')
+  await flushPromises()
+  expect(editor.get<HTMLInputElement>('[aria-label="商品标题"]').element.value).toBe('保存后的标题')
   const beforeRefresh = queryCalls
-  await wrapper.get('footer .primary').trigger('click')
+  await editor.get('.knowledge-workspace-save').trigger('click')
   await flushPromises()
   expect(fake.saveProductProfile).toHaveBeenCalledTimes(1)
   expect(fake.saveProductProfile).toHaveBeenCalledWith(
@@ -2334,7 +2355,7 @@ it('opens the product profile modal from the row, saves once and returns to the 
       manualPrice: '18.00',
     }),
   )
-  expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+  expect(wrapper.find('.product-editor-workspace').exists()).toBe(false)
   expect(queryCalls).toBeGreaterThan(beforeRefresh)
   wrapper.unmount()
 })
@@ -2531,7 +2552,9 @@ it.each(['local', 'managed'] as const)(
   'routes learning through sources in %s mode without automatically starting a model request',
   async (modelMode) => {
     const card = productCard('p1', '商品训练样品')
+    card.sourceSummary.thumbnailAssetId = 'editor-product-thumb'
     const { wrapper } = await setup(false, true, () => {
+      fake.asset.mockResolvedValue('data:image/png;base64,aW1hZ2U=')
       useRuntimeStore().snapshot.capabilities.modelMode = modelMode
       const original = fake.query.getMockImplementation()!
       fake.query.mockImplementation(async (input) =>
@@ -2545,12 +2568,19 @@ it.each(['local', 'managed'] as const)(
     fake.pipeline.mockClear()
     wrapper.getComponent(KnowledgeProductCards).vm.$emit('knowledge', card)
     await flushPromises()
+    expect(wrapper.get('.knowledge-workspace-thumbnail img').attributes('src')).toBe(
+      'data:image/png;base64,aW1hZ2U=',
+    )
+    expect(wrapper.get('.knowledge-workspace-meta').text()).toContain('商品 ID p1')
     expect(wrapper.find('[data-testid="knowledge-detail-training"]').exists()).toBe(false)
-    await wrapper.findAll('.knowledge-workspace > nav button')[0]!.trigger('click')
+    await wrapper
+      .findAll('.knowledge-workspace > nav button')
+      .find((button) => button.text() === '原始资料 / 来源版本')!
+      .trigger('click')
     await flushPromises()
     expect(
       wrapper.findAll('.knowledge-workspace > nav button').map((button) => button.text()),
-    ).toEqual(['原始资料 / 来源版本', '共享与SKU关联'])
+    ).toEqual(['商品资料', '知识问答', '原始资料 / 来源版本', '共享与SKU关联'])
     if (modelMode === 'local') {
       await wrapper
         .findAll('.source-actions button')
@@ -2593,7 +2623,10 @@ it('passes explicit unlimited and retry choices through the local product estima
   })
   wrapper.getComponent(KnowledgeProductCards).vm.$emit('knowledge', card)
   await flushPromises()
-  await wrapper.findAll('.knowledge-workspace > nav button')[0]!.trigger('click')
+  await wrapper
+    .findAll('.knowledge-workspace > nav button')
+    .find((button) => button.text() === '原始资料 / 来源版本')!
+    .trigger('click')
   await flushPromises()
   await wrapper
     .findAll('.source-actions button')

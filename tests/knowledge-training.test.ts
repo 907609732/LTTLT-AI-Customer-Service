@@ -125,24 +125,37 @@ beforeEach(async () => {
   )
   catalogs.b = [productCard('b', 'B1', 'B店商品')]
   fake.query.mockReset()
-  fake.query.mockImplementation(async (input: { type: string; page?: Record<string, unknown> }) => {
-    if (input.type === 'summary')
-      return {
-        revision: 1,
-        products: 125,
-        entries: 0,
-        generalEntries: 0,
-        pending: 0,
-        jobs: 0,
-        misses: 0,
-        readOnly: false,
-        migration: { status: 'complete', error: '' },
+  fake.query.mockImplementation(
+    async (input: { type: string; canonicalId?: string; page?: Record<string, unknown> }) => {
+      if (input.type === 'summary')
+        return {
+          revision: 1,
+          products: 125,
+          entries: 0,
+          generalEntries: 0,
+          pending: 0,
+          jobs: 0,
+          misses: 0,
+          readOnly: false,
+          migration: { status: 'complete', error: '' },
+        }
+      if (input.type === 'jobs') return page([])
+      if (input.type === 'settings') return { dynamicTtlMinutes: 60, dailyCheckTime: '09:00' }
+      if (input.type === 'products') return listProducts(input)
+      if (input.type === 'detail') {
+        const card = Object.values(catalogs)
+          .flat()
+          .find((row) => row.canonical.id === input.canonicalId)
+        return {
+          canonical: card?.canonical,
+          bindings: card ? [card.binding] : [],
+          entries: [],
+          sources: [],
+        }
       }
-    if (input.type === 'jobs') return page([])
-    if (input.type === 'settings') return { dynamicTtlMinutes: 60, dailyCheckTime: '09:00' }
-    if (input.type === 'products') return listProducts(input)
-    return page([])
-  })
+      return page([])
+    },
+  )
   fake.pipeline.mockResolvedValue({
     catalog: true,
     collect: false,

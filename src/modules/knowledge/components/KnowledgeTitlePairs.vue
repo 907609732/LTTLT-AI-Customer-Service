@@ -4,7 +4,7 @@ import type { KnowledgeProductCard } from '@/shared/contracts/knowledge'
 import type { TitlePairInput } from '@/shared/contracts/knowledge-client'
 import { tokenizeKnowledge } from '@/shared/knowledge-title-words'
 import type { createKnowledgeClient } from '../manager-service'
-import KnowledgeProductImage from './KnowledgeProductImage.vue'
+import ProductChoice from '@/shared/ui/ProductChoice.vue'
 
 const props = defineProps<{
   storeId: string
@@ -183,20 +183,18 @@ onBeforeUnmount(() => {
               :value="row.left.binding.id"
               :disabled="saving"
             />
-            <span class="product"
-              ><KnowledgeProductImage
-                :asset-id="picture(row.left)"
-                :load-asset="loadAsset"
-                alt=""
-              />{{ title(row.left) }}</span
-            ><i aria-hidden="true">⇄</i>
-            <span class="product"
-              ><KnowledgeProductImage
-                :asset-id="picture(row.right)"
-                :load-asset="loadAsset"
-                alt=""
-              />{{ title(row.right) }}</span
-            ><small>标题相近</small>
+            <ProductChoice
+              :title="title(row.left)"
+              :asset-id="picture(row.left)"
+              :load-asset="loadAsset"
+            />
+            <i aria-hidden="true">⇄</i>
+            <ProductChoice
+              :title="title(row.right)"
+              :asset-id="picture(row.right)"
+              :load-asset="loadAsset"
+            />
+            <small>标题相近</small>
             <span
               v-if="row.left.sharedAcrossStores || row.right.sharedAcrossStores"
               class="group-note"

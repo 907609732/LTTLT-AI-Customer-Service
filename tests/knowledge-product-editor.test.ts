@@ -59,15 +59,13 @@ it('renders the product editor with platform SKU prices, counts and char count',
   })
   await nextTick()
   await nextTick()
-  expect(wrapper.get('[role="dialog"]').classes()).toContain('knowledge-product-profile')
-  expect(wrapper.text()).toContain('本店标题')
+  expect(wrapper.get('section.knowledge-product-profile').attributes('aria-label')).toBe(
+    '编辑商品资料',
+  )
+  expect(wrapper.get<HTMLInputElement>('[aria-label="商品标题"]').element.value).toBe('本店标题')
   expect((wrapper.get('[aria-label="商品 ID"]').element as HTMLInputElement).value).toBe(
     'product-1',
   )
-  expect(wrapper.get('.knowledge-product-profile-header').text()).toContain('平台采集')
-  expect(wrapper.get('.knowledge-product-profile-header').text()).not.toContain('product-1')
-  expect(wrapper.find('.knowledge-product-profile-head-thumb').exists()).toBe(true)
-  expect(wrapper.get('.knowledge-product-profile-source').text()).toContain('平台采集')
   expect(wrapper.get('[aria-label="商品标题"]').element).toBe(document.activeElement)
   expect(wrapper.text()).not.toContain('手工价格')
   expect(wrapper.text()).not.toContain('留空显示未填写')
@@ -113,32 +111,7 @@ it('shows platform thumbnails and switches the main picture without a local uplo
   wrapper.unmount()
 })
 
-it('supports Escape and restores focus to the actual edit trigger after close', async () => {
-  const trigger = document.createElement('button')
-  trigger.textContent = '编辑'
-  document.body.append(trigger)
-  trigger.focus()
-  const wrapper = mount(KnowledgeProductProfileDialog, {
-    props: {
-      profile,
-      saving: false,
-      error: '',
-      loadAsset: async () => '',
-      returnFocus: trigger,
-    },
-    attachTo: document.body,
-  })
-  await nextTick()
-  await nextTick()
-  expect(document.activeElement).not.toBe(trigger)
-  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
-  expect(wrapper.emitted('cancel')).toHaveLength(1)
-  wrapper.unmount()
-  expect(document.activeElement).toBe(trigger)
-  trigger.remove()
-})
-
-it('opens each existing knowledge panel and creates a knowledge point from inside the dialog', async () => {
+it('opens the training ground and creates a knowledge point from product details', async () => {
   const wrapper = mount(KnowledgeProductProfileDialog, {
     props: {
       profile,
@@ -153,16 +126,9 @@ it('opens each existing knowledge panel and creates a knowledge point from insid
     await button!.trigger('click')
   }
   expect(wrapper.get('[aria-label="商品知识点"]').text()).toContain('暂无知识点')
-  await click('原始资料')
   await click('AI训练场')
-  await click('共享与SKU')
   await click('＋ 增加一个知识点')
-  expect(wrapper.emitted('open-panel')).toEqual([
-    ['sources'],
-    ['trial'],
-    ['bindings'],
-    ['qa', true],
-  ])
+  expect(wrapper.emitted('open-panel')).toEqual([['trial'], ['qa', true]])
   wrapper.unmount()
 })
 
@@ -201,7 +167,7 @@ it('locks close, switching and every field while the save is in progress', async
       loadAsset: async () => '',
     },
   })
-  for (const selector of ['[aria-label="关闭商品编辑"]', 'footer button', 'footer button.primary'])
+  for (const selector of ['footer button', 'footer button.primary'])
     expect(wrapper.get(selector).attributes('disabled')).toBeDefined()
   for (const selector of [
     '[aria-label="商品标题"]',
@@ -241,14 +207,7 @@ it('keeps a committed save successful and closes the form even when the follow-u
     notice,
     error: pageError,
   })
-  await controller.open({
-    canonical: profile.canonical,
-    binding: profile.binding,
-    sources: 0,
-    approved: 0,
-    drafts: 0,
-    sourceSummary: { count: 0, kinds: [], thumbnailAssetId: null },
-  })
+  await controller.open(profile.binding.id)
   controller.updateForm({
     title: '已保存标题',
     manualPrice: '18.00',

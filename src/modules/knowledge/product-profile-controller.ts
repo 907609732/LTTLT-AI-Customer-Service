@@ -1,5 +1,4 @@
 import { computed, ref, type Ref } from 'vue'
-import type { KnowledgeProductCard } from '@/shared/contracts/knowledge'
 import type {
   KnowledgeProductProfile,
   KnowledgeProductProfileForm,
@@ -40,16 +39,16 @@ export function useKnowledgeProductProfile(options: {
     saving.value = false
     return true
   }
-  async function open(row: KnowledgeProductCard) {
+  async function open(bindingId: string) {
     if (saving.value) return
     const owner = ++generation,
       shop = options.storeId.value
     loading.value = true
     profileError.value = ''
     try {
-      const next = await options.client().productProfile(shop, row.binding.id)
+      const next = await options.client().productProfile(shop, bindingId)
       if (owner !== generation || shop !== options.storeId.value) return
-      if (next.storeId !== shop || next.binding.id !== row.binding.id)
+      if (next.storeId !== shop || next.binding.id !== bindingId)
         throw Error('商品资料与当前店铺不符，请刷新后重试')
       profile.value = next
       form.value = {

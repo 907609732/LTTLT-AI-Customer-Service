@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ProductChoice from '@/shared/ui/ProductChoice.vue'
 import type { ProductCatalogRow } from '@/shared/contracts/product-catalog'
 import type { SizeRuleBinding, SizeRuleRecord } from '@/shared/contracts/size-rules'
 
@@ -89,7 +90,11 @@ function inputValue(event: Event) {
             :disabled="Boolean(ownerFor({ storeId, productId: row.productId }))"
             @change="toggle(row, $event)"
           />
-          {{ row.title }} · {{ row.productId }}
+          <ProductChoice
+            :title="row.title || row.productId"
+            :subtitle="row.productId"
+            :image-url="row.platformDetail?.images[0]"
+          />
           <span v-if="row.enabled === false">（商品知识已停用）</span>
           <span v-if="ownerFor({ storeId, productId: row.productId })">
             （已归属 {{ ownerFor({ storeId, productId: row.productId })?.name }}）

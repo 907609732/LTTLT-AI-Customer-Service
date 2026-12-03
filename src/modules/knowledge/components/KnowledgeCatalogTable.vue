@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { KnowledgeCatalogPage } from '@/shared/contracts/knowledge-pipeline'
-import KnowledgeThumbnail from './KnowledgeThumbnail.vue'
+import ProductChoice from '@/shared/ui/ProductChoice.vue'
 const props = defineProps<{
   catalog: KnowledgeCatalogPage
   all?: boolean
@@ -66,11 +66,12 @@ function selectPage(event: Event) {
             />
           </td>
           <td>
-            <KnowledgeThumbnail
-              v-if="item.hasThumbnail && loadThumbnail"
-              :asset-id="item.productId"
-              :load="loadThumbnail"
-            /><span v-else class="catalog-no-image">暂无图片</span>
+            <ProductChoice
+              image-only
+              :title="item.title"
+              :asset-id="item.hasThumbnail ? item.productId : undefined"
+              :load-asset="loadThumbnail"
+            />
           </td>
           <td class="catalog-product-title">
             {{ item.title }}

@@ -17,6 +17,9 @@ import KnowledgeBatchResult from './KnowledgeBatchResult.vue'
 import KnowledgeJobProgress from './KnowledgeJobProgress.vue'
 import KnowledgeCatalogDialog from './KnowledgeCatalogDialog.vue'
 import KnowledgeThumbnail from './KnowledgeThumbnail.vue'
+import ProductSelect from '@/shared/ui/ProductSelect.vue'
+import ProductChoice from '@/shared/ui/ProductChoice.vue'
+import KnowledgeProductImage from '@/shared/ui/ProductImage.vue'
 import KnowledgeTitlePairs from './KnowledgeTitlePairs.vue'
 import KnowledgeProductCards from './KnowledgeProductCards.vue'
 import KnowledgeProductProfileDialog from './KnowledgeProductProfileDialog.vue'
@@ -153,7 +156,8 @@ const {
   productProfileLoading,
   productProfileSaving,
   productProfileError,
-  productProfileFocus,
+  loadEditorProfile,
+  finishEditor,
   closeProductProfile,
   updateProductProfileForm,
   saveProductProfile,
@@ -220,6 +224,47 @@ const packageActions = computed(() =>
     : undefined,
 )
 const loadAsset = computed(() => client().asset)
+const editorProduct = computed(() => {
+  const binding = detailBinding.value
+  if (!binding) return undefined
+  const cards = [...products.value, ...trainingProducts.value]
+  return (
+    cards.find((card) => card.binding.id === binding.id) ??
+    cards.find(
+      (card) =>
+        card.binding.storeId === binding.storeId &&
+        card.binding.productId === binding.productId &&
+        !card.binding.skuId,
+    )
+  )
+})
+const editorThumbnail = computed(
+  () =>
+    editorProduct.value?.imageAssetIds?.[0] ||
+    editorProduct.value?.sourceSummary.thumbnailAssetId ||
+    productProfile.value?.images[0]?.assetId,
+)
+
+const canonicalProductOptions = computed(() =>
+  canonicals.value.map((product) => ({
+    value: product.id,
+    title: product.title || '未命名商品',
+    subtitle: product.code || undefined,
+    assetId: product.thumbnailAssetId,
+  })),
+)
+const skuProductOptions = computed(() =>
+  (detail.value?.bindings ?? [])
+    .filter((binding) => binding.storeId === storeId.value && binding.skuId && binding.active)
+    .map((binding) => ({
+      value: binding.skuId,
+      title: binding.title,
+      subtitle: `SKU ${binding.skuId}`,
+      assetId: sources.value.find(
+        (source) => source.bindingId === binding.id && source.locator.imageAssetId,
+      )?.locator.imageAssetId,
+    })),
+)
 const productListVisible = computed(() => view.value === 'library' && tab.value === 'products')
 const reviewEditor = computed(() => view.value === 'review' && !!draft.value && !detail.value)
 const editedProducts = computed(
@@ -315,7 +360,9 @@ watch(packagePanel, (panel) =>
 /** 页签切换先保存人工包草稿，保存失败保留原页与编辑内容。 */
 async function switchDetailTab(next: typeof detailTab.value) {
   await packagePanel.value?.saveBeforeClose()
+  if (next !== detailTab.value) await saveDraft()
   detailTab.value = next
+  if (next === 'profile') await loadEditorProfile()
 }
 const supportsProductPackages = computed(
   () =>
@@ -1149,26 +1196,60 @@ async function confirmUnlink() {
       class="knowledge-workspace"
       :class="{
         'compact-review-editor': reviewEditor,
+        'product-editor-workspace': detailBinding,
         'source-workspace': detailTab === 'sources' && detail,
       }"
       aria-label="知识编辑与审核"
+      :role="detailBinding ? 'dialog' : undefined"
+      :aria-modal="detailBinding ? true : undefined"
+      @keydown.esc.stop.prevent="run(finishEditor)"
     >
       <header>
-        <div>
-          <h2>
-            {{ detail?.canonical?.title || (reviewEditor ? '编辑待审核问答' : '通用问答编辑') }}
-          </h2>
-          <span class="knowledge-muted"
-            >{{ detailBinding?.productId || currentStore?.storeName }} · {{ autosave }}</span
-          >
+        <div class="knowledge-workspace-heading">
+          <KnowledgeProductImage
+            v-if="detailBinding"
+            class="knowledge-workspace-thumbnail"
+            :asset-id="editorThumbnail"
+            :load-asset="loadAsset"
+            :alt="detailBinding.title || detail?.canonical?.title || '商品缩略图'"
+          />
+          <div class="knowledge-workspace-heading-text">
+            <h2>
+              {{
+                detailBinding?.title ||
+                detail?.canonical?.title ||
+                (reviewEditor ? '编辑待审核问答' : '通用问答编辑')
+              }}
+            </h2>
+            <p class="knowledge-workspace-meta knowledge-muted">
+              <span v-if="detailBinding">商品 ID {{ detailBinding.productId }}</span>
+              <span v-else-if="currentStore?.storeName">{{ currentStore.storeName }}</span>
+              <span>{{ autosave }}</span>
+            </p>
+          </div>
         </div>
-        <button @click="run(closeEditor)">保存并关闭</button>
+        <button
+          class="primary knowledge-workspace-save"
+          :disabled="productProfileSaving"
+          @click="run(finishEditor)"
+        >
+          保存并关闭
+        </button>
       </header>
       <div v-if="reviewEditor && editedProducts?.length" class="review-editor-products">
         <ReviewProductSummary :products="editedProducts" :load="loadAsset" />
       </div>
-      <nav>
-        <button v-if="!detail" @click="run(() => switchDetailTab('qa'))">知识问答</button
+      <nav aria-label="商品编辑页签">
+        <button
+          v-if="detail"
+          :class="{ primary: detailTab === 'profile' }"
+          @click="run(() => switchDetailTab('profile'))"
+        >
+          商品资料
+        </button>
+        <button :class="{ primary: detailTab === 'qa' }" @click="run(() => switchDetailTab('qa'))">
+          知识问答
+        </button>
         ><button
           v-if="detail"
           :class="{ primary: detailTab === 'sources' }"
@@ -1189,6 +1270,31 @@ async function confirmUnlink() {
           共享与SKU关联
         </button>
       </nav>
+      <div
+        v-if="detailTab === 'profile' && productProfileLoading"
+        class="knowledge-product-profile-loading"
+        role="status"
+      >
+        正在读取商品资料…
+      </div>
+      <div
+        v-else-if="detailTab === 'profile' && !productProfile"
+        class="knowledge-product-profile-loading"
+      >
+        <button @click="run(loadEditorProfile)">重新读取商品资料</button>
+      </div>
+      <KnowledgeProductProfileDialog
+        v-if="productProfile && productProfileForm"
+        v-show="detailTab === 'profile'"
+        :profile="productProfile"
+        :saving="productProfileSaving"
+        :error="productProfileError"
+        :load-asset="loadAsset"
+        @change="updateProductProfileForm"
+        @cancel="closeProductProfile"
+        @save="saveProductProfile"
+        @open-panel="openProductPanel"
+      />
       <KnowledgeProductPackage
         v-if="detailTab === 'package' && detailBinding && packageActions && supportsProductPackages"
         :key="`${runtime.snapshot.workspaceId}:${detailBinding.id}`"
@@ -1377,16 +1483,13 @@ v{{ source.revision }} · {{ source.hash }}
         <p class="knowledge-muted">
           使用当前模型及同一审核知识检索器；试问不发送买家消息、不加入待学问题。
         </p>
-        <select v-model="trialSku">
-          <option value="">未指定SKU</option>
-          <option
-            v-for="binding in detail?.bindings.filter((b) => b.storeId === storeId && b.skuId)"
-            :key="binding.id"
-            :value="binding.skuId"
-          >
-            {{ binding.skuId }}
-          </option></select
-        ><input v-model="question" placeholder="输入买家问题" @keyup.enter="run(doTrial)" /><button
+        <ProductSelect
+          v-model="trialSku"
+          label="商品 SKU"
+          empty-label="未指定SKU"
+          :options="skuProductOptions"
+          :load-asset="loadAsset"
+        /><input v-model="question" placeholder="输入买家问题" @keyup.enter="run(doTrial)" /><button
           class="primary"
           @click="run(doTrial)"
         >
@@ -1406,7 +1509,7 @@ v{{ source.revision }} · {{ source.hash }}
           </details>
         </article>
       </div>
-      <div v-else class="knowledge-bindings">
+      <div v-else-if="detailTab === 'bindings'" class="knowledge-bindings">
         <button class="primary" @click="titlePairsOpen = true">按标题批量关联</button>
         <details>
           <summary>手动关联与共享设置</summary>
@@ -1431,18 +1534,27 @@ v{{ source.revision }} · {{ source.hash }}
             {{ binding.productId }} · {{ binding.skuId || '根商品' }} · 修订{{ binding.revision }}
           </div>
           <label
-            >目标共享商品<select v-model="mappingCanonical">
-              <option value="">人工确认同款</option>
-              <option v-for="canonical in canonicals" :key="canonical.id" :value="canonical.id">
-                {{ canonical.title }} · {{ canonical.code || canonical.id }}
-              </option>
-            </select></label
+            >目标共享商品<ProductSelect
+              v-model="mappingCanonical"
+              label="目标共享商品"
+              empty-label="人工确认同款"
+              :options="canonicalProductOptions"
+              :load-asset="loadAsset" /></label
           ><button @click="run(bindShared)">预览整体同款关联</button>
           <div v-if="recommendations.length">
             <h3>同款建议（需人工确认）</h3>
             <p v-for="candidate in recommendations" :key="candidate.canonical.id">
               <button @click="mappingCanonical = candidate.canonical.id">
-                选择 {{ candidate.canonical.title }}
+                <ProductChoice
+                  :title="candidate.canonical.title"
+                  :subtitle="candidate.canonical.code || undefined"
+                  :asset-id="
+                    canonicalProductOptions.find(
+                      (option) => option.value === candidate.canonical.id,
+                    )?.assetId
+                  "
+                  :load-asset="loadAsset"
+                />
               </button>
               · {{ candidate.reasons.join('、') }}
             </p>
@@ -1505,13 +1617,13 @@ v{{ source.revision }} · {{ source.hash }}
         <label>本店商品名称<input v-model="newTitle" required /></label
         ><label>本店平台商品编号<input v-model="newProductId" required /></label
         ><label
-          >共享商品<select v-model="canonicalId">
-            <option value="">新建独立共享商品（不自动归并）</option>
-            <option v-for="canonical in canonicals" :key="canonical.id" :value="canonical.id">
-              {{ canonical.title }} · {{ canonical.code || canonical.id }}
-            </option>
-          </select></label
-        >
+          >共享商品<ProductSelect
+            v-model="canonicalId"
+            label="共享商品"
+            empty-label="新建独立共享商品（不自动归并）"
+            :options="canonicalProductOptions"
+            :load-asset="loadAsset"
+        /></label>
         <p>选择已有共享商品即明确关联同款，已审核静态知识会应用于此店；价格库存不会跨店共享。</p>
         <footer>
           <button type="button" @click="addingProduct = false">取消</button
@@ -1732,21 +1844,6 @@ v{{ source.revision }} · {{ source.hash }}
         </footer>
       </section>
     </div>
-    <div v-if="productProfileLoading" class="knowledge-product-profile-loading" role="status">
-      正在读取商品资料…
-    </div>
-    <KnowledgeProductProfileDialog
-      v-if="productProfile && productProfileForm"
-      :profile="productProfile"
-      :saving="productProfileSaving"
-      :error="productProfileError"
-      :load-asset="loadAsset"
-      :return-focus="productProfileFocus"
-      @change="updateProductProfileForm"
-      @cancel="closeProductProfile"
-      @save="saveProductProfile"
-      @open-panel="openProductPanel"
-    />
   </main>
 </template>
 

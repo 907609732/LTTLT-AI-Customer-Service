@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import KnowledgeProductImage from './KnowledgeProductImage.vue'
+import KnowledgeProductImage from '@/shared/ui/ProductImage.vue'
 import { createKnowledgeClient } from '../manager-service'
 import type { LibraryAsset } from '@/shared/contracts/knowledge-client'
 
