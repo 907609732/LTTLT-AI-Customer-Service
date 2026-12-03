@@ -2293,9 +2293,9 @@ it('guards unsaved product edits on route leave and closes cleanly on cancel', a
   })
   await manager.openProductProfile(manager.products.value[0]!)
   manager.updateProductProfileForm({
-    title: '尚未保存的标题',
+    title: '忽略的标题',
     manualPrice: '',
-    notes: '',
+    notes: '尚未保存的备注',
     copy: '',
   })
   expect(await manager.prepareLeave()).toBe(false)
@@ -2303,7 +2303,7 @@ it('guards unsaved product edits on route leave and closes cleanly on cancel', a
   fake.saveProductProfile.mockRejectedValueOnce(Error('商品资料已变化，请刷新后重试'))
   expect(await manager.saveProductProfile()).toBe(false)
   expect(manager.productProfileError.value).toContain('已变化')
-  expect(manager.productProfileForm.value?.title).toBe('尚未保存的标题')
+  expect(manager.productProfileForm.value?.notes).toBe('尚未保存的备注')
   expect(manager.productProfile.value?.binding.id).toBe('b')
   await manager.closeProductProfile()
   expect(manager.productProfile.value).toBeUndefined()
@@ -2354,7 +2354,7 @@ it('opens the product profile modal from the row, saves once and returns to the 
     fake.productProfile.mockResolvedValue(opened)
     fake.saveProductProfile.mockResolvedValue({
       ...opened,
-      title: '保存后的标题',
+      title: '本店标题',
       manualPrice: '18.00',
       notes: '保存备注',
     })
@@ -2375,7 +2375,7 @@ it('opens the product profile modal from the row, saves once and returns to the 
   const editor = wrapper.get('.product-editor-workspace')
   expect(editor.attributes('role')).toBe('dialog')
   expect(editor.get('.knowledge-product-profile').isVisible()).toBe(true)
-  await wrapper.get('[aria-label="商品标题"]').setValue('保存后的标题')
+  await wrapper.get('[aria-label="备注"]').setValue('保存备注')
   expect(wrapper.find('[aria-label="手工价格"]').exists()).toBe(false)
   const tab = (label: string) => editor.findAll('nav button').find((item) => item.text() === label)!
   await tab('共享与SKU关联').trigger('click')
@@ -2383,7 +2383,7 @@ it('opens the product profile modal from the row, saves once and returns to the 
   expect(editor.get('.knowledge-bindings').isVisible()).toBe(true)
   await tab('商品资料').trigger('click')
   await flushPromises()
-  expect(editor.get<HTMLInputElement>('[aria-label="商品标题"]').element.value).toBe('保存后的标题')
+  expect(editor.get<HTMLInputElement>('[aria-label="商品标题"]').element.value).toBe('本店标题')
   const beforeRefresh = queryCalls
   await editor.get('.knowledge-workspace-save').trigger('click')
   await flushPromises()
@@ -2393,7 +2393,7 @@ it('opens the product profile modal from the row, saves once and returns to the 
       storeId: 'a',
       bindingId: 'b',
       expectedBindingRevision: 2,
-      title: '保存后的标题',
+      title: '本店标题',
       manualPrice: '18.00',
     }),
   )

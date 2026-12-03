@@ -66,18 +66,14 @@ export function useKnowledgeProductProfile(options: {
     }
   }
   function updateForm(next: KnowledgeProductProfileForm) {
-    if (profile.value && !saving.value) form.value = { ...next }
+    if (profile.value && !saving.value) form.value = { ...next, title: profile.value.title }
   }
   async function save() {
     if (!profile.value || !form.value || saving.value) return false
     const owner = generation,
       shop = options.storeId.value,
       current = profile.value,
-      title = form.value.title.trim()
-    if (!title) {
-      profileError.value = '请填写商品标题'
-      return false
-    }
+      title = current.title
     saving.value = true
     profileError.value = ''
     let result: KnowledgeProductProfile

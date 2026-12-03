@@ -175,7 +175,7 @@ export function createKnowledgeProductProfileService(options: {
     return {
       canonical,
       binding,
-      title: current?.stored.title || binding.title || platformTitle || canonical.title,
+      title: binding.title || platformTitle || canonical.title,
       productId: binding.productId,
       storeId: binding.storeId,
       copy: current ? current.stored.copy : platformDescription,
@@ -211,7 +211,7 @@ export function createKnowledgeProductProfileService(options: {
       const assetIds = current?.stored.imageAssetIds ?? []
       const stored = knowledgeProductProfileStoredSchema.parse({
         version: 1,
-        title: value.title,
+        title: current?.stored.title,
         specifications: value.specifications ?? current?.stored.specifications,
         price: value.manualPrice.trim(),
         notes: value.notes,
@@ -228,8 +228,7 @@ export function createKnowledgeProductProfileService(options: {
         locator: {},
         assetIds,
       })
-      // The binding and canonical identity/title stay untouched: pending learning plans and
-      // citations remain valid while the store-local display title lives in this source.
+      // Preserve historical manual data without allowing it to override the store title.
       return read(value.storeId, value.bindingId)
     })
   }

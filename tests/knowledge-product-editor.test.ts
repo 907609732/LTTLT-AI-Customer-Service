@@ -66,14 +66,16 @@ it('renders the product editor with platform SKU prices, counts and char count',
   expect((wrapper.get('[aria-label="商品 ID"]').element as HTMLInputElement).value).toBe(
     'product-1',
   )
-  expect(wrapper.get('[aria-label="商品标题"]').element).toBe(document.activeElement)
+  expect(wrapper.get('[aria-label="商品标题"]').attributes('readonly')).toBeDefined()
+  expect(wrapper.get('[aria-label="备注"]').element).toBe(document.activeElement)
   expect(wrapper.text()).not.toContain('手工价格')
   expect(wrapper.text()).not.toContain('留空显示未填写')
   expect(wrapper.find('[aria-label="尺码规格"]').exists()).toBe(false)
   expect(wrapper.get('.platform-price-row').text()).toContain('型号 A')
-  await wrapper.get('[aria-label="商品标题"]').setValue('新标题')
+  await wrapper.get('[aria-label="备注"]').setValue('新备注')
   expect(wrapper.emitted('change')?.at(-1)?.[0]).toMatchObject({
-    title: '新标题',
+    title: '本店标题',
+    notes: '新备注',
     specifications: '已有规格',
   })
   expect(wrapper.text()).toContain('39.90')
@@ -170,7 +172,6 @@ it('locks close, switching and every field while the save is in progress', async
   for (const selector of ['footer button', 'footer button.primary'])
     expect(wrapper.get(selector).attributes('disabled')).toBeDefined()
   for (const selector of [
-    '[aria-label="商品标题"]',
     '[aria-label="备注"]',
     '[aria-label="AI上下文"]',
   ])
@@ -232,9 +233,7 @@ it('shows a real save error and does not pretend success while preserving editab
     },
   })
   expect(wrapper.get('[role="alert"]').text()).toContain('商品资料已变化')
-  await wrapper.get('[aria-label="商品标题"]').setValue('保留的标题')
-  expect((wrapper.get('[aria-label="商品标题"]').element as HTMLInputElement).value).toBe(
-    '保留的标题',
-  )
+  await wrapper.get('[aria-label="备注"]').setValue('保留的备注')
+  expect(wrapper.get<HTMLTextAreaElement>('[aria-label="备注"]').element.value).toBe('保留的备注')
   wrapper.unmount()
 })

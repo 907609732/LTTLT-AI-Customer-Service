@@ -29,7 +29,7 @@ const form = ref<KnowledgeProductProfileForm>({
   notes: props.profile.notes,
   copy: props.profile.copy,
 })
-const titleInput = ref<HTMLInputElement>(),
+const notesInput = ref<HTMLTextAreaElement>(),
   selected = ref(0)
 const gallery = computed(() => props.profile.images)
 const currentImage = computed(
@@ -61,7 +61,7 @@ function requestClose() {
 }
 onMounted(async () => {
   await nextTick()
-  titleInput.value?.focus({ preventScroll: true })
+  notesInput.value?.focus({ preventScroll: true })
 })
 </script>
 <template>
@@ -106,13 +106,11 @@ onMounted(async () => {
         </section>
         <section class="knowledge-product-profile-fields">
           <label>
-            <span class="knowledge-product-profile-field-label">商品标题 <em>仅本店</em></span>
+            <span class="knowledge-product-profile-field-label">商品标题</span>
             <input
-              ref="titleInput"
-              v-model="form.title"
+              :value="profile.title"
               aria-label="商品标题"
-              maxlength="500"
-              :disabled="saving"
+              readonly
             />
           </label>
           <label>
@@ -143,6 +141,7 @@ onMounted(async () => {
             备注
             <textarea
               v-model="form.notes"
+              ref="notesInput"
               aria-label="备注"
               rows="3"
               maxlength="4000"
@@ -355,14 +354,6 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   gap: 7px;
-}
-.knowledge-product-profile-field-label em {
-  padding: 1px 6px;
-  color: #344ebf;
-  background: #edf1ff;
-  border-radius: 999px;
-  font-size: 11px;
-  font-style: normal;
 }
 .knowledge-product-profile-fields small {
   color: var(--km-muted, #62656b);
