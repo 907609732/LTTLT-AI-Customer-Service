@@ -205,3 +205,55 @@ it.each(['pdd-web', 'xianyu', 'doudian-web', 'kuaishou'] as const)(
     expect(setup.onboarding.jobId).toBe('')
   },
 )
+
+it('displays the current product and actual per-product collection results', async () => {
+  const { setup, wrapper } = await fixture()
+  vi.spyOn(setup.onboarding, 'refreshJob').mockResolvedValue()
+  setup.onboarding.jobId = 'collect-a'
+  setup.onboarding.job = {
+    id: 'collect-a',
+    storeId: 'shop-a',
+    kind: 'collect',
+    status: 'running',
+    progress: { completed: 1, total: 2 },
+    revision: 1,
+    createdAt: 1,
+    updatedAt: 1,
+    error: '',
+    payload: {},
+    checkpoint: {
+      readingProduct: { id: '2002', title: '铜锁芯' },
+      diagnostics: [{ at: 2, step: '读取商品图片', message: '', path: '', status: 'started' }],
+      results: [
+        {
+          productId: '2001',
+          title: '钥匙胚',
+          detail: 'partial',
+          skuCount: null,
+          skuPrices: 2,
+          skuStocks: 0,
+          acquiredImages: 1,
+          expectedImages: 2,
+          limitations: ['一张图片未取得'],
+        },
+      ],
+    },
+  }
+  await flushPromises()
+  const progress = wrapper.get('.import-progress')
+  for (const text of [
+    '铜锁芯',
+    '2002',
+    '读取商品图片',
+    '钥匙胚',
+    'SKU 数量未确认',
+    '已读价格 2 项',
+    '图片 1 / 2 张',
+    '一张图片未取得',
+  ]) {
+    expect(progress.text()).toContain(text)
+  }
+  setup.onboarding.job.status = 'cancelled'
+  await flushPromises()
+  expect(progress.text()).not.toContain('正在读取')
+})
