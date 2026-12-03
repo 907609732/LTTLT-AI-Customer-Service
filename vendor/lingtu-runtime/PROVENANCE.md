@@ -208,3 +208,5 @@ reply-engine 与 backend.cjs 新增可选 resolveUidIntervalMs：ReplyEngine 保
 2026-12-03：已登记店铺未保存图片识别设置时默认启用。显式关闭优先；托管账号视觉能力和图片输入校验继续生效。
 
 托管学习限流适配：managed-session.cjs 仅在已认证的学习聊天请求收到 429、服务端声明来源为灵兔且明确未扣费时，标记本次请求可退避，并解析 Retry-After。backend.cjs 将该错误原样传给学习任务，避免影响店铺接待。见 source-files.json 的上游及本地哈希。
+
+商品学习并发适配：backend.cjs 接受主进程核验的并发上限，复用单槽账号队列，大于一槽的学习仍在服务端授权数量内发起；该字段不进入聊天 API。

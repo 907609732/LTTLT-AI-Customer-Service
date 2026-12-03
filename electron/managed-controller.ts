@@ -484,7 +484,7 @@ export function createManagedController(options: {
       learningSource: 'pdd_detail_text' | 'pdd_detail_image'
       withImages: boolean
       signal?: AbortSignal
-    }): Promise<{ policyVersion: number; maxTokens: number; maxCallsPerProduct: number }> {
+    }): Promise<{ policyVersion: number; maxTokens: number; maxCallsPerProduct: number; maxConcurrency: number }> {
       ready()
       const policy = await loadContextPolicy(true, input.signal)
       if (!policy)
@@ -504,6 +504,7 @@ export function createManagedController(options: {
         policyVersion: policy.policy_version,
         maxTokens: policy.learning.max_output_tokens,
         maxCallsPerProduct: policy.learning.max_calls_per_product,
+        maxConcurrency: policy.learning.max_concurrency,
       }
     },
     async contextPolicy(): Promise<ManagedContextPolicy | null> {

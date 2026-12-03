@@ -28,6 +28,7 @@ const preAdmissionCodes = new Set([
 
 export interface ManagedLearningPolicyApproval {
   policyVersion: number
+  maxConcurrency?: number
   maxTokens: number
   maxCallsPerProduct: number
 }
@@ -108,7 +109,9 @@ export function createManagedLearningPort(options: {
     // Source rows can change while the policy request is in flight.
     if (resolve(input.sourceId, input.withImages) !== learningSource)
       throw Error('学习来源已变化，请重新估算；未发送学习请求')
+    const maxConcurrency = approval.maxConcurrency === undefined ? 1 : approval.maxConcurrency
     if (
+      !Number.isSafeInteger(maxConcurrency) || maxConcurrency < 1 || maxConcurrency > 4 ||
       !Number.isSafeInteger(approval.policyVersion) ||
       approval.policyVersion < 0 ||
       !Number.isSafeInteger(approval.maxTokens) ||
@@ -117,7 +120,7 @@ export function createManagedLearningPort(options: {
       approval.maxCallsPerProduct < 1
     )
       throw Error('托管学习策略返回值无效；未发送学习请求')
-    return { learningSource, ...approval }
+    return { learningSource, ...approval, maxConcurrency }
   }
   return {
     ...options.base,
@@ -126,10 +129,12 @@ export function createManagedLearningPort(options: {
       return {
         maxTokens: approval.maxTokens,
         maxCallsPerProduct: approval.maxCallsPerProduct,
+        maxConcurrency: approval.maxConcurrency,
       }
     },
     async complete(input) {
-      const { learning, purpose, policyVersion, learningSource, ...rest } = input
+      const { learning, purpose, policyVersion, learningSource, managedLearningConcurrency, ...rest } = input
+      if (managedLearningConcurrency !== undefined) throw Error('学习并发须由服务端策略核准')
       if (!learning) {
         if (purpose !== undefined || policyVersion !== undefined || learningSource !== undefined)
           throw Error('学习用途、策略版本和来源必须由托管学习适配器预检生成；未发送请求')
@@ -151,6 +156,7 @@ export function createManagedLearningPort(options: {
         learning.beforeSubmit({
           maxTokens: approval.maxTokens,
           maxCallsPerProduct: approval.maxCallsPerProduct,
+          maxConcurrency: approval.maxConcurrency,
         })
         submitted = true
       }
@@ -172,6 +178,7 @@ export function createManagedLearningPort(options: {
       try {
         result = await options.base.complete({
           ...rest,
+          managedLearningConcurrency: approval.maxConcurrency,
           maxTokens: approval.maxTokens,
           purpose: 'learning',
           policyVersion: approval.policyVersion,

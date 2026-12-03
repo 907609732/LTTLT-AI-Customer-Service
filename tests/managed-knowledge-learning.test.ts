@@ -197,6 +197,12 @@ it('derives typed text metadata and accepts normal plus empty candidates', async
 it('uses pdd_detail_image only for collector-owned image material and submits before the paid call', async () => {
   const sequence: string[] = []
   const f = fixture({
+    policy: async () => ({
+      policyVersion: 7,
+      maxTokens: 2048,
+      maxCallsPerProduct: 20,
+      maxConcurrency: 2,
+    }),
     source: {
       kind: 'platform',
       label: '平台图片资料',
@@ -209,6 +215,7 @@ it('uses pdd_detail_image only for collector-owned image material and submits be
       expect(input.isCurrent?.()).toBe(true)
       sequence.push('base')
       expect(input).toMatchObject({
+        managedLearningConcurrency: 2,
         purpose: 'learning',
         policyVersion: 7,
         learningSource: 'pdd_detail_image',
@@ -221,13 +228,16 @@ it('uses pdd_detail_image only for collector-owned image material and submits be
     sourceId: f.source.id,
     withImages: true,
   })
-  expect(approved.maxTokens).toBe(2048)
+  expect(approved).toMatchObject({ maxTokens: 2048, maxConcurrency: 2 })
   await f.port.complete({
     messages: [{ role: 'user', content: '识别图片' }],
     learning: {
       sourceId: f.source.id,
       withImages: true,
-      beforeSubmit: () => sequence.push('submitted'),
+      beforeSubmit: (approval) => {
+        expect(approval.maxConcurrency).toBe(approved.maxConcurrency)
+        sequence.push('submitted')
+      },
     },
   })
   expect(sequence).toEqual(['submitted', 'base'])

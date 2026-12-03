@@ -80,12 +80,13 @@ export interface KnowledgeLearningRequest {
    * Called exactly once after all local policy/source checks and immediately
    * before the paid request. A checkpoint must not claim submission earlier.
    */
-  beforeSubmit(approval: { maxTokens: number; maxCallsPerProduct: number }): void
+  beforeSubmit(approval: { maxTokens: number; maxCallsPerProduct: number; maxConcurrency: number }): void
 }
 
 /** Main-process only. Neither keys, arbitrary URLs nor publication are part of this model port. */
 export interface KnowledgeLearningPolicy {
   version: number
+  maxConcurrency?: number
   maxCallsPerProduct: number
   maxOutputTokens: number
   visionEnabled: boolean
@@ -109,7 +110,7 @@ export interface KnowledgeModelPort {
     withImages: boolean
     signal?: AbortSignal
     isCurrent?: () => boolean
-  }): Promise<{ maxTokens: number; maxCallsPerProduct: number }>
+  }): Promise<{ maxTokens: number; maxCallsPerProduct: number; maxConcurrency?: number }>
   complete(input: {
     messages: ModelMessages
     maxTokens?: number
@@ -126,6 +127,7 @@ export interface KnowledgeModelPort {
      * Internal forwarding fields populated only by the managed adapter after
      * its preflight. Existing reply/trial calls omit all three.
      */
+    managedLearningConcurrency?: number
     purpose?: 'reply' | 'learning'
     /** 仅已接通相应协议的本机适配器显式请求非思考模式；不进入托管协议。 */
     thinking?: { type: 'disabled' }
@@ -268,6 +270,7 @@ export function createKnowledgeRuntime(options: {
     return {
       version: policy.policy_version,
       maxCallsPerProduct: policy.learning.max_calls_per_product,
+      maxConcurrency: policy.learning.max_concurrency,
       maxOutputTokens: policy.learning.max_output_tokens,
       visionEnabled: policy.learning.vision_enabled,
       allowedSources: policy.learning.allowed_sources,
