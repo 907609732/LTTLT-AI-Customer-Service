@@ -2,7 +2,6 @@ import { computed, ref, watch, type Ref } from 'vue'
 import type { KnowledgeJob } from '@/shared/contracts/knowledge'
 import type {
   KnowledgeCatalogPage,
-  KnowledgeEstimate,
   KnowledgeImportPreview,
 } from '@/shared/contracts/knowledge-pipeline'
 import { createKnowledgeClient } from './manager-service'
@@ -22,13 +21,11 @@ export function useKnowledgeOnboarding(options: {
   const canCollect = ref(false)
   const catalog = ref<KnowledgeCatalogPage>(),
     selected = ref<string[]>([])
-  const preview = ref<KnowledgeImportPreview>(),
-    estimate = ref<KnowledgeEstimate>()
+  const preview = ref<KnowledgeImportPreview>()
   const job = ref<KnowledgeJob>(),
     jobId = ref(''),
     imported = ref(false)
-  const sourceIds = ref<string[]>([]),
-    bindingIds = ref<string[]>([])
+  const sourceIds = ref<string[]>([])
   const submissionUnknown = ref(false)
   const readProgress = ref<{ count: number; total: number | null }>()
   let generation = 0
@@ -50,13 +47,11 @@ export function useKnowledgeOnboarding(options: {
     catalog.value = undefined
     canCollect.value = false
     preview.value = undefined
-    estimate.value = undefined
     job.value = undefined
     imported.value = false
     submissionUnknown.value = false
     selected.value = []
     sourceIds.value = []
-    bindingIds.value = []
   }
   watch(() => [options.storeId.value, options.workspaceId.value], reset, { flush: 'sync' })
   async function run(
@@ -208,7 +203,6 @@ export function useKnowledgeOnboarding(options: {
       jobId.value = result.jobId
       job.value = undefined
       preview.value = undefined
-      estimate.value = undefined
     })
   }
   async function refreshJob() {
@@ -247,7 +241,8 @@ export function useKnowledgeOnboarding(options: {
               : `任务失败：${found.error}`
     })
   }
-  async function estimateLearning() {
+  async function startLearning() {
+    if (activeJob.value || submissionUnknown.value) return
     await run(async (service, store, current) => {
       const completed = job.value
       if (!completed || completed.kind === 'learn' || completed.status !== 'succeeded')
@@ -306,31 +301,21 @@ export function useKnowledgeOnboarding(options: {
         if (offset + page.items.length >= page.total) break
         if (offset === 9900) throw Error('资料范围过大，请在知识库分批学习')
       }
-      bindingIds.value = [...matchedBindings]
-      sourceIds.value = [...collectedSources]
-      if (bindingIds.value.length > 1000) throw Error('本次商品过多，请在知识库分批学习')
-      if (!sourceIds.value.length) throw Error('本次没有新增可学习资料，可稍后在知识库选择')
-      const result = await service.pipeline({
-        action: 'estimate',
+      if (matchedBindings.size > 1000) throw Error('本次商品过多，请在知识库分批学习')
+      if (!collectedSources.size) throw Error('本次没有新增可学习资料，可稍后在知识库选择')
+      const scope = {
         storeId: store,
-        bindingIds: [...bindingIds.value],
-        sourceIds: [...sourceIds.value],
-      })
+        bindingIds: [...matchedBindings],
+        sourceIds: [...collectedSources],
+      }
+      const estimate = await service.pipeline({ action: 'estimate', ...scope })
       current()
-      estimate.value = result
-    })
-  }
-  async function startLearning() {
-    if (!estimate.value || activeJob.value || submissionUnknown.value) return
-    await run(async (service, store, current) => {
       submissionUnknown.value = true
       const result = await service.pipeline({
         action: 'start',
         kind: 'learn',
-        storeId: store,
-        bindingIds: [...bindingIds.value],
-        sourceIds: [...sourceIds.value],
-        estimateId: estimate.value!.estimateId,
+        ...scope,
+        estimateId: estimate.estimateId,
       })
       current()
       if (typeof result.jobId !== 'string' || !result.jobId)
@@ -338,7 +323,6 @@ export function useKnowledgeOnboarding(options: {
       submissionUnknown.value = false
       jobId.value = result.jobId
       job.value = undefined
-      estimate.value = undefined
     })
   }
   async function cancel() {
@@ -359,7 +343,6 @@ export function useKnowledgeOnboarding(options: {
     thumbnail: createCatalogThumbnailLoader(catalog, options.storeId, client),
     selected,
     preview,
-    estimate,
     job,
     jobId,
     imported,
@@ -371,7 +354,6 @@ export function useKnowledgeOnboarding(options: {
     loadSimulation,
     startImport,
     refreshJob,
-    estimateLearning,
     startLearning,
     cancel,
     reset,

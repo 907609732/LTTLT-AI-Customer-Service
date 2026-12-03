@@ -363,25 +363,19 @@ async function finish() {
       type="error"
       :closable="false"
     />
-    <el-button
-      v-if="importing.imported && importing.job?.kind !== 'learn' && !importing.estimate"
-      :disabled="importing.busy"
-      @click="importing.estimateLearning"
-      >估算本次资料学习</el-button
+    <div
+      v-if="
+        importing.imported &&
+        importing.job?.status === 'succeeded' &&
+        importing.job.kind !== 'learn'
+      "
     >
-    <div v-if="importing.estimate" class="import-selection">
-      <h2>确认模型学习</h2>
-      <p>
-        {{ importing.estimate.sources }} 份资料 · {{ importing.estimate.images }} 张图片 · 预计
-        {{ importing.estimate.estimatedTokens }} tokens
-      </p>
-      <p>{{ importing.estimate.message }}</p>
       <p>学习会消耗模型调用额度，结果需审核后才能用于接待。</p>
       <el-button
         type="primary"
         :disabled="importing.busy || importing.submissionUnknown"
         @click="importing.startLearning"
-        >确认开始学习</el-button
+        >开始学习</el-button
       >
     </div>
     <footer v-if="!catalogStage || importing.catalog || setup.shop?.platform === 'xianyu'">
