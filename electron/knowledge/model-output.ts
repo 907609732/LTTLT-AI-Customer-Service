@@ -55,7 +55,12 @@ export function parseKnowledgeModelOutput(raw: string): { value: unknown; repair
     const sourceIdRepair = repairSourceIdDelimiters(json)
     if (sourceIdRepair)
       return { value: JSON.parse(sourceIdRepair) as unknown, repaired: sourceIdRepair }
-    const repaired = jsonrepair(json)
+    let repaired: string
+    try {
+      repaired = jsonrepair(json)
+    } catch {
+      throw originalError
+    }
     // No inserted values/brackets, changed strings, truncated JSON completion or prose removal.
     if (!onlyRedundantBraces(json, repaired)) throw originalError
     return { value: JSON.parse(repaired) as unknown, repaired }

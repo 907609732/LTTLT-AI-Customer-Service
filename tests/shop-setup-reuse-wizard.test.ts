@@ -263,26 +263,13 @@ it('仅在其他店铺存在时显示复用入口，对话框默认四类全选'
   expect(wrapper.find('[data-reuse-apply]').attributes('disabled')).toBeDefined()
 })
 
-it('新店登录后可在导入阶段选择复用，取消保留当前阶段，确认后只填入本店草稿', async () => {
-  const { setup, router, wrapper, run } = await fixture()
+it('有其他可复用店铺时导入与学习页也不显示复用入口', async () => {
+  const { setup, router } = await fixture()
   setup.onboardingPhase = 'import'
   const onboarding = mount(ShopOnboardingGuide, { global: { plugins: [ElementPlus, router] } })
   try {
-    await onboarding.get('[data-reuse-open]').trigger('click')
-    await wrapper.get('[data-reuse-cancel]').trigger('click')
-    expect(setup.onboardingPhase).toBe('import')
-    expect(setup.reuseApplied).toBeNull()
-    await onboarding.get('[data-reuse-open]').trigger('click')
-    await setup.selectReuseSource('shop-b')
-    setup.reuse.replaceConfirm = true
-    run.mockClear()
-    await wrapper.get('[data-reuse-apply]').trigger('click')
-    expect(setup.onboardingPhase).toBe('import')
-    expect(setup.reuseSummary?.storeId).toBe('shop-b')
-    expect(run).not.toHaveBeenCalled()
-    setup.startOnboardingSettings()
-    expect(setup.step).toBe(1)
-    expect(setup.reuseApplied?.source.storeId).toBe('shop-b')
+    expect(setup.reuseSources.length).toBeGreaterThan(0)
+    expect(onboarding.find('[data-reuse-open]').exists()).toBe(false)
   } finally {
     onboarding.unmount()
   }
