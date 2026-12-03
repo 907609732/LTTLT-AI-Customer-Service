@@ -2,6 +2,10 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { ElMessageBox } from 'element-plus'
 import { KnowledgeCatalogTable } from '@/modules/knowledge'
+import {
+  knowledgeCollectionDiagnosticsSchema,
+  knowledgeCollectionResultsSchema,
+} from '@/shared/contracts/knowledge-pipeline'
 import { useRouter } from 'vue-router'
 import { useRuntimeStore } from '@/shared/state/runtime'
 import { useShopSetupStore } from '../setup-store'
@@ -20,6 +24,35 @@ const steps = [
 ]
 const showing = computed(() => Boolean(setup.onboardingPhase && !setup.returnAvailable))
 const importing = computed(() => setup.onboarding)
+const collectionDetails = computed(() => {
+  const job = importing.value.job
+  if (job?.kind !== 'collect') return null
+  const results = knowledgeCollectionResultsSchema.safeParse(job.checkpoint.results)
+  const logs = knowledgeCollectionDiagnosticsSchema.safeParse(job.checkpoint.diagnostics)
+  const entries = logs.success ? logs.data : []
+  const rows = results.success ? [...results.data].reverse() : []
+  const reading = job.checkpoint.readingProduct
+  let id = '',
+    title = ''
+  if (job.status === 'running') {
+    if (
+      reading &&
+      typeof reading === 'object' &&
+      'id' in reading &&
+      typeof reading.id === 'string'
+    ) {
+      id = reading.id
+      if ('title' in reading && typeof reading.title === 'string') title = reading.title
+    } else if (reading === undefined) {
+      const start = [...entries].reverse().find((entry) => entry.step === '采集商品')
+      const previous = start?.message.match(/^开始读取商品 (.+)$/)?.[1]
+      if (previous && !rows.some((row) => row.productId === previous)) id = previous
+      title = importing.value.catalog?.items.find((item) => item.productId === id)?.title ?? ''
+    }
+  }
+  const step = entries.at(-1)?.step
+  return { rows, id, title, step: step === '采集商品' ? '读取商品详情' : step }
+})
 const simulationStore = computed(() => setup.shop?.platform === 'sim-local')
 const viewOnlyCatalog = computed(() => !importing.value.canCollect)
 const supportsCatalog = computed(
@@ -293,6 +326,28 @@ async function finish() {
         已处理 {{ importing.job.progress.completed }} /
         {{ importing.job.progress.total ?? '总数待确认' }}
       </p>
+      <div v-if="collectionDetails" class="collection-details">
+        <p v-if="collectionDetails.id">
+          正在读取 <strong>{{ collectionDetails.title || collectionDetails.id }}</strong>
+          <span v-if="collectionDetails.title">（商品 ID {{ collectionDetails.id }}）</span>
+          <span v-if="collectionDetails.step"> · {{ collectionDetails.step }}</span>
+        </p>
+        <div v-if="collectionDetails.rows.length" class="collection-results">
+          <article v-for="row in collectionDetails.rows" :key="row.productId">
+            <strong>{{ row.title }}</strong> · 商品 ID {{ row.productId }}
+            <p>
+              {{
+                { complete: '已读取详情', partial: '部分详情已读取', unavailable: '未取得详情' }[
+                  row.detail
+                ]
+              }}
+              · SKU {{ row.skuCount ?? '数量未确认' }} · 已读价格 {{ row.skuPrices }} 项 · 已读库存
+              {{ row.skuStocks }} 项 · 图片 {{ row.acquiredImages }} / {{ row.expectedImages }} 张
+            </p>
+            <p v-for="(issue, index) in row.limitations" :key="index">{{ issue }}</p>
+          </article>
+        </div>
+      </div>
       <el-button :disabled="importing.busy" @click="importing.refreshJob">刷新进度</el-button>
       <el-button
         v-if="importing.activeJob || importing.job?.status === 'paused'"
@@ -356,6 +411,24 @@ async function finish() {
   </section>
 </template>
 <style scoped>
+.collection-details {
+  overflow-wrap: anywhere;
+}
+.collection-results {
+  max-height: 15rem;
+  overflow: auto;
+  margin: 10px 0;
+}
+.collection-results article {
+  border-top: 1px solid #e2e6ed;
+  padding: 8px 0;
+}
+.collection-results article p {
+  margin: 4px 0 0;
+  font-size: 14px;
+  color: #505968;
+}
+
 :global(.el-overlay:has(.onboarding-exit-box)) {
   z-index: 6000 !important;
 }
