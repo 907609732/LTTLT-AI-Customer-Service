@@ -29,7 +29,7 @@ const form = ref<KnowledgeProductProfileForm>({
   notes: props.profile.notes,
   copy: props.profile.copy,
 })
-const notesInput = ref<HTMLTextAreaElement>(),
+const copyInput = ref<HTMLTextAreaElement>(),
   selected = ref(0)
 const gallery = computed(() => props.profile.images)
 const currentImage = computed(
@@ -61,7 +61,7 @@ function requestClose() {
 }
 onMounted(async () => {
   await nextTick()
-  notesInput.value?.focus({ preventScroll: true })
+  copyInput.value?.focus({ preventScroll: true })
 })
 </script>
 <template>
@@ -137,17 +137,6 @@ onMounted(async () => {
             <small v-if="profile.platformPrice.rows?.length === 0">尚无平台采集价</small>
             <small>{{ platformPrice.capturedAt }} · {{ platformPrice.expiresAt }}</small>
           </div>
-          <label>
-            备注
-            <textarea
-              v-model="form.notes"
-              ref="notesInput"
-              aria-label="备注"
-              rows="3"
-              maxlength="4000"
-              :disabled="saving"
-            />
-          </label>
         </section>
       </div>
       <label class="knowledge-product-profile-copy">
@@ -161,6 +150,7 @@ onMounted(async () => {
             profile.collectedFacts.join('\n')
           }}</pre>
           <textarea
+            ref="copyInput"
             v-model="form.copy"
             aria-label="AI上下文"
             placeholder="补充商品说明"

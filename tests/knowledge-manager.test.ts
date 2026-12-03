@@ -2340,7 +2340,7 @@ it('opens the product profile modal from the row, saves once and returns to the 
     copy: '列表文案摘要',
     copySource: 'platform' as const,
     manualPrice: '18.00',
-    notes: '',
+    notes: '已有备注',
     manualSourceId: null,
     manualSourceRevision: null,
     images: [],
@@ -2356,7 +2356,7 @@ it('opens the product profile modal from the row, saves once and returns to the 
       ...opened,
       title: '本店标题',
       manualPrice: '18.00',
-      notes: '保存备注',
+      copy: '保存说明',
     })
     const original = fake.query.getMockImplementation()!
     fake.query.mockImplementation(async (input) => {
@@ -2375,7 +2375,7 @@ it('opens the product profile modal from the row, saves once and returns to the 
   const editor = wrapper.get('.product-editor-workspace')
   expect(editor.attributes('role')).toBe('dialog')
   expect(editor.get('.knowledge-product-profile').isVisible()).toBe(true)
-  await wrapper.get('[aria-label="备注"]').setValue('保存备注')
+  await wrapper.get('[aria-label="AI上下文"]').setValue('保存说明')
   expect(wrapper.find('[aria-label="手工价格"]').exists()).toBe(false)
   const tab = (label: string) => editor.findAll('nav button').find((item) => item.text() === label)!
   await tab('共享与SKU关联').trigger('click')
@@ -2395,6 +2395,8 @@ it('opens the product profile modal from the row, saves once and returns to the 
       expectedBindingRevision: 2,
       title: '本店标题',
       manualPrice: '18.00',
+      notes: '已有备注',
+      copy: '保存说明',
     }),
   )
   expect(wrapper.find('.product-editor-workspace').exists()).toBe(false)

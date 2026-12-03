@@ -67,22 +67,23 @@ it('renders the product editor with platform SKU prices, counts and char count',
     'product-1',
   )
   expect(wrapper.get('[aria-label="商品标题"]').attributes('readonly')).toBeDefined()
-  expect(wrapper.get('[aria-label="备注"]').element).toBe(document.activeElement)
+  expect(wrapper.find('[aria-label="备注"]').exists()).toBe(false)
+  expect(wrapper.get('[aria-label="AI上下文"]').element).toBe(document.activeElement)
   expect(wrapper.text()).not.toContain('手工价格')
   expect(wrapper.text()).not.toContain('留空显示未填写')
   expect(wrapper.find('[aria-label="尺码规格"]').exists()).toBe(false)
   expect(wrapper.get('.platform-price-row').text()).toContain('型号 A')
-  await wrapper.get('[aria-label="备注"]').setValue('新备注')
+  await wrapper.get('[aria-label="AI上下文"]').setValue('新说明')
   expect(wrapper.emitted('change')?.at(-1)?.[0]).toMatchObject({
     title: '本店标题',
-    notes: '新备注',
+    copy: '新说明',
     specifications: '已有规格',
   })
   expect(wrapper.text()).toContain('39.90')
   expect(wrapper.text()).toContain('已过期')
   expect(wrapper.text()).toContain('2 条已审核')
   expect(wrapper.text()).toContain('1 条草稿')
-  expect(wrapper.get('[data-testid="product-copy-count"]').text()).toContain('4 字')
+  expect(wrapper.get('[data-testid="product-copy-count"]').text()).toContain('3 字')
   expect(wrapper.find('.knowledge-product-profile-grid').exists()).toBe(true)
   expect(wrapper.get('footer').text()).toContain('取消')
   expect(wrapper.get('footer').text()).toContain('保存')
@@ -172,7 +173,6 @@ it('locks close, switching and every field while the save is in progress', async
   for (const selector of ['footer button', 'footer button.primary'])
     expect(wrapper.get(selector).attributes('disabled')).toBeDefined()
   for (const selector of [
-    '[aria-label="备注"]',
     '[aria-label="AI上下文"]',
   ])
     expect(wrapper.get(selector).attributes('disabled')).toBeDefined()
@@ -233,7 +233,7 @@ it('shows a real save error and does not pretend success while preserving editab
     },
   })
   expect(wrapper.get('[role="alert"]').text()).toContain('商品资料已变化')
-  await wrapper.get('[aria-label="备注"]').setValue('保留的备注')
-  expect(wrapper.get<HTMLTextAreaElement>('[aria-label="备注"]').element.value).toBe('保留的备注')
+  await wrapper.get('[aria-label="AI上下文"]').setValue('保留的说明')
+  expect(wrapper.get<HTMLTextAreaElement>('[aria-label="AI上下文"]').element.value).toBe('保留的说明')
   wrapper.unmount()
 })
