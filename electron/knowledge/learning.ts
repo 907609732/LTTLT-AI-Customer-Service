@@ -139,19 +139,19 @@ export function createKnowledgeLearner(options: {
     if (!vision.supported || vision.maxImages < 1)
       throw Error(vision.reason || '当前模型不支持图片；未开始任何付费请求')
   }
-  const family = (ids: string[]) =>
-    JSON.stringify(
-      repo
-        .listBindings()
-        .filter((b) =>
-          ids.some((id) => {
-            const selected = repo.getBinding(id)
-            return selected?.storeId === b.storeId && selected.productId === b.productId
-          }),
-        )
+  const family = (ids: string[]) => {
+    const bindings = repo.listBindings()
+    const selected = new Set(ids)
+    const productKey = (binding: (typeof bindings)[number]) =>
+      JSON.stringify([binding.storeId, binding.productId])
+    const products = new Set(bindings.filter((b) => selected.has(b.id)).map(productKey))
+    return JSON.stringify(
+      bindings
+        .filter((b) => products.has(productKey(b)))
         .map((b) => [b.id, b.revision])
         .sort(),
     )
+  }
   function validate(plan: LearningPlan) {
     active()
     options.assertStore?.(plan.storeId)
@@ -166,7 +166,7 @@ export function createKnowledgeLearner(options: {
           !current?.active || current.storeId !== plan.storeId || current.revision !== b.revision
         )
       }) ||
-      plan.refs.some((r) => repo.getSource(r.sourceId)?.revision !== r.revision)
+      !repo.sourceRevisionsMatch(plan.refs)
     )
       throw Error('来源或商品关联已变化，请重新估算')
   }
@@ -198,25 +198,14 @@ export function createKnowledgeLearner(options: {
    */
   function assertCallLimit(plan: LearningPlan, maxCallsPerProduct: number) {
     if (!Number.isFinite(maxCallsPerProduct)) return
-    const counts = new Map<string, { storeId: string; productId: string; count: number }>()
-    for (const call of plan.calls) {
-      const source = repo.getSource(call.sourceId)
-      const binding = source?.bindingId ? repo.getBinding(source.bindingId) : null
-      if (!binding?.active || binding.storeId !== plan.storeId) continue
-      const key = `${binding.storeId}\n${binding.productId}`
-      const row = counts.get(key)
-      if (row) row.count++
-      else
-        counts.set(key, {
-          storeId: binding.storeId,
-          productId: binding.productId,
-          count: 1,
-        })
-    }
-    for (const row of counts.values())
+    const counts = repo.learningCallsByProduct(
+      plan.storeId,
+      plan.calls.map((call) => call.sourceId),
+    )
+    for (const row of counts)
       if (row.count > maxCallsPerProduct)
         throw Error(
-          `商品 ${row.storeId}/${row.productId} 计划 ${row.count} 次学习调用，超过当前策略上限 ${maxCallsPerProduct}；未发送学习请求，请缩小资料范围`,
+          `商品 ${plan.storeId}/${row.productId} 计划 ${row.count} 次学习调用，超过当前策略上限 ${maxCallsPerProduct}；未发送学习请求，请缩小资料范围`,
         )
   }
   async function validatePolicy(plan: LearningPlan) {

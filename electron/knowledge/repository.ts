@@ -32,6 +32,7 @@ import {
   type KnowledgeVersion,
   type KnowledgeEntry,
   type KnowledgeSourceInput,
+  type KnowledgeSourceRef,
   type KnowledgeSource,
   type KnowledgeAsset,
   type KnowledgePublishInput,
@@ -629,6 +630,31 @@ export class KnowledgeRepository {
   }
   getSource(id: string) {
     return this.row<KnowledgeSource>('sources', id)
+  }
+  learningCallsByProduct(storeId: string, sourceIds: string[]) {
+    return this.db
+      .prepare(
+        `
+      WITH requested AS (SELECT value AS id, COUNT(*) AS n FROM json_each(?) GROUP BY value)
+      SELECT b.product_id AS productId, SUM(r.n) AS count
+      FROM requested r JOIN sources s ON s.id=r.id JOIN bindings b ON b.id=s.binding_id
+      WHERE b.store_id=? AND b.active=1 GROUP BY b.product_id
+    `,
+      )
+      .all(JSON.stringify(sourceIds), storeId) as { productId: string; count: number }[]
+  }
+  sourceRevisionsMatch(refs: readonly KnowledgeSourceRef[]) {
+    if (!refs.length) return true
+    // Use the partitioned sources view so this also sees rows moved to the archive.
+    // Bind one JSON array to keep even large plans below SQLite's parameter limit.
+    const rows = this.db
+      .prepare(
+        `SELECT id, json_extract(body, '$.revision') AS revision FROM sources
+       WHERE id IN (SELECT value FROM json_each(?))`,
+      )
+      .all(JSON.stringify(refs.map((ref) => ref.sourceId))) as { id: string; revision: number }[]
+    const revisions = new Map(rows.map((row) => [row.id, row.revision]))
+    return refs.every((ref) => revisions.get(ref.sourceId) === ref.revision)
   }
   listSources(filter: { storeId?: string; bindingId?: string } = {}) {
     const rows = this.db

@@ -701,3 +701,24 @@ it.each(['paused', 'failed'] as const)(
     expect(repo.listJobs({ storeId: 's', limit: 100 }).items[0]!.id).toBe(pending.id)
   },
 )
+
+it('validates version batches including missing, duplicate, and stale sources', () => {
+  const { repository } = fixture()
+  const a = repository.saveSource({ storeId: 'a', kind: 'manual', label: 'A', text: '一' })
+  const b = repository.saveSource({ storeId: 'a', kind: 'document', label: 'B', text: '二' })
+  const refs = [a, b].map(({ id, revision }) => ({ sourceId: id, revision }))
+  expect(repository.sourceRevisionsMatch([])).toBe(true)
+  expect(repository.sourceRevisionsMatch([...refs, refs[0]!])).toBe(true)
+  expect(repository.sourceRevisionsMatch([...refs, { sourceId: 'absent', revision: 1 }])).toBe(
+    false,
+  )
+  repository.saveSource({
+    id: b.id,
+    expectedRevision: b.revision,
+    storeId: 'a',
+    kind: 'document',
+    label: 'B',
+    text: '已更新',
+  })
+  expect(repository.sourceRevisionsMatch(refs)).toBe(false)
+})
