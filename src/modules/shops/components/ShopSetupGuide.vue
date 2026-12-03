@@ -7,7 +7,7 @@ import { currentReplyStyle } from '../setup-rules'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { withReplyStylePrompt } from '../reply-style-prompts'
 import { ShopOpsPanel, readReceptionSetup } from '@/modules/reception'
-import { SetupAnswerImages, SetupFaqFieldGroup, openKnowledgeManager } from '@/modules/knowledge'
+import { SetupAnswerImages, openKnowledgeManager } from '@/modules/knowledge'
 import { ReplyPacingSettings } from '@/modules/settings'
 import { useRoute, useRouter } from 'vue-router'
 import { useRuntimeStore } from '@/shared/state/runtime'
@@ -483,10 +483,6 @@ const afterSales = [
             <label class="field-label"
               >问题<el-input v-model="focusedFaq.question" maxlength="200"
             /></label>
-            <SetupFaqFieldGroup
-              v-model:keywords="focusedFaq.keywords"
-              :question="focusedFaq.question"
-            />
           </div>
           <template v-if="setup.step === 0">
             <div class="intro-count">
@@ -572,17 +568,10 @@ const afterSales = [
               tabindex="-1"
               :class="{ targeted: setup.focusTopic === 'origin' }"
             >
-              <SetupFaqFieldGroup
-                :key="setup.storeId"
-                heading="从哪里发货呢？"
-                hint="可多选，支持输入详细地址（至少选 1 个）"
-                :question="setup.faq.rows.origin?.draft.question ?? ''"
-                :keywords="setup.faq.rows.origin?.draft.keywords ?? ''"
-                :editable="Boolean(setup.faq.rows.origin)"
-                @update:keywords="
-                  setup.faq.rows.origin && (setup.faq.rows.origin.draft.keywords = $event)
-                "
-              />
+              <div class="shipping-heading">
+                <h2>从哪里发货呢？</h2>
+                <p>可多选，支持输入详细地址（至少选 1 个）</p>
+              </div>
               <el-select
                 :teleported="false"
                 v-model="setup.draft.origins"
@@ -602,17 +591,10 @@ const afterSales = [
               tabindex="-1"
               :class="{ targeted: setup.focusTopic === 'carrier' }"
             >
-              <SetupFaqFieldGroup
-                :key="setup.storeId"
-                heading="常用哪些快递呢？"
-                hint="可多选，支持输入其他快递公司（至少选 1 个）"
-                :question="setup.faq.rows.carrier?.draft.question ?? ''"
-                :keywords="setup.faq.rows.carrier?.draft.keywords ?? ''"
-                :editable="Boolean(setup.faq.rows.carrier)"
-                @update:keywords="
-                  setup.faq.rows.carrier && (setup.faq.rows.carrier.draft.keywords = $event)
-                "
-              />
+              <div class="shipping-heading">
+                <h2>常用哪些快递呢？</h2>
+                <p>可多选，支持输入其他快递公司（至少选 1 个）</p>
+              </div>
               <el-select
                 :teleported="false"
                 v-model="setup.draft.carriers"
@@ -636,16 +618,9 @@ const afterSales = [
               tabindex="-1"
               :class="{ targeted: setup.focusTopic === 'courier' }"
             >
-              <SetupFaqFieldGroup
-                :key="setup.storeId"
-                heading="支持客户指定快递吗？"
-                :question="setup.faq.rows.courier?.draft.question ?? ''"
-                :keywords="setup.faq.rows.courier?.draft.keywords ?? ''"
-                :editable="Boolean(setup.faq.rows.courier)"
-                @update:keywords="
-                  setup.faq.rows.courier && (setup.faq.rows.courier.draft.keywords = $event)
-                "
-              />
+              <div class="shipping-heading">
+                <h2>支持客户指定快递吗？</h2>
+              </div>
               <el-radio-group v-model="setup.draft.designatedCourier" aria-label="支持指定快递"
                 ><el-radio :value="true" border>是</el-radio
                 ><el-radio :value="false" border>否</el-radio></el-radio-group
@@ -658,17 +633,10 @@ const afterSales = [
               tabindex="-1"
               :class="{ targeted: setup.focusTopic === 'dispatch' }"
             >
-              <SetupFaqFieldGroup
-                :key="setup.storeId"
-                heading="一般多久发货呢？"
-                hint="请选择通常的发货时间"
-                :question="setup.faq.rows.dispatch?.draft.question ?? ''"
-                :keywords="setup.faq.rows.dispatch?.draft.keywords ?? ''"
-                :editable="Boolean(setup.faq.rows.dispatch)"
-                @update:keywords="
-                  setup.faq.rows.dispatch && (setup.faq.rows.dispatch.draft.keywords = $event)
-                "
-              />
+              <div class="shipping-heading">
+                <h2>一般多久发货呢？</h2>
+                <p>请选择通常的发货时间</p>
+              </div>
               <el-radio-group
                 v-model="dispatchChoice"
                 class="dispatch-options"
@@ -696,16 +664,9 @@ const afterSales = [
               tabindex="-1"
               :class="{ targeted: setup.focusTopic === 'insurance' }"
             >
-              <SetupFaqFieldGroup
-                :key="setup.storeId"
-                heading="提供运费险吗？"
-                :question="setup.faq.rows.insurance?.draft.question ?? ''"
-                :keywords="setup.faq.rows.insurance?.draft.keywords ?? ''"
-                :editable="Boolean(setup.faq.rows.insurance)"
-                @update:keywords="
-                  setup.faq.rows.insurance && (setup.faq.rows.insurance.draft.keywords = $event)
-                "
-              />
+              <div class="shipping-heading">
+                <h2>提供运费险吗？</h2>
+              </div>
               <el-radio-group v-model="setup.draft.freightInsurance" aria-label="提供运费险"
                 ><el-radio :value="true" border>是</el-radio
                 ><el-radio :value="false" border>否</el-radio></el-radio-group
@@ -2115,6 +2076,21 @@ const afterSales = [
 .policy-hint {
   color: #65748a;
   margin: 0 0 10px;
+}
+.shipping-heading {
+  margin-bottom: 12px;
+}
+.shipping-heading h2 {
+  margin: 0;
+  font-family: inherit;
+  font-size: 18px;
+  font-weight: 650;
+  line-height: 1.45;
+}
+.shipping-heading p {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: #66768b;
 }
 </style>
 
