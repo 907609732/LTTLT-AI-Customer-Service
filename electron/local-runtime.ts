@@ -1070,8 +1070,7 @@ export function createLocalRuntime(options: {
               (trace) =>
                 trace.purpose === 'reply' && !trace.completedAt && !trace.error && !trace.reply,
             ),
-        // Keep bulk learning below the managed service's standard five-per-minute ceiling.
-        minimumIntervalMs: () => (managed.active.mode === 'managed' ? 13000 : 0),
+        minimumIntervalMs: () => (managed.active.mode === 'managed' ? 1000 : 0),
         identity: () =>
           JSON.stringify(
             managed.active.mode === 'managed'

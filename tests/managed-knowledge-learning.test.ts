@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { randomFillSync } from 'node:crypto'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -36,7 +37,8 @@ function fixture(
     platform?: string
     complete?: Complete
     policy?: Policy
-    image?: { width: number; height: number }
+    minimumIntervalMs?: number
+    image?: { width: number; height: number; noise?: boolean }
   } = {},
 ) {
   const directory = mkdtempSync(join(tmpdir(), 'managed-knowledge-learning-'))
@@ -49,12 +51,25 @@ function fixture(
     storeId: 's',
     productId: 'p1',
   })
-  const asset = options.image
-    ? repo.addAsset(createCanvas(options.image.width, options.image.height).toBuffer('image/png'), {
-        name: 'detail.png',
-        mimeType: 'image/png',
-      })
-    : undefined
+  const canvas = options.image && createCanvas(options.image.width, options.image.height)
+  if (canvas) {
+    const ctx = canvas.getContext('2d')
+    if (options.image?.noise) {
+      const pixels = ctx.createImageData(canvas.width, canvas.height)
+      randomFillSync(pixels.data)
+      ctx.putImageData(pixels, 0, 0)
+    }
+    for (let y = 0; y < canvas.height; y += 1400) {
+      ctx.fillStyle = `rgb(${y / 1400}, 0, 0)`
+      ctx.fillRect(0, y, canvas.width, 1)
+    }
+  }
+  const asset =
+    canvas &&
+    repo.addAsset(canvas.toBuffer('image/png'), {
+      name: 'detail.png',
+      mimeType: 'image/png',
+    })
   const source = repo.saveSource({
     storeId: 's',
     bindingId: binding.id,
@@ -76,7 +91,7 @@ function fixture(
     complete: baseComplete,
     vision: () => ({ supported: true, maxImages: 4, reason: '' }),
     identity: () => 'managed-test',
-    minimumIntervalMs: () => 0,
+    minimumIntervalMs: () => options.minimumIntervalMs ?? 0,
   }
   const policy = vi.fn<Policy>(
     options.policy ??
@@ -347,6 +362,107 @@ it('estimates and submits only genuine detail text and images when catalog and d
     'pdd_detail_image',
   ])
   await expect(f.learner.estimate('s', [f.binding.id], [catalog.id])).rejects.toThrow(/托管.*详情/)
+})
+
+it('spaces concurrent managed jobs from the actual submit checkpoint after a queue delay', async () => {
+  vi.useFakeTimers()
+  try {
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const starts: number[] = []
+    const f = fixture({
+      minimumIntervalMs: 1000,
+      complete: async ({ isCurrent }) => {
+        await gate
+        expect(isCurrent?.()).toBe(true)
+        starts.push(Date.now())
+        return '{"candidates":[]}'
+      },
+    })
+    const settings = f.repo.getSettings()
+    vi.spyOn(f.repo, 'getSettings').mockReturnValue({
+      ...settings,
+      learningDefaults: { ...settings.learningDefaults!, maxConcurrency: 2 },
+    })
+    for (let i = 0; i < 2; i++) {
+      const estimate = await f.learner.estimate('s', [f.binding.id], [f.source.id])
+      await f.learner.start('s', [f.binding.id], [f.source.id], estimate.estimateId)
+    }
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(f.baseComplete).toHaveBeenCalledTimes(1)
+    release()
+    await vi.advanceTimersByTimeAsync(999)
+    expect(starts).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(101)
+    expect(starts).toHaveLength(2)
+    expect(starts[1]! - starts[0]!).toBeGreaterThanOrEqual(1000)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('splits a dense long image before the grouped request would exceed the gateway limit', async () => {
+  const f = fixture({ image: { width: 220, height: 2800, noise: true } })
+  const estimate = await f.learner.estimate('s', [f.binding.id], [f.source.id])
+  expect(estimate.message).toContain('预计2次模型调用')
+  const { jobId } = await f.learner.start('s', [f.binding.id], [f.source.id], estimate.estimateId)
+  expect((await settled(f.repo, jobId)).status).toBe('succeeded')
+  const sizes = f.baseComplete.mock.calls.map(([input]) =>
+    Buffer.byteLength(JSON.stringify(input.messages)),
+  )
+  expect(sizes).toHaveLength(2)
+  expect(sizes.every((size) => size < 2 * 1024 * 1024)).toBe(true)
+  expect(sizes[0]! + sizes[1]!).toBeGreaterThan(2 * 1024 * 1024)
+})
+
+it('groups consecutive tiles of a managed detail image and validates each evidence position', async () => {
+  const f = fixture({
+    image: { width: 20, height: 5700 },
+    complete: async ({ messages, isCurrent }) => {
+      expect(isCurrent?.()).toBe(true)
+      const content = messages[1]!.content
+      if (typeof content === 'string' || content[0]?.type !== 'text') throw Error('missing images')
+      const { images, sourceId } = JSON.parse(content[0].text)
+      const candidates = images.map(
+        (image: { imageAssetId: string; locator: { tile: number } }) => ({
+          sourceId,
+          field: 'fact',
+          question: `第${image.locator.tile}片`,
+          answer: '清晰',
+          evidence: {
+            kind: 'image-text',
+            imageAssetId: image.imageAssetId,
+            locator: image.locator,
+            quote: '清晰',
+          },
+        }),
+      )
+      candidates.push({
+        ...candidates[0],
+        question: '错误位置',
+        evidence: {
+          ...candidates[0].evidence,
+          locator: images[1]?.locator ?? { image: 1, tile: 99 },
+        },
+      })
+      return JSON.stringify({ candidates })
+    },
+  })
+  const estimate = await f.learner.estimate('s', [f.binding.id], [f.source.id])
+  expect(estimate.message).toContain('预计2次模型调用')
+  const { jobId } = await f.learner.start('s', [f.binding.id], [f.source.id], estimate.estimateId)
+  const job = await settled(f.repo, jobId)
+  expect(job).toMatchObject({ status: 'succeeded', progress: { completed: 2, total: 2 } })
+  expect(
+    f.baseComplete.mock.calls.map(([call]) => {
+      const content = call.messages[1]!.content
+      return Array.isArray(content) && content.filter((part) => part.type === 'image_url').length
+    }),
+  ).toEqual([4, 1])
+  expect(job.checkpoint.entryIds).toHaveLength(5)
+  expect(job.checkpoint.rejected).toBe(2)
 })
 
 it.each([
@@ -707,9 +823,9 @@ it('counts root and SKU bindings of the same product together against the cap', 
   expect(f.baseComplete).not.toHaveBeenCalled()
 })
 
-it('counts every image tile against the product cap before creating a job', async () => {
+it('counts each grouped image request against the product cap before creating a job', async () => {
   const f = fixture({
-    image: { width: 1500, height: 10 },
+    image: { width: 20, height: 5700 },
     policy: async () => ({
       policyVersion: 7,
       maxTokens: 2048,

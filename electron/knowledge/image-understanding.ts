@@ -119,11 +119,16 @@ let submittedLearningCalls = 0
 export async function withKnowledgeLearningSlot<T>(options: {
   current(): boolean
   receptionBusy?(): boolean
+  canStart?(): boolean
   concurrency: number
   work(): Promise<T>
 }): Promise<T> {
   const limit = Math.max(1, Math.min(4, Math.floor(options.concurrency)))
-  while (submittedLearningCalls >= limit || options.receptionBusy?.()) {
+  while (
+    submittedLearningCalls >= limit ||
+    options.receptionBusy?.() ||
+    options.canStart?.() === false
+  ) {
     if (!options.current()) throw Error('知识学习已暂停或取消，未提交新的模型请求')
     await new Promise<void>((resolve) => setTimeout(resolve, 100))
   }
