@@ -29,7 +29,7 @@ const form = ref<KnowledgeProductProfileForm>({
   notes: props.profile.notes,
   copy: props.profile.copy,
 })
-const titleInput = ref<HTMLInputElement>(),
+const copyInput = ref<HTMLTextAreaElement>(),
   selected = ref(0)
 const gallery = computed(() => props.profile.images)
 const currentImage = computed(
@@ -61,7 +61,7 @@ function requestClose() {
 }
 onMounted(async () => {
   await nextTick()
-  titleInput.value?.focus({ preventScroll: true })
+  copyInput.value?.focus({ preventScroll: true })
 })
 </script>
 <template>
@@ -106,14 +106,8 @@ onMounted(async () => {
         </section>
         <section class="knowledge-product-profile-fields">
           <label>
-            <span class="knowledge-product-profile-field-label">商品标题 <em>仅本店</em></span>
-            <input
-              ref="titleInput"
-              v-model="form.title"
-              aria-label="商品标题"
-              maxlength="500"
-              :disabled="saving"
-            />
+            <span class="knowledge-product-profile-field-label">商品标题</span>
+            <input :value="profile.title" aria-label="商品标题" readonly />
           </label>
           <label>
             商品 ID
@@ -139,37 +133,28 @@ onMounted(async () => {
             <small v-if="profile.platformPrice.rows?.length === 0">尚无平台采集价</small>
             <small>{{ platformPrice.capturedAt }} · {{ platformPrice.expiresAt }}</small>
           </div>
-          <label>
-            备注
-            <textarea
-              v-model="form.notes"
-              aria-label="备注"
-              rows="3"
-              maxlength="4000"
-              :disabled="saving"
-            />
-          </label>
         </section>
       </div>
       <label class="knowledge-product-profile-copy">
-          <span
-            >AI上下文
-            <small data-testid="product-copy-count"
-              >补充说明 {{ Array.from(form.copy).length }} 字</small
-            ></span
-          >
-          <pre v-if="profile.collectedFacts?.length" class="product-context-facts">{{
-            profile.collectedFacts.join('\n')
-          }}</pre>
-          <textarea
-            v-model="form.copy"
-            aria-label="AI上下文"
-            placeholder="补充商品说明"
-            rows="6"
-            maxlength="20000"
-            :disabled="saving"
-          />
-        </label>
+        <span
+          >AI上下文
+          <small data-testid="product-copy-count"
+            >补充说明 {{ Array.from(form.copy).length }} 字</small
+          ></span
+        >
+        <pre v-if="profile.collectedFacts?.length" class="product-context-facts">{{
+          profile.collectedFacts.join('\n')
+        }}</pre>
+        <textarea
+          ref="copyInput"
+          v-model="form.copy"
+          aria-label="AI上下文"
+          placeholder="补充商品说明"
+          rows="6"
+          maxlength="20000"
+          :disabled="saving"
+        />
+      </label>
       <section class="knowledge-product-profile-knowledge" aria-label="商品知识点">
         <div>
           <b id="product-knowledge-heading" tabindex="-1"
@@ -355,14 +340,6 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   gap: 7px;
-}
-.knowledge-product-profile-field-label em {
-  padding: 1px 6px;
-  color: #344ebf;
-  background: #edf1ff;
-  border-radius: 999px;
-  font-size: 11px;
-  font-style: normal;
 }
 .knowledge-product-profile-fields small {
   color: var(--km-muted, #62656b);

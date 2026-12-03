@@ -1424,9 +1424,7 @@ export class KnowledgeRepository {
   listProducts(input: KnowledgePageInput & { storeId: string }) {
     const page = knowledgePageSchema.parse(input)
     const search = page.search?.toLowerCase() ?? ''
-    const visibleManual = `s2.binding_id=b.id AND json_extract(s2.body,'$.kind')='manual' AND COALESCE(json_extract(s2.body,'$.removed'),0)=0 AND json_extract(s2.body,'$.label')='${KNOWLEDGE_PRODUCT_PROFILE_SOURCE_LABEL}' AND NOT EXISTS(SELECT 1 FROM metadata m WHERE m.key='cleared-source:'||s2.id AND m.value='1')`
-    const manualTitle = `COALESCE((SELECT CASE WHEN json_valid(json_extract(s2.body,'$.text')) THEN json_extract(json_extract(s2.body,'$.text'),'$.title') END FROM sources s2 WHERE ${visibleManual} LIMIT 1),'')`
-    const where = `b.store_id=? AND b.active=1 AND b.sku_id='' AND (?='' OR instr(lower(json_extract(c.body,'$.title')||' '||json_extract(c.body,'$.code')||' '||b.product_id||' '||json_extract(b.body,'$.title')||' '||${manualTitle}),?)>0)`
+    const where = `b.store_id=? AND b.active=1 AND b.sku_id='' AND (?='' OR instr(lower(json_extract(c.body,'$.title')||' '||json_extract(c.body,'$.code')||' '||b.product_id||' '||json_extract(b.body,'$.title')),?)>0)`
     const total = (
       this.db
         .prepare(
@@ -1464,9 +1462,7 @@ export class KnowledgeRepository {
                        GROUP BY a.id ORDER BY MIN(ref.key) LIMIT 6
                      )) AS images,
                     substr(${sourceCopy},1,200) AS copyPreview,
-                    length(${sourceCopy}) AS copyLength,
-                    CASE WHEN json_valid(json_extract(s.body,'$.text'))
-                      THEN substr(json_extract(json_extract(s.body,'$.text'),'$.title'),1,500) END AS manualTitle
+                    length(${sourceCopy}) AS copyLength
              FROM sources s
              WHERE s.binding_id IN (${placeholders}) AND COALESCE(json_extract(s.body,'$.removed'),0)=0
                AND NOT EXISTS(SELECT 1 FROM metadata m WHERE m.key='cleared-source:'||s.id AND m.value='1')
@@ -1479,7 +1475,6 @@ export class KnowledgeRepository {
           images: string
           copyPreview: string | null
           copyLength: number | null
-          manualTitle: string | null
         }[])
       : []
     const sourcesByBinding = new Map<string, typeof sourceRows>()
@@ -1599,7 +1594,7 @@ export class KnowledgeRepository {
       return {
         canonical,
         binding,
-        displayTitle: manual?.manualTitle || binding.title || canonical.title,
+        displayTitle: binding.title || canonical.title,
         summary: summary || '',
         copyLength: copySource?.copyLength ?? 0,
         imageAssetIds,

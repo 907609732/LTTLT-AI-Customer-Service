@@ -179,6 +179,10 @@ export function createKnowledgeRuntime(options: {
   stores(): { id: string; storeName: string; platform: string }[]
   changed(): void
   chooseRestore?(): Promise<string | undefined>
+  productReplyRequests?(
+    storeId: string,
+    productId: string,
+  ): import('../src/shared/contracts/knowledge-client').ProductReplyRequestPreview[]
   /** Native file picker owned by the knowledge runtime; renderer receives only staged previews/tokens. */
   resolveSku?(storeId: string, productId: string, question: string): string
   /**
@@ -861,6 +865,12 @@ export function createKnowledgeRuntime(options: {
         const result = repo.productPacks.request(request.input)
         if (!['read', 'history'].includes(request.input.action)) options.changed()
         return result
+      }
+      if (request.operation === 'product-reply-requests') {
+        const binding = repo.getBinding(request.bindingId)
+        if (!binding?.active) throw Error('商品关联已移除')
+        store(binding.storeId)
+        return options.productReplyRequests?.(binding.storeId, binding.productId) ?? []
       }
       if (request.operation === 'entry-history') return repo.entryVersions(request.entryId)
       if (request.operation === 'recommendations') {

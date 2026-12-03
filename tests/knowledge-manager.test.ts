@@ -40,6 +40,7 @@ const fake = vi.hoisted(() => ({
   onCloseRequest: vi.fn(),
   sourceHistory: vi.fn(),
   entryHistory: vi.fn(),
+  productReplyRequests: vi.fn(),
   backup: vi.fn(),
   restorePreview: vi.fn(),
   clearPreview: vi.fn(),
@@ -179,6 +180,7 @@ async function setup(controller = false, canLearn = false, prepare?: () => void)
   fake.publish.mockReset().mockResolvedValue({ affectedBindings: [] })
   fake.sourceHistory.mockReset().mockResolvedValue([])
   fake.entryHistory.mockReset().mockResolvedValue([])
+  fake.productReplyRequests.mockReset().mockResolvedValue([])
   fake.productPackage.mockReset().mockResolvedValue({
     state: { revision: 0, authoritative: false, withdrawn: false },
     draft: null,
@@ -346,7 +348,9 @@ it('商品卡保留资料编辑与训练场，知识点窗口没有独立商品�
   await organize.trigger('click')
   await flushPromises()
   expect(wrapper.find('[aria-label="编辑图片与AI训练内容"]').exists()).toBe(true)
-  await wrapper.get('[aria-label="关闭编辑弹窗"]').trigger('click')
+  expect(wrapper.findAll('[role="dialog"]')).toHaveLength(1)
+  await wrapper.get('.knowledge-workspace-save').trigger('click')
+  await flushPromises()
   await wrapper.get('[data-testid="product-knowledge"]').trigger('click')
   await flushPromises()
   expect(wrapper.find('[data-testid="knowledge-detail-training"]').exists()).toBe(false)
@@ -2312,9 +2316,9 @@ it('guards unsaved product edits on route leave and closes cleanly on cancel', a
   })
   await manager.openProductProfile(manager.products.value[0]!)
   manager.updateProductProfileForm({
-    title: '尚未保存的标题',
+    title: '忽略的标题',
     manualPrice: '',
-    notes: '',
+    notes: '尚未保存的备注',
     copy: '',
   })
   expect(await manager.prepareLeave()).toBe(false)
@@ -2322,7 +2326,7 @@ it('guards unsaved product edits on route leave and closes cleanly on cancel', a
   fake.saveProductProfile.mockRejectedValueOnce(Error('商品资料已变化，请刷新后重试'))
   expect(await manager.saveProductProfile()).toBe(false)
   expect(manager.productProfileError.value).toContain('已变化')
-  expect(manager.productProfileForm.value?.title).toBe('尚未保存的标题')
+  expect(manager.productProfileForm.value?.notes).toBe('尚未保存的备注')
   expect(manager.productProfile.value?.binding.id).toBe('b')
   await manager.closeProductProfile()
   expect(manager.productProfile.value).toBeUndefined()
@@ -2359,7 +2363,7 @@ it('opens the product profile modal from the row, saves once and returns to the 
     copy: '列表文案摘要',
     copySource: 'platform' as const,
     manualPrice: '18.00',
-    notes: '',
+    notes: '已有备注',
     manualSourceId: null,
     manualSourceRevision: null,
     images: [],
@@ -2373,9 +2377,9 @@ it('opens the product profile modal from the row, saves once and returns to the 
     fake.productProfile.mockResolvedValue(opened)
     fake.saveProductProfile.mockResolvedValue({
       ...opened,
-      title: '保存后的标题',
+      title: '本店标题',
       manualPrice: '18.00',
-      notes: '保存备注',
+      copy: '保存说明',
     })
     const original = fake.query.getMockImplementation()!
     fake.query.mockImplementation(async (input) => {
@@ -2394,16 +2398,34 @@ it('opens the product profile modal from the row, saves once and returns to the 
   const editor = wrapper.get('.product-editor-workspace')
   expect(editor.attributes('role')).toBe('dialog')
   expect(editor.get('.knowledge-product-profile').isVisible()).toBe(true)
-  await wrapper.get('[aria-label="商品标题"]').setValue('保存后的标题')
+  await wrapper.get('[aria-label="AI上下文"]').setValue('保存说明')
   expect(wrapper.find('[aria-label="手工价格"]').exists()).toBe(false)
   const tab = (label: string) => editor.findAll('nav button').find((item) => item.text() === label)!
   expect(editor.findAll('nav button').map((item) => item.text())).not.toContain('共享与SKU关联')
   await tab('知识问答').trigger('click')
   await flushPromises()
   expect(editor.get('.knowledge-review-grid').isVisible()).toBe(true)
+  await tab('整理知识库').trigger('click')
+  await flushPromises()
+  const panel = editor.get('.knowledge-image-editor')
+  expect(panel.isVisible()).toBe(true)
+  expect(editor.find('[role="dialog"]').exists()).toBe(false)
   await tab('商品资料').trigger('click')
   await flushPromises()
-  expect(editor.get<HTMLInputElement>('[aria-label="商品标题"]').element.value).toBe('保存后的标题')
+  expect(panel.isVisible()).toBe(false)
+  await tab('整理知识库').trigger('click')
+  await flushPromises()
+  expect(editor.get('.knowledge-image-editor').element).toBe(panel.element)
+  await tab('商品资料').trigger('click')
+  await flushPromises()
+  expect(editor.get<HTMLInputElement>('[aria-label="商品标题"]').element.value).toBe('本店标题')
+  expect(editor.findAll('nav button').map((item) => item.text())).not.toContain('共享与SKU关联')
+  await tab('知识问答').trigger('click')
+  await flushPromises()
+  expect(editor.get('.knowledge-review-grid').isVisible()).toBe(true)
+  await tab('商品资料').trigger('click')
+  await flushPromises()
+  expect(editor.get<HTMLInputElement>('[aria-label="商品标题"]').element.value).toBe('本店标题')
   const beforeRefresh = queryCalls
   await editor.get('.knowledge-workspace-save').trigger('click')
   await flushPromises()
@@ -2413,8 +2435,10 @@ it('opens the product profile modal from the row, saves once and returns to the 
       storeId: 'a',
       bindingId: 'b',
       expectedBindingRevision: 2,
-      title: '保存后的标题',
+      title: '本店标题',
       manualPrice: '18.00',
+      notes: '已有备注',
+      copy: '保存说明',
     }),
   )
   expect(wrapper.find('.product-editor-workspace').exists()).toBe(false)
@@ -2649,7 +2673,13 @@ it.each(['local', 'managed'] as const)(
     await flushPromises()
     expect(
       wrapper.findAll('.knowledge-workspace > nav button').map((button) => button.text()),
-    ).toEqual(['商品资料', '知识问答', '原始资料 / 来源版本'])
+    ).toEqual([
+      '商品资料',
+      '知识问答',
+      '原始资料 / 来源版本',
+      ...(modelMode === 'managed' ? ['发送上下文'] : []),
+      '整理知识库',
+    ])
     if (modelMode === 'local') {
       await wrapper
         .findAll('.source-actions button')
@@ -2670,6 +2700,23 @@ it.each(['local', 'managed'] as const)(
       expect(wrapper.findAll('.source-actions button').map((button) => button.text())).toContain(
         '学习本商品资料',
       )
+      fake.productReplyRequests.mockResolvedValue([
+        {
+          id: 1,
+          at: 1,
+          endpoint: '/api/client/chat/completions',
+          model: '托管模型',
+          body: '{"messages":[{"content":"实际发送正文"}]}',
+          truncated: false,
+        },
+      ])
+      await wrapper
+        .findAll('.knowledge-workspace > nav button')
+        .find((button) => button.text() === '发送上下文')!
+        .trigger('click')
+      await flushPromises()
+      expect(fake.productReplyRequests).toHaveBeenCalledWith(card.binding.id)
+      expect(wrapper.get('.product-reply-requests pre').text()).toContain('实际发送正文')
     }
     expect(fake.pipeline).not.toHaveBeenCalled()
     expect(fake.publish).not.toHaveBeenCalled()

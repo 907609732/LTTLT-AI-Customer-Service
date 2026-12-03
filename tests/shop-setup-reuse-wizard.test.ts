@@ -270,9 +270,17 @@ it('学习成功后自动显示引导首页，复用入口只在首页出现', a
   try {
     expect(onboarding.find('[data-reuse-open]').exists()).toBe(false)
     const job: NonNullable<typeof setup.onboarding.job> = {
-      id: 'learn-1', storeId: setup.storeId, kind: 'learn', status: 'running',
-      progress: { completed: 1, total: 1 }, revision: 1, error: '',
-      checkpoint: {}, payload: {}, createdAt: 1, updatedAt: 1,
+      id: 'learn-1',
+      storeId: setup.storeId,
+      kind: 'learn',
+      status: 'running',
+      progress: { completed: 1, total: 1 },
+      revision: 1,
+      error: '',
+      checkpoint: {},
+      payload: {},
+      createdAt: 1,
+      updatedAt: 1,
     }
     setup.onboarding.jobId = job.id
     setup.onboarding.job = { ...job, status: 'failed' }

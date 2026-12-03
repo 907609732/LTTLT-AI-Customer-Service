@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { ElMessageBox } from 'element-plus'
-import LearningRateLimitWait from '@/modules/knowledge/components/LearningRateLimitWait.vue'
-import KnowledgeThumbnail from '@/modules/knowledge/components/KnowledgeThumbnail.vue'
-import { KnowledgeCatalogTable } from '@/modules/knowledge'
+import {
+  LearningRateLimitWait,
+  KnowledgeThumbnail,
+  KnowledgeCatalogTable,
+} from '@/modules/knowledge'
 import {
   knowledgeCollectionDiagnosticsSchema,
   knowledgeCollectionResultsSchema,
@@ -29,12 +31,19 @@ const importing = computed(() => setup.onboarding)
 const learningMaterial = computed(() => {
   const job = importing.value.job
   const data = job?.checkpoint.learningMaterial
-  if (job?.kind !== 'learn' || job.status !== 'running' || !data || typeof data !== 'object') return null
+  if (job?.kind !== 'learn' || job.status !== 'running' || !data || typeof data !== 'object')
+    return null
   const field = (key: string) => {
     const value = (data as Record<string, unknown>)[key]
     return typeof value === 'string' ? value : ''
   }
-  return { product: field('product'), id: field('productId'), label: field('label'), excerpt: field('excerpt'), image: 'image' in data && data.image === true }
+  return {
+    product: field('product'),
+    id: field('productId'),
+    label: field('label'),
+    excerpt: field('excerpt'),
+    image: 'image' in data && data.image === true,
+  }
 })
 const collectionDetails = computed(() => {
   const job = importing.value.job
@@ -66,14 +75,21 @@ const collectionDetails = computed(() => {
   return { rows, id, title, step: step === '采集商品' ? '读取商品详情' : step }
 })
 const echoTurns = ref([0, 0, 0])
-watch(() => importing.value.jobId, () => { echoTurns.value = [0, 0, 0] })
+watch(
+  () => importing.value.jobId,
+  () => {
+    echoTurns.value = [0, 0, 0]
+  },
+)
 const jobEchoTitles = computed(() => {
   const selected = new Set(importing.value.selected)
   const titles = [
     collectionDetails.value?.title,
     learningMaterial.value?.product,
-    ...(importing.value.catalog?.items.filter(item => selected.has(item.productId)).map(item => item.title) ?? []),
-    ...(collectionDetails.value?.rows.map(row => row.title) ?? []),
+    ...(importing.value.catalog?.items
+      .filter((item) => selected.has(item.productId))
+      .map((item) => item.title) ?? []),
+    ...(collectionDetails.value?.rows.map((row) => row.title) ?? []),
     ...(importing.value.readProgress?.titles ?? []),
   ]
   const unique = [...new Set(titles.filter((title): title is string => Boolean(title?.trim())))]
@@ -177,7 +193,11 @@ async function finish() {
 }
 </script>
 <template>
-  <section v-if="showing && !(setup.onboardingPhase === 'settings' && setup.step === 0)" class="new-store-header" aria-label="新店铺引导">
+  <section
+    v-if="showing && !(setup.onboardingPhase === 'settings' && setup.step === 0)"
+    class="new-store-header"
+    aria-label="新店铺引导"
+  >
     <div class="new-store-title">
       <strong
         >{{ setup.shop?.storeName || '添加店铺' }}
@@ -247,8 +267,13 @@ async function finish() {
             class="catalog-echoes"
             aria-hidden="true"
           >
-            <span v-for="(_, slot) in jobEchoTitles.slice(0, 3)" :key="slot" class="catalog-echo product-echo"
-              @animationiteration="echoTurns[slot] = (echoTurns[slot] ?? 0) + 1">{{ jobEchoTitles[(slot + (echoTurns[slot] ?? 0) * 3) % jobEchoTitles.length] }}</span>
+            <span
+              v-for="(_, slot) in jobEchoTitles.slice(0, 3)"
+              :key="slot"
+              class="catalog-echo product-echo"
+              @animationiteration="echoTurns[slot] = (echoTurns[slot] ?? 0) + 1"
+              >{{ jobEchoTitles[(slot + (echoTurns[slot] ?? 0) * 3) % jobEchoTitles.length] }}</span
+            >
           </div>
           <div
             class="catalog-ring"
@@ -356,68 +381,141 @@ async function finish() {
     <div v-if="importing.jobId" class="import-progress" aria-live="polite">
       <div class="job-overview">
         <div class="catalog-scene job-scene">
-          <div v-if="importing.activeJob && jobEchoTitles.length" class="catalog-echoes" aria-hidden="true">
-            <span v-for="(_, slot) in jobEchoTitles.slice(0, 3)" :key="slot" class="catalog-echo product-echo"
-              @animationiteration="echoTurns[slot] = (echoTurns[slot] ?? 0) + 1">{{ jobEchoTitles[(slot + (echoTurns[slot] ?? 0) * 3) % jobEchoTitles.length] }}</span>
+          <div
+            v-if="importing.activeJob && jobEchoTitles.length"
+            class="catalog-echoes"
+            aria-hidden="true"
+          >
+            <span
+              v-for="(_, slot) in jobEchoTitles.slice(0, 3)"
+              :key="slot"
+              class="catalog-echo product-echo"
+              @animationiteration="echoTurns[slot] = (echoTurns[slot] ?? 0) + 1"
+              >{{ jobEchoTitles[(slot + (echoTurns[slot] ?? 0) * 3) % jobEchoTitles.length] }}</span
+            >
           </div>
-          <div class="catalog-ring" :class="{ spinning: importing.activeJob && importing.percent === null }"
-            role="progressbar" :aria-label="importing.job?.kind === 'learn' ? '学习进度' : '导入进度'" :aria-valuenow="importing.percent ?? undefined">
+          <div
+            class="catalog-ring"
+            :class="{ spinning: importing.activeJob && importing.percent === null }"
+            role="progressbar"
+            :aria-label="importing.job?.kind === 'learn' ? '学习进度' : '导入进度'"
+            :aria-valuenow="importing.percent ?? undefined"
+          >
             <svg viewBox="0 0 100 100" aria-hidden="true">
               <circle cx="50" cy="50" r="44" />
-              <circle v-if="importing.percent !== null || importing.activeJob" class="arc" cx="50" cy="50" r="44" pathLength="100" :stroke-dasharray="(importing.percent ?? 24) + ' 100'" />
+              <circle
+                v-if="importing.percent !== null || importing.activeJob"
+                class="arc"
+                cx="50"
+                cy="50"
+                r="44"
+                pathLength="100"
+                :stroke-dasharray="(importing.percent ?? 24) + ' 100'"
+              />
             </svg>
-            <b>{{ importing.percent !== null ? importing.percent + '%' : importing.activeJob ? '处理中' : '已停止' }}</b>
+            <b>{{
+              importing.percent !== null
+                ? importing.percent + '%'
+                : importing.activeJob
+                  ? '处理中'
+                  : '已停止'
+            }}</b>
           </div>
         </div>
         <div class="job-summary">
-          <h2>{{ importing.job?.kind === 'learn' || (!importing.job && importing.imported) ? '模型学习' : '资料导入' }}</h2>
-      <p v-if="importing.job">
-        已处理 {{ importing.job.progress.completed }} /
-        {{ importing.job.progress.total ?? '总数待确认' }}
-      </p>
+          <h2>
+            {{
+              importing.job?.kind === 'learn' || (!importing.job && importing.imported)
+                ? '模型学习'
+                : '资料导入'
+            }}
+          </h2>
+          <p v-if="importing.job">
+            已处理 {{ importing.job.progress.completed }} /
+            {{ importing.job.progress.total ?? '总数待确认' }}
+          </p>
           <LearningRateLimitWait :job="importing.job">
             <el-button :disabled="importing.busy" @click="importing.pause()">暂停学习</el-button>
             <el-button :disabled="importing.busy" @click="importing.cancel()">取消任务</el-button>
           </LearningRateLimitWait>
-          <div v-if="importing.job?.kind === 'learn' && importing.job.status === 'paused' && importing.job.checkpoint.state === 'ready'">
+          <div
+            v-if="
+              importing.job?.kind === 'learn' &&
+              importing.job.status === 'paused' &&
+              importing.job.checkpoint.state === 'ready'
+            "
+          >
             <p v-if="importing.job.error">{{ importing.job.error }}</p>
             <el-button :disabled="importing.busy" @click="importing.resume()">继续学习</el-button>
             <el-button :disabled="importing.busy" @click="importing.cancel()">取消任务</el-button>
           </div>
           <div v-if="learningMaterial" class="learning-material">
-            <p v-if="learningMaterial.product || learningMaterial.id">正在学习 <strong>{{ learningMaterial.product }}</strong> <small v-if="learningMaterial.id">商品 ID {{ learningMaterial.id }}</small></p>
-            <p>{{ learningMaterial.image ? '图片资料' : '文字资料' }} · {{ learningMaterial.label }}</p>
-            <p v-if="learningMaterial.excerpt" class="learning-note">{{ learningMaterial.excerpt }}</p>
+            <p v-if="learningMaterial.product || learningMaterial.id">
+              正在学习 <strong>{{ learningMaterial.product }}</strong>
+              <small v-if="learningMaterial.id">商品 ID {{ learningMaterial.id }}</small>
+            </p>
+            <p>
+              {{ learningMaterial.image ? '图片资料' : '文字资料' }} · {{ learningMaterial.label }}
+            </p>
+            <p v-if="learningMaterial.excerpt" class="learning-note">
+              {{ learningMaterial.excerpt }}
+            </p>
           </div>
           <div v-if="readyToLearn">
-            <el-button type="primary" :loading="Boolean(importing.learningStatus)" :disabled="importing.busy || importing.submissionUnknown" @click="importing.startLearning">{{ importing.learningStatus || '开始学习' }}</el-button>
-            <el-alert v-if="importing.error" :title="importing.error" type="error" :closable="false" />
+            <el-button
+              type="primary"
+              :loading="Boolean(importing.learningStatus)"
+              :disabled="importing.busy || importing.submissionUnknown"
+              @click="importing.startLearning"
+              >{{ importing.learningStatus || '开始学习' }}</el-button
+            >
+            <el-alert
+              v-if="importing.error"
+              :title="importing.error"
+              type="error"
+              :closable="false"
+            />
             <p class="learning-note">学习会消耗模型调用额度，结果需审核后才能用于接待。</p>
           </div>
-        <p v-if="collectionDetails?.id">
-          正在读取 <strong>{{ collectionDetails.title || collectionDetails.id }}</strong>
-          <span v-if="collectionDetails.title">（商品 ID {{ collectionDetails.id }}）</span>
-          <span v-if="collectionDetails.step"> · {{ collectionDetails.step }}</span>
-        </p>
+          <p v-if="collectionDetails?.id">
+            正在读取 <strong>{{ collectionDetails.title || collectionDetails.id }}</strong>
+            <span v-if="collectionDetails.title">（商品 ID {{ collectionDetails.id }}）</span>
+            <span v-if="collectionDetails.step"> · {{ collectionDetails.step }}</span>
+          </p>
         </div>
       </div>
       <div v-if="collectionDetails" class="collection-details">
         <div v-if="collectionDetails.rows.length" class="collection-results">
           <article v-for="row in collectionDetails.rows" :key="row.productId">
-            <KnowledgeThumbnail v-if="row.thumbnailAssetId" :asset-id="row.thumbnailAssetId" :load="importing.assetThumbnail" />
-            <KnowledgeThumbnail v-else-if="importing.catalog?.items.some(item => item.productId === row.productId && item.hasThumbnail)" :asset-id="row.productId" :load="importing.thumbnail" />
+            <KnowledgeThumbnail
+              v-if="row.thumbnailAssetId"
+              :asset-id="row.thumbnailAssetId"
+              :load="importing.assetThumbnail"
+            />
+            <KnowledgeThumbnail
+              v-else-if="
+                importing.catalog?.items.some(
+                  (item) => item.productId === row.productId && item.hasThumbnail,
+                )
+              "
+              :asset-id="row.productId"
+              :load="importing.thumbnail"
+            />
             <span v-else class="result-no-image">暂无图</span>
-            <div><strong>{{ row.title }}</strong> · 商品 ID {{ row.productId }}
-            <p>
-              {{
-                { complete: '已读取详情', partial: '部分详情已读取', unavailable: '未取得详情' }[
-                  row.detail
-                ]
-              }}
-              · SKU {{ row.skuCount ?? '数量未确认' }} · 已读价格 {{ row.skuPrices }} 项 · 已读库存
-              {{ row.skuStocks }} 项 · 图片 {{ row.acquiredImages }} / {{ row.expectedImages }} 张
-            </p>
-            <p v-for="(issue, index) in row.limitations" :key="index">{{ issue }}</p></div>
+            <div>
+              <strong>{{ row.title }}</strong> · 商品 ID {{ row.productId }}
+              <p>
+                {{
+                  { complete: '已读取详情', partial: '部分详情已读取', unavailable: '未取得详情' }[
+                    row.detail
+                  ]
+                }}
+                · SKU {{ row.skuCount ?? '数量未确认' }} · 已读价格 {{ row.skuPrices }} 项 ·
+                已读库存 {{ row.skuStocks }} 项 · 图片 {{ row.acquiredImages }} /
+                {{ row.expectedImages }} 张
+              </p>
+              <p v-for="(issue, index) in row.limitations" :key="index">{{ issue }}</p>
+            </div>
           </article>
         </div>
       </div>
@@ -429,7 +527,11 @@ async function finish() {
       type="error"
       :closable="false"
     />
-    <footer v-if="!readyToLearn && (!catalogStage || importing.catalog || setup.shop?.platform === 'xianyu')">
+    <footer
+      v-if="
+        !readyToLearn && (!catalogStage || importing.catalog || setup.shop?.platform === 'xianyu')
+      "
+    >
       <el-button
         :disabled="importing.busy"
         type="primary"
@@ -464,9 +566,21 @@ async function finish() {
   overflow: auto;
   margin: 10px 0;
 }
-.result-no-image { width: 52px; height: 52px; display: grid; place-items: center; border-radius: 6px; background: #f4f6fa; color: #667085; font-size: 12px; }
+.result-no-image {
+  width: 52px;
+  height: 52px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  background: #f4f6fa;
+  color: #667085;
+  font-size: 12px;
+}
 .collection-results article {
-  display: grid; grid-template-columns: 54px minmax(0, 1fr); gap: 12px; align-items: center;
+  display: grid;
+  grid-template-columns: 54px minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
   border-top: 1px solid #e2e6ed;
   padding: 8px 0;
 }
@@ -645,7 +759,7 @@ async function finish() {
   animation: catalog-echo 6s ease-in-out infinite;
 }
 .product-echo {
-  padding-inline: .55em;
+  padding-inline: 0.55em;
   text-overflow: clip;
   mask-image: linear-gradient(to right, transparent, #000 12%, #000 88%, transparent);
 }
@@ -692,12 +806,32 @@ async function finish() {
     max-width: 60%;
   }
 }
-.job-overview { display: grid; grid-template-columns: minmax(250px, 42%) minmax(0, 1fr); align-items: center; gap: 24px; }
-.learning-note { color: #61728a; font-size: 13px; }
-.job-summary { overflow-wrap: anywhere; }
-.job-summary p { margin: 8px 0; line-height: 1.6; }
-.job-scene { padding: 24px 0; }
-@media (max-width: 900px) { .job-overview { grid-template-columns: 1fr; gap: 8px; } }
+.job-overview {
+  display: grid;
+  grid-template-columns: minmax(250px, 42%) minmax(0, 1fr);
+  align-items: center;
+  gap: 24px;
+}
+.learning-note {
+  color: #61728a;
+  font-size: 13px;
+}
+.job-summary {
+  overflow-wrap: anywhere;
+}
+.job-summary p {
+  margin: 8px 0;
+  line-height: 1.6;
+}
+.job-scene {
+  padding: 24px 0;
+}
+@media (max-width: 900px) {
+  .job-overview {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+}
 .catalog-ring {
   width: clamp(160px, 18vw, 206px);
   aspect-ratio: 1;

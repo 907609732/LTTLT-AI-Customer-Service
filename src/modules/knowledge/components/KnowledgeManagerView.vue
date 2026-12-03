@@ -22,6 +22,7 @@ import KnowledgeProductImage from '@/shared/ui/ProductImage.vue'
 import KnowledgeTitlePairs from './KnowledgeTitlePairs.vue'
 import KnowledgeProductCards from './KnowledgeProductCards.vue'
 import KnowledgeProductProfileDialog from './KnowledgeProductProfileDialog.vue'
+import KnowledgeProductReplyRequests from './KnowledgeProductReplyRequests.vue'
 import ShopTrainingPanel from './ShopTrainingPanel.vue'
 import KnowledgeOcrPreview from './KnowledgeOcrPreview.vue'
 import KnowledgeImageEditorDialog from './KnowledgeImageEditorDialog.vue'
@@ -343,9 +344,11 @@ function issueLabel(reason: string) {
 }
 if (props.embedded) onBeforeRouteLeave(prepareLeave)
 const packagePanel = ref<{ saveBeforeClose(): Promise<void> }>()
-watch(packagePanel, (panel) =>
-  setPackageSaveGuard(panel ? () => panel.saveBeforeClose() : undefined),
-)
+const organizePanel = ref<InstanceType<typeof KnowledgeImageEditorDialog>>()
+setPackageSaveGuard(async () => {
+  await packagePanel.value?.saveBeforeClose()
+  await organizePanel.value?.prepareClose()
+})
 /** 页签切换先保存人工包草稿，保存失败保留原页与编辑内容。 */
 async function switchDetailTab(next: typeof detailTab.value) {
   await packagePanel.value?.saveBeforeClose()
@@ -387,7 +390,6 @@ const canUnlinkSelection = computed(
   () => view.value === 'library' && tab.value === 'products' && selection.value.length > 0,
 )
 const unlinkConfirm = ref(false)
-/** 商品卡“整理知识库”打开图片与AI训练说明弹层；草稿/已审核列表仍走原编辑工作区。 */
 const titlePairsOpen = ref(false)
 async function finishTitlePairs() {
   titlePairsOpen.value = false
@@ -397,7 +399,10 @@ watch([storeId, () => runtime.snapshot.workspaceId], () => {
   titlePairsOpen.value = false
 })
 const imageEditor = ref<KnowledgeProductCard>()
-watch(storeId, () => (imageEditor.value = undefined))
+watch([detailBinding, detailTab], ([binding, tab]) => {
+  if (binding?.id !== imageEditor.value?.binding.id) imageEditor.value = undefined
+  if (tab === 'organize' && !imageEditor.value) imageEditor.value = editorProduct.value
+})
 /**
  * 编辑弹窗顶部的商品原始资料：复用既有 detail 查询（与“原始资料”页签同一数据），
  * 只取本店本商品绑定下的平台来源，不新增接口；关闭或换商品后丢弃过期结果。
@@ -852,7 +857,7 @@ async function confirmUnlink() {
           :load-asset="loadAsset"
           @select="select"
           @edit="openProductProfile"
-          @knowledge="(row) => run(() => openProduct(row))"
+          @knowledge="(row) => run(() => openProduct(row, 'qa'))"
           @bindings="titlePairsOpen = true"
           @training="(row) => run(() => openTraining(row.binding))"
           @learn="(row) => run(() => learnProduct(row.binding))"
@@ -864,7 +869,7 @@ async function confirmUnlink() {
             }
           "
           @sources="(row) => run(() => openProduct(row, 'sources'))"
-          @images="(row) => (imageEditor = row)"
+          @images="(row) => run(() => openProduct(row, 'organize'))"
           @backup="(id) => run(() => backup(id))"
           :approving="approvingId"
           @approve="(row) => run(() => approveProduct(row))"
@@ -1261,6 +1266,21 @@ async function confirmUnlink() {
         >
           原始资料 / 来源版本</button
         ><button v-if="!detail" @click="run(() => switchDetailTab('trial'))">试问</button>
+        <button
+          v-if="detailBinding && runtime.snapshot.capabilities.modelMode === 'managed'"
+          :class="{ primary: detailTab === 'context' }"
+          @click="run(() => switchDetailTab('context'))"
+        >
+          发送上下文
+        </button>
+        <button
+          v-if="editorProduct"
+          type="button"
+          :class="{ primary: detailTab === 'organize' }"
+          @click="run(() => switchDetailTab('organize'))"
+        >
+          整理知识库
+        </button>
       </nav>
       <div
         v-if="detailTab === 'profile' && productProfileLoading"
@@ -1287,6 +1307,31 @@ async function confirmUnlink() {
         @save="saveProductProfile"
         @open-panel="openProductPanel"
       />
+      <KnowledgeImageEditorDialog
+        v-if="imageEditor"
+        v-show="detailTab === 'organize'"
+        :key="imageEditor.binding.id"
+        ref="organizePanel"
+        :images="imageEditor.sourceSummary.imageTraining ?? []"
+        :load-asset="loadAsset"
+        :save-descriptions="saveImageTraining"
+        :train-image="trainImage"
+        :training-json="imageEditorTrainingJson"
+        :train-product="trainProductKnowledge"
+        :training-review="readTrainingReview"
+        :training-save="saveTrainingReview"
+        :training-approve="approveTrainingReview"
+        :training-withdraw="withdrawTrainingReview"
+        @changed="refresh"
+      >
+        <template #before-images>
+          <KnowledgeProductRawPanel
+            :items="imageEditorRaw"
+            :loading="imageEditorRawLoading"
+            :error="imageEditorRawError"
+          />
+        </template>
+      </KnowledgeImageEditorDialog>
       <KnowledgeProductPackage
         v-if="detailTab === 'package' && detailBinding && packageActions && supportsProductPackages"
         :key="`${runtime.snapshot.workspaceId}:${detailBinding.id}`"
@@ -1475,6 +1520,11 @@ async function confirmUnlink() {
         </details>
         <p v-if="!sources.length">此商品没有原始资料。手写知识仍需独立审核。</p>
       </div>
+      <KnowledgeProductReplyRequests
+        v-else-if="detailTab === 'context' && detailBinding"
+        :key="`${runtime.snapshot.workspaceId}:${detailBinding.id}`"
+        :load="() => client().productReplyRequests(detailBinding!.id)"
+      />
       <div v-else-if="detailTab === 'trial'" class="knowledge-trial">
         <p class="knowledge-muted">
           使用当前模型及同一审核知识检索器；试问不发送买家消息、不加入待学问题。
@@ -1650,30 +1700,6 @@ async function confirmUnlink() {
       @search="(value) => readCatalog('', value)"
       @collect="run(collectCatalog)"
     />
-    <KnowledgeImageEditorDialog
-      v-if="imageEditor"
-      :title="imageEditor.binding.title || imageEditor.canonical.title"
-      :images="imageEditor.sourceSummary.imageTraining ?? []"
-      :load-asset="loadAsset"
-      :save-descriptions="saveImageTraining"
-      :train-image="trainImage"
-      :training-json="imageEditorTrainingJson"
-      :train-product="trainProductKnowledge"
-      :training-review="readTrainingReview"
-      :training-save="saveTrainingReview"
-      :training-approve="approveTrainingReview"
-      :training-withdraw="withdrawTrainingReview"
-      @close="imageEditor = undefined"
-      @changed="refresh"
-    >
-      <template #before-images>
-        <KnowledgeProductRawPanel
-          :items="imageEditorRaw"
-          :loading="imageEditorRawLoading"
-          :error="imageEditorRawError"
-        />
-      </template>
-    </KnowledgeImageEditorDialog>
     <div v-if="estimate" class="knowledge-modal-backdrop">
       <section class="knowledge-modal">
         <h2>确认开始学习</h2>

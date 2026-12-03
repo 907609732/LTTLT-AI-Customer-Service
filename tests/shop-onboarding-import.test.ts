@@ -58,7 +58,7 @@ it('拼多多导入首页只显示读取按钮和进度环', async () => {
   setup.onboarding.readProgress = { count: 2, total: null, titles: ['铜锁芯', '钥匙胚'] }
   await flushPromises()
   expect(wrapper.get('[role="progressbar"]').text()).toContain('2 件')
-  expect(wrapper.findAll('.catalog-echo').map(node => node.text())).toEqual(['铜锁芯', '钥匙胚'])
+  expect(wrapper.findAll('.catalog-echo').map((node) => node.text())).toEqual(['铜锁芯', '钥匙胚'])
   setup.onboarding.readProgress = { count: 2, total: 5 }
   await flushPromises()
   expect(wrapper.get('[role="progressbar"]').text()).toBe('40%')
@@ -254,7 +254,7 @@ it('displays the current product and actual per-product collection results', asy
   }
   await flushPromises()
   const progress = wrapper.get('.import-progress')
-  expect(progress.findAll('.product-echo').map(echo => echo.text())).toEqual(['铜锁芯', '钥匙胚'])
+  expect(progress.findAll('.product-echo').map((echo) => echo.text())).toEqual(['铜锁芯', '钥匙胚'])
   for (const text of [
     '铜锁芯',
     '2002',

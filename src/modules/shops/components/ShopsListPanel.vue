@@ -147,7 +147,13 @@ async function connect(shop: LocalStore, continueGuide = false) {
     runtime.platformStoreId = shop.id
     await router.push('/')
     // 模拟验收店仍走正常新店引导；真实店铺没有该标记。
-    if (continueGuide && router.currentRoute.value.path === '/' && workspace === runtime.snapshot.workspaceId && runtime.selectedStoreId === shop.id) setup.resumeOnboarding(shop.id)
+    if (
+      continueGuide &&
+      router.currentRoute.value.path === '/' &&
+      workspace === runtime.snapshot.workspaceId &&
+      runtime.selectedStoreId === shop.id
+    )
+      setup.resumeOnboarding(shop.id)
     else if (firstOpen && shop.developerSimulation) setup.queueAfterLogin(shop.id)
   })
 }
@@ -312,8 +318,14 @@ const reception = [
                 }}
                 · {{ shop.runtime.online ? '已连接' : '未连接' }}</small
               >
-              <button v-if="setup.hasPendingOnboarding(shop.id)" class="guide-link" type="button"
-                :disabled="task.pending.value" :aria-label="shop.storeName + '，继续新手引导'" @click="connect(shop, true)">
+              <button
+                v-if="setup.hasPendingOnboarding(shop.id)"
+                class="guide-link"
+                type="button"
+                :disabled="task.pending.value"
+                :aria-label="shop.storeName + '，继续新手引导'"
+                @click="connect(shop, true)"
+              >
                 继续新手引导 <span aria-hidden="true">›</span>
               </button>
               <small
@@ -838,5 +850,7 @@ const reception = [
   font-size: 12px;
   cursor: pointer;
 }
-.guide-link:hover { background: #e1eaff; }
+.guide-link:hover {
+  background: #e1eaff;
+}
 </style>

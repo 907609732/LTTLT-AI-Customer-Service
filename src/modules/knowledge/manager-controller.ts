@@ -81,7 +81,9 @@ export function useKnowledgeManager() {
     allScope = ref(false)
   const detail = ref<KnowledgeDetail>(),
     detailBinding = ref<ProductBinding>(),
-    detailTab = ref<'profile' | 'qa' | 'sources' | 'package' | 'trial'>('qa')
+    detailTab = ref<'profile' | 'qa' | 'sources' | 'package' | 'trial' | 'context' | 'organize'>(
+      'qa',
+    )
   let packageSaveGuard: (() => Promise<void>) | undefined
   function setPackageSaveGuard(guard?: () => Promise<void>) {
     packageSaveGuard = guard
@@ -306,6 +308,7 @@ export function useKnowledgeManager() {
       command: (input: Parameters<typeof service.command>[0]) => guard(service.command(input)),
       saveDraft: (input: KnowledgeDraftInput) => guard(service.saveDraft(input)),
       publish: (input: KnowledgeVersion) => guard(service.publish(input)),
+      productReplyRequests: (bindingId: string) => guard(service.productReplyRequests(bindingId)),
       trial: (input: Parameters<typeof service.trial>[0]) => guard(service.trial(input)),
       asset: (id: string) => guard(service.asset(id)),
       sourceHistory: (id: string) => guard(service.sourceHistory(id)),
@@ -780,7 +783,7 @@ export function useKnowledgeManager() {
   }
   async function openProduct(
     row: Pick<KnowledgeProductCard, 'canonical' | 'binding'>,
-    tab: typeof detailTab.value = 'qa',
+    tab: typeof detailTab.value = 'profile',
   ) {
     if (row.binding.storeId !== storeId.value) throw Error('商品不属于当前店铺，请刷新后重试')
     await closeEditor()
@@ -807,6 +810,7 @@ export function useKnowledgeManager() {
     question.value = ''
     trial.value = undefined
     trialSku.value = ''
+    if (tab === 'profile') await loadEditorProfile()
   }
   async function loadEditorProfile() {
     const binding = detailBinding.value
@@ -820,9 +824,8 @@ export function useKnowledgeManager() {
   }
   async function openProductProfile(row: KnowledgeProductCard, trigger?: HTMLElement) {
     await run(async () => {
-      await openProduct(row, 'profile')
+      await openProduct(row)
       productProfileFocus.value = trigger
-      await loadEditorProfile()
     })
   }
   async function finishEditor() {
@@ -1043,10 +1046,13 @@ export function useKnowledgeManager() {
     notice.value = `已发布 ${batchResults.value.filter((r) => r.status === 'approved').length} 条，跳过 ${batchResults.value.filter((r) => r.status === 'skipped').length} 条，失败 ${batchResults.value.filter((r) => r.status === 'failed').length} 条；请查看逐商品结果。`
     await refresh()
     if (detail.value && detailBinding.value)
-      await openProduct({
-        canonical: detail.value.canonical!,
-        binding: detailBinding.value,
-      })
+      await openProduct(
+        {
+          canonical: detail.value.canonical!,
+          binding: detailBinding.value,
+        },
+        'qa',
+      )
   }
   const pendingPage = (
     service: ReturnType<typeof client>,

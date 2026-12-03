@@ -92,7 +92,7 @@ function staticSource(
   return { source }
 }
 
-it('isolates the same canonical product id between two shops and projects manual display titles and only a few images', () => {
+it('isolates the same canonical product id between two shops and uses fixed platform titles and projects only a few images', () => {
   const f = fixture()
   const canonical = f.repository.saveCanonical({
     title: '共享名称',
@@ -167,14 +167,14 @@ it('isolates the same canonical product id between two shops and projects manual
   })
   const listA = f.repository.listProducts({ storeId: 'a' }).items[0]!
   const listB = f.repository.listProducts({ storeId: 'b' }).items[0]!
-  expect(listA.displayTitle).toBe('甲店手工标题')
-  expect(listB.displayTitle).toBe('乙店手工标题')
+  expect(listA.displayTitle).toBe('平台原标题')
+  expect(listB.displayTitle).toBe('平台原标题')
   expect(listA.binding.title).toBe('平台原标题')
   expect(listB.binding.title).toBe('平台原标题')
   expect(listA.canonical.title).toBe('共享名称')
-  expect(f.repository.listProducts({ storeId: 'a', search: '甲店手工标题' }).total).toBe(1)
+  expect(f.repository.listProducts({ storeId: 'a', search: '甲店手工标题' }).total).toBe(0)
   expect(f.repository.listProducts({ storeId: 'a', search: '乙店手工标题' }).total).toBe(0)
-  expect(f.service.read('a', a.binding.id).title).toBe('甲店手工标题')
+  expect(f.service.read('a', a.binding.id).title).toBe('平台原标题')
   expect(listA.summary).toContain('甲店手工文案')
   expect(listB.summary).toContain('乙店手工文案')
   expect(listA.summary).not.toContain('乙店')
@@ -240,7 +240,7 @@ it('requires binding and manual-source CAS for first and concurrent writes while
     >
   ).value
   expect(saved.manualPrice).toBe('')
-  expect(saved.title).toBe('本店新标题')
+  expect(saved.title).toBe(opened.title)
   expect(f.service.read('a', binding.id).specifications).toBe('M：胸围 96 cm')
   expect(saved.binding).toEqual(opened.binding)
   expect(f.repository.getBinding(binding.id)).toEqual(binding)
@@ -248,7 +248,7 @@ it('requires binding and manual-source CAS for first and concurrent writes while
     knowledgeProductProfileStoredSchema.parse(
       JSON.parse(f.repository.getSource(saved.manualSourceId!)!.text),
     ).title,
-  ).toBe('本店新标题')
+  ).toBeUndefined()
   await expect(f.service.save(input)).rejects.toThrow(/变更|冲突|刷新/)
   await expect(
     f.service.save({
@@ -258,7 +258,7 @@ it('requires binding and manual-source CAS for first and concurrent writes while
       expectedManualSourceRevision: saved.manualSourceRevision,
       title: '并发旧稿',
     }),
-  ).resolves.toMatchObject({ title: '并发旧稿' })
+  ).resolves.toMatchObject({ title: opened.title })
   await expect(
     f.service.save({
       ...input,
@@ -324,7 +324,7 @@ it('preserves legacy local attachments across text edits, backup and restore', a
   expect(restoredSource!.assetIds).toEqual([imageA, imageB])
   expect(restored.getBinding(a.binding.id)?.title).toBe(a.binding.title)
   expect(knowledgeProductProfileStoredSchema.parse(JSON.parse(restoredSource!.text)).title).toBe(
-    '第二版',
+    '第一版',
   )
   expect(restored.sourceVersions(restoredSource!.id).map((row) => row.revision)).toEqual(
     expect.arrayContaining([2, 1]),
@@ -381,10 +381,10 @@ it('keeps the dedicated manual source in family backups without copying it to th
   expect(manualB).toHaveLength(0)
   expect(restored.getBinding(a.id)?.title).toBe('甲店根商品')
   expect(restored.getBinding(b.id)?.title).toBe('乙店根商品')
-  expect(knowledgeProductProfileStoredSchema.parse(JSON.parse(manualA[0]!.text)).title).toBe(
-    '甲店独有标题',
-  )
-  expect(restored.listProducts({ storeId: 'a' }).items[0]?.displayTitle).toBe('甲店独有标题')
+  expect(
+    knowledgeProductProfileStoredSchema.parse(JSON.parse(manualA[0]!.text)).title,
+  ).toBeUndefined()
+  expect(restored.listProducts({ storeId: 'a' }).items[0]?.displayTitle).toBe('甲店根商品')
   expect(restored.listProducts({ storeId: 'b' }).items[0]?.displayTitle).toBe('乙店根商品')
 })
 
@@ -510,11 +510,11 @@ it('excludes imported gallery images, respects removed/cleared sources and never
     assetIds: [],
   })
   const profile = f.service.read('a', binding.id)
-  expect(profile.title).toBe('本店空文案标题')
+  expect(profile.title).toBe(binding.title)
   expect(profile.copy).toBe('')
   expect(profile.images.map((image) => image.assetId)).toEqual([])
   const card = f.repository.listProducts({ storeId: 'a' }).items[0]!
-  expect(card.displayTitle).toBe('本店空文案标题')
+  expect(card.displayTitle).toBe(binding.title)
   expect(card.summary).toBe('')
   expect(card.copyLength).toBe(0)
   expect(card.imageAssetIds).toEqual([])
