@@ -49,8 +49,6 @@ const fake = vi.hoisted(() => ({
   productPackage: vi.fn(),
   productPackageHistory: vi.fn(),
   productPackageImages: vi.fn(),
-  stageProductImages: vi.fn(),
-  discardProductImages: vi.fn(),
   saveProductProfile: vi.fn(),
 }))
 it('shows the saved shop product code on the knowledge card', () => {
@@ -190,8 +188,6 @@ async function setup(controller = false, canLearn = false, prepare?: () => void)
   fake.productPackageImages.mockReset().mockResolvedValue([])
   fake.backup.mockReset().mockResolvedValue({ directory: 'test-backup' })
   fake.productProfile.mockReset()
-  fake.stageProductImages.mockReset().mockResolvedValue([])
-  fake.discardProductImages.mockReset().mockResolvedValue({ discarded: 0 })
   fake.saveProductProfile.mockReset()
   fake.context.mockResolvedValue({ workspaceId: 'w', storeId: 'a', revision: 1 })
   fake.onContext.mockReturnValue(() => {})
@@ -2200,7 +2196,7 @@ it('renders the compact product row with title, id and source on one line, summa
   expect(article.get('[data-testid="product-edit"]').text()).toBe('编辑')
   wrapper.unmount()
 })
-it('guards unsaved product edits on route leave and discards staged images on cancel', async () => {
+it('guards unsaved product edits on route leave and closes cleanly on cancel', async () => {
   const { wrapper, manager: state } = await setup(true)
   const manager = state!
   const card: KnowledgeProductCard = {
@@ -2252,56 +2248,12 @@ it('guards unsaved product edits on route leave and discards staged images on ca
   })
   expect(await manager.prepareLeave()).toBe(false)
   expect(manager.productProfileError.value).toContain('未保存')
-  const token = 'f1b0e5e8-5c5c-4e77-8e2f-b11ad5f2aa10'
-  fake.stageProductImages.mockResolvedValue([
-    {
-      token,
-      name: 'staged.png',
-      mimeType: 'image/png',
-      size: 10,
-      preview: 'data:image/png;base64,cG5n',
-    },
-  ])
-  await manager.addProductImages()
-  expect(manager.productProfileStaged.value).toHaveLength(1)
   fake.saveProductProfile.mockRejectedValueOnce(Error('商品资料已变化，请刷新后重试'))
   expect(await manager.saveProductProfile()).toBe(false)
   expect(manager.productProfileError.value).toContain('已变化')
   expect(manager.productProfileForm.value?.title).toBe('尚未保存的标题')
   expect(manager.productProfile.value?.binding.id).toBe('b')
-  const lateToken = '7c1f2a9a-2f46-4ad6-a7a9-ccecb90efea2'
-  let resolveLate!: (
-    value: {
-      token: string
-      name: string
-      mimeType: string
-      size: number
-      preview: string
-    }[],
-  ) => void
-  fake.stageProductImages.mockImplementationOnce(
-    () =>
-      new Promise((resolve) => {
-        resolveLate = resolve
-      }),
-  )
-  const late = manager.addProductImages()
-  await flushPromises()
-  expect(manager.productProfileStaging.value).toBe(true)
   await manager.closeProductProfile()
-  resolveLate([
-    {
-      token: lateToken,
-      name: 'late.png',
-      mimeType: 'image/png',
-      size: 10,
-      preview: 'data:image/png;base64,cG5n',
-    },
-  ])
-  await late
-  expect(fake.discardProductImages).toHaveBeenCalledWith([token])
-  expect(fake.discardProductImages).toHaveBeenCalledWith([lateToken])
-  expect(manager.productProfileStaged.value).toHaveLength(0)
   expect(manager.productProfile.value).toBeUndefined()
   expect(fake.saveProductProfile).toHaveBeenCalledTimes(1)
   wrapper.unmount()

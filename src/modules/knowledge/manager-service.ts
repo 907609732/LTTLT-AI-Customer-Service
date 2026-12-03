@@ -25,11 +25,9 @@ import type {
   KnowledgePipelineResults,
 } from '@/shared/contracts/knowledge-pipeline'
 import type {
-  KnowledgeProductImageStageInput,
   KnowledgeProductProfile,
   KnowledgeProductProfileSave,
   KnowledgeProductProfileSaveInput,
-  KnowledgeStagedProductImage,
 } from '@/shared/contracts/knowledge-product-profile'
 export async function openKnowledgeManager(
   storeId: string,
@@ -217,20 +215,6 @@ export function createKnowledgeClient(workspaceId: string) {
         storeId,
         bindingId,
       }) as Promise<KnowledgeProductProfile>
-    },
-    stageProductImages(input: KnowledgeProductImageStageInput) {
-      return request({
-        workspaceId,
-        operation: 'product-image-stage',
-        ...input,
-      }) as Promise<KnowledgeStagedProductImage[]>
-    },
-    discardProductImages(tokens: string[]) {
-      return request({
-        workspaceId,
-        operation: 'product-image-discard',
-        tokens,
-      }) as Promise<{ discarded: number }>
     },
     saveProductProfile(input: KnowledgeProductProfileSaveInput) {
       return request({

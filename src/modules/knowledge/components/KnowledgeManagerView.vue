@@ -148,16 +148,12 @@ const {
   openProductProfile,
   productProfile,
   productProfileForm,
-  productProfileStaged,
   productProfileLoading,
   productProfileSaving,
-  productProfileStaging,
   productProfileError,
   productProfileFocus,
   closeProductProfile,
   updateProductProfileForm,
-  addProductImages,
-  removeStagedProductImage,
   saveProductProfile,
   openProductPanel,
   openTraining,
@@ -1765,15 +1761,11 @@ v{{ source.revision }} · {{ source.hash }}
     <KnowledgeProductProfileDialog
       v-if="productProfile && productProfileForm"
       :profile="productProfile"
-      :staged="productProfileStaged"
       :saving="productProfileSaving"
-      :staging="productProfileStaging"
       :error="productProfileError"
       :load-asset="loadAsset"
       :return-focus="productProfileFocus"
       @change="updateProductProfileForm"
-      @add-images="addProductImages"
-      @remove-staged="removeStagedProductImage"
       @cancel="closeProductProfile"
       @save="saveProductProfile"
       @open-panel="openProductPanel"

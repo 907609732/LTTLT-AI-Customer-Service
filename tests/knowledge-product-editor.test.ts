@@ -50,9 +50,7 @@ it('renders the product editor with platform SKU prices, counts and char count',
           rows: [{ skuId: 'sku-a', label: '型号 A', price: '39.90' }],
         },
       },
-      staged: [],
       saving: false,
-      staging: false,
       error: '',
       loadAsset: async () => 'data:image/png;base64,cG5n',
     },
@@ -90,35 +88,27 @@ it('renders the product editor with platform SKU prices, counts and char count',
   wrapper.unmount()
 })
 
-it('keeps staged images removable and returns an opaque token, not a file path', async () => {
+it('shows platform thumbnails and switches the main picture without a local upload control', async () => {
+  const images = ['front', 'back'].map((name) => ({
+    name,
+    assetId: name,
+    mimeType: 'image/png',
+    size: 10,
+  }))
   const wrapper = mount(KnowledgeProductProfileDialog, {
     props: {
-      profile,
-      staged: [
-        {
-          token: 'opaque-token',
-          name: 'add.png',
-          mimeType: 'image/png',
-          size: 10,
-          preview: 'data:image/png;base64,cG5n',
-        },
-      ],
+      profile: { ...profile, images },
       saving: false,
-      staging: false,
       error: '',
-      loadAsset: async () => '',
+      loadAsset: async () => 'data:image/png;base64,cG5n',
     },
   })
-  await nextTick()
-  await nextTick()
-  expect(wrapper.findAll('img').some((image) => image.attributes('alt')?.includes('add.png'))).toBe(
-    true,
+  expect(wrapper.text()).not.toContain('从本地加图')
+  expect(wrapper.text()).toContain('图集 2 张')
+  await wrapper.get('[aria-label="查看图片 back"]').trigger('click')
+  expect(wrapper.get('.knowledge-product-profile-main-image img').attributes('alt')).toBe(
+    'back主图',
   )
-  expect(wrapper.text()).not.toContain('C:\\')
-  await wrapper.get('[data-testid="remove-staged-image"]').trigger('click')
-  expect(wrapper.emitted('remove-staged')?.[0]).toEqual(['opaque-token'])
-  await wrapper.get('[data-testid="add-product-images"]').trigger('click')
-  expect(wrapper.emitted('add-images')).toHaveLength(1)
   wrapper.unmount()
 })
 
@@ -130,9 +120,7 @@ it('supports Escape and restores focus to the actual edit trigger after close', 
   const wrapper = mount(KnowledgeProductProfileDialog, {
     props: {
       profile,
-      staged: [],
       saving: false,
-      staging: false,
       error: '',
       loadAsset: async () => '',
       returnFocus: trigger,
@@ -153,9 +141,7 @@ it('opens each existing knowledge panel and creates a knowledge point from insid
   const wrapper = mount(KnowledgeProductProfileDialog, {
     props: {
       profile,
-      staged: [],
       saving: false,
-      staging: false,
       error: '',
       loadAsset: async () => '',
     },
@@ -180,32 +166,16 @@ it('opens each existing knowledge panel and creates a knowledge point from insid
   wrapper.unmount()
 })
 
-it('locks close, switching, image choice and every field while the save is in progress', async () => {
+it('locks close, switching and every field while the save is in progress', async () => {
   const wrapper = mount(KnowledgeProductProfileDialog, {
     props: {
       profile,
-      staged: [
-        {
-          token: 'opaque-token',
-          name: 'add.png',
-          mimeType: 'image/png',
-          size: 10,
-          preview: 'data:image/png;base64,cG5n',
-        },
-      ],
       saving: true,
-      staging: false,
       error: '',
       loadAsset: async () => '',
     },
   })
-  for (const selector of [
-    '[aria-label="关闭商品编辑"]',
-    '[data-testid="add-product-images"]',
-    '[data-testid="remove-staged-image"]',
-    'footer button',
-    'footer button.primary',
-  ])
+  for (const selector of ['[aria-label="关闭商品编辑"]', 'footer button', 'footer button.primary'])
     expect(wrapper.get(selector).attributes('disabled')).toBeDefined()
   for (const selector of [
     '[aria-label="商品标题"]',
@@ -233,9 +203,6 @@ it('keeps a committed save successful and closes the form even when the follow-u
   }
   const client = {
     productProfile: vi.fn(async () => profile),
-    stageProductImages: vi.fn(async () => []),
-    discardProductImages: vi.fn(async () => ({ discarded: 0 })),
-    discardStagedProductImages: vi.fn(async () => ({ discarded: 0 })),
     saveProductProfile: vi.fn(async () => savedProfile),
   } as unknown as ReturnType<typeof createKnowledgeClient>
   const refresh = vi.fn(async () => {
@@ -274,9 +241,7 @@ it('shows a real save error and does not pretend success while preserving editab
   const wrapper = mount(KnowledgeProductProfileDialog, {
     props: {
       profile,
-      staged: [],
       saving: false,
-      staging: false,
       error: '商品资料已变化，请刷新后重试',
       loadAsset: async () => '',
     },

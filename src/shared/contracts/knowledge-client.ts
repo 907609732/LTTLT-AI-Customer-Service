@@ -1,11 +1,7 @@
 import { z } from 'zod'
 import { knowledgePipelineInputSchema } from './knowledge-pipeline'
 import { productPackageRequestSchema } from './product-knowledge'
-import {
-  knowledgeProductImageDiscardSchema,
-  knowledgeProductImageStageSchema,
-  knowledgeProductProfileSaveSchema,
-} from './knowledge-product-profile'
+import { knowledgeProductProfileSaveSchema } from './knowledge-product-profile'
 import {
   knowledgeCommandSchema,
   knowledgeQuerySchema,
@@ -243,20 +239,6 @@ export const knowledgeRequestSchema = z
         operation: z.literal('product-profile'),
         storeId: z.string().trim().min(1).max(200),
         bindingId: z.string().trim().min(1).max(200),
-      })
-      .strict(),
-    z
-      .object({
-        workspaceId: z.string().min(1),
-        operation: z.literal('product-image-stage'),
-        ...knowledgeProductImageStageSchema.shape,
-      })
-      .strict(),
-    z
-      .object({
-        workspaceId: z.string().min(1),
-        operation: z.literal('product-image-discard'),
-        ...knowledgeProductImageDiscardSchema.shape,
       })
       .strict(),
     z
