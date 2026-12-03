@@ -2726,6 +2726,7 @@ it('融合后校验结果未知，明确跳过再重估复用融合，不重复�
   ).toHaveLength(1)
 })
 
+// 三个学习任务共用真实 SQLite 与图像工作线程，宿主 Windows 的耗时可超过 30 秒。
 it('图片仅URL或位置变更不再视觉或融合，强制单图更新保留旧结果版本', async () => {
   const f = setup()
   const preview = await f.learner.estimate({
@@ -2772,7 +2773,7 @@ it('图片仅URL或位置变更不再视觉或融合，强制单图更新保留�
       ),
     )!
   expect(f.repo.productPacks.inputCurrent(oldInput, f.binding.id)).toBe(true)
-}, 20_000)
+}, 60_000)
 
 it('未知结束原因保存partial供核对，不把缺少完整性证据的结果当可复用', async () => {
   const f = setup(async (input) => {
