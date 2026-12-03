@@ -15,7 +15,7 @@ vi.mock('../src/modules/knowledge/manager-service', () => ({
   createKnowledgeClient: vi.fn(),
 }))
 
-async function fixture() {
+async function fixture(attachTo?: HTMLElement) {
   setActivePinia(createPinia())
   const runtime = useRuntimeStore()
   runtime.available = true
@@ -37,6 +37,7 @@ async function fixture() {
   })
   await router.push('/shop/manage?panel=shops')
   const wrapper = mount(ShopsListPanel, {
+    attachTo,
     global: { plugins: [router], stubs: { AddShopDialog: true } },
   })
   return { runtime, router, wrapper }
@@ -161,33 +162,39 @@ it('移除弹窗默认不勾选；取消和浏览器预览都不执行命令', a
   wrapper.unmount()
 })
 
-it('勾选彻底删除时先做最终确认，再发送 purge=true；取消最终确认不发送', async () => {
-  const { wrapper, runtime } = await fixture()
+it.each([false, true])('彻底删除须在本店遮罩内二次确认（确认=%s）', async (confirmed) => {
+  const { wrapper, runtime } = await fixture(document.body)
   const run = vi
     .spyOn(runtime, 'run')
     .mockResolvedValue({ status: 'ok', message: '已移除', data: {} })
-  const confirm = vi.spyOn(ElMessageBox, 'confirm').mockRejectedValueOnce('cancel')
-  await wrapper.get('.shop-card__del').trigger('click')
-  await flushPromises()
-  const dialog = wrapper.get('.remove-shop-dialog')
-  await dialog.get('input[type="checkbox"]').setValue(true)
-  expect(dialog.text()).toContain('不可恢复')
-  const danger = dialog.findAll('button').find((button) => button.text() === '彻底删除并移除')!
-  await danger.trigger('click')
-  await flushPromises()
-  expect(confirm).toHaveBeenCalled()
-  expect(run).not.toHaveBeenCalled()
-
-  confirm.mockResolvedValueOnce({ value: '', action: 'confirm' } as never)
-  await danger.trigger('click')
-  await flushPromises()
-  expect(run).toHaveBeenCalledWith({
-    action: 'remove-store',
-    storeId: 's0',
-    values: { confirmed: true, purge: true },
-  })
-  expect(wrapper.find('.remove-shop-dialog').exists()).toBe(false)
-  wrapper.unmount()
+  try {
+    await wrapper.get('.shop-card__del').trigger('click')
+    await flushPromises()
+    const dialog = wrapper.get('.remove-shop-dialog')
+    await dialog.get('input[type="checkbox"]').setValue(true)
+    expect(dialog.text()).toContain('不可恢复')
+    await dialog.get('.remove-shop-danger').trigger('click')
+    await flushPromises()
+    expect(run).not.toHaveBeenCalled()
+    const button = confirmed ? '.el-button--primary' : 'button:not(.el-button--primary)'
+    await wrapper.get('.remove-shop-backdrop .el-message-box__btns ' + button).trigger('click')
+    await flushPromises()
+    if (confirmed) {
+      expect(run).toHaveBeenCalledTimes(1)
+      expect(run).toHaveBeenCalledWith({
+        action: 'remove-store',
+        storeId: 's0',
+        values: { confirmed: true, purge: true },
+      })
+      expect(wrapper.find('.remove-shop-dialog').exists()).toBe(false)
+    } else {
+      expect(run).not.toHaveBeenCalled()
+      expect(wrapper.find('.remove-shop-dialog').exists()).toBe(true)
+    }
+  } finally {
+    ElMessageBox.close()
+    wrapper.unmount()
+  }
 })
 
 it('不勾选时沿用原移除命令并明确 purge=false', async () => {
