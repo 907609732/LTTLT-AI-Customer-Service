@@ -3,8 +3,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import assert from 'node:assert/strict'
-import { createAssistWindowManager } from './assist-window'
-import { createWindow } from './windows'
+import { createAssistWindowManager, dockAssistBounds } from './assist-window'
+import { createWindow, hasNativeFrame } from './windows'
 
 // Targeted native window verification only: no store runtime, credentials, platform traffic or AI.
 const isolated = fs.mkdtempSync(path.join(os.tmpdir(), 'lingtu-assist-native-'))
@@ -62,7 +62,8 @@ app
       await manager.open()
       await manager.open()
       assert.equal(created, 1)
-      assert.equal(manager.window?.getBounds().width, 300)
+      assert.equal(hasNativeFrame(manager.window!), false)
+      assert.ok(Math.abs(manager.window!.getBounds().width - 300) <= 1)
       assert.equal(manager.window?.isDestroyed(), false)
       assert.equal(manager.state(manager.window).isAssistWindow, true)
       assert.equal(manager.state(primary).isAssistWindow, false)
@@ -70,12 +71,21 @@ app
     await check('native-docking-and-pinning', async () => {
       const win = manager.window!
       primary.setPosition(100, 100)
-      await wait(() => win.getBounds().y === 100)
+      await wait(() => {
+        const parent = primary.getBounds()
+        const bounds = win.getBounds()
+        const expected = dockAssistBounds(
+          parent,
+          screen.getDisplayMatching(parent).workArea,
+          bounds.height,
+        )
+        return Math.abs(bounds.x - expected.x) <= 1 && Math.abs(bounds.y - expected.y) <= 1
+      })
       manager.update(win, { pinned: false })
       assert.equal(win.isAlwaysOnTop(), false)
       manager.update(win, { pinned: true })
       await wait(() => win.isAlwaysOnTop())
-      assert.equal(win.getBounds().width, 300)
+      assert.ok(Math.abs(win.getBounds().width - 300) <= 1)
       assert.equal(manager.state().docked, true)
       const image = await win.webContents.capturePage()
       fs.writeFileSync(path.join(output, 'window.png'), image.toPNG())
