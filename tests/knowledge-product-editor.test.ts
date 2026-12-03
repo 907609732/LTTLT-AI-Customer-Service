@@ -42,7 +42,14 @@ const profile: KnowledgeProductProfile = {
 it('renders the dark product editor with empty manual price, separate expired platform price, counts and char count', async () => {
   const wrapper = mount(KnowledgeProductProfileDialog, {
     props: {
-      profile,
+      profile: {
+        ...profile,
+        specifications: '已有规格',
+        platformPrice: {
+          ...profile.platformPrice,
+          rows: [{ skuId: 'sku-a', label: '型号 A', price: '39.90' }],
+        },
+      },
       staged: [],
       saving: false,
       staging: false,
@@ -66,6 +73,13 @@ it('renders the dark product editor with empty manual price, separate expired pl
   expect(wrapper.get('[data-testid="product-manual-price"]').attributes('placeholder')).toBe(
     '未填写',
   )
+  expect(wrapper.find('[aria-label="尺码规格"]').exists()).toBe(false)
+  expect(wrapper.get('.platform-price-row').text()).toContain('型号 A')
+  await wrapper.get('[aria-label="商品标题"]').setValue('新标题')
+  expect(wrapper.emitted('change')?.at(-1)?.[0]).toMatchObject({
+    title: '新标题',
+    specifications: '已有规格',
+  })
   expect(wrapper.text()).toContain('39.90')
   expect(wrapper.text()).toContain('已过期')
   expect(wrapper.text()).toContain('2 条已审核')
