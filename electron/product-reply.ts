@@ -261,26 +261,45 @@ export function createProductReply(options: Options) {
     if (repo.readOnly) throw productReplyError('ai_product_knowledge_unavailable')
     const question = currentBuyerMessage(ctx) ?? latest.content.trim()
     if (/^(?:请|麻烦)?(?:转|找|接)?人工(?:客服|服务)?[。！？!?\s]*$/u.test(question)) {
-      return { reply: '收到，您需要人工客服。', handoff: ctx.purpose === 'reply', productReply: true }
+      return {
+        reply: '收到，您需要人工客服。',
+        handoff: ctx.purpose === 'reply',
+        productReply: true,
+      }
     }
     const modelSelection =
-      /^(小米\s*)?([a-z]{1,5}\d+[a-z0-9-]*)\s*(?:型号\s*)?(?:买|拍|选)(?:哪[个款]|哪一[个款])[,，。?？!！\s]*$/i.exec(question)
+      /^(小米\s*)?([a-z]{1,5}\d+[a-z0-9-]*)\s*(?:型号\s*)?(?:买|拍|选)(?:哪[个款]|哪一[个款])[,，。?？!！\s]*$/i.exec(
+        question,
+      )
     // A buyer may answer a model question with the lock name alone.
-    const lockName = /^(?:小米\s*)?(全自动|半自动)(?:智能)?(?:门锁|锁)(?:\s*(Pro))?(?:\s*(?:买|拍|选)哪(?:一)?[个款])?[。？?！!\s]*$/i.exec(question)
+    const lockName =
+      /^(?:小米\s*)?(全自动|半自动)(?:智能)?(?:门锁|锁)(?:\s*(Pro))?(?:\s*(?:买|拍|选)哪(?:一)?[个款])?[。？?！!\s]*$/i.exec(
+        question,
+      )
     if (modelSelection || lockName) {
       const productId = ctx.productId
       const binding = productId ? repo.replyBinding(ctx.storeId, productId, '') : null
-      const snapshot = binding && productId
-        ? readPlatformProductSnapshot(repo, ctx.storeId, binding.id, productId)
-        : null
+      const snapshot =
+        binding && productId
+          ? readPlatformProductSnapshot(repo, ctx.storeId, binding.id, productId)
+          : null
       const detail = snapshot?.detail
-      const model = modelSelection ? modelSelection[2]!.toUpperCase() : lockName![1]! + (lockName![2] ? 'Pro' : '')
+      const model = modelSelection
+        ? modelSelection[2]!.toUpperCase()
+        : lockName![1]! + (lockName![2] ? 'Pro' : '')
       const matches =
         detail && hasVerifiedOrderOptions(detail)
           ? detail.skus.filter(({ specs }) =>
-              specs.some(({ value }) => lockName
-                ? value.split(/[/／]/).some((label) => label.trim().toLowerCase() === model.toLowerCase())
-                : value.toUpperCase().match(/[A-Z]+\d+(?:PRO|PLUS|MAX)?/g)?.includes(model)),
+              specs.some(({ value }) =>
+                lockName
+                  ? value
+                      .split(/[/／]/)
+                      .some((label) => label.trim().toLowerCase() === model.toLowerCase())
+                  : value
+                      .toUpperCase()
+                      .match(/[A-Z]+\d+(?:PRO|PLUS|MAX)?/g)
+                      ?.includes(model),
+              ),
             )
           : []
       if (input.isCurrent?.() === false) throw productReplyError('queued_canceled')
@@ -290,10 +309,12 @@ export function createProductReply(options: Options) {
           options.captureDeterministicSpec?.(input.traceId)
           options.captureMaterialGuard?.(input.traceId, () => {
             const currentBinding = repo.replyBinding(ctx.storeId, productId, '')
-            const currentSource = currentBinding?.id === binding.id
-              ? readPlatformProductSnapshot(repo, ctx.storeId, binding.id, productId)?.source
-              : undefined
-            return currentSource?.id === snapshot.source.id && currentSource.revision === snapshot.source.revision
+            const currentSource =
+              currentBinding?.id === binding.id
+                ? readPlatformProductSnapshot(repo, ctx.storeId, binding.id, productId)?.source
+                : undefined
+            return currentSource?.id === snapshot.source.id &&
+              currentSource.revision === snapshot.source.revision
               ? ''
               : '商品规格已更新，请重新生成回复。'
           })
@@ -305,10 +326,11 @@ export function createProductReply(options: Options) {
           productReply: true,
         }
       }
-      if (lockName) return {
-        reply: '亲，麻烦发一下您要买的锁芯商品链接，我帮您核对门锁型号对应的下单规格。',
-        productReply: true,
-      }
+      if (lockName)
+        return {
+          reply: '亲，麻烦发一下您要买的锁芯商品链接，我帮您核对门锁型号对应的下单规格。',
+          productReply: true,
+        }
       return {
         reply: `亲，${model} 对应的具体选项需要核对一下，我帮您确认后再选。`,
         productReply: true,
@@ -347,13 +369,19 @@ export function createProductReply(options: Options) {
     // A quantity printed on an ordering option is evidence for selecting that option.
     // It does not establish a default shipment size or a minimum order quantity.
     let hasQuantityOptions = false
-    if (missingPackKnowledge && ctx.productId &&
-        /选项|规格|套装|一档|哪一?款|怎么选|改选|该拍|只装|颗装/u.test(question) &&
-        !/默认|起订|实际发|商品说明/u.test(question)) {
+    if (
+      missingPackKnowledge &&
+      ctx.productId &&
+      /选项|规格|套装|一档|哪一?款|怎么选|改选|该拍|只装|颗装/u.test(question) &&
+      !/默认|起订|实际发|商品说明/u.test(question)
+    ) {
       const binding = repo.replyBinding(ctx.storeId, ctx.productId, '')
-      const detail = binding && readPlatformProductSnapshot(repo, ctx.storeId, binding.id, ctx.productId)?.detail
-      hasQuantityOptions = !!detail && hasVerifiedOrderOptions(detail) &&
-        detail.skus.some(sku => sku.specs.some(spec => packCount.test(spec.value)))
+      const detail =
+        binding && readPlatformProductSnapshot(repo, ctx.storeId, binding.id, ctx.productId)?.detail
+      hasQuantityOptions =
+        !!detail &&
+        hasVerifiedOrderOptions(detail) &&
+        detail.skus.some((sku) => sku.specs.some((spec) => packCount.test(spec.value)))
     }
     if (stockUnavailable || (missingPackKnowledge && !hasQuantityOptions)) {
       const foundCandidates = retrieval.candidates(

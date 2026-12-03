@@ -46,8 +46,11 @@ export function eligibleKnowledge(
       if (!version || entry.status === 'withdrawn' || entry.status === 'stale') return false
       // A legacy editor could re-scope the draft while leaving its generated answer behind.
       if (version.origin === 'setup')
-        return version.scope.kind === 'store' && entry.draft.scope.kind === 'store' &&
+        return (
+          version.scope.kind === 'store' &&
+          entry.draft.scope.kind === 'store' &&
           version.scope.storeId === entry.draft.scope.storeId
+        )
       return true
     })
     .map((entry) => entry.approved!)

@@ -253,12 +253,19 @@ onBeforeUnmount(() => {
             <div class="knowledge-product-profile-platform" aria-label="平台采集价格">
               <div>
                 <span>平台采集价</span>
-                <strong v-if="!profile.platformPrice.rows" :class="{ expired: platformPrice.expired }">{{
-                  platformPrice.text
-                }}</strong>
+                <strong
+                  v-if="!profile.platformPrice.rows"
+                  :class="{ expired: platformPrice.expired }"
+                  >{{ platformPrice.text }}</strong
+                >
               </div>
-              <div v-for="row in profile.platformPrice.rows" :key="row.skuId" class="platform-price-row">
-                <span>{{ row.label }}</span><strong>{{ row.price || '未采到价格' }}</strong>
+              <div
+                v-for="row in profile.platformPrice.rows"
+                :key="row.skuId"
+                class="platform-price-row"
+              >
+                <span>{{ row.label }}</span
+                ><strong>{{ row.price || '未采到价格' }}</strong>
               </div>
               <small v-if="profile.platformPrice.rows?.length === 0">尚无平台采集价</small>
               <small>{{ platformPrice.capturedAt }} · {{ platformPrice.expiresAt }}</small>
@@ -289,7 +296,9 @@ onBeforeUnmount(() => {
         <label class="knowledge-product-profile-copy">
           <span
             >商品文案
-            <small data-testid="product-copy-count">{{ Array.from(form.copy).length }} 字</small></span
+            <small data-testid="product-copy-count"
+              >{{ Array.from(form.copy).length }} 字</small
+            ></span
           >
           <textarea
             v-model="form.copy"
@@ -575,8 +584,13 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   gap: 12px;
 }
-.platform-price-row { padding: 4px 0; border-top: 1px solid var(--km-border, #e1dfda); }
-.platform-price-row strong { white-space: nowrap; }
+.platform-price-row {
+  padding: 4px 0;
+  border-top: 1px solid var(--km-border, #e1dfda);
+}
+.platform-price-row strong {
+  white-space: nowrap;
+}
 .knowledge-product-profile-platform span {
   color: var(--km-muted, #62656b);
   font-size: 13px;

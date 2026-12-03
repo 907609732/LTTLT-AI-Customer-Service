@@ -24,6 +24,14 @@ type Rows = Partial<Record<SetupTopic, Row>>
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 const copy = (data: SetupFaqFields) => ({ ...data, answerImageIds: [...data.answerImageIds] })
 
+export function parseSetupFaqKeywords(value: string) {
+  const keywords = value
+    .split(/\r?\n/)
+    .map((keyword) => keyword.trim())
+    .filter(Boolean)
+  return [...new Set(keywords)]
+}
+
 /** The published FAQ owns its matching data; the setup guide only stages edits. */
 export function createSetupFaqDrafts(
   clientFor: (
@@ -117,14 +125,7 @@ export function createSetupFaqDrafts(
         throw Error('「' + setupQuestions[topic][0] + '」已变化，请载入本项最新问答后再编辑')
       }
       if (!same(current, row.draft)) {
-        const keywords = [
-          ...new Set(
-            row.draft.keywords
-              .split(/\r?\n/)
-              .map((v) => v.trim())
-              .filter(Boolean),
-          ),
-        ]
+        const keywords = parseSetupFaqKeywords(row.draft.keywords)
         const result = setupAnswerEditSchema.safeParse({
           ...row.draft,
           keywords,
@@ -133,8 +134,13 @@ export function createSetupFaqDrafts(
           expectedRevision: entry.revision,
         })
         if (!result.success) {
-          if (!row.draft.question.trim()) throw Error('请填写「' + setupQuestions[topic][0] + '」的问题')
-          throw Error('请核对「' + setupQuestions[topic][0] + '」的问答设置。相似问法最多100种，每种最多200字。')
+          if (!row.draft.question.trim())
+            throw Error('请填写「' + setupQuestions[topic][0] + '」的问题')
+          throw Error(
+            '请核对「' +
+              setupQuestions[topic][0] +
+              '」的问答设置。相似问法最多100种，每种最多200字。',
+          )
         }
         await client.command({ type: 'edit-setup-answer', edit: result.data })
         assertCurrent()

@@ -540,8 +540,8 @@ const afterSales = [
               <SetupFaqFieldGroup
                 v-if="setup.faq.rows.origin"
                 :key="setup.storeId"
-                :draft="setup.faq.rows.origin.draft"
-                :workspace="runtime.snapshot.workspaceId"
+                v-model:keywords="setup.faq.rows.origin.draft.keywords"
+                :question="setup.faq.rows.origin.draft.question"
               />
             </div>
             <div
@@ -572,8 +572,8 @@ const afterSales = [
               <SetupFaqFieldGroup
                 v-if="setup.faq.rows.carrier"
                 :key="setup.storeId"
-                :draft="setup.faq.rows.carrier.draft"
-                :workspace="runtime.snapshot.workspaceId"
+                v-model:keywords="setup.faq.rows.carrier.draft.keywords"
+                :question="setup.faq.rows.carrier.draft.question"
               />
             </div>
             <div
@@ -590,8 +590,8 @@ const afterSales = [
               <SetupFaqFieldGroup
                 v-if="setup.faq.rows.courier"
                 :key="setup.storeId"
-                :draft="setup.faq.rows.courier.draft"
-                :workspace="runtime.snapshot.workspaceId"
+                v-model:keywords="setup.faq.rows.courier.draft.keywords"
+                :question="setup.faq.rows.courier.draft.question"
               />
             </div>
             <div
@@ -626,8 +626,8 @@ const afterSales = [
               <SetupFaqFieldGroup
                 v-if="setup.faq.rows.dispatch"
                 :key="setup.storeId"
-                :draft="setup.faq.rows.dispatch.draft"
-                :workspace="runtime.snapshot.workspaceId"
+                v-model:keywords="setup.faq.rows.dispatch.draft.keywords"
+                :question="setup.faq.rows.dispatch.draft.question"
               />
             </div>
             <div
@@ -662,8 +662,8 @@ const afterSales = [
               <SetupFaqFieldGroup
                 v-if="setup.faq.rows.insurance"
                 :key="setup.storeId"
-                :draft="setup.faq.rows.insurance.draft"
-                :workspace="runtime.snapshot.workspaceId"
+                v-model:keywords="setup.faq.rows.insurance.draft.keywords"
+                :question="setup.faq.rows.insurance.draft.question"
               />
             </div>
             <div class="shipping-extras">
@@ -753,8 +753,8 @@ const afterSales = [
                 <SetupFaqFieldGroup
                   v-if="setup.faq.rows[field.topic]"
                   :key="setup.storeId"
-                  :draft="setup.faq.rows[field.topic]!.draft"
-                  :workspace="runtime.snapshot.workspaceId"
+                  v-model:keywords="setup.faq.rows[field.topic]!.draft.keywords"
+                  :question="setup.faq.rows[field.topic]!.draft.question"
                 />
               </section>
             </div>
@@ -774,8 +774,8 @@ const afterSales = [
               <SetupFaqFieldGroup
                 v-if="setup.faq.rows.warranty && setup.draft.warrantyPolicy.trim()"
                 :key="setup.storeId"
-                :draft="setup.faq.rows.warranty.draft"
-                :workspace="runtime.snapshot.workspaceId"
+                v-model:keywords="setup.faq.rows.warranty.draft.keywords"
+                :question="setup.faq.rows.warranty.draft.question"
               />
             </div>
             <p class="quiet-note">
@@ -924,10 +924,7 @@ const afterSales = [
           :closable="false"
           show-icon
         />
-        <el-button
-          v-if="setup.faq.conflict"
-          :disabled="navigationBusy"
-          @click="acceptLatestFaq"
+        <el-button v-if="setup.faq.conflict" :disabled="navigationBusy" @click="acceptLatestFaq"
           >载入本项最新问答</el-button
         >
         <el-button

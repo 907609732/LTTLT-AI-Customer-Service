@@ -110,7 +110,10 @@ export function createKnowledgeClient(workspaceId: string) {
         KnowledgeQueryResults[T['type']]
       >
     },
-    general(page: import('@/shared/contracts/knowledge').KnowledgePageInput, kind: 'setup' | 'custom') {
+    general(
+      page: import('@/shared/contracts/knowledge').KnowledgePageInput,
+      kind: 'setup' | 'custom',
+    ) {
       return request({ workspaceId, operation: 'general-entries', page, kind }) as Promise<
         import('@/shared/contracts/knowledge').KnowledgePage<KnowledgeEntry>
       >

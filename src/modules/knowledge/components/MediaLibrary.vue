@@ -20,9 +20,10 @@ const error = ref(''),
   photo = ref('')
 const previews = ref<Record<string, string>>({})
 const filtered = computed(() =>
-  rows.value.filter((item) =>
-    (mediaType.value === 'all' || item.mimeType.startsWith(mediaType.value + '/')) &&
-    item.name.toLowerCase().includes(query.value.trim().toLowerCase()),
+  rows.value.filter(
+    (item) =>
+      (mediaType.value === 'all' || item.mimeType.startsWith(mediaType.value + '/')) &&
+      item.name.toLowerCase().includes(query.value.trim().toLowerCase()),
   ),
 )
 const visible = computed(() => filtered.value.slice(0, limit.value))
@@ -91,7 +92,11 @@ watch(
     })
     for (const item of items) {
       if (!active) break
-      if (attemptedPreviews.has(item.id) || !item.mimeType.startsWith('image/') || item.size > 20000000)
+      if (
+        attemptedPreviews.has(item.id) ||
+        !item.mimeType.startsWith('image/') ||
+        item.size > 20000000
+      )
         continue
       try {
         const url = await client.value.asset(item.id)
@@ -147,14 +152,18 @@ function inspect(item: LibraryAsset) {
     </div>
     <el-alert v-if="error" :title="error" type="error" />
     <div v-if="!error && !visible.length" class="empty">
-      <strong>{{ loading ? '正在读取素材…' : rows.length ? '没有匹配的素材' : '还没有素材' }}</strong>
+      <strong>{{
+        loading ? '正在读取素材…' : rows.length ? '没有匹配的素材' : '还没有素材'
+      }}</strong>
       <p v-if="!loading && !rows.length">上传图片或视频后，可在知识库答案中引用。</p>
     </div>
     <div :class="['items', { list: layout === '列表' }]">
       <button v-for="item in visible" :key="item.id" @click="inspect(item)">
         <span class="cover">
           <img v-if="previews[item.id]" :src="previews[item.id]" alt="" />
-          <span v-else class="file">{{ item.mimeType.startsWith('video/') ? '视频' : '文件' }}</span>
+          <span v-else class="file">{{
+            item.mimeType.startsWith('video/') ? '视频' : '文件'
+          }}</span>
           <span v-if="item.mimeType.startsWith('video/')" class="media-badge">视频</span>
         </span>
         <span class="card-info">
@@ -197,24 +206,41 @@ function inspect(item: LibraryAsset) {
   background: #f5f7fa;
   color: #18253b;
 }
-header, .tools, .filters {
+header,
+.tools,
+.filters {
   display: flex;
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
 }
-header { justify-content: space-between; }
-header h1 { margin: 0 0 12px; font-size: 23px; }
-header span { color: #58677c; }
-.tools, .filters { margin-bottom: 16px; }
-.tools :deep(.el-button + .el-button) { margin-left: 0; }
+header {
+  justify-content: space-between;
+}
+header h1 {
+  margin: 0 0 12px;
+  font-size: 23px;
+}
+header span {
+  color: #58677c;
+}
+.tools,
+.filters {
+  margin-bottom: 16px;
+}
+.tools :deep(.el-button + .el-button) {
+  margin-left: 0;
+}
 .filters {
   padding: 10px;
   border: 1px solid #e0e6ef;
   background: white;
   border-radius: 10px;
 }
-.filters .el-input { flex: 1; min-width: 155px; }
+.filters .el-input {
+  flex: 1;
+  min-width: 155px;
+}
 .empty {
   padding: 38px 16px;
   border: 1px dashed #c9d4e4;
@@ -239,22 +265,32 @@ header span { color: #58677c; }
   cursor: pointer;
   color: inherit;
 }
-.items button:hover { border-color: #5276dc; }
-.items button:focus-visible { outline: 2px solid #345ae8; outline-offset: 2px; }
+.items button:hover {
+  border-color: #5276dc;
+}
+.items button:focus-visible {
+  outline: 2px solid #345ae8;
+  outline-offset: 2px;
+}
 .cover {
   position: relative;
   display: block;
   aspect-ratio: 5 / 4;
   background: #e9eff8;
 }
-.cover img, .file {
+.cover img,
+.file {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
-.file { display: grid; place-items: center; color: #52657f; }
+.file {
+  display: grid;
+  place-items: center;
+  color: #52657f;
+}
 .media-badge {
   position: absolute;
   right: 8px;
@@ -264,8 +300,17 @@ header span { color: #58677c; }
   border-radius: 5px;
   padding: 2px 5px;
 }
-.card-info { display: grid; gap: 6px; padding: 9px 11px 11px; min-width: 0; }
-.card-info strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card-info {
+  display: grid;
+  gap: 6px;
+  padding: 9px 11px 11px;
+  min-width: 0;
+}
+.card-info strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .card-info small {
   justify-self: start;
   padding: 2px 7px;
@@ -273,9 +318,24 @@ header span { color: #58677c; }
   background: #edf2fa;
   color: #415b81;
 }
-.list { grid-template-columns: 1fr; gap: 6px; }
-.list button { grid-template-columns: 62px 1fr; align-items: center; }
-.list .media-badge { display: none; }
-.preview { max-width: 100%; max-height: 46vh; }
-.load-more { display: flex; justify-content: center; padding: 16px 0 0; }
+.list {
+  grid-template-columns: 1fr;
+  gap: 6px;
+}
+.list button {
+  grid-template-columns: 62px 1fr;
+  align-items: center;
+}
+.list .media-badge {
+  display: none;
+}
+.preview {
+  max-width: 100%;
+  max-height: 46vh;
+}
+.load-more {
+  display: flex;
+  justify-content: center;
+  padding: 16px 0 0;
+}
 </style>

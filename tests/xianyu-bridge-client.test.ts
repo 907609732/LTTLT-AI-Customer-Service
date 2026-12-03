@@ -21,12 +21,17 @@ const logger: XianyuBridgeLogger = {
 const bridges: XianyuPageBridge[] = []
 
 it('keeps each replacement IM renderer active without focusing its hidden view', async () => {
-  const invoke = vi.spyOn(XianyuPageBridge.prototype, 'invoke')
+  const invoke = vi
+    .spyOn(XianyuPageBridge.prototype, 'invoke')
     .mockResolvedValue({ itemCount: 0, pending: [] })
-  const im = () => Object.assign(fakeContents(async () => undefined), {
-    setBackgroundThrottling: vi.fn(),
-    focus: vi.fn(),
-  })
+  const im = () =>
+    Object.assign(
+      fakeContents(async () => undefined),
+      {
+        setBackgroundThrottling: vi.fn(),
+        focus: vi.fn(),
+      },
+    )
   const first = im()
   const second = im()
   let current: WebContents = first

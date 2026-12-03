@@ -766,7 +766,8 @@ app
     if (process.argv.includes('--batch-learning-only')) {
       const modelCallsBefore = calls.length
       await until(`Boolean(document.querySelector('.knowledge-card > input[type="checkbox"]'))`)
-      const emptySelection = "(document.querySelector('.knowledge-selection')?.getClientRects().length ?? 0) === 0"
+      const emptySelection =
+        "(document.querySelector('.knowledge-selection')?.getClientRects().length ?? 0) === 0"
       assert(
         await evaluate(
           `!document.querySelector('[aria-label="返回工作台"], .knowledge-batch-toggle')`,
@@ -993,7 +994,9 @@ app
     await manager.open({ workspaceId: w, storeId: a })
     await until(`document.querySelectorAll('.knowledge-card').length===8`)
     await until(`!document.querySelector('[data-testid="custom-tab"]')`)
-    await evaluate(`[...document.querySelectorAll('.knowledge-tabs button')].find(button=>button.textContent.trim().startsWith('待审核')).click()`)
+    await evaluate(
+      `[...document.querySelectorAll('.knowledge-tabs button')].find(button=>button.textContent.trim().startsWith('待审核')).click()`,
+    )
     await until(
       `document.querySelector('[data-testid="write-one"]')&&!document.querySelector('[data-testid="write-one"]').disabled`,
     )

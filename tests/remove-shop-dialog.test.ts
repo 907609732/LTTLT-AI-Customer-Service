@@ -10,7 +10,9 @@ it.each([false, true])('彻底删除确认在移除遮罩内（确认=%s）', as
   const pinia = createPinia()
   const runtime = useRuntimeStore(pinia)
   runtime.available = true
-  const run = vi.spyOn(runtime, 'run').mockResolvedValue({ status: 'ok', message: '已移除', data: {} })
+  const run = vi
+    .spyOn(runtime, 'run')
+    .mockResolvedValue({ status: 'ok', message: '已移除', data: {} })
   const shop = storeSchema.parse({
     id: 'fixture',
     storeName: '样例店',

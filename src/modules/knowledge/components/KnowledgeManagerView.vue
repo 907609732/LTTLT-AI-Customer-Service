@@ -48,10 +48,7 @@ import {
 } from '../manager-labels'
 import { useKnowledgeManager } from '../manager-controller'
 import { onBeforeRouteLeave } from 'vue-router'
-const props = withDefaults(
-  defineProps<{ embedded?: boolean }>(),
-  { embedded: false },
-)
+const props = withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
 const runtime = useRuntimeStore()
 // 仅已知商品快照使用结构化查看；其余原料仍保留原文，不以任意JSON冒充采集成功。
 function productMaterial(source: KnowledgeSource) {
@@ -236,12 +233,20 @@ const shopSetup = useShopSetupStore()
 function editPolicy(entry: KnowledgeEntry) {
   const item = entry.approved
   const topic = item && setupTopicFor(item.conflictKey)
-  if (topic && item?.scope.kind === 'store' && item.scope.storeId === storeId.value && !summary.value?.readOnly)
+  if (
+    topic &&
+    item?.scope.kind === 'store' &&
+    item.scope.storeId === storeId.value &&
+    !summary.value?.readOnly
+  )
     shopSetup.open(storeId.value, { keepKnowledgeOpen: true, topic })
 }
-watch(() => shopSetup.visible, (visible, wasVisible) => {
-  if (!visible && wasVisible && policyTab.value) void refresh()
-})
+watch(
+  () => shopSetup.visible,
+  (visible, wasVisible) => {
+    if (!visible && wasVisible && policyTab.value) void refresh()
+  },
+)
 const collectionReceipt = computed(() => {
   if (view.value !== 'library' || tab.value !== 'products') return undefined
   const collected = jobs.value
@@ -612,7 +617,6 @@ async function confirmUnlink() {
 
 <template>
   <main class="knowledge-manager" :class="{ 'knowledge-manager--embedded': embedded }">
-
     <KnowledgeOcrPreview
       v-if="ocrPreview"
       :preview="ocrPreview"
@@ -718,9 +722,7 @@ async function confirmUnlink() {
         @restore="run(chooseStoreRestore)"
       />
     </div>
-    <p v-if="policyTab" class="knowledge-muted">
-      发货地、物流和售后政策与本店基础设置同步。
-    </p>
+    <p v-if="policyTab" class="knowledge-muted">发货地、物流和售后政策与本店基础设置同步。</p>
     <div v-if="view === 'settings'" class="knowledge-general-heading">
       <button
         data-testid="learn-store-materials"
@@ -905,7 +907,8 @@ async function confirmUnlink() {
                 type="button"
                 data-testid="setup-answer-edit"
                 :aria-label="'编辑「' + entry.approved.question + '」'"
-                :disabled="busy || summary?.readOnly" @click="editPolicy(entry)"
+                :disabled="busy || summary?.readOnly"
+                @click="editPolicy(entry)"
               >
                 编辑
               </button>
@@ -926,7 +929,14 @@ async function confirmUnlink() {
           <div class="knowledge-card-body">
             <b>{{ entry.draft.question }}</b
             ><span v-if="entry.draft.origin === 'setup'" class="badge">基础设置</span
-            ><span v-if="entry.draft.category && !(entry.draft.category === '基础设置' && entry.draft.origin === 'setup')" class="badge">{{ entry.draft.category }}</span>
+            ><span
+              v-if="
+                entry.draft.category &&
+                !(entry.draft.category === '基础设置' && entry.draft.origin === 'setup')
+              "
+              class="badge"
+              >{{ entry.draft.category }}</span
+            >
             <span v-if="entry.draft.matchEnabled === false" class="badge">未参与匹配</span>
             <span class="badge"
               >{{
@@ -943,7 +953,12 @@ async function confirmUnlink() {
               {{ entry.draft.keywords.join(' · ') }}
             </p>
             <p>{{ entry.draft.answer }}</p>
-            <KnowledgeThumbnail v-for="id in entry.draft.answerImageIds" :key="id" :asset-id="id" :load="loadAsset" />
+            <KnowledgeThumbnail
+              v-for="id in entry.draft.answerImageIds"
+              :key="id"
+              :asset-id="id"
+              :load="loadAsset"
+            />
             <p v-if="entry.draft.scope.kind === 'template'" class="knowledge-muted">
               {{
                 entry.draft.scope.storeIds.includes(storeId)

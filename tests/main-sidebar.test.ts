@@ -151,7 +151,10 @@ it('等待充值页面加载时不会把原生店铺页闪回到关闭的算力�
   await wrapper.get('.top-compute-trigger').trigger('click')
   present.mockClear()
   try {
-    await wrapper.findAll('.top-compute-cta').find((button) => button.text() === '去充值')!.trigger('click')
+    await wrapper
+      .findAll('.top-compute-cta')
+      .find((button) => button.text() === '去充值')!
+      .trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.path).toBe('/')
     expect(present).not.toHaveBeenCalledWith('shop-a', true)

@@ -1023,17 +1023,34 @@ it('opens the matching basic setting for the knowledge store', async () => {
   runtime.selectedStoreId = 'b'
   const makeEntry = (id: string, origin: 'setup' | 'manual', question: string) => {
     const version: KnowledgeVersion = {
-      id, origin, question, answer: '来自当前店铺', revision: 1, updatedAt: 0, keywords: [],
-      scope: { kind: 'store', storeId: 'a' }, sourceRefs: [], expiresAt: null, field: 'fact',
+      id,
+      origin,
+      question,
+      answer: '来自当前店铺',
+      revision: 1,
+      updatedAt: 0,
+      keywords: [],
+      scope: { kind: 'store', storeId: 'a' },
+      sourceRefs: [],
+      expiresAt: null,
+      field: 'fact',
       conflictKey: question,
     }
-    return { id, status: 'approved', revision: 1, draft: version, approved: version } satisfies KnowledgeEntry
+    return {
+      id,
+      status: 'approved',
+      revision: 1,
+      draft: version,
+      approved: version,
+    } satisfies KnowledgeEntry
   }
   fake.general.mockImplementation(async (_page, kind) => ({
-    total: 1, revision: 1,
-    items: kind === 'setup'
-      ? [makeEntry('system', 'setup', '从哪里发货？')]
-      : [makeEntry('custom', 'manual', '手写答案')],
+    total: 1,
+    revision: 1,
+    items:
+      kind === 'setup'
+        ? [makeEntry('system', 'setup', '从哪里发货？')]
+        : [makeEntry('custom', 'manual', '手写答案')],
   }))
   await wrapper.get('[data-testid="general-tab"]').trigger('click')
   await flushPromises()
@@ -1043,7 +1060,13 @@ it('opens the matching basic setting for the knowledge store', async () => {
   expect(row.find('input').exists()).toBe(false)
   expect(row.text()).not.toContain('撤回')
   await row.get('[data-testid="setup-answer-edit"]').trigger('click')
-  expect(useShopSetupStore()).toMatchObject({ visible: true, storeId: 'a', focusTopic: 'origin', step: 2, keepKnowledgeOpen: true })
+  expect(useShopSetupStore()).toMatchObject({
+    visible: true,
+    storeId: 'a',
+    focusTopic: 'origin',
+    step: 2,
+    keepKnowledgeOpen: true,
+  })
   expect(fake.command).not.toHaveBeenCalled()
   expect(fake.saveDraft).not.toHaveBeenCalled()
   expect(wrapper.find('[data-testid="write-one"]').exists()).toBe(false)
@@ -1685,9 +1708,7 @@ it('shows only current product overrides, saves to A and keeps B-origin shared e
   await flushPromises()
   const rawSources = wrapper.get('.knowledge-sources')
   expect(rawSources.findAll('button').some((button) => button.text().includes('导出'))).toBe(false)
-  const origin = rawSources
-    .findAll('article')
-    .find((row) => row.text().includes('b-origin'))
+  const origin = rawSources.findAll('article').find((row) => row.text().includes('b-origin'))
   expect(origin?.text()).toContain('来源店铺：b')
   await origin!.find('button').trigger('click')
   await flushPromises()
