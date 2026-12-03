@@ -231,6 +231,7 @@ export interface KnowledgeProductCard {
   productSummary?: {
     skuCount: number
     price?: string
+    priceMax?: string
     priceExpired?: boolean
     specifications: string[]
     capturedAt: number | null

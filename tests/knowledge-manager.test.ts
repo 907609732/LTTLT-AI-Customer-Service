@@ -1653,6 +1653,7 @@ it('shows only current product overrides, saves to A and keeps B-origin shared e
   const { wrapper } = await setup()
   const original = fake.query.getMockImplementation()!
   const fixture = sharedFamilyFixture()
+  fixture.detail.sources.find((source) => source.id === 'a-origin')!.revision = 2
   fake.query.mockImplementation(async (input) =>
     input.type === 'products'
       ? {
@@ -1713,11 +1714,25 @@ it('shows only current product overrides, saves to A and keeps B-origin shared e
   await flushPromises()
   const rawSources = wrapper.get('.knowledge-sources')
   expect(rawSources.findAll('button').some((button) => button.text().includes('导出'))).toBe(false)
+  const bOrigin = fixture.detail.sources.find((source) => source.id === 'b-origin')!
+  const aOrigin = fixture.detail.sources.find((source) => source.id === 'a-origin')!
+  fake.sourceHistory.mockImplementation(async (id) =>
+    id === bOrigin.id ? [bOrigin] : [aOrigin, { ...aOrigin, revision: 1, text: '之前保存的资料' }],
+  )
   const origin = rawSources.findAll('article').find((row) => row.text().includes('b-origin'))
   expect(origin?.text()).toContain('来源店铺：b')
   await origin!.find('button').trigger('click')
   await flushPromises()
   expect(fake.sourceHistory).toHaveBeenCalledWith('b-origin')
+  expect(origin!.get('.knowledge-source-history').text()).toBe('暂无旧版本')
+  const current = rawSources.findAll('article').find((row) => row.text().includes('a-origin'))!
+  await current.find('button').trigger('click')
+  await flushPromises()
+  const history = current.get('.knowledge-source-history')
+  expect(history.findAll('details')).toHaveLength(1)
+  expect(history.text()).toContain('之前保存的资料')
+  expect(history.text()).not.toContain(aOrigin.text)
+  expect(rawSources.findAll('.knowledge-source-history')).toHaveLength(1)
   wrapper.getComponent(KnowledgeStoreSelect).vm.$emit('change', 'b')
   await flushPromises()
   await wrapper.get('[data-testid="product-knowledge"]').trigger('click')
@@ -2160,6 +2175,9 @@ it('renders the compact product row with title, id and source on one line, summa
       capturedAt: 10,
       expiresAt: 20,
       expired: false,
+      price: '16.60',
+      priceMax: '64.40',
+      priceExpired: true,
       code: 'PLATFORM-CODE',
     },
     sourceSummary: {
@@ -2181,6 +2199,7 @@ it('renders the compact product row with title, id and source on one line, summa
   const article = wrapper.get('article')
   const heading = article.get('.knowledge-card-heading')
   expect(heading.text()).toContain('21 本店展示标题')
+  expect(heading.get('.card-price').text()).toBe('历史价 ¥16.60–¥64.40')
   expect(heading.text()).toContain('product-1')
   expect(heading.text()).toContain('平台采集 / 手工资料')
   expect(article.get('.knowledge-card-summary').text()).toContain('简短文案摘要')
@@ -2396,9 +2415,10 @@ it('opens the product profile modal from the row, saves once and returns to the 
   await tab('商品资料').trigger('click')
   await flushPromises()
   expect(editor.get<HTMLInputElement>('[aria-label="商品标题"]').element.value).toBe('本店标题')
-  await tab('共享与SKU关联').trigger('click')
+  expect(editor.findAll('nav button').map((item) => item.text())).not.toContain('共享与SKU关联')
+  await tab('知识问答').trigger('click')
   await flushPromises()
-  expect(editor.get('.knowledge-bindings').isVisible()).toBe(true)
+  expect(editor.get('.knowledge-review-grid').isVisible()).toBe(true)
   await tab('商品资料').trigger('click')
   await flushPromises()
   expect(editor.get<HTMLInputElement>('[aria-label="商品标题"]').element.value).toBe('本店标题')
@@ -2419,6 +2439,13 @@ it('opens the product profile modal from the row, saves once and returns to the 
   )
   expect(wrapper.find('.product-editor-workspace').exists()).toBe(false)
   expect(queryCalls).toBeGreaterThan(beforeRefresh)
+  await wrapper
+    .findAll('button')
+    .find((button) => button.text().includes('关联其他店铺'))!
+    .trigger('click')
+  await flushPromises()
+  expect(wrapper.get('.pair-dialog').text()).toContain('按标题批量关联')
+  expect(wrapper.find('.product-editor-workspace').exists()).toBe(false)
   wrapper.unmount()
 })
 
@@ -2646,7 +2673,6 @@ it.each(['local', 'managed'] as const)(
       '商品资料',
       '知识问答',
       '原始资料 / 来源版本',
-      '共享与SKU关联',
       ...(modelMode === 'managed' ? ['发送上下文'] : []),
       '整理知识库',
     ])

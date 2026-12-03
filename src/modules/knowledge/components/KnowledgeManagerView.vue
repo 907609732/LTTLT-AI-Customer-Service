@@ -18,7 +18,6 @@ import KnowledgeJobProgress from './KnowledgeJobProgress.vue'
 import KnowledgeCatalogDialog from './KnowledgeCatalogDialog.vue'
 import KnowledgeThumbnail from './KnowledgeThumbnail.vue'
 import ProductSelect from '@/shared/ui/ProductSelect.vue'
-import ProductChoice from '@/shared/ui/ProductChoice.vue'
 import KnowledgeProductImage from '@/shared/ui/ProductImage.vue'
 import KnowledgeTitlePairs from './KnowledgeTitlePairs.vue'
 import KnowledgeProductCards from './KnowledgeProductCards.vue'
@@ -122,13 +121,6 @@ const {
   newProductId,
   canonicalId,
   canonicals,
-  mappingReview,
-  confirmShared,
-  metadataTitle,
-  metadataCode,
-  saveProductMetadata,
-  loadCanonicals,
-  mappingCanonical,
   catalog,
   loadCatalogThumbnail,
   catalogIds,
@@ -146,7 +138,6 @@ const {
   saveDraft,
   discardDraft,
   saveSettings,
-  closeEditor,
   changeStore,
   changeTab,
   showView,
@@ -181,11 +172,9 @@ const {
   select,
   unlinkSelected,
   removeBinding,
-  bindShared,
   doTrial,
   backup,
   backupStore,
-  recommendations,
   entryHistory,
   loadEntryHistory,
   deleteReview,
@@ -404,19 +393,10 @@ const unlinkConfirm = ref(false)
 const titlePairsOpen = ref(false)
 async function finishTitlePairs() {
   titlePairsOpen.value = false
-  await run(async () => {
-    await closeEditor()
-    await refresh()
-  })
+  await run(refresh)
 }
 watch([storeId, () => runtime.snapshot.workspaceId], () => {
   titlePairsOpen.value = false
-})
-watch(detailTab, (tab) => {
-  if (tab === 'bindings' && detail.value) titlePairsOpen.value = true
-})
-watch(detailBinding, (binding) => {
-  if (binding && detailTab.value === 'bindings') titlePairsOpen.value = true
 })
 const imageEditor = ref<KnowledgeProductCard>()
 watch([detailBinding, detailTab], ([binding, tab]) => {
@@ -432,6 +412,30 @@ const imageEditorRawLoading = ref(false)
 const imageEditorRawError = ref('')
 let imageEditorRawTicket = 0
 // 当前详情优先，历史及图片等辅助来源按需展开，避免原始 JSON 铺满整个商品页。
+const historySourceId = ref('')
+const revealedSourceId = ref('')
+watch([() => detailBinding.value?.id, storeId, () => runtime.snapshot.workspaceId], () => {
+  historySourceId.value = ''
+  revealedSourceId.value = ''
+})
+const priorSourceVersions = computed(() => {
+  const source = sources.value.find((row) => row.id === historySourceId.value)
+  return source
+    ? sourceVersions.value.filter(
+        (version) => version.id === source.id && version.revision < source.revision,
+      )
+    : []
+})
+async function toggleSourceHistory(sourceId: string, reveal = false) {
+  if (reveal) revealedSourceId.value = sourceId
+  if (historySourceId.value === sourceId) {
+    if (!reveal) historySourceId.value = ''
+    return
+  }
+  const versions = await client().sourceHistory(sourceId)
+  sourceVersions.value = versions
+  historySourceId.value = sourceId
+}
 const sourceGroups = computed(() => {
   const current: KnowledgeSource[] = [],
     other: KnowledgeSource[] = [],
@@ -853,8 +857,8 @@ async function confirmUnlink() {
           :load-asset="loadAsset"
           @select="select"
           @edit="openProductProfile"
-          @knowledge="(row) => run(() => openProduct(row, 'qa'))"
-          @bindings="(row) => run(() => openProduct(row, 'bindings'))"
+          @knowledge="(row) => run(() => openProduct(row))"
+          @bindings="titlePairsOpen = true"
           @training="(row) => run(() => openTraining(row.binding))"
           @learn="(row) => run(() => learnProduct(row.binding))"
           @ocr="(row) => run(() => recognizeProduct(row.binding))"
@@ -1262,18 +1266,7 @@ async function confirmUnlink() {
         >
           原始资料 / 来源版本</button
         ><button v-if="!detail" @click="run(() => switchDetailTab('trial'))">试问</button
-        ><button
-          v-if="detail"
-          :class="{ primary: detailTab === 'bindings' }"
-          @click="
-            run(async () => {
-              await switchDetailTab('bindings')
-              await loadCanonicals()
-            })
-          "
         >
-          共享与SKU关联
-        </button>
         <button
           v-if="detailBinding && runtime.snapshot.capabilities.modelMode === 'managed'"
           :class="{ primary: detailTab === 'context' }"
@@ -1358,7 +1351,7 @@ async function confirmUnlink() {
           (id) =>
             run(async () => {
               await switchDetailTab('sources')
-              sourceVersions = await client().sourceHistory(id)
+              await toggleSourceHistory(id, true)
             })
         "
       />
@@ -1405,6 +1398,7 @@ async function confirmUnlink() {
         <KnowledgeDraftEditor
           v-if="draft"
           :draft="draft"
+          :product-editor="Boolean(detailBinding)"
           :bindings="editableBindings"
           :stores="stores"
           :has-canonical="Boolean(detail?.canonical)"
@@ -1445,11 +1439,13 @@ async function confirmUnlink() {
           :key="group.id"
           class="knowledge-source-group"
           :data-source-group="group.id"
-          :open="group.expanded"
+          :open="group.expanded || group.rows.some((source) => source.id === revealedSourceId)"
         >
           <summary>{{ group.title }}（{{ group.rows.length }}）</summary>
           <article v-for="(source, index) in group.rows" :key="source.id">
-            <details :open="group.id === 'current' && index === 0">
+            <details
+              :open="source.id === revealedSourceId || (group.id === 'current' && index === 0)"
+            >
               <summary>
                 <b
                   >{{ source.label }} · v{{ source.revision
@@ -1487,15 +1483,23 @@ async function confirmUnlink() {
                 :label="source.label"
                 :locator="source.locator"
                 :load="loadAsset"
-              /><button
-                @click="
-                  run(async () => {
-                    sourceVersions = await client().sourceHistory(source.id)
-                  })
-                "
+              />
+              <button
+                type="button"
+                :aria-expanded="historySourceId === source.id"
+                @click="run(() => toggleSourceHistory(source.id))"
               >
-                查看版本历史
+                {{ historySourceId === source.id ? '收起版本历史' : '查看版本历史' }}
               </button>
+              <div v-if="historySourceId === source.id" class="knowledge-source-history">
+                <p v-if="!priorSourceVersions.length" class="knowledge-muted">暂无旧版本</p>
+                <details v-for="version in priorSourceVersions" :key="version.revision">
+                  <summary>
+                    v{{ version.revision }} · {{ new Date(version.updatedAt).toLocaleString() }}
+                  </summary>
+                  <pre>{{ version.text }}</pre>
+                </details>
+              </div>
               <p v-if="imageLearningInfo(source)" class="knowledge-muted">
                 {{ imageLearningInfo(source)?.group }}第{{ imageLearningInfo(source)?.position }}张
                 <span v-if="imageLearningInfo(source)?.skuId"
@@ -1516,13 +1520,6 @@ async function confirmUnlink() {
           </article>
         </details>
         <p v-if="!sources.length">此商品没有原始资料。手写知识仍需独立审核。</p>
-        <details v-if="sourceVersions.length" open>
-          <summary>来源版本历史</summary>
-          <pre v-for="source in sourceVersions" :key="source.revision">
-v{{ source.revision }} · {{ source.hash }}
-{{ source.text }}</pre
-          >
-        </details>
       </div>
       <KnowledgeProductReplyRequests
         v-else-if="detailTab === 'context' && detailBinding"
@@ -1559,58 +1556,6 @@ v{{ source.revision }} · {{ source.hash }}
           </details>
         </article>
       </div>
-      <div v-else-if="detailTab === 'bindings'" class="knowledge-bindings">
-        <button class="primary" @click="titlePairsOpen = true">按标题批量关联</button>
-        <details>
-          <summary>手动关联与共享设置</summary>
-          <form @submit.prevent="run(saveProductMetadata)">
-            <label>共享商品名称<input v-model="metadataTitle" required maxlength="1000" /></label
-            ><label>共享商品编码<input v-model="metadataCode" maxlength="200" /></label
-            ><button>保存共享名称与编码</button>
-          </form>
-          <p>
-            共享发布将影响：{{
-              [
-                ...new Set(
-                  detail?.bindings.map(
-                    (b) => stores.find((s) => s.id === b.storeId)?.storeName || b.storeId,
-                  ),
-                ),
-              ].join('、')
-            }}。平台商品ID相同不代表同款；确认同款后根商品及全部SKU整体关联，SKU仅维护本店差异。
-          </p>
-          <div v-for="binding in detail?.bindings" :key="binding.id">
-            {{ stores.find((s) => s.id === binding.storeId)?.storeName }} ·
-            {{ binding.productId }} · {{ binding.skuId || '根商品' }} · 修订{{ binding.revision }}
-          </div>
-          <label
-            >目标共享商品<ProductSelect
-              v-model="mappingCanonical"
-              label="目标共享商品"
-              empty-label="人工确认同款"
-              :options="canonicalProductOptions"
-              :load-asset="loadAsset" /></label
-          ><button @click="run(bindShared)">预览整体同款关联</button>
-          <div v-if="recommendations.length">
-            <h3>同款建议（需人工确认）</h3>
-            <p v-for="candidate in recommendations" :key="candidate.canonical.id">
-              <button @click="mappingCanonical = candidate.canonical.id">
-                <ProductChoice
-                  :title="candidate.canonical.title"
-                  :subtitle="candidate.canonical.code || undefined"
-                  :asset-id="
-                    canonicalProductOptions.find(
-                      (option) => option.value === candidate.canonical.id,
-                    )?.assetId
-                  "
-                  :load-asset="loadAsset"
-                />
-              </button>
-              · {{ candidate.reasons.join('、') }}
-            </p>
-          </div>
-        </details>
-      </div>
     </section>
     <KnowledgeTitlePairs
       v-if="titlePairsOpen"
@@ -1636,31 +1581,6 @@ v{{ source.revision }} · {{ source.hash }}
       @confirm="run(confirmPublish)"
       @close="reviewEntries = []"
     />
-    <div v-if="mappingReview" class="knowledge-modal-backdrop">
-      <section class="knowledge-modal" role="dialog" aria-label="整体同款关联">
-        <h2>确认根商品及全部SKU整体关联</h2>
-        <p>
-          本店商品 {{ mappingReview.root.productId }} → 共享商品「{{
-            mappingReview.target.title
-          }}」。共享发布涉及店铺：{{ mappingReview.shops.join('、') }}。
-        </p>
-        <p>
-          全部
-          {{ mappingReview.bindings.filter((b) => b.skuId).length }}
-          个SKU将继承同一共享商品；本店知识覆盖、价格库存、活动及来源保留。任一版本变化将全量拒绝，旧待发送引用失效。
-        </p>
-        <ul>
-          <li v-for="binding in mappingReview.bindings" :key="binding.id">
-            {{ binding.skuId || '根商品' }} · {{ binding.title || binding.productId }} · 修订
-            {{ binding.revision }}
-          </li>
-        </ul>
-        <footer>
-          <button @click="mappingReview = undefined">取消</button
-          ><button class="primary" @click="run(confirmShared)">明确确认整体关联</button>
-        </footer>
-      </section>
-    </div>
     <div v-if="addingProduct" class="knowledge-modal-backdrop">
       <form class="knowledge-modal" @submit.prevent="run(createProduct)">
         <h2>手写一件商品</h2>

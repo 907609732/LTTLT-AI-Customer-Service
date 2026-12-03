@@ -446,6 +446,11 @@ it('projects only real platform prices and expires by the earliest displayed pri
   expect(new Set(result.prices)).toEqual(new Set(['10.00', '20.00']))
   expect(result.capturedAt).toBe(now - 2 * 60 * 60 * 1000)
   expect(result.expired).toBe(true)
+  expect(f.repository.listProducts({ storeId: 'a' }).items[0]?.productSummary).toMatchObject({
+    price: '10.00',
+    priceMax: '20.00',
+    priceExpired: true,
+  })
 })
 
 it('excludes imported gallery images, respects removed/cleared sources and never falls back after an empty manual copy', () => {
@@ -529,6 +534,9 @@ it('prefills existing platform title and static description and reports only a r
   expect(profile.copySource).toBe('platform')
   expect(profile.manualPrice).toBe('')
   expect(profile.platformPrice.prices).toEqual(['39.90'])
+  const cardPrice = f.repository.listProducts({ storeId: 'a' }).items[0]?.productSummary
+  expect(cardPrice).toMatchObject({ price: '39.90', priceExpired: true })
+  expect(cardPrice?.priceMax).toBeUndefined()
   expect(profile.platformPrice.expired).toBe(true)
   expect(profile.images).toEqual([])
 })

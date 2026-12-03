@@ -45,7 +45,7 @@ export interface KnowledgeProductProfileImage {
   mimeType: string
   size: number
 }
-export type KnowledgeProductProfilePanel = 'qa' | 'sources' | 'trial' | 'bindings'
+export type KnowledgeProductProfilePanel = 'qa' | 'sources' | 'trial'
 export interface KnowledgeProductProfile {
   canonical: CanonicalProduct
   binding: ProductBinding

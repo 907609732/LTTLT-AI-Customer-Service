@@ -81,7 +81,7 @@ export function useKnowledgeManager() {
     allScope = ref(false)
   const detail = ref<KnowledgeDetail>(),
     detailBinding = ref<ProductBinding>(),
-    detailTab = ref<'profile' | 'qa' | 'sources' | 'package' | 'trial' | 'bindings' | 'context' | 'organize'>(
+    detailTab = ref<'profile' | 'qa' | 'sources' | 'package' | 'trial' | 'context' | 'organize'>(
       'qa',
     )
   let packageSaveGuard: (() => Promise<void>) | undefined
@@ -184,7 +184,6 @@ export function useKnowledgeManager() {
   const stores = computed(() => runtime.snapshot.stores),
     currentStore = computed(() => stores.value.find((s) => s.id === storeId.value))
   const {
-    recommendations,
     deleteReview,
     removing,
     addingProduct,
@@ -192,24 +191,15 @@ export function useKnowledgeManager() {
     newProductId,
     canonicalId,
     canonicals,
-    mappingReview,
-    metadataTitle,
-    metadataCode,
-    mappingCanonical,
     loadCanonicals,
     previewDeleteFamily,
     confirmDeleteFamily,
-    saveProductMetadata,
     createProduct,
     removeBinding,
-    bindShared,
-    confirmShared,
   } = useKnowledgeProductFamily({
     client,
     storeId,
-    detail,
     detailBinding,
-    stores,
     saveDraft,
     closeEditor,
     refresh,
@@ -323,7 +313,6 @@ export function useKnowledgeManager() {
       asset: (id: string) => guard(service.asset(id)),
       sourceHistory: (id: string) => guard(service.sourceHistory(id)),
       entryHistory: (id: string) => guard(service.entryHistory(id)),
-      recommendations: (id: string) => guard(service.recommendations(id)),
       deleteFamily: (input: Parameters<typeof service.deleteFamily>[0]) =>
         guard(service.deleteFamily(input)),
       pipeline: <T extends KnowledgePipelineInput>(input: T) => guard(service.pipeline(input)),
@@ -708,8 +697,6 @@ export function useKnowledgeManager() {
     draft.value = undefined
     saved.value = undefined
     detail.value = undefined
-    recommendations.value = []
-    mappingCanonical.value = ''
     entryHistory.value = []
     detailBinding.value = undefined
     sources.value = []
@@ -817,8 +804,6 @@ export function useKnowledgeManager() {
         : row.binding
     if (!targetBinding) throw Error('当前商品根关联已失效，请刷新后重试')
     detail.value = result
-    metadataTitle.value = result.canonical?.title || ''
-    metadataCode.value = result.canonical?.code || ''
     detailBinding.value = targetBinding
     sources.value = projectedSources(result)
     detailTab.value = tab
@@ -826,7 +811,6 @@ export function useKnowledgeManager() {
     trial.value = undefined
     trialSku.value = ''
     if (tab === 'profile') await loadEditorProfile()
-    if (tab === 'bindings') await loadCanonicals()
   }
   async function loadEditorProfile() {
     const binding = detailBinding.value
@@ -875,7 +859,6 @@ export function useKnowledgeManager() {
       await packageSaveGuard?.()
       await saveDraft()
       detailTab.value = panel
-      if (panel === 'bindings') await loadCanonicals()
       if (entryId) {
         const point = editableEntries.value.find((entry) => entry.id === entryId)
         if (!point) throw Error('该知识点已变化，请重新打开商品')
@@ -1501,13 +1484,8 @@ export function useKnowledgeManager() {
         newProductId.value = ''
         canonicalId.value = ''
         canonicals.value = []
-        metadataTitle.value = ''
-        metadataCode.value = ''
-        mappingCanonical.value = ''
-        mappingReview.value = undefined
         maintenance.reset()
         deleteReview.value = undefined
-        recommendations.value = []
         entryHistory.value = []
         resetCatalog()
         productProfile.reset()
@@ -1607,13 +1585,7 @@ export function useKnowledgeManager() {
     newProductId,
     canonicalId,
     canonicals,
-    mappingReview,
-    confirmShared,
-    metadataTitle,
-    metadataCode,
-    saveProductMetadata,
     loadCanonicals,
-    mappingCanonical,
     catalog,
     catalogIds,
     catalogAll,
@@ -1670,11 +1642,9 @@ export function useKnowledgeManager() {
     select,
     unlinkSelected,
     removeBinding,
-    bindShared,
     doTrial,
     backup,
     backupStore,
-    recommendations,
     entryHistory,
     loadEntryHistory,
     deleteReview,
