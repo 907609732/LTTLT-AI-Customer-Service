@@ -793,7 +793,7 @@ export function useKnowledgeManager() {
   }
   async function openProduct(
     row: Pick<KnowledgeProductCard, 'canonical' | 'binding'>,
-    tab: typeof detailTab.value = 'qa',
+    tab: typeof detailTab.value = 'profile',
   ) {
     if (row.binding.storeId !== storeId.value) throw Error('商品不属于当前店铺，请刷新后重试')
     await closeEditor()
@@ -822,6 +822,7 @@ export function useKnowledgeManager() {
     question.value = ''
     trial.value = undefined
     trialSku.value = ''
+    if (tab === 'profile') await loadEditorProfile()
     if (tab === 'bindings') await loadCanonicals()
   }
   async function loadEditorProfile() {
@@ -836,9 +837,8 @@ export function useKnowledgeManager() {
   }
   async function openProductProfile(row: KnowledgeProductCard, trigger?: HTMLElement) {
     await run(async () => {
-      await openProduct(row, 'profile')
+      await openProduct(row)
       productProfileFocus.value = trigger
-      await loadEditorProfile()
     })
   }
   async function finishEditor() {
@@ -1063,7 +1063,7 @@ export function useKnowledgeManager() {
       await openProduct({
         canonical: detail.value.canonical!,
         binding: detailBinding.value,
-      })
+      }, 'qa')
   }
   const pendingPage = (
     service: ReturnType<typeof client>,
