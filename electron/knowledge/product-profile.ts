@@ -1,3 +1,4 @@
+import { platformProductDetailSchema } from '../../src/shared/contracts/platform-product'
 import { z } from 'zod'
 import {
   KNOWLEDGE_PRODUCT_PROFILE_GALLERY_LIMIT,
@@ -26,6 +27,64 @@ function describeImage(repository: KnowledgeRepository, id: string): KnowledgePr
   const asset = repository.row<KnowledgeAsset>('assets', id)
   if (!asset || !asset.mimeType.startsWith('image/')) throw Error('商品图片附件不存在或不是图片')
   return { assetId: asset.id, name: asset.name, mimeType: asset.mimeType, size: asset.size }
+}
+
+const staticText = z.object({
+  title: z.string().max(500).catch(''),
+  description: z.string().max(20000).catch(''),
+  categoryPath: z.array(z.string()).catch([]),
+  attributes: z.array(z.object({ name: z.string(), value: z.string() })).catch([]),
+})
+function platformContext(sources: KnowledgeSource[], productId: string) {
+  const parse = (label: string) => {
+    const source = sources.find((row) => row.kind === 'platform' && row.label === label)
+    if (!source) return
+    try {
+      return staticText.parse(JSON.parse(source.text))
+    } catch {
+      return
+    }
+  }
+  const detail = parse(collectorMaterialLabels.static)
+  const catalog = parse(collectorMaterialLabels.catalog)
+  // Older collectors save the complete snapshot under the product title.
+  let raw
+  for (const source of [...sources].reverse()) {
+    if (source.kind !== 'platform') continue
+    try {
+      const parsed = platformProductDetailSchema.safeParse(JSON.parse(source.text))
+      if (parsed.success && parsed.data.productId === productId) {
+        raw = parsed.data
+        break
+      }
+    } catch {
+      /* Non-JSON sources may coexist with the snapshot. */
+    }
+  }
+  const fields = raw ?? detail ?? catalog
+  const category =
+    raw?.collectionCoverage?.basic.status === 'unavailable'
+      ? ''
+      : fields?.categoryPath
+          ?.map((part) => part.trim())
+          .filter(Boolean)
+          .join(' > ')
+  const attributes =
+    raw?.collectionCoverage?.attributes.status === 'unavailable'
+      ? []
+      : (fields?.attributes.filter(({ name, value }) => name.trim() && value.trim()) ?? [])
+  return {
+    platformTitle: raw?.title || detail?.title || catalog?.title || '',
+    platformDescription: raw
+      ? raw.collectionCoverage?.description.status === 'unavailable'
+        ? ''
+        : raw.description
+      : detail?.description || catalog?.description || '',
+    collectedFacts: [
+      ...(category ? ['商品分类：' + category] : []),
+      ...new Set(attributes.map(({ name, value }) => name.trim() + '：' + value.trim())),
+    ],
+  }
 }
 
 /**
@@ -74,6 +133,15 @@ export function createKnowledgeProductProfileService(options: {
   function assertBindingRevision(binding: ProductBinding, expected: number) {
     if (binding.revision !== expected) throw Error('商品资料已变更，请刷新后重试')
   }
+  function replyContext(storeId: string, productId: string) {
+    const binding = repo.replyBinding(storeId, productId, '')
+    if (!binding) return []
+    const sources = repo.productContextSources(binding.id)
+    const { platformDescription, collectedFacts } = platformContext(sources, binding.productId)
+    const manualSource = sources.find(isKnowledgeProductProfileSource)
+    const copy = manualSource ? parseStored(manualSource).copy : platformDescription
+    return [...collectedFacts, ...(copy.trim() ? [copy.trim()] : [])]
+  }
   function read(storeId: string, bindingId: string): KnowledgeProductProfile {
     options.assertActive()
     const binding = assertBinding(storeId, bindingId)
@@ -81,41 +149,10 @@ export function createKnowledgeProductProfileService(options: {
       .listSources({ storeId, bindingId })
       .filter((source) => sourceVisible(source))
     const current = manual(binding)
-    let platformDescription = ''
-    let platformTitle = ''
-    const staticSource = sources.find((source) => source.label === collectorMaterialLabels.static)
-    if (staticSource) {
-      try {
-        const parsed = z
-          .object({
-            title: z.string().max(500).optional(),
-            description: z.string().max(20000).optional(),
-          })
-          .passthrough()
-          .parse(JSON.parse(staticSource.text))
-        platformTitle = parsed.title ?? ''
-        platformDescription = parsed.description ?? ''
-      } catch {
-        platformTitle = ''
-        platformDescription = ''
-      }
-    }
-    const catalog = sources.find((source) => source.label === collectorMaterialLabels.catalog)
-    if (!platformDescription && catalog) {
-      try {
-        const parsed = z
-          .object({
-            title: z.string().max(500).optional(),
-            description: z.string().max(20000).optional(),
-          })
-          .passthrough()
-          .parse(JSON.parse(catalog.text))
-        platformTitle ||= parsed.title ?? ''
-        platformDescription = parsed.description ?? ''
-      } catch {
-        // A malformed legacy catalog row remains visible as a source, but cannot prefill facts.
-      }
-    }
+    const { platformTitle, platformDescription, collectedFacts } = platformContext(
+      sources,
+      binding.productId,
+    )
     const platformSources = sources.filter((source) => source.kind === 'platform')
     const platformImages = platformSources.find(
       (source) => source.label === collectorMaterialLabels.images,
@@ -142,6 +179,7 @@ export function createKnowledgeProductProfileService(options: {
       productId: binding.productId,
       storeId: binding.storeId,
       copy: current ? current.stored.copy : platformDescription,
+      collectedFacts,
       copySource: current ? 'manual' : platformDescription ? 'platform' : 'empty',
       specifications: current?.stored.specifications ?? '',
       manualPrice: current?.stored.price ?? '',
@@ -195,5 +233,5 @@ export function createKnowledgeProductProfileService(options: {
       return read(value.storeId, value.bindingId)
     })
   }
-  return { read, save }
+  return { read, save, replyContext }
 }

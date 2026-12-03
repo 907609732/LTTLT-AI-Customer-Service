@@ -2192,7 +2192,7 @@ it('renders the compact product row with title, id and source on one line, summa
   expect(viewer.props('urlList')).toEqual(
     card.imageAssetIds!.slice(0, 6).map((id) => `data:image/png;base64,${id}`),
   )
-  expect(article.text()).toContain('商品文案 275 字')
+  expect(article.text()).toContain('AI上下文 · 说明 275 字')
   await article
     .findAll('button')
     .find((button) => button.text().includes('关联其他店铺'))!

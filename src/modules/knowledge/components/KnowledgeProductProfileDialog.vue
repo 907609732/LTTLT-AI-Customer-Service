@@ -227,14 +227,18 @@ onBeforeUnmount(() => {
         </div>
         <label class="knowledge-product-profile-copy">
           <span
-            >商品文案
+            >AI上下文
             <small data-testid="product-copy-count"
-              >{{ Array.from(form.copy).length }} 字</small
+              >补充说明 {{ Array.from(form.copy).length }} 字</small
             ></span
           >
+          <pre v-if="profile.collectedFacts?.length" class="product-context-facts">{{
+            profile.collectedFacts.join('\n')
+          }}</pre>
           <textarea
             v-model="form.copy"
-            aria-label="商品文案"
+            aria-label="AI上下文"
+            placeholder="补充商品说明"
             rows="6"
             maxlength="20000"
             :disabled="saving"
@@ -548,6 +552,12 @@ onBeforeUnmount(() => {
   display: flex;
   justify-content: space-between;
   color: #323944;
+}
+.product-context-facts {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
 }
 .knowledge-product-profile-copy small {
   color: var(--km-muted, #62656b);

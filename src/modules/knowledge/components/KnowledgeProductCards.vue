@@ -215,7 +215,7 @@ function toggleDescription(sourceId: string) {
           </details>
         </details>
         <small v-if="row.copyLength" class="card-copy-count"
-          >商品文案 {{ row.copyLength }} 字</small
+          >AI上下文 · 说明 {{ row.copyLength }} 字</small
         >
       </div>
     </div>

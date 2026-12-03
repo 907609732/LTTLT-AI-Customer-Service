@@ -184,7 +184,7 @@ it('shows the question and answer below the copy and opens the selected point', 
   expect(card.text()).toContain('适用什么型号？')
   expect(card.text()).toContain('A款')
   expect(
-    wrapper.get('[aria-label="商品文案"]').element.compareDocumentPosition(card.element) &
+    wrapper.get('[aria-label="AI上下文"]').element.compareDocumentPosition(card.element) &
       Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy()
   await card.trigger('click')
@@ -206,7 +206,7 @@ it('locks close, switching and every field while the save is in progress', async
   for (const selector of [
     '[aria-label="商品标题"]',
     '[aria-label="备注"]',
-    '[aria-label="商品文案"]',
+    '[aria-label="AI上下文"]',
   ])
     expect(wrapper.get(selector).attributes('disabled')).toBeDefined()
   for (const button of wrapper.findAll('.knowledge-product-profile-panels button'))

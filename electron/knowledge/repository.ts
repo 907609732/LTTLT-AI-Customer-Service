@@ -669,6 +669,22 @@ export class KnowledgeRepository {
       ) as { body: string }[]
     return rows.map((row) => JSON.parse(row.body) as KnowledgeSource)
   }
+  productContextSources(bindingId: string) {
+    return this.db
+      .prepare(
+        `
+      SELECT body FROM sources WHERE binding_id=?
+      AND (json_extract(body,'$.label') IN (?,?,?) OR
+           (json_extract(body,'$.kind')='platform' AND CASE WHEN json_valid(json_extract(body,'$.text'))
+             THEN json_extract(json_extract(body,'$.text'),'$.sourceUrl') IS NOT NULL ELSE 0 END))
+      AND COALESCE(json_extract(body,'$.removed'),0)=0
+      AND NOT EXISTS (SELECT 1 FROM metadata WHERE key='cleared-source:'||sources.id AND value='1')
+      ORDER BY rowid
+    `,
+      )
+      .all(bindingId, KNOWLEDGE_PRODUCT_PROFILE_SOURCE_LABEL, '平台静态资料', '平台目录快照')
+      .map((row) => JSON.parse((row as { body: string }).body) as KnowledgeSource)
+  }
   sourceVersions(id: string) {
     return this.db
       .prepare('SELECT body FROM source_versions WHERE id=? ORDER BY revision DESC')
@@ -1415,7 +1431,10 @@ export class KnowledgeRepository {
           AND peer.store_id<>b.store_id AND peer.active=1 AND peer.sku_id='') AS shared
           FROM bindings b JOIN canonical c ON c.id=b.canonical_id WHERE ${where} ORDER BY b.rowid LIMIT ? OFFSET ?`,
       )
-      .all(input.storeId, search, search, page.limit, page.offset) as { body: string; shared: number }[]
+      .all(input.storeId, search, search, page.limit, page.offset) as {
+      body: string
+      shared: number
+    }[]
     const entries = this.rows<KnowledgeEntry>('entries')
     const bindingIds = bindings.map((row) => (JSON.parse(row.body) as ProductBinding).id)
     const placeholders = bindingIds.map(() => '?').join(',')

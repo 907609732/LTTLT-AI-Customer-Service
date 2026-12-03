@@ -80,7 +80,11 @@ export interface KnowledgeLearningRequest {
    * Called exactly once after all local policy/source checks and immediately
    * before the paid request. A checkpoint must not claim submission earlier.
    */
-  beforeSubmit(approval: { maxTokens: number; maxCallsPerProduct: number; maxConcurrency: number }): void
+  beforeSubmit(approval: {
+    maxTokens: number
+    maxCallsPerProduct: number
+    maxConcurrency: number
+  }): void
 }
 
 /** Main-process only. Neither keys, arbitrary URLs nor publication are part of this model port. */
@@ -365,10 +369,12 @@ export function createKnowledgeRuntime(options: {
    * budget with whole citations in the configured stage order; binding stays
    * first, template last, and order within each stage is never re-ranked.
    */
+  type ProductContextRow = { source: 'product-ai-context'; productId: string; text: string }
   async function applyReceptionBudget(
     resolution: KnowledgeResolution,
     policy: ManagedContextPolicy['runtime_context'],
-  ): Promise<KnowledgeResolution> {
+    productRows: ProductContextRow[],
+  ) {
     const grouped = new Map<string, KnowledgeCitation[]>()
     for (const citation of resolution.citations) {
       const rows = grouped.get(citation.scope.kind) ?? []
@@ -387,7 +393,7 @@ export function createKnowledgeRuntime(options: {
     controllers.add(controller)
     try {
       const costs = await estimateKnowledgeCitationTokens(
-        ordered.map((citation) => JSON.stringify(citation)),
+        [...ordered, ...productRows].map((row) => JSON.stringify(row)),
         controller.signal,
       )
       let used = 0,
@@ -404,7 +410,13 @@ export function createKnowledgeRuntime(options: {
         characters += citation.question.length + citation.answer.length
         citations.push(citation)
       })
-      return { ...resolution, citations, characters, omitted }
+      const contextRows = productRows.filter((_, index) => {
+        const cost = costs[ordered.length + index] ?? Infinity
+        if (used + cost > policy.retrieval_budget) return false
+        used += cost
+        return true
+      })
+      return { budgeted: { ...resolution, citations, characters, omitted }, contextRows }
     } finally {
       controllers.delete(controller)
     }
@@ -715,9 +727,24 @@ export function createKnowledgeRuntime(options: {
         query,
         ...(managedBudget ? { limit: 50, maxCharacters: 60000 } : { maxCharacters: 24000 }),
       })
-      const budgeted = managedBudget
-        ? await applyReceptionBudget(resolution, managedBudget)
-        : resolution
+      const productRows: ProductContextRow[] = productId
+        ? productProfile
+            .replyContext(context.storeId, productId)
+            .map((text) => ({ source: 'product-ai-context', productId, text }))
+        : []
+      let remaining = 24000 - resolution.characters
+      const { budgeted, contextRows } = managedBudget
+        ? await applyReceptionBudget(resolution, managedBudget, productRows)
+        : {
+            budgeted: resolution,
+            contextRows: productRows.filter((row) => {
+              const length = JSON.stringify(row).length
+              if (length > remaining) return false
+              remaining -= length
+              return true
+            }),
+          }
+      active()
       const substantive =
         query.trim() &&
         !/^(你好|您好|在吗|谢谢|谢谢你|好的|好|嗯|哦|收到|辛苦了|再见|hello|hi|thanks)[\s！!。，,.？?~～]*$/iu.test(
@@ -755,8 +782,9 @@ export function createKnowledgeRuntime(options: {
           source: 'reviewed-knowledge',
           resolutionId,
           ...budgeted,
-          rule: '仅采用已审核、仍有效且能直接回答买家当前问题的依据。检索候选可能只与问题有相同词语；不相关的问答请忽略。问候只回应问候，不主动介绍返现或补偿。运费险不能说明寄出运费，发货时间不能说明到货时间。没有对应商品资料不能断言支持或不支持某个型号。质保、营业时间及商品成色须有对应资料；确认已经收到订单或完成操作须有实际业务回执。未命中或动态过期时说明需要核实。原始资料和草稿不得用于确定承诺。',
+          rule: '当前商品的 product-ai-context 可用于回答商品分类、属性和说明；与已审核知识冲突时以仍有效的审核依据为准。检索候选可能只与问题有相同词语；不相关的问答请忽略。问候只回应问候，不主动介绍返现或补偿。运费险不能说明寄出运费，发货时间不能说明到货时间。没有对应商品资料不能断言支持或不支持某个型号。质保、营业时间及商品成色须有对应资料；确认已经收到订单或完成操作须有实际业务回执。未命中或动态过期时说明需要核实。原始资料和草稿不得用于确定承诺。',
         },
+        ...contextRows,
       ]
     },
     captureTrace(traceId: string, knowledge: unknown) {
