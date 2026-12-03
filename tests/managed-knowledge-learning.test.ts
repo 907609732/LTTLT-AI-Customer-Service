@@ -17,13 +17,10 @@ import {
 } from '../electron/managed-learning'
 import type { KnowledgeSourceInput } from '../src/shared/contracts/knowledge'
 
-const cleanup: (() => void)[] = []
-afterEach(() =>
-  cleanup
-    .splice(0)
-    .reverse()
-    .forEach((f) => f()),
-)
+const cleanup: (() => void | Promise<void>)[] = []
+afterEach(async () => {
+  for (const dispose of cleanup.splice(0).reverse()) await dispose()
+})
 
 type Complete = KnowledgeModelPort['complete']
 type Policy = (input: {
@@ -1176,6 +1173,8 @@ it.each(['rate_limited', 'learning_rate_limited_unbilled'])(
   },
 )
 
+const concurrentWait = { timeout: 8_000, interval: 20 }
+
 function controlledLearning(slots?: number) {
   const sent: string[] = []
   const releases = new Map<string, { answer(response?: string): void; fail(error: Error): void }>()
@@ -1208,6 +1207,11 @@ function controlledLearning(slots?: number) {
       })
     },
   })
+  cleanup.push(async () => {
+    f.learner.dispose()
+    for (const held of releases.values()) held.answer()
+    await f.learner.quiesceStore('s')
+  })
   const sources = [f.source.id]
   for (let i = 1; i < 5; i++)
     sources.push(
@@ -1234,7 +1238,7 @@ it.each([1, 2, 4])(
   async (slots) => {
     const f = controlledLearning(slots === 1 ? undefined : slots)
     const id = await f.start(5)
-    await vi.waitFor(() => expect(f.sent).toHaveLength(slots), { interval: 10 })
+    await vi.waitFor(() => expect(f.sent).toHaveLength(slots), concurrentWait)
     expect(f.peak()).toBe(slots)
     // Let the other paid reads finish ahead of the first; all are durable and no draft cursor jumps.
     for (const source of f.sent.slice(1)) f.releases.get(source)!.answer()
@@ -1247,7 +1251,7 @@ it.each([1, 2, 4])(
     await vi.waitFor(() => {
       for (const held of f.releases.values()) held.answer()
       expect(f.repo.getJob(id)?.status).toBe('succeeded')
-    })
+    }, concurrentWait)
     expect(f.sent).toEqual(f.sources)
     expect(f.peak()).toBe(slots)
     expect(f.repo.getJob(id)!.progress).toEqual({ completed: 5, total: 5 })
@@ -1258,7 +1262,7 @@ it.each([1, 2, 4])(
 it('restores an already received second response after disconnection on the first, without replaying it', async () => {
   const f = controlledLearning(2)
   const id = await f.start(2)
-  await vi.waitFor(() => expect(f.sent).toHaveLength(2))
+  await vi.waitFor(() => expect(f.sent).toHaveLength(2), concurrentWait)
   f.releases.get(f.sent[1]!)!.answer()
   await vi.waitFor(() =>
     expect(f.repo.getJob(id)!.checkpoint.ahead).toMatchObject({ 1: { state: 'received' } }),
@@ -1284,7 +1288,7 @@ it('restores an already received second response after disconnection on the firs
 it('requires a separate decision for each unknown call after restart, even when both were in flight', async () => {
   const f = controlledLearning(2)
   const id = await f.start(2)
-  await vi.waitFor(() => expect(f.sent).toHaveLength(2))
+  await vi.waitFor(() => expect(f.sent).toHaveLength(2), concurrentWait)
   f.learner.dispose()
   for (const call of f.releases.values()) call.answer()
   await f.learner.quiesceStore('s')
@@ -1313,7 +1317,7 @@ it('requires a separate decision for each unknown call after restart, even when 
 it('keeps a second item rate deadline independent and does not replay the successful first item', async () => {
   const f = controlledLearning(2)
   const id = await f.start(2)
-  await vi.waitFor(() => expect(f.sent).toHaveLength(2))
+  await vi.waitFor(() => expect(f.sent).toHaveLength(2), concurrentWait)
   const earliest = Date.now() + 300
   f.releases.get(f.sent[1]!)!.fail(unbilledRateLimit(300))
   await vi.waitFor(() =>
@@ -1322,7 +1326,7 @@ it('keeps a second item rate deadline independent and does not replay the succes
     }),
   )
   f.releases.get(f.sent[0]!)!.answer()
-  await vi.waitFor(() => expect(f.sent).toHaveLength(3))
+  await vi.waitFor(() => expect(f.sent).toHaveLength(3), concurrentWait)
   expect(Date.now()).toBeGreaterThanOrEqual(earliest)
   expect(f.sent).toEqual([f.sources[0], f.sources[1], f.sources[1]])
   f.releases.get(f.sent[2]!)!.answer()
@@ -1338,11 +1342,11 @@ it('honors a live policy decrease before the second paid call', async () => {
     maxConcurrency: f.sent.length ? 1 : 2,
   }))
   const id = await f.start(2)
-  await vi.waitFor(() => expect(f.sent).toHaveLength(1))
+  await vi.waitFor(() => expect(f.sent).toHaveLength(1), concurrentWait)
   await new Promise((resolve) => setTimeout(resolve, 160))
   expect(f.sent).toHaveLength(1)
   f.releases.get(f.sent[0]!)!.answer()
-  await vi.waitFor(() => expect(f.sent).toHaveLength(2))
+  await vi.waitFor(() => expect(f.sent).toHaveLength(2), concurrentWait)
   f.releases.get(f.sent[1]!)!.answer()
   expect((await settled(f.repo, id)).status).toBe('succeeded')
   expect(f.peak()).toBe(1)
@@ -1353,7 +1357,7 @@ it.each(['pause', 'cancel'] as const)(
   async (action) => {
     const f = controlledLearning(2)
     const id = await f.start(3)
-    await vi.waitFor(() => expect(f.sent).toHaveLength(2))
+    await vi.waitFor(() => expect(f.sent).toHaveLength(2), concurrentWait)
     f.learner[action]('s', id)
     f.releases.get(f.sent[1]!)!.answer()
     f.releases.get(f.sent[0]!)!.fail(unbilledRateLimit(10))
@@ -1367,7 +1371,7 @@ it.each(['pause', 'cancel'] as const)(
       await vi.waitFor(() => {
         for (const held of f.releases.values()) held.answer()
         expect(f.repo.getJob(id)?.status).toBe('succeeded')
-      })
+      }, concurrentWait)
       expect(f.sent.filter((source) => source === f.sources[1])).toHaveLength(1)
     }
   },

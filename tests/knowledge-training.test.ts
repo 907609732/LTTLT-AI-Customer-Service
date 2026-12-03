@@ -326,13 +326,13 @@ describe('knowledge AI training tab', () => {
         const trainingButton = profile
           .findAll('button')
           .find((button) => button.text() === 'AI训练场')!
-        const title = profile.get('[aria-label="商品标题"]')
-        await title.setValue('未保存的标题')
+        const copy = profile.get('[aria-label="AI上下文"]')
+        await copy.setValue('未保存的商品说明')
         await trainingButton.trigger('click')
         await flushPromises()
         expect(profile.text()).toContain('请先保存或取消商品资料修改')
         expect(trainingTab(wrapper).classes()).not.toContain('active')
-        await title.setValue(card.binding.title)
+        await copy.setValue('')
         await trainingButton.trigger('click')
       } else {
         await wrapper
