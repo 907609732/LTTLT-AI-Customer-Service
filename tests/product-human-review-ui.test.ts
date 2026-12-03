@@ -338,7 +338,10 @@ it('图片来源切换丢弃迟到像素，旧查看图片入口仍按点击读�
   expect(wrapper.get('img').attributes('src')).toBe('data:image/png;base64,bmV3')
   wrapper.unmount()
   load.mockClear()
-  const legacy = mount(KnowledgeSourceImage, { props: { assetId: 'new', load }, attachTo: document.body })
+  const legacy = mount(KnowledgeSourceImage, {
+    props: { assetId: 'new', load },
+    attachTo: document.body,
+  })
   expect(load).not.toHaveBeenCalled()
   await legacy.get('button').trigger('click')
   await flushPromises()

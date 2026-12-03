@@ -107,11 +107,7 @@ onMounted(async () => {
         <section class="knowledge-product-profile-fields">
           <label>
             <span class="knowledge-product-profile-field-label">商品标题</span>
-            <input
-              :value="profile.title"
-              aria-label="商品标题"
-              readonly
-            />
+            <input :value="profile.title" aria-label="商品标题" readonly />
           </label>
           <label>
             商品 ID
@@ -140,25 +136,25 @@ onMounted(async () => {
         </section>
       </div>
       <label class="knowledge-product-profile-copy">
-          <span
-            >AI上下文
-            <small data-testid="product-copy-count"
-              >补充说明 {{ Array.from(form.copy).length }} 字</small
-            ></span
-          >
-          <pre v-if="profile.collectedFacts?.length" class="product-context-facts">{{
-            profile.collectedFacts.join('\n')
-          }}</pre>
-          <textarea
-            ref="copyInput"
-            v-model="form.copy"
-            aria-label="AI上下文"
-            placeholder="补充商品说明"
-            rows="6"
-            maxlength="20000"
-            :disabled="saving"
-          />
-        </label>
+        <span
+          >AI上下文
+          <small data-testid="product-copy-count"
+            >补充说明 {{ Array.from(form.copy).length }} 字</small
+          ></span
+        >
+        <pre v-if="profile.collectedFacts?.length" class="product-context-facts">{{
+          profile.collectedFacts.join('\n')
+        }}</pre>
+        <textarea
+          ref="copyInput"
+          v-model="form.copy"
+          aria-label="AI上下文"
+          placeholder="补充商品说明"
+          rows="6"
+          maxlength="20000"
+          :disabled="saving"
+        />
+      </label>
       <section class="knowledge-product-profile-knowledge" aria-label="商品知识点">
         <div>
           <b id="product-knowledge-heading" tabindex="-1"

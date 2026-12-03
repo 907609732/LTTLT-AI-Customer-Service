@@ -1265,8 +1265,7 @@ async function confirmUnlink() {
           @click="run(() => switchDetailTab('sources'))"
         >
           原始资料 / 来源版本</button
-        ><button v-if="!detail" @click="run(() => switchDetailTab('trial'))">试问</button
-        >
+        ><button v-if="!detail" @click="run(() => switchDetailTab('trial'))">试问</button>
         <button
           v-if="detailBinding && runtime.snapshot.capabilities.modelMode === 'managed'"
           :class="{ primary: detailTab === 'context' }"

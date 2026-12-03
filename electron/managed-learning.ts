@@ -111,7 +111,9 @@ export function createManagedLearningPort(options: {
       throw Error('学习来源已变化，请重新估算；未发送学习请求')
     const maxConcurrency = approval.maxConcurrency === undefined ? 1 : approval.maxConcurrency
     if (
-      !Number.isSafeInteger(maxConcurrency) || maxConcurrency < 1 || maxConcurrency > 4 ||
+      !Number.isSafeInteger(maxConcurrency) ||
+      maxConcurrency < 1 ||
+      maxConcurrency > 4 ||
       !Number.isSafeInteger(approval.policyVersion) ||
       approval.policyVersion < 0 ||
       !Number.isSafeInteger(approval.maxTokens) ||
@@ -133,7 +135,14 @@ export function createManagedLearningPort(options: {
       }
     },
     async complete(input) {
-      const { learning, purpose, policyVersion, learningSource, managedLearningConcurrency, ...rest } = input
+      const {
+        learning,
+        purpose,
+        policyVersion,
+        learningSource,
+        managedLearningConcurrency,
+        ...rest
+      } = input
       if (managedLearningConcurrency !== undefined) throw Error('学习并发须由服务端策略核准')
       if (!learning) {
         if (purpose !== undefined || policyVersion !== undefined || learningSource !== undefined)

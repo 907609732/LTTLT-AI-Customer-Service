@@ -398,7 +398,10 @@ const afterSales = [
       </button>
     </header>
     <div ref="guideBody" class="wizard-scroll" :class="{ 'finish-scroll': setup.step === 5 }">
-      <div v-if="!setup.focusTopic && (setup.onboardingPhase !== 'settings' || setup.step === 0)" class="wizard-step-row">
+      <div
+        v-if="!setup.focusTopic && (setup.onboardingPhase !== 'settings' || setup.step === 0)"
+        class="wizard-step-row"
+      >
         <nav class="wizard-steps" aria-label="店铺设置步骤">
           <button
             v-for="(label, index) in steps"
@@ -1032,11 +1035,7 @@ const afterSales = [
           >
         </footer>
         <footer v-else-if="setup.step > 0 && setup.step < 5" class="wizard-footer">
-          <el-button
-            data-back
-            :disabled="navigationBusy"
-            @click="setup.step--"
-            >上一步</el-button
+          <el-button data-back :disabled="navigationBusy" @click="setup.step--">上一步</el-button
           ><span>{{
             setup.step === 3
               ? setup.receptionDeferred

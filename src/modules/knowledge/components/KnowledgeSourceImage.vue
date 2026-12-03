@@ -88,11 +88,7 @@ onBeforeUnmount(() => {
     <button type="button" :disabled="loading" @click="open">查看资料图片</button
     ><span v-if="error">{{ error }}</span>
   </template>
-  <div
-    v-if="previewOpen && image"
-    class="source-image-preview-backdrop"
-    @click.self="close"
-  >
+  <div v-if="previewOpen && image" class="source-image-preview-backdrop" @click.self="close">
     <section
       class="source-image-preview"
       role="dialog"

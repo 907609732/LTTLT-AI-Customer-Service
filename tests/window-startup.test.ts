@@ -1,7 +1,8 @@
 import { afterEach, expect, it, vi } from 'vitest'
 
 const windows = vi.hoisted(
-  () => [] as { ready?: () => void; calls: string[]; options?: { icon?: string; frame?: boolean } }[],
+  () =>
+    [] as { ready?: () => void; calls: string[]; options?: { icon?: string; frame?: boolean } }[],
 )
 vi.mock('electron', () => ({
   app: { isPackaged: false },

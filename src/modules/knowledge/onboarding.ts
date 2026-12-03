@@ -95,12 +95,16 @@ export function useKnowledgeOnboarding(options: {
       readProgress.value = { count: 0, total: null }
       const initialProgress = readProgress.value
       // Existing shop products can supply the animation while the platform returns its first page.
-      void service.query({ type: 'products', page: { storeId: store, offset: 0, limit: 12 } })
-        .then(page => {
+      void service
+        .query({ type: 'products', page: { storeId: store, offset: 0, limit: 12 } })
+        .then((page) => {
           current()
           if (readProgress.value === initialProgress)
-            initialProgress.titles = page.items.filter(item => item.binding.storeId === store).map(item => item.binding.title)
-        }).catch(() => {})
+            initialProgress.titles = page.items
+              .filter((item) => item.binding.storeId === store)
+              .map((item) => item.binding.title)
+        })
+        .catch(() => {})
       canCollect.value = false
       const capabilities = await service.pipeline({ action: 'capabilities', storeId: store })
       current()
@@ -108,7 +112,11 @@ export function useKnowledgeOnboarding(options: {
       current()
       // Keep the server's scope token. allMatching is not used: the exact previewed IDs are submitted.
       const items = [...page.items]
-      readProgress.value = { count: items.length, total: page.total, titles: items.slice(0, 24).map(item => item.title) }
+      readProgress.value = {
+        count: items.length,
+        total: page.total,
+        titles: items.slice(0, 24).map((item) => item.title),
+      }
       let lastPage = page
       let cursor = page.nextCursor
       for (let pages = 1; cursor; pages++) {
@@ -118,7 +126,11 @@ export function useKnowledgeOnboarding(options: {
         if (next.scopeToken !== page.scopeToken || next.identityVersion !== page.identityVersion)
           throw Error('商品范围已变化，请重新读取')
         items.push(...next.items)
-        readProgress.value = { count: items.length, total: next.total ?? page.total, titles: items.slice(-24).map(item => item.title) }
+        readProgress.value = {
+          count: items.length,
+          total: next.total ?? page.total,
+          titles: items.slice(-24).map((item) => item.title),
+        }
         lastPage = next
         cursor = next.nextCursor
       }

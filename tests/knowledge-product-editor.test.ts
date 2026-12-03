@@ -172,9 +172,7 @@ it('locks close, switching and every field while the save is in progress', async
   })
   for (const selector of ['footer button', 'footer button.primary'])
     expect(wrapper.get(selector).attributes('disabled')).toBeDefined()
-  for (const selector of [
-    '[aria-label="AI上下文"]',
-  ])
+  for (const selector of ['[aria-label="AI上下文"]'])
     expect(wrapper.get(selector).attributes('disabled')).toBeDefined()
   for (const button of wrapper.findAll('.knowledge-product-profile-panels button'))
     expect(button.attributes('disabled')).toBeDefined()
@@ -234,6 +232,8 @@ it('shows a real save error and does not pretend success while preserving editab
   })
   expect(wrapper.get('[role="alert"]').text()).toContain('商品资料已变化')
   await wrapper.get('[aria-label="AI上下文"]').setValue('保留的说明')
-  expect(wrapper.get<HTMLTextAreaElement>('[aria-label="AI上下文"]').element.value).toBe('保留的说明')
+  expect(wrapper.get<HTMLTextAreaElement>('[aria-label="AI上下文"]').element.value).toBe(
+    '保留的说明',
+  )
   wrapper.unmount()
 })

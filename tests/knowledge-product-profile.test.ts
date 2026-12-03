@@ -381,7 +381,9 @@ it('keeps the dedicated manual source in family backups without copying it to th
   expect(manualB).toHaveLength(0)
   expect(restored.getBinding(a.id)?.title).toBe('甲店根商品')
   expect(restored.getBinding(b.id)?.title).toBe('乙店根商品')
-  expect(knowledgeProductProfileStoredSchema.parse(JSON.parse(manualA[0]!.text)).title).toBeUndefined()
+  expect(
+    knowledgeProductProfileStoredSchema.parse(JSON.parse(manualA[0]!.text)).title,
+  ).toBeUndefined()
   expect(restored.listProducts({ storeId: 'a' }).items[0]?.displayTitle).toBe('甲店根商品')
   expect(restored.listProducts({ storeId: 'b' }).items[0]?.displayTitle).toBe('乙店根商品')
 })
