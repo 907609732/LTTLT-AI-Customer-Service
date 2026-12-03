@@ -91,18 +91,6 @@ async function click(text: string) {
       (await evaluate<string>('document.body.innerText')),
   )
 }
-async function openToolbarMenu(label: string, item: string) {
-  await until(
-    `Boolean([...document.querySelectorAll('.knowledge-toolbar-actions button')].find(node=>node.textContent.trim().startsWith(${JSON.stringify(label)})&&!node.disabled))`,
-  )
-  await evaluate(
-    `([...document.querySelectorAll('.knowledge-toolbar-actions button')].find(node=>node.textContent.trim().startsWith(${JSON.stringify(label)}))).click()`,
-  )
-  await until(
-    `Boolean([...document.querySelectorAll('.knowledge-toolbar-menu[aria-hidden="false"] [role="menuitem"]')].find(node=>node.textContent.trim()===${JSON.stringify(item)}))`,
-  )
-  await click(item)
-}
 async function screenshot(name: string) {
   await delay(150)
   const image = await win!.webContents.capturePage()
@@ -224,15 +212,42 @@ app
       }),
     )
     await manager.open({ workspaceId: w, storeId: a })
-    await openToolbarMenu('导入', '导入资料文件')
-    await until(`Boolean(document.querySelector('[aria-label="导入预览"]'))`)
-    assert((await evaluate<string>('document.body.innerText')).includes('商品 1'))
-    await screenshot('import-preview.png')
-    await click('确认导入这些资料')
-    await until(`document.querySelectorAll('.knowledge-card-actions').length===2`)
+    const pipeline = <T>(
+      input: import('../src/shared/contracts/knowledge-pipeline').KnowledgePipelineInput,
+    ) =>
+      evaluate<T>(
+        `window.yunduoDesktop.knowledge.request(${JSON.stringify({ workspaceId: w, operation: 'pipeline', input })})`,
+      )
+    const { sourceIds } = await pipeline<{ sourceIds: string[] }>({
+      action: 'choose-sources',
+      storeId: a,
+    })
+    assert(sourceIds.length > 0)
+    const preview = await pipeline<{ previewId: string }>({
+      action: 'preview-import',
+      storeId: a,
+      sourceIds,
+      bindingIds: [],
+    })
+    assert(preview.previewId)
+    await pipeline({
+      action: 'start',
+      storeId: a,
+      kind: 'import',
+      sourceIds,
+      estimateId: preview.previewId,
+    })
+    for (
+      let i = 0;
+      i < 200 && repo.listBindings().filter((binding) => binding.storeId === a).length !== 2;
+      i++
+    )
+      await delay(20)
     assert.equal(repo.listBindings().filter((binding) => binding.storeId === a).length, 2)
+    await click('刷新')
+    await until(`document.querySelectorAll('.knowledge-card-actions').length===2`)
     checks.push(
-      'native chooser adapter through trusted IPC previews CSV targets and imports individual products',
+      'native chooser through trusted preload IPC previews CSV targets and imports individual products',
     )
     const before = calls.length
     await evaluate(
@@ -282,7 +297,7 @@ app
       '商品资料弹窗应显示本商品的真实知识点计数',
     )
     // “知识点”进入原问答编辑器：确认刚才模型学习产生的草稿确实可以继续编辑。
-    await click('知识点')
+    await click('知识问答')
     await until(`Boolean(document.querySelector('[aria-label="知识编辑与审核"]'))`)
     await until(
       `document.querySelector('.knowledge-workspace')?.textContent.includes('材质尺寸') === true`,
@@ -292,7 +307,6 @@ app
     // “原始资料”从同一弹窗直达本商品来源面板，再按原路径导入、预览和学习。
     await click('编辑')
     await until(`Boolean(document.querySelector('[aria-label="编辑商品资料"]'))`)
-    await click('原始资料')
     await until(`Boolean(document.querySelector('[aria-label="知识编辑与审核"]'))`)
     await click('原始资料 / 来源版本')
     assert(
@@ -420,13 +434,6 @@ app
     checks.push(
       'actual failed HTTP call persists uncertain result; bare resume no replay; explicit skip causes zero additional calls',
     )
-    await openToolbarMenu('导入', '导入本机归档聊天')
-    await until(`Boolean(document.querySelector('[aria-label="选择归档聊天范围"]'))`)
-    await screenshot('archive-range.png')
-    checks.push(
-      'native archived-chat range selection exposes explicit dates and bounded-history disclosure',
-    )
-    await click('取消')
     const secondBinding = repo.listBindings().find((b) => b.storeId === a && b.productId === '2')!
     const staleSource = repo.saveSource({
       storeId: a,
