@@ -1199,7 +1199,10 @@ async function confirmUnlink() {
     <section
       v-if="detail || draft"
       class="knowledge-workspace"
-      :class="{ 'compact-review-editor': reviewEditor }"
+      :class="{
+        'compact-review-editor': reviewEditor,
+        'source-workspace': detailTab === 'sources' && detail,
+      }"
       aria-label="知识编辑与审核"
     >
       <header>
@@ -1218,11 +1221,15 @@ async function confirmUnlink() {
       </div>
       <nav>
         <button v-if="!detail" @click="run(() => switchDetailTab('qa'))">知识问答</button
-        ><button v-if="detail" @click="run(() => switchDetailTab('sources'))">
+        ><button
+          v-if="detail"
+          :class="{ primary: detailTab === 'sources' }"
+          @click="run(() => switchDetailTab('sources'))"
+        >
           原始资料 / 来源版本</button
         ><button
           v-if="detailBinding"
-          class="primary"
+          :class="{ primary: detailTab === 'package' }"
           data-testid="knowledge-detail-training"
           @click="run(() => switchDetailTab('package'))"
         >
@@ -1334,21 +1341,19 @@ async function confirmUnlink() {
         <p v-else class="knowledge-empty">选择条目进行编辑与来源对照，或手写新的问答。</p>
       </div>
       <div v-else-if="detailTab === 'sources'" class="knowledge-sources">
-        <p v-if="detailBinding">
-          当前目标：{{ detailBinding.title || detailBinding.productId }}（{{
-            detailBinding.productId
-          }}）。PDF、Word、表格和图片只绑定此商品。
-        </p>
-        <button :disabled="busy || !capabilities?.import" @click="run(chooseSources)">
-          导入本商品资料
-        </button>
-        <button
-          v-if="detailBinding"
-          :disabled="busy || !capabilities?.learn"
-          @click="run(learnDetailProduct)"
-        >
-          {{ supportsProductPackages ? '商品综合学习…' : '学习本商品资料' }}
-        </button>
+        <div class="source-actions">
+          <button :disabled="busy || !capabilities?.import" @click="run(chooseSources)">
+            导入本商品资料
+          </button>
+          <button
+            v-if="detailBinding"
+            :disabled="busy || !capabilities?.learn"
+            @click="run(learnDetailProduct)"
+          >
+            {{ supportsProductPackages ? '商品综合学习…' : '学习本商品资料' }}
+          </button>
+          <small v-if="detailBinding">导入的资料仅绑定当前商品</small>
+        </div>
         <details
           v-for="group in sourceGroups"
           :key="group.id"
