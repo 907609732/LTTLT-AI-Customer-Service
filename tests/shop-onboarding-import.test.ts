@@ -49,9 +49,22 @@ async function fixture(platform = 'pdd-web', simulation?: { platform: string; fi
 }
 
 it('拼多多导入首页只显示读取按钮和进度环', async () => {
-  const { wrapper } = await fixture()
+  const { wrapper, setup } = await fixture()
   expect(wrapper.get('[data-onboarding-start]').text()).toBe('读取在售商品')
-  expect(wrapper.find('[role="progressbar"]').exists()).toBe(true)
+  expect(wrapper.text()).toContain('点击下方按钮')
+  expect(wrapper.text()).not.toContain('%')
+  expect(wrapper.find('.catalog-echoes').exists()).toBe(false)
+  setup.onboarding.busy = true
+  setup.onboarding.readProgress = { count: 2, total: null }
+  await flushPromises()
+  expect(wrapper.get('[role="progressbar"]').text()).toContain('2 件')
+  expect(wrapper.get('.catalog-echo').text()).toBe('测试店')
+  setup.onboarding.readProgress = { count: 2, total: 5 }
+  await flushPromises()
+  expect(wrapper.get('[role="progressbar"]').text()).toBe('40%')
+  setup.onboarding.busy = false
+  await flushPromises()
+  expect(wrapper.find('.catalog-echoes').exists()).toBe(false)
   expect(wrapper.find('[data-onboarding-skip]').exists()).toBe(false)
 })
 
