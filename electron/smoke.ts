@@ -175,10 +175,14 @@ app
         win.webContents.executeJavaScript(
           `({ nodes: document.querySelectorAll('#app *').length, text: document.body.innerText, errors: window.__vueErrors || [] })`,
         ) as Promise<PageInfo>
+      const expectsText = !['/snap-overlay', '/float/mascot'].includes(route)
       let info = await inspectPage()
-      // Lazy route chunks can mount after did-finish-load, especially during parallel native builds.
-      // Wait for actual app content within a bound; retain all original error/empty-page assertions.
-      for (let attempt = 0; attempt < 100 && info.nodes === 0; attempt++) {
+      // The layout can mount before a redirected lazy route has any visible content.
+      for (
+        let attempt = 0;
+        attempt < 100 && (info.nodes === 0 || (expectsText && info.text.trim().length <= 2));
+        attempt++
+      ) {
         await new Promise((resolve) => setTimeout(resolve, 50))
         await ready()
         info = await inspectPage()
@@ -186,8 +190,7 @@ app
       assert.deepEqual(info.errors, [], `${route} Vue 渲染错误`)
       assert.deepEqual(consoleErrors, [], `${route} 控制台错误`)
       assert.ok(info.nodes > 0, `${route} 缺少主体`)
-      if (!['/snap-overlay', '/float/mascot'].includes(route))
-        assert.ok(info.text.trim().length > 2, `${route} 空白页面`)
+      if (expectsText) assert.ok(info.text.trim().length > 2, `${route} 空白页面`)
     }
     for (const [name, route] of routes)
       await check(name, route, async () => {
