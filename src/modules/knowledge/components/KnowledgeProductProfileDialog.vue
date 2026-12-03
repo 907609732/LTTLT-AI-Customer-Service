@@ -152,20 +152,24 @@ onMounted(async () => {
         </section>
       </div>
       <label class="knowledge-product-profile-copy">
-        <span
-          >商品文案
-          <small data-testid="product-copy-count"
-            >{{ Array.from(form.copy).length }} 字</small
-          ></span
-        >
-        <textarea
-          v-model="form.copy"
-          aria-label="商品文案"
-          rows="6"
-          maxlength="20000"
-          :disabled="saving"
-        />
-      </label>
+          <span
+            >AI上下文
+            <small data-testid="product-copy-count"
+              >补充说明 {{ Array.from(form.copy).length }} 字</small
+            ></span
+          >
+          <pre v-if="profile.collectedFacts?.length" class="product-context-facts">{{
+            profile.collectedFacts.join('\n')
+          }}</pre>
+          <textarea
+            v-model="form.copy"
+            aria-label="AI上下文"
+            placeholder="补充商品说明"
+            rows="6"
+            maxlength="20000"
+            :disabled="saving"
+          />
+        </label>
       <section class="knowledge-product-profile-knowledge" aria-label="商品知识点">
         <div>
           <b id="product-knowledge-heading" tabindex="-1"
