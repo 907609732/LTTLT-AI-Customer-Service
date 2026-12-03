@@ -5,6 +5,9 @@ import net from 'node:net'
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { z } from 'zod'
+import { currentDesktopBuildChannel } from './desktop-build-channel.ts'
+
+process.env.VITE_TEST_BUILD = currentDesktopBuildChannel() === 'test' ? '1' : '0'
 
 const output = path.resolve('.local/artifacts/packaged')
 fs.mkdirSync(output, { recursive: true })

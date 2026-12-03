@@ -76,6 +76,8 @@ jobs:
           $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
           $manifest = [ordered]@{
             product = '灵兔 AI'; version = $version; platform = 'windows-x64'
+            sourceRef = $env:GITHUB_REF
+            channel = if ($env:GITHUB_REF -eq 'refs/heads/main') { 'stable' } else { 'test' }
             sourceCommit = $env:SOURCE_SHA; workflow = $env:BUILD_URL
             signed = $false; serverBundled = $false
           }
