@@ -155,6 +155,11 @@ export function createKnowledgeClient(workspaceId: string) {
         },
       }) as Promise<KnowledgeEntry & { affectedBindings: unknown[] }>
     },
+    productReplyRequests(bindingId: string) {
+      return request({ workspaceId, operation: 'product-reply-requests', bindingId }) as Promise<
+        import('@/shared/contracts/knowledge-client').ProductReplyRequestPreview[]
+      >
+    },
     trial(input: KnowledgeResolveInput) {
       return request({ workspaceId, operation: 'trial', input }) as Promise<KnowledgeTrial>
     },

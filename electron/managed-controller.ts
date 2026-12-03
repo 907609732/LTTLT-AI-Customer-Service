@@ -146,7 +146,7 @@ export function createManagedController(options: {
   openExternal(url: string): Promise<void>
   stopAi(): void
   changed(): void
-  submitted?(traceId: string): void
+  submitted?(traceId: string, endpoint: string, body: string): void
   transport?: ManagedTransport
 }) {
   const sourceFile = path.join(options.rootDir, 'model-source.json')
@@ -218,7 +218,7 @@ export function createManagedController(options: {
         }
         const requestId = request.client_request_id ?? request.parent_request_id
         const traceId = requestId ? submissions.get(requestId) : undefined
-        if (traceId) options.submitted?.(traceId)
+        if (traceId) options.submitted?.(traceId, new URL(String(url)).pathname, init.body)
       }
       return (options.transport?.fetchImpl ?? globalThis.fetch)(url, init)
     },
@@ -484,7 +484,12 @@ export function createManagedController(options: {
       learningSource: 'pdd_detail_text' | 'pdd_detail_image'
       withImages: boolean
       signal?: AbortSignal
-    }): Promise<{ policyVersion: number; maxTokens: number; maxCallsPerProduct: number; maxConcurrency: number }> {
+    }): Promise<{
+      policyVersion: number
+      maxTokens: number
+      maxCallsPerProduct: number
+      maxConcurrency: number
+    }> {
       ready()
       const policy = await loadContextPolicy(true, input.signal)
       if (!policy)

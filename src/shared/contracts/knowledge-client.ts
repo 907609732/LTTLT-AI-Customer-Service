@@ -21,6 +21,15 @@ import {
   type KnowledgeQuery,
 } from './knowledge'
 
+export interface ProductReplyRequestPreview {
+  id: number
+  at: number
+  endpoint: string
+  model: string
+  body: string
+  truncated: boolean
+}
+
 export interface LibraryAsset {
   id: string
   name: string
@@ -124,6 +133,13 @@ export const knowledgeRequestSchema = z
         operation: z.literal('clear'),
         token: z.string().min(1).max(200),
         confirmation: z.string().max(30),
+      })
+      .strict(),
+    z
+      .object({
+        workspaceId: z.string().min(1),
+        operation: z.literal('product-reply-requests'),
+        bindingId: z.string().min(1).max(200),
       })
       .strict(),
     z

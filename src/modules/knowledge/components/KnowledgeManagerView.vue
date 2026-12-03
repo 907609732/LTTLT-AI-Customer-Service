@@ -23,6 +23,7 @@ import KnowledgeProductImage from '@/shared/ui/ProductImage.vue'
 import KnowledgeTitlePairs from './KnowledgeTitlePairs.vue'
 import KnowledgeProductCards from './KnowledgeProductCards.vue'
 import KnowledgeProductProfileDialog from './KnowledgeProductProfileDialog.vue'
+import KnowledgeProductReplyRequests from './KnowledgeProductReplyRequests.vue'
 import ShopTrainingPanel from './ShopTrainingPanel.vue'
 import KnowledgeOcrPreview from './KnowledgeOcrPreview.vue'
 import KnowledgeImageEditorDialog from './KnowledgeImageEditorDialog.vue'
@@ -1269,6 +1270,13 @@ async function confirmUnlink() {
         >
           共享与SKU关联
         </button>
+        <button
+          v-if="detailBinding && runtime.snapshot.capabilities.modelMode === 'managed'"
+          :class="{ primary: detailTab === 'context' }"
+          @click="run(() => switchDetailTab('context'))"
+        >
+          发送上下文
+        </button>
       </nav>
       <div
         v-if="detailTab === 'profile' && productProfileLoading"
@@ -1479,6 +1487,11 @@ v{{ source.revision }} · {{ source.hash }}
           >
         </details>
       </div>
+      <KnowledgeProductReplyRequests
+        v-else-if="detailTab === 'context' && detailBinding"
+        :key="`${runtime.snapshot.workspaceId}:${detailBinding.id}`"
+        :load="() => client().productReplyRequests(detailBinding!.id)"
+      />
       <div v-else-if="detailTab === 'trial'" class="knowledge-trial">
         <p class="knowledge-muted">
           使用当前模型及同一审核知识检索器；试问不发送买家消息、不加入待学问题。

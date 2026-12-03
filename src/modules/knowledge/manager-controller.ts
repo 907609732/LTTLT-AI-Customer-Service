@@ -81,7 +81,9 @@ export function useKnowledgeManager() {
     allScope = ref(false)
   const detail = ref<KnowledgeDetail>(),
     detailBinding = ref<ProductBinding>(),
-    detailTab = ref<'profile' | 'qa' | 'sources' | 'package' | 'trial' | 'bindings'>('qa')
+    detailTab = ref<'profile' | 'qa' | 'sources' | 'package' | 'trial' | 'bindings' | 'context'>(
+      'qa',
+    )
   let packageSaveGuard: (() => Promise<void>) | undefined
   function setPackageSaveGuard(guard?: () => Promise<void>) {
     packageSaveGuard = guard
@@ -316,6 +318,7 @@ export function useKnowledgeManager() {
       command: (input: Parameters<typeof service.command>[0]) => guard(service.command(input)),
       saveDraft: (input: KnowledgeDraftInput) => guard(service.saveDraft(input)),
       publish: (input: KnowledgeVersion) => guard(service.publish(input)),
+      productReplyRequests: (bindingId: string) => guard(service.productReplyRequests(bindingId)),
       trial: (input: Parameters<typeof service.trial>[0]) => guard(service.trial(input)),
       asset: (id: string) => guard(service.asset(id)),
       sourceHistory: (id: string) => guard(service.sourceHistory(id)),

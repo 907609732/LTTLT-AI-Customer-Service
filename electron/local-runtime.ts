@@ -301,7 +301,10 @@ export function createLocalRuntime(options: {
       scheduleReporting()
       if (!closed) for (const listener of listeners) listener({ type: 'managed:changed' })
     },
-    submitted: (traceId) => review.trace({ type: 'submitted', traceId }),
+    submitted: (traceId, endpoint, body) => {
+      review.trace({ type: 'submitted', traceId })
+      review.captureProductReplyRequest(traceId, endpoint, body)
+    },
     transport: options.managedTransport,
   })
   managedIdentity = () => {
@@ -430,6 +433,7 @@ export function createLocalRuntime(options: {
     stores: () => read().stores,
     modelMode: () => managed.active.mode,
     packageReceptionEnabled: productReceptionEnabled,
+    productReplyRequests: (storeId, productId) => review.productReplyRequests(storeId, productId),
     chooseRestore: async () => {
       const selection = await dialog.showOpenDialog({
         title: '选择知识库备份目录（含manifest.json）',

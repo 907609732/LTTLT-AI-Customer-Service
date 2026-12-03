@@ -40,6 +40,7 @@ const fake = vi.hoisted(() => ({
   onCloseRequest: vi.fn(),
   sourceHistory: vi.fn(),
   entryHistory: vi.fn(),
+  productReplyRequests: vi.fn(),
   backup: vi.fn(),
   restorePreview: vi.fn(),
   clearPreview: vi.fn(),
@@ -179,6 +180,7 @@ async function setup(controller = false, canLearn = false, prepare?: () => void)
   fake.publish.mockReset().mockResolvedValue({ affectedBindings: [] })
   fake.sourceHistory.mockReset().mockResolvedValue([])
   fake.entryHistory.mockReset().mockResolvedValue([])
+  fake.productReplyRequests.mockReset().mockResolvedValue([])
   fake.productPackage.mockReset().mockResolvedValue({
     state: { revision: 0, authoritative: false, withdrawn: false },
     draft: null,
@@ -2624,7 +2626,13 @@ it.each(['local', 'managed'] as const)(
     await flushPromises()
     expect(
       wrapper.findAll('.knowledge-workspace > nav button').map((button) => button.text()),
-    ).toEqual(['商品资料', '知识问答', '原始资料 / 来源版本', '共享与SKU关联'])
+    ).toEqual([
+      '商品资料',
+      '知识问答',
+      '原始资料 / 来源版本',
+      '共享与SKU关联',
+      ...(modelMode === 'managed' ? ['发送上下文'] : []),
+    ])
     if (modelMode === 'local') {
       await wrapper
         .findAll('.source-actions button')
@@ -2645,6 +2653,23 @@ it.each(['local', 'managed'] as const)(
       expect(wrapper.findAll('.source-actions button').map((button) => button.text())).toContain(
         '学习本商品资料',
       )
+      fake.productReplyRequests.mockResolvedValue([
+        {
+          id: 1,
+          at: 1,
+          endpoint: '/api/client/chat/completions',
+          model: '托管模型',
+          body: '{"messages":[{"content":"实际发送正文"}]}',
+          truncated: false,
+        },
+      ])
+      await wrapper
+        .findAll('.knowledge-workspace > nav button')
+        .find((button) => button.text() === '发送上下文')!
+        .trigger('click')
+      await flushPromises()
+      expect(fake.productReplyRequests).toHaveBeenCalledWith(card.binding.id)
+      expect(wrapper.get('.product-reply-requests pre').text()).toContain('实际发送正文')
     }
     expect(fake.pipeline).not.toHaveBeenCalled()
     expect(fake.publish).not.toHaveBeenCalled()
