@@ -376,6 +376,15 @@ describe('durable SQLite knowledge repository', () => {
       text: '未审核图片提取',
       assetIds: [asset.id],
     })
+    expect(repository.listProducts({ storeId: 'a', limit: 1 }).items[0]?.sourceSummary.thumbnailAssetId).toBeNull()
+    repository.saveSource({
+      kind: 'platform',
+      storeId: 'a',
+      bindingId: first.binding.id,
+      label: '平台图片资料',
+      text: '平台详情图',
+      assetIds: [asset.id],
+    })
     const page = repository.listProducts({ storeId: 'a', limit: 1 })
     expect(page.total).toBe(2)
     expect(page.items[0]?.sourceSummary.thumbnailAssetId).toBe(asset.id)
