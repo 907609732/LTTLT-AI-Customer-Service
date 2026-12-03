@@ -167,9 +167,9 @@ it('uses the managed per-product budget and blocks overflow before creating a pa
 it('keeps completed steps after an explicit managed rate rejection and resumes under a wider budget', async () => {
   let maxCallsPerProduct = 20
   const rateLimit = (status: number | null) =>
-    Object.assign(Error('rate_limited'), {
-      name: 'ManagedSessionError',
-      code: 'rate_limited',
+    Object.assign(Error('learning_rate_limited_unbilled'), {
+      code: 'learning_rate_limited_unbilled',
+      knowledgeLearningNotCharged: true,
       status,
     })
   const complete = vi.fn<KnowledgeModelPort['complete']>(async () => '{"candidates":[]}')

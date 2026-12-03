@@ -966,3 +966,201 @@ it('does not accept a new adapter for an old estimate or direct source metadata'
   ).rejects.toThrow(/预检生成/)
   expect(f.baseComplete).toHaveBeenCalledTimes(1)
 })
+
+function unbilledRateLimit(retryAfterMs?: number) {
+  return Object.assign(Error('学习限流'), {
+    code: 'learning_rate_limited_unbilled',
+    knowledgeLearningNotCharged: true,
+    retryAfterMs,
+  })
+}
+
+it('keeps completed material and retries the same unbilled request only after its deadline', async () => {
+  const f = fixture()
+  let earliest = 0
+  const sent: string[] = []
+  f.baseComplete.mockImplementation(async (input) => {
+    expect(input.isCurrent?.()).toBe(true)
+    sent.push(JSON.stringify(input.messages))
+    if (sent.length === 2) {
+      earliest = Date.now() + 170
+      throw unbilledRateLimit(170)
+    }
+    if (sent.length === 3) expect(Date.now()).toBeGreaterThanOrEqual(earliest)
+    return '{"candidates":[]}'
+  })
+  const extra = f.repo.saveSource({
+    storeId: 's',
+    bindingId: f.binding.id,
+    kind: 'platform',
+    label: '平台静态资料',
+    text: '另一段资料',
+    locator: f.source.locator,
+  })
+  const sources = [f.source.id, extra.id]
+  const estimate = await f.learner.estimate('s', [f.binding.id], sources)
+  const { jobId } = await f.learner.start('s', [f.binding.id], sources, estimate.estimateId)
+  await vi.waitFor(
+    () =>
+      expect(f.repo.getJob(jobId)).toMatchObject({
+        status: 'running',
+        progress: { completed: 1, total: 2 },
+        checkpoint: { state: 'ready', index: 1, rateLimitRetryAt: expect.any(Number) },
+      }),
+    { interval: 5 },
+  )
+  expect(f.baseComplete).toHaveBeenCalledTimes(2)
+  expect(await settled(f.repo, jobId)).toMatchObject({
+    status: 'succeeded',
+    progress: { completed: 2, total: 2 },
+  })
+  expect(sent).toHaveLength(3)
+  expect(sent[1]).toBe(sent[2])
+  expect(sent[0]).not.toBe(sent[1])
+  expect(f.repo.getJob(jobId)!.checkpoint).not.toHaveProperty('rateLimitRetryAt')
+})
+
+it.each(['pause', 'cancel'] as const)(
+  'honors %s while waiting on a known unbilled rate deadline',
+  async (action) => {
+    const f = fixture()
+    f.baseComplete.mockImplementationOnce(async (input) => {
+      expect(input.isCurrent?.()).toBe(true)
+      throw unbilledRateLimit(300)
+    })
+    const estimate = await f.learner.estimate('s', [f.binding.id], [f.source.id])
+    const { jobId } = await f.learner.start('s', [f.binding.id], [f.source.id], estimate.estimateId)
+    await vi.waitFor(
+      () => expect(f.repo.getJob(jobId)!.checkpoint.rateLimitRetryAt).toEqual(expect.any(Number)),
+      { interval: 5 },
+    )
+    f.learner[action]('s', jobId)
+    expect(f.repo.getJob(jobId)).toMatchObject({
+      status: action === 'pause' ? 'paused' : 'cancelled',
+      checkpoint: { state: 'ready', index: 0 },
+    })
+    await new Promise((resolve) => setTimeout(resolve, 350))
+    expect(f.baseComplete).toHaveBeenCalledTimes(1)
+    if (action === 'pause') {
+      await f.learner.resume('s', jobId)
+      expect((await settled(f.repo, jobId)).status).toBe('succeeded')
+      expect(f.baseComplete).toHaveBeenCalledTimes(2)
+    }
+  },
+)
+
+it('preserves the absolute retry time across shutdown and early manual resume', async () => {
+  const f = fixture()
+  let sentAt = 0
+  f.baseComplete.mockImplementationOnce(async (input) => {
+    expect(input.isCurrent?.()).toBe(true)
+    throw unbilledRateLimit(500)
+  })
+  f.baseComplete.mockImplementationOnce(async (input) => {
+    expect(input.isCurrent?.()).toBe(true)
+    sentAt = Date.now()
+    return '{"candidates":[]}'
+  })
+  const estimate = await f.learner.estimate('s', [f.binding.id], [f.source.id])
+  const { jobId } = await f.learner.start('s', [f.binding.id], [f.source.id], estimate.estimateId)
+  await vi.waitFor(
+    () => expect(f.repo.getJob(jobId)!.checkpoint.rateLimitRetryAt).toEqual(expect.any(Number)),
+    { interval: 5 },
+  )
+  const retryAt = Number(f.repo.getJob(jobId)!.checkpoint.rateLimitRetryAt)
+  f.learner.dispose()
+  expect(f.repo.getJob(jobId)).toMatchObject({
+    status: 'paused',
+    checkpoint: { state: 'ready', rateLimitRetryAt: retryAt },
+  })
+  const restored = createKnowledgeLearner({
+    repository: f.repo,
+    getStore: () => ({ platform: 'pdd-web' }),
+    assertActive() {},
+    changed() {},
+    model: f.port,
+  })
+  cleanup.push(() => restored.dispose())
+  await restored.resume('s', jobId)
+  expect(await settled(f.repo, jobId)).toMatchObject({
+    status: 'succeeded',
+    progress: { completed: 1, total: 1 },
+  })
+  expect(sentAt).toBeGreaterThanOrEqual(retryAt)
+  expect(f.baseComplete).toHaveBeenCalledTimes(2)
+})
+
+it.each([undefined, -7, Infinity])(
+  'pauses a trusted unbilled limit with invalid or missing delay %s for manual resume',
+  async (delay) => {
+    const f = fixture()
+    f.baseComplete.mockImplementationOnce(async (input) => {
+      expect(input.isCurrent?.()).toBe(true)
+      throw unbilledRateLimit(delay)
+    })
+    const estimate = await f.learner.estimate('s', [f.binding.id], [f.source.id])
+    const { jobId } = await f.learner.start('s', [f.binding.id], [f.source.id], estimate.estimateId)
+    expect(await settled(f.repo, jobId)).toMatchObject({
+      status: 'paused',
+      checkpoint: { state: 'ready', index: 0 },
+    })
+    expect(f.repo.getJob(jobId)!.checkpoint).not.toHaveProperty('rateLimitRetryAt')
+    await f.learner.resume('s', jobId)
+    expect((await settled(f.repo, jobId)).status).toBe('succeeded')
+    expect(f.baseComplete).toHaveBeenCalledTimes(2)
+  },
+)
+
+it.each(['pause', 'cancel'] as const)(
+  'keeps %s effective when a trusted 429 arrives just after stopping',
+  async (action) => {
+    const f = fixture()
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    f.baseComplete.mockImplementationOnce(async (input) => {
+      expect(input.isCurrent?.()).toBe(true)
+      await gate
+      throw unbilledRateLimit(20)
+    })
+    const estimate = await f.learner.estimate('s', [f.binding.id], [f.source.id])
+    const { jobId } = await f.learner.start('s', [f.binding.id], [f.source.id], estimate.estimateId)
+    await vi.waitFor(() => expect(f.repo.getJob(jobId)!.checkpoint.state).toBe('submitted'), {
+      interval: 5,
+    })
+    f.learner[action]('s', jobId)
+    release()
+    await f.learner.quiesceStore('s')
+    expect(f.repo.getJob(jobId)).toMatchObject({
+      status: action === 'pause' ? 'paused' : 'cancelled',
+      checkpoint: { state: 'ready', index: 0 },
+    })
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(f.baseComplete).toHaveBeenCalledTimes(1)
+  },
+)
+
+it.each(['rate_limited', 'learning_rate_limited_unbilled'])(
+  'keeps %s without explicit non-billing evidence uncertain after submit',
+  async (code) => {
+    const f = fixture()
+    f.baseComplete.mockImplementationOnce(async (input) => {
+      expect(input.isCurrent?.()).toBe(true)
+      throw Object.assign(Error('429'), {
+        code,
+        name: 'ManagedSessionError',
+        status: 429,
+        retryAfterMs: 1,
+      })
+    })
+    const estimate = await f.learner.estimate('s', [f.binding.id], [f.source.id])
+    const { jobId } = await f.learner.start('s', [f.binding.id], [f.source.id], estimate.estimateId)
+    expect(await settled(f.repo, jobId)).toMatchObject({
+      status: 'needs-confirmation',
+      checkpoint: { state: 'submitted' },
+    })
+    await expect(f.learner.resume('s', jobId)).rejects.toThrow('结果不确定')
+    expect(f.baseComplete).toHaveBeenCalledTimes(1)
+  },
+)

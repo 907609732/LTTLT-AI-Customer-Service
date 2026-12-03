@@ -214,7 +214,11 @@ function createBackend({dataDir,onEvent=()=>{},adapterFactory,managerFactory,aiC
     // 旧服务会把完成原因归一为 stop，不能将其冒充供应商的完整性证据。
     onCompletionMetadata?.(completionMetadata(result,false));
     const content=result?.choices?.[0]?.message?.content;if(typeof content!=='string'||!content.trim())throw Error('托管模型未返回可用回复');return content;}
-   catch(e){if(!disposed && !(trainingCall.getStore() && e?.code==='rate_limited')){reportConversationIssue(e instanceof ManagedSessionError?e:new ManagedSessionError('generation_failed'),{...reviewContext,requestId,storeName:registry.get(reviewContext?.storeId)?.storeName||''});}throw e;}
+   catch(e){
+    // Job-owned, explicitly unbilled throttling must not persist an account-wide reception block.
+    const learningThrottled=purpose==='learning' && e instanceof ManagedSessionError &&
+      e.status===429 && e.code==='learning_rate_limited_unbilled' && e.knowledgeLearningNotCharged===true;
+    if(!disposed && !learningThrottled && !(trainingCall.getStore() && e?.code==='rate_limited')){reportConversationIssue(e instanceof ManagedSessionError?e:new ManagedSessionError('generation_failed'),{...reviewContext,requestId,storeName:registry.get(reviewContext?.storeId)?.storeName||''});}throw e;}
    finally{clearTimeout(timer);generations.delete(c);signal?.removeEventListener('abort',abort);}
   });
  }

@@ -1,4 +1,5 @@
 import { randomUUID, createHash } from 'node:crypto'
+import { setTimeout as delay } from 'node:timers/promises'
 import { z } from 'zod'
 import { estimateContextTokens, type ModelMessages } from '../context-compression'
 import type { KnowledgeModelPort, KnowledgeLearningPolicy } from '../knowledge-runtime'
@@ -64,6 +65,7 @@ interface Checkpoint {
   index: number
   state: 'ready' | 'submitted' | 'received'
   response?: string
+  rateLimitRetryAt?: number
   skipped: number
   entryIds: string[]
   rejected?: number
@@ -101,6 +103,7 @@ const pddImageOutputSchema = z.union([
   z.object({ image_path: z.string(), description: z.string().trim().min(1).max(30000) }).strict(),
   z.object({ error: z.literal('未找到该图片的描述信息') }).strict(),
 ])
+const unbilledRateLimit = Symbol('unbilled learning rate limit')
 const initial = (): Checkpoint => ({
   index: 0,
   state: 'ready',
@@ -713,8 +716,13 @@ export function createKnowledgeLearner(options: {
     patch(job, {
       expectedRevision: job.revision,
       status: cancel ? 'cancelled' : cp.state === 'submitted' ? 'needs-confirmation' : 'paused',
+      ...(cancel && cp.rateLimitRetryAt
+        ? { checkpoint: { ...job.checkpoint, rateLimitRetryAt: undefined } }
+        : {}),
       error: cancel
-        ? '任务已取消，不会继续请求；已提交的调用可能已计费。'
+        ? cp.rateLimitRetryAt
+          ? '任务已取消，本段限流未扣费。'
+          : '任务已取消，不会继续请求；已提交的调用可能已计费。'
         : cp.state === 'submitted'
           ? '模型调用结果不确定，可能已计费。请选择明确重试或跳过；普通继续不会重发。'
           : '已暂停；需要手动继续',
@@ -774,6 +782,21 @@ export function createKnowledgeLearner(options: {
       while (cp.index < plan.calls.length) {
         if (!current()) return
         validate(plan)
+        if (cp.rateLimitRetryAt !== undefined) {
+          // Long Retry-After dates can exceed the range of a single Node timer.
+          while (Date.now() < cp.rateLimitRetryAt && current())
+            await delay(Math.min(2_147_483_647, cp.rateLimitRetryAt - Date.now()), undefined, {
+              signal: controller.signal,
+            })
+          if (!current()) return
+          cp = { ...cp, rateLimitRetryAt: undefined }
+          job = patch(job, {
+            expectedRevision: job.revision,
+            checkpoint: progressCheckpoint(),
+            error: '',
+          })
+          validate(plan)
+        }
         const call = plan.calls[cp.index]!
         if (cp.state === 'submitted') throw Error('模型调用结果不确定，必须明确选择重试或跳过')
         if (cp.state === 'ready') {
@@ -843,7 +866,51 @@ export function createKnowledgeLearner(options: {
                 if (submission.pending === id) submission.pending = undefined
               }
             },
+          }).catch((cause: unknown): typeof unbilledRateLimit => {
+            if (
+              !(options.model.prepareLearning || plan.policy) ||
+              !(cause instanceof Error) ||
+              Reflect.get(cause, 'code') !== 'learning_rate_limited_unbilled' ||
+              Reflect.get(cause, 'knowledgeLearningNotCharged') !== true
+            )
+              throw cause
+            if (closed) return unbilledRateLimit
+            const latest = repo.getJob(id)
+            if (
+              !latest ||
+              latest.checkpoint.index !== cp.index ||
+              !['running', 'paused', 'cancelled', 'needs-confirmation'].includes(latest.status)
+            )
+              return unbilledRateLimit
+            const wait: unknown = Reflect.get(cause, 'retryAfterMs')
+            // A zero delay is valid, with a one-second floor to avoid a tight rejection loop.
+            const retryAt =
+              typeof wait === 'number' && Number.isSafeInteger(wait) && wait >= 0
+                ? Date.now() + (wait || 1000)
+                : NaN
+            const hasDeadline = Number.isFinite(new Date(retryAt).getTime())
+            const stopped =
+              controller.signal.aborted ||
+              ['needs-confirmation', 'paused', 'cancelled'].includes(latest.status)
+            const cancelled = latest.status === 'cancelled'
+            cp = {
+              ...cp,
+              state: 'ready',
+              rateLimitRetryAt: hasDeadline && !cancelled ? retryAt : undefined,
+            }
+            job = patch(latest, {
+              expectedRevision: latest.revision,
+              status: cancelled ? 'cancelled' : stopped || !hasDeadline ? 'paused' : 'running',
+              checkpoint: progressCheckpoint(),
+              error: cancelled
+                ? '任务已取消，本段限流未扣费。'
+                : stopped || !hasDeadline
+                  ? '服务限流，本段未扣费。请稍后继续学习。'
+                  : '',
+            })
+            return unbilledRateLimit
           })
+          if (response === unbilledRateLimit) continue
           if (!submitted) {
             // A port that exposes the managed preflight must call the hook before
             // the paid request. A response already arrived, so record submission
@@ -1041,25 +1108,6 @@ export function createKnowledgeLearner(options: {
       if (closed || controller.signal.aborted) return
       const job = repo.getJob(id)
       if (!job || !['running', 'queued'].includes(job.status)) return
-      // Managed 429 precedes quota reservation. A retained rate notice blocks locally, with null status.
-      if (
-        job.payload.policy &&
-        job.checkpoint.state === 'submitted' &&
-        cause instanceof Error &&
-        cause.name === 'ManagedSessionError' &&
-        'code' in cause &&
-        cause.code === 'rate_limited' &&
-        'status' in cause &&
-        (cause.status === 429 || cause.status === null)
-      ) {
-        patch(job, {
-          expectedRevision: job.revision,
-          status: 'paused',
-          checkpoint: { ...job.checkpoint, state: 'ready' },
-          error: '托管服务限流，本段未进入模型处理。请稍后核对并清除托管提示，再从此处继续。',
-        })
-        return
-      }
       const notCharged =
         cause instanceof Error && Reflect.get(cause, 'knowledgeLearningNotCharged') === true
       const uncertain = job.checkpoint.state === 'submitted' && !notCharged

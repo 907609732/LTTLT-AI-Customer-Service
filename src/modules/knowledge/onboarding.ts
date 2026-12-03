@@ -233,7 +233,8 @@ export function useKnowledgeOnboarding(options: {
       }
       if (found.kind === 'learn' && found.status === 'succeeded')
         notice.value = '学习完成，请到知识库审核草稿'
-      if (found.status === 'paused') notice.value = '任务已暂停，可从知识库继续或取消本次任务'
+      if (found.status === 'paused') notice.value = '任务已暂停'
+      if (found.kind === 'learn' && found.status === 'running') notice.value = ''
       if (found.status === 'cancelled') notice.value = '任务已取消'
       if (found.status === 'failed' || found.status === 'needs-confirmation') {
         notice.value = ''
@@ -332,13 +333,13 @@ export function useKnowledgeOnboarding(options: {
     })
     if (owner === generation) learningStatus.value = ''
   }
-  async function cancel() {
+  async function changeJob(action: 'pause' | 'cancel' | 'resume') {
     await run(async (service, store, current) => {
       if (!jobId.value) return
-      await service.pipeline({ action: 'cancel', storeId: store, jobId: jobId.value })
+      await service.pipeline({ action, storeId: store, jobId: jobId.value })
       current()
     })
-    await refreshJob()
+    if (!error.value) await refreshJob()
   }
   return {
     learningStatus,
@@ -364,7 +365,9 @@ export function useKnowledgeOnboarding(options: {
     startImport,
     refreshJob,
     startLearning,
-    cancel,
+    cancel: () => changeJob('cancel'),
+    pause: () => changeJob('pause'),
+    resume: () => changeJob('resume'),
     reset,
   }
 }

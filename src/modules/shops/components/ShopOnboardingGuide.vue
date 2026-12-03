@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { ElMessageBox } from 'element-plus'
+import LearningRateLimitWait from '@/modules/knowledge/components/LearningRateLimitWait.vue'
 import KnowledgeThumbnail from '@/modules/knowledge/components/KnowledgeThumbnail.vue'
 import { KnowledgeCatalogTable } from '@/modules/knowledge'
 import {
@@ -369,6 +370,15 @@ async function finish() {
         已处理 {{ importing.job.progress.completed }} /
         {{ importing.job.progress.total ?? '总数待确认' }}
       </p>
+          <LearningRateLimitWait :job="importing.job">
+            <el-button :disabled="importing.busy" @click="importing.pause()">暂停学习</el-button>
+            <el-button :disabled="importing.busy" @click="importing.cancel()">取消任务</el-button>
+          </LearningRateLimitWait>
+          <div v-if="importing.job?.kind === 'learn' && importing.job.status === 'paused' && importing.job.checkpoint.state === 'ready'">
+            <p v-if="importing.job.error">{{ importing.job.error }}</p>
+            <el-button :disabled="importing.busy" @click="importing.resume()">继续学习</el-button>
+            <el-button :disabled="importing.busy" @click="importing.cancel()">取消任务</el-button>
+          </div>
           <div v-if="learningMaterial" class="learning-material">
             <p v-if="learningMaterial.product || learningMaterial.id">正在学习 <strong>{{ learningMaterial.product }}</strong> <small v-if="learningMaterial.id">商品 ID {{ learningMaterial.id }}</small></p>
             <p>{{ learningMaterial.image ? '图片资料' : '文字资料' }} · {{ learningMaterial.label }}</p>
