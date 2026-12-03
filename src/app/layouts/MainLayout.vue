@@ -188,6 +188,16 @@ async function openShop(shop: LocalStore) {
     await runtime.presentStore(shop.id, platformViewVisible.value)
   })
 }
+async function openOnboarding(shop: LocalStore) {
+  const workspace = runtime.snapshot.workspaceId
+  await openShop(shop)
+  if (
+    route.path === '/' &&
+    runtime.selectedStoreId === shop.id &&
+    runtime.snapshot.workspaceId === workspace
+  )
+    setup.resumeOnboarding(shop.id)
+}
 async function closeShop(shop: LocalStore) {
   if (setup.storeId === shop.id) setup.dismiss()
   const workspace = runtime.snapshot.workspaceId
@@ -481,6 +491,7 @@ async function navigate(path: string) {
             @toggle-ai="setAi(shop)"
             @show-pause-reason="loginVisible = true"
             @send-mode="setSendMode(shop, $event)"
+            @onboarding="openOnboarding(shop)"
             @setup="setup.open(shop.id)"
             @import-knowledge="task.run(() => openKnowledgeManager(shop.id))"
             @settings="notifyUnavailable('店铺设置入口已预留，功能暂未接入')"

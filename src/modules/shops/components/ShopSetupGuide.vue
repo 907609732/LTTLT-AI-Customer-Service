@@ -355,11 +355,11 @@ const afterSales = [
 </script>
 <template>
   <el-button
-    v-if="setup.returnAvailable && !setup.visible"
+    v-if="setup.returnAvailable && !setup.visible && !setup.onboardingPhase"
     class="shop-setup-resume"
     type="primary"
     @click="setup.resume()"
-    >{{ setup.onboardingPhase ? '继续店铺引导' : '继续基础设置' }}</el-button
+    >继续基础设置</el-button
   >
   <main
     v-if="

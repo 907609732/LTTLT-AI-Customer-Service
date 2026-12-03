@@ -334,19 +334,34 @@ async function finish() {
       </div>
     </template>
     <div v-if="importing.jobId" class="import-progress" aria-live="polite">
-      <h2>{{ importing.job?.kind === 'learn' ? '模型学习' : '资料导入' }}</h2>
-      <el-progress v-if="importing.percent !== null" :percentage="importing.percent" />
-      <p v-else>{{ importing.activeJob ? '正在处理，请稍候…' : '处理已结束' }}</p>
+      <div class="job-overview">
+        <div class="catalog-scene job-scene">
+          <div v-if="importing.activeJob && setup.shop?.storeName" class="catalog-echoes" aria-hidden="true">
+            <span v-for="position in 3" :key="position" class="catalog-echo">{{ setup.shop.storeName }}</span>
+          </div>
+          <div class="catalog-ring" :class="{ spinning: importing.activeJob && importing.percent === null }"
+            role="progressbar" :aria-label="importing.job?.kind === 'learn' ? '学习进度' : '导入进度'" :aria-valuenow="importing.percent ?? undefined">
+            <svg viewBox="0 0 100 100" aria-hidden="true">
+              <circle cx="50" cy="50" r="44" />
+              <circle v-if="importing.percent !== null || importing.activeJob" class="arc" cx="50" cy="50" r="44" pathLength="100" :stroke-dasharray="(importing.percent ?? 24) + ' 100'" />
+            </svg>
+            <b>{{ importing.percent !== null ? importing.percent + '%' : importing.activeJob ? '处理中' : '已停止' }}</b>
+          </div>
+        </div>
+        <div class="job-summary">
+          <h2>{{ importing.job?.kind === 'learn' ? '模型学习' : '资料导入' }}</h2>
       <p v-if="importing.job">
         已处理 {{ importing.job.progress.completed }} /
         {{ importing.job.progress.total ?? '总数待确认' }}
       </p>
-      <div v-if="collectionDetails" class="collection-details">
-        <p v-if="collectionDetails.id">
+        <p v-if="collectionDetails?.id">
           正在读取 <strong>{{ collectionDetails.title || collectionDetails.id }}</strong>
           <span v-if="collectionDetails.title">（商品 ID {{ collectionDetails.id }}）</span>
           <span v-if="collectionDetails.step"> · {{ collectionDetails.step }}</span>
         </p>
+        </div>
+      </div>
+      <div v-if="collectionDetails" class="collection-details">
         <div v-if="collectionDetails.rows.length" class="collection-results">
           <article v-for="row in collectionDetails.rows" :key="row.productId">
             <strong>{{ row.title }}</strong> · 商品 ID {{ row.productId }}
@@ -656,6 +671,11 @@ async function finish() {
     max-width: 60%;
   }
 }
+.job-overview { display: grid; grid-template-columns: minmax(250px, 42%) minmax(0, 1fr); align-items: center; gap: 24px; }
+.job-summary { overflow-wrap: anywhere; }
+.job-summary p { margin: 8px 0; line-height: 1.6; }
+.job-scene { padding: 24px 0; }
+@media (max-width: 900px) { .job-overview { grid-template-columns: 1fr; gap: 8px; } }
 .catalog-ring {
   width: clamp(160px, 18vw, 206px);
   aspect-ratio: 1;
