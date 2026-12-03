@@ -17,6 +17,7 @@ import KnowledgeBatchResult from './KnowledgeBatchResult.vue'
 import KnowledgeJobProgress from './KnowledgeJobProgress.vue'
 import KnowledgeCatalogDialog from './KnowledgeCatalogDialog.vue'
 import KnowledgeThumbnail from './KnowledgeThumbnail.vue'
+import KnowledgeTitlePairs from './KnowledgeTitlePairs.vue'
 import KnowledgeProductCards from './KnowledgeProductCards.vue'
 import KnowledgeProductProfileDialog from './KnowledgeProductProfileDialog.vue'
 import ShopTrainingPanel from './ShopTrainingPanel.vue'
@@ -393,6 +394,16 @@ const canUnlinkSelection = computed(
 )
 const unlinkConfirm = ref(false)
 /** 商品卡“整理知识库”打开图片与AI训练说明弹层；草稿/已审核列表仍走原编辑工作区。 */
+const titlePairsOpen = ref(false)
+watch([storeId, () => runtime.snapshot.workspaceId], () => {
+  titlePairsOpen.value = false
+})
+watch(detailTab, (tab) => {
+  if (tab === 'bindings' && detail.value) titlePairsOpen.value = true
+})
+watch(detailBinding, (binding) => {
+  if (binding && detailTab.value === 'bindings') titlePairsOpen.value = true
+})
 const imageEditor = ref<KnowledgeProductCard>()
 watch(storeId, () => (imageEditor.value = undefined))
 /**
@@ -693,6 +704,13 @@ async function confirmUnlink() {
           :placeholder="view === 'misses' ? '搜索待学问题（问题原文）' : '搜索商品名称、编号或问答'"
         />
       </label>
+      <button
+        v-if="productListVisible"
+        :disabled="busy || !storeId || summary?.readOnly"
+        @click="titlePairsOpen = true"
+      >
+        按标题批量关联
+      </button>
       <KnowledgeToolbar
         v-if="!policyTab"
         :busy="busy"
@@ -1237,6 +1255,7 @@ async function confirmUnlink() {
         ><button v-if="!detail" @click="run(() => switchDetailTab('trial'))">试问</button
         ><button
           v-if="detail"
+          :class="{ primary: detailTab === 'bindings' }"
           @click="
             run(async () => {
               await switchDetailTab('bindings')
@@ -1472,45 +1491,65 @@ v{{ source.revision }} · {{ source.hash }}
         </article>
       </div>
       <div v-else class="knowledge-bindings">
-        <form @submit.prevent="run(saveProductMetadata)">
-          <label>共享商品名称<input v-model="metadataTitle" required maxlength="1000" /></label
-          ><label>共享商品编码<input v-model="metadataCode" maxlength="200" /></label
-          ><button>保存共享名称与编码</button>
-        </form>
-        <p>
-          共享发布将影响：{{
-            [
-              ...new Set(
-                detail?.bindings.map(
-                  (b) => stores.find((s) => s.id === b.storeId)?.storeName || b.storeId,
+        <button class="primary" @click="titlePairsOpen = true">按标题批量关联</button>
+        <details>
+          <summary>手动关联与共享设置</summary>
+          <form @submit.prevent="run(saveProductMetadata)">
+            <label>共享商品名称<input v-model="metadataTitle" required maxlength="1000" /></label
+            ><label>共享商品编码<input v-model="metadataCode" maxlength="200" /></label
+            ><button>保存共享名称与编码</button>
+          </form>
+          <p>
+            共享发布将影响：{{
+              [
+                ...new Set(
+                  detail?.bindings.map(
+                    (b) => stores.find((s) => s.id === b.storeId)?.storeName || b.storeId,
+                  ),
                 ),
-              ),
-            ].join('、')
-          }}。平台商品ID相同不代表同款；确认同款后根商品及全部SKU整体关联，SKU仅维护本店差异。
-        </p>
-        <div v-for="binding in detail?.bindings" :key="binding.id">
-          {{ stores.find((s) => s.id === binding.storeId)?.storeName }} · {{ binding.productId }} ·
-          {{ binding.skuId || '根商品' }} · 修订{{ binding.revision }}
-        </div>
-        <label
-          >目标共享商品<select v-model="mappingCanonical">
-            <option value="">人工确认同款</option>
-            <option v-for="canonical in canonicals" :key="canonical.id" :value="canonical.id">
-              {{ canonical.title }} · {{ canonical.code || canonical.id }}
-            </option>
-          </select></label
-        ><button @click="run(bindShared)">预览整体同款关联</button>
-        <div v-if="recommendations.length">
-          <h3>同款建议（需人工确认）</h3>
-          <p v-for="candidate in recommendations" :key="candidate.canonical.id">
-            <button @click="mappingCanonical = candidate.canonical.id">
-              选择 {{ candidate.canonical.title }}
-            </button>
-            · {{ candidate.reasons.join('、') }}
+              ].join('、')
+            }}。平台商品ID相同不代表同款；确认同款后根商品及全部SKU整体关联，SKU仅维护本店差异。
           </p>
-        </div>
+          <div v-for="binding in detail?.bindings" :key="binding.id">
+            {{ stores.find((s) => s.id === binding.storeId)?.storeName }} ·
+            {{ binding.productId }} · {{ binding.skuId || '根商品' }} · 修订{{ binding.revision }}
+          </div>
+          <label
+            >目标共享商品<select v-model="mappingCanonical">
+              <option value="">人工确认同款</option>
+              <option v-for="canonical in canonicals" :key="canonical.id" :value="canonical.id">
+                {{ canonical.title }} · {{ canonical.code || canonical.id }}
+              </option>
+            </select></label
+          ><button @click="run(bindShared)">预览整体同款关联</button>
+          <div v-if="recommendations.length">
+            <h3>同款建议（需人工确认）</h3>
+            <p v-for="candidate in recommendations" :key="candidate.canonical.id">
+              <button @click="mappingCanonical = candidate.canonical.id">
+                选择 {{ candidate.canonical.title }}
+              </button>
+              · {{ candidate.reasons.join('、') }}
+            </p>
+          </div>
+        </details>
       </div>
     </section>
+    <KnowledgeTitlePairs
+      v-if="titlePairsOpen"
+      :key="storeId"
+      :store-id="storeId"
+      :stores="stores"
+      :client="client"
+      :load-asset="loadAsset"
+      @close="titlePairsOpen = false"
+      @linked="
+        titlePairsOpen = false
+        run(async () => {
+          await closeEditor()
+          await refresh()
+        })
+      "
+    />
     <KnowledgeReviewDialog
       v-if="reviewEntries.length"
       :entries="reviewEntries"

@@ -1002,14 +1002,18 @@ export function createKnowledgeRuntime(options: {
             '将停止当前账号运行服务与任务，保留恢复点，再重建服务；AI按原启动规则保持关闭，店铺发送模式不变。学习中已提交或已收到响应不会自动重发。原件可能含其他商品行，按完整原件保存。',
         }
       }
-      if (request.operation === 'reassociate-product') {
-        const result = repo.transaction(() => {
-          active()
-          const root = repo.getBinding(request.input.rootBindingId)
+      if (
+        request.operation === 'reassociate-product' ||
+        request.operation === 'associate-title-pairs'
+      ) {
+        const moveFamily = (
+          input: import('../src/shared/contracts/knowledge-client').KnowledgeReassociateInput,
+        ) => {
+          const root = repo.getBinding(input.rootBindingId)
           if (!root?.active || root.skuId) throw Error('整体同款关联必须选择当前根商品')
           store(root.storeId)
-          const target = repo.getCanonical(request.input.canonicalId)
-          if (!target || target.revision !== request.input.expectedCanonicalRevision)
+          const target = repo.getCanonical(input.canonicalId)
+          if (!target || target.revision !== input.expectedCanonicalRevision)
             throw Error('目标共享商品已变化，请重新预览')
           const family = repo
             .listBindings()
@@ -1017,10 +1021,10 @@ export function createKnowledgeRuntime(options: {
               (binding) => binding.storeId === root.storeId && binding.productId === root.productId,
             )
           const expected = new Map(
-            request.input.bindings.map((binding) => [binding.id, binding.expectedRevision]),
+            input.bindings.map((binding) => [binding.id, binding.expectedRevision]),
           )
           if (
-            expected.size !== request.input.bindings.length ||
+            expected.size !== input.bindings.length ||
             expected.size !== family.length ||
             family.some((binding) => expected.get(binding.id) !== binding.revision)
           )
@@ -1036,6 +1040,34 @@ export function createKnowledgeRuntime(options: {
               canonicalId: target.id,
             }),
           )
+        }
+        const result = repo.transaction(() => {
+          active()
+          if (request.operation === 'reassociate-product') return moveFamily(request.input)
+          store(request.storeId)
+          store(request.targetStoreId)
+          if (request.storeId === request.targetStoreId) throw Error('请选择其他店铺')
+          const applied = new Set<string>()
+          for (const pair of request.pairs) {
+            const source = repo.getBinding(pair.rootBindingId)
+            const target = repo.getBinding(pair.targetBindingId)
+            if (
+              !source?.active ||
+              source.storeId !== request.storeId ||
+              !target?.active ||
+              target.skuId ||
+              target.storeId !== request.targetStoreId ||
+              target.canonicalId !== pair.canonicalId ||
+              target.revision !== pair.targetBindingRevision ||
+              source.canonicalId === pair.canonicalId ||
+              applied.has(source.id)
+            ) {
+              throw Error('店铺商品关联已变化，请重新匹配')
+            }
+            moveFamily(pair)
+            applied.add(source.id)
+          }
+          return []
         })
         options.changed()
         return { bindings: result }

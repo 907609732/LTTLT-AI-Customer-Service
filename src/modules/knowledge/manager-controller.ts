@@ -328,6 +328,8 @@ export function useKnowledgeManager() {
       restorePreview: (shop?: string) => guard(service.restorePreview(shop)),
       clearPreview: (scope: Parameters<typeof service.clearPreview>[0]) =>
         guard(service.clearPreview(scope)),
+      associateTitlePairs: (...args: Parameters<typeof service.associateTitlePairs>) =>
+        guard(service.associateTitlePairs(...args)),
       reassociate: (input: Parameters<typeof service.reassociate>[0]) =>
         guard(service.reassociate(input)),
       productProfile: (storeId: string, bindingId: string) =>

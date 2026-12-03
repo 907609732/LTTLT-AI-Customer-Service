@@ -81,6 +81,11 @@ export const knowledgeReassociateSchema = z
   })
   .strict()
 export type KnowledgeReassociateInput = z.input<typeof knowledgeReassociateSchema>
+const titlePairSchema = knowledgeReassociateSchema.extend({
+  targetBindingId: z.string().min(1).max(200),
+  targetBindingRevision: z.number().int().positive(),
+})
+export type TitlePairInput = z.input<typeof titlePairSchema>
 export const knowledgeClearScopeSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('store'), storeId: z.string().min(1).max(200) }).strict(),
   z.object({ kind: z.literal('account') }).strict(),
@@ -156,6 +161,15 @@ export const knowledgeRequestSchema = z
         workspaceId: z.string().min(1),
         operation: z.literal('restore'),
         token: z.string().min(1).max(200),
+      })
+      .strict(),
+    z
+      .object({
+        workspaceId: z.string().min(1),
+        operation: z.literal('associate-title-pairs'),
+        storeId: z.string().min(1),
+        targetStoreId: z.string().min(1),
+        pairs: z.array(titlePairSchema).min(1),
       })
       .strict(),
     z

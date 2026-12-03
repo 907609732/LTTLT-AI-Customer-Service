@@ -98,6 +98,19 @@ export function createKnowledgeClient(workspaceId: string) {
     }) {
       return request({ workspaceId, operation: 'delete-family', ...input })
     },
+    associateTitlePairs(
+      storeId: string,
+      targetStoreId: string,
+      pairs: import('@/shared/contracts/knowledge-client').TitlePairInput[],
+    ) {
+      return request({
+        workspaceId,
+        operation: 'associate-title-pairs',
+        storeId,
+        targetStoreId,
+        pairs,
+      })
+    },
     reassociate(input: import('@/shared/contracts/knowledge-client').KnowledgeReassociateInput) {
       return request({ workspaceId, operation: 'reassociate-product', input }) as Promise<{
         bindings: import('@/shared/contracts/knowledge').ProductBinding[]
