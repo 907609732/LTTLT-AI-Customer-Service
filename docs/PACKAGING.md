@@ -2,7 +2,7 @@
 
 ## 2026-11-15：v1.0.1 发布授权与验证
 
-**已完成发布**：[v1.0.1 下载页](https://github.com/907609732/LTTLT-AI-Customer-Service/releases/tag/v1.0.1)，确切源码 `4bfdb7a`。同次云端构建、本机下载校验与真实成品复验均通过，详见 [发布验收记录](RELEASE_V1.0.1.md)。本次使用 `latest=false` 保留旧v0.5.1自动更新入口，当前新版从明确版本链接手动下载。
+**已完成发布**：[v1.0.1 下载页](https://github.com/907609732/LTTLT-AI-Customer-Service/releases/tag/v1.0.1)，确切源码 `4bfdb7a`。同次云端构建、本机下载校验与真实成品复验均通过，详见 [发布验收记录](https://github.com/907609732/LTTLT-AI-Customer-Service/blob/494637d006b7504e668845d500ad26b88e5ad126/docs/RELEASE_V1.0.1.md)。本次使用 `latest=false` 保留旧v0.5.1自动更新入口，当前新版从明确版本链接手动下载。
 
 用户已在本次会话明确要求合入主干并打包发布新版本，授权本次 `v1.0.1` 的main推送、Windows构建与GitHub Release发布；不包含服务端部署、实店操作或真实消息发送。后文“尚未授权Release”为历史约束，本次按此明确授权执行。下载文件使用GitHub Release，不在业务服务器镜像大文件。客户端目前没有软件内自动更新配置，使用安装包手动升级。
 

@@ -4,7 +4,7 @@
   页面按注册面板导航，业务动作由领域模块服务处理。
 -->
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, watch, type Component } from 'vue'
 import { useShopSetupStore } from '@/modules/shops'
 import { openKnowledgeManager } from '@/modules/knowledge'
 import { useRuntimeStore } from '@/shared/state/runtime'
@@ -19,15 +19,17 @@ import {
   type PanelKey,
   type NavItem,
 } from '../navigation'
+import { Picture } from '@element-plus/icons-vue'
 import IconDataLine from '@/UI/icons/IconDataLine.vue'
 import IconShop from '@/UI/icons/IconShop.vue'
 import IconCopyDocument from '@/UI/icons/IconCopyDocument.vue'
 import IconChatDotRound from '@/UI/icons/IconChatDotRound.vue'
-const navIcons: Partial<Record<PanelKey, typeof IconShop>> = {
+const navIcons: Partial<Record<PanelKey, Component>> = {
   home: IconDataLine,
   shops: IconShop,
   media: IconCopyDocument,
   qc: IconChatDotRound,
+  image: Picture,
 }
 const router = useRouter(),
   route = useRoute()

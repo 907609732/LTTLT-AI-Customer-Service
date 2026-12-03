@@ -7,8 +7,7 @@ import { useTask } from '@/shared/ui/use-task'
 import { modelPresets } from '../model-presets'
 import { Refresh } from '@element-plus/icons-vue'
 import ModelSourceSettings from './ModelSourceSettings.vue'
-import VisionModelSettings from './VisionModelSettings.vue'
-import { createVisionModelService } from '../services/vision-model-client'
+const props = defineProps<{ initialApi?: boolean }>()
 const visible = defineModel<boolean>({ default: false })
 const runtime = useRuntimeStore(),
   task = useTask(),
@@ -24,7 +23,7 @@ const awaitingLogin = ref(false),
 const managed = computed(() => runtime.snapshot.managed)
 const session = computed(() => managed.value.session)
 const showLocalKey = computed(() => session.value.status !== 'signed_in')
-const apiPage = ref(false)
+const apiPage = ref(Boolean(props.initialApi))
 const showingApi = computed(() => showLocalKey.value && apiPage.value)
 function showOfficialLogin() {
   apiPage.value = false
@@ -34,13 +33,6 @@ function showOfficialLogin() {
 watch(showLocalKey, (show) => {
   if (!show) showOfficialLogin()
 })
-const visionService = runtime.available
-  ? createVisionModelService((command) => runtime.run(command))
-  : undefined
-const visionMountKey = computed(
-  () =>
-    `${runtime.snapshot.workspaceId}:${managed.value.active.mode}:${managed.value.active.apiOrigin}`,
-)
 const quotaExpiry = computed(() => {
   const expires = session.value.account?.trial.expiresAt
   if (expires === permanentAccountExpiry) return '含永久额度'
@@ -344,11 +336,6 @@ async function recharge() {
         自有 API 设置
       </el-button>
     </div>
-    <VisionModelSettings
-      v-if="visible && showingApi && managed.active.mode === 'local'"
-      :key="visionMountKey"
-      :service="visionService"
-    />
   </el-dialog>
 </template>
 <style scoped>

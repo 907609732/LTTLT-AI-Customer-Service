@@ -53,7 +53,7 @@ Windows x64 安装程序和 ZIP 便携版均在[最新正式发布页](https://g
 
 安装包未做代码签名，需要手动下载安装；对应源码和验证范围以该发布页为准。托管模型、授权与计费由独立服务端决定，Windows 安装包不包含或自动部署服务端。GitHub 的 Source code ZIP 是源码，不是 Windows 便携包。
 
-历史发布范围、确切源码和验证边界可查阅 [v1.0.48 发布验收](docs/RELEASE_V1.0.48.md)；新版本请查看各自发布说明。
+历史发布范围、确切源码和验证边界可查阅 [v1.0.48 发布验收](https://github.com/907609732/LTTLT-AI-Customer-Service/blob/494637d006b7504e668845d500ad26b88e5ad126/docs/RELEASE_V1.0.48.md)；新版本请查看各自发布说明。
 
 ## 主要功能
 

@@ -119,17 +119,14 @@ it('服务端账号保留额度和充值，隐藏本地图片配置与多余操�
   expect(wrapper.get('.key-option').text()).toContain('使用自己的 Key')
   wrapper.unmount()
 })
-it('只在本地 Key 模式载入图片识别配置，切回托管时移除', async () => {
-  const { runtime, run, wrapper } = loginFixture()
-  await flushPromises()
-  expect(wrapper.find('[aria-label="图片识别模型"]').exists()).toBe(false)
+it('账号弹窗只配置接待模型，不重复载入知识库图片模型设置', async () => {
+  const { run, wrapper } = loginFixture()
   await openLocalApi(wrapper)
   await flushPromises()
-  expect(wrapper.find('[aria-label="图片识别模型"]').exists()).toBe(true)
-  expect(run).toHaveBeenCalledWith(expect.objectContaining({ action: 'get-vision-model-settings' }))
-  runtime.snapshot.managed.active.mode = 'managed'
-  await flushPromises()
   expect(wrapper.find('[aria-label="图片识别模型"]').exists()).toBe(false)
+  expect(run).not.toHaveBeenCalledWith(
+    expect.objectContaining({ action: 'get-vision-model-settings' }),
+  )
   wrapper.unmount()
 })
 it('Key连接失败保留输入，成功才关闭且必须验证连接', async () => {

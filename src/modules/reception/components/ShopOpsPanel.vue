@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
+import ImageRecognizeSettings from './ImageRecognizeSettings.vue'
 import RuntimePanel from '@/shared/ui/RuntimePanel.vue'
 import StoreSelect from '@/shared/ui/StoreSelect.vue'
 import { useRuntimeStore } from '@/shared/state/runtime'
@@ -99,7 +100,7 @@ const historyRuns = computed(() =>
   ),
 )
 const welcome = ref<NormalizedWelcomeSetting>(normalizeWelcomeSetting()),
-  vision = ref({ enabled: false, version: 0 })
+  vision = ref({ enabled: true, version: 0 })
 const inherited = ref(true),
   keywords = ref(''),
   globalKeywords = ref(''),
@@ -582,7 +583,7 @@ function load(restoreDraft = false) {
   const latestHandoffKeywords = [...(snap.handoffByStore[id]?.keywords ?? [])]
   const latestInherited = !snap.handoffByStore[id]
   welcome.value = normalizeWelcomeSetting(cached.get(cacheKey(snap.workspaceId, id)) || confirmed)
-  vision.value = { ...(snap.visionByStore[id] || { enabled: false, version: 0 }) }
+  vision.value = { ...(snap.visionByStore[id] || { enabled: true, version: 0 }) }
   inherited.value = latestInherited
   keywords.value = latestHandoffKeywords.join('\n')
   globalKeywords.value = latestGlobalKeywords.join('\n')
@@ -812,7 +813,7 @@ async function save() {
     :aria-label="title"
     :class="{ 'embedded-reception': embedded, 'welcome-panel': viewKey === 'welcome' }"
     :description="
-      embedded || viewKey === 'transfer' || viewKey === 'welcome'
+      embedded || viewKey === 'transfer' || viewKey === 'welcome' || viewKey === 'image'
         ? ''
         : '配置独立保存；保存不会自动开启店铺 AI 接待。'
     "
@@ -886,35 +887,22 @@ async function save() {
       @update="emit('update:handoff', $event)"
       @busy="keywordSaving = $event"
     />
+    <ImageRecognizeSettings
+      v-else-if="viewKey === 'image'"
+      v-model:enabled="vision.enabled"
+      :store-id="selectedStoreId"
+      :busy="task.pending.value"
+      :conflict="visionConflict"
+      @save="submitForm"
+      @reload="load()"
+      @training="openTraining"
+    />
     <form
       v-else-if="selectedStoreId || viewKey === 'auto'"
       class="runtime-form"
       @submit.prevent="submitForm"
     >
-      <template v-if="viewKey === 'image'"
-        ><p>{{ runtime.snapshot.capabilities.vision.reason }}</p>
-        <p>
-          每轮最多 4 张公网 HTTPS
-          图片。模型收到实际图片输入；不支持本地图片上传，也不会把图片链接当作图像内容猜测。
-        </p>
-        <el-alert
-          v-if="visionConflict"
-          title="识图配置已更新，请载入最新配置后再保存。"
-          type="warning"
-          :closable="false"
-        /><el-switch
-          v-model="vision.enabled"
-          active-text="启用本店图片识别"
-          :disabled="
-            task.pending.value ||
-            visionConflict ||
-            (!runtime.snapshot.capabilities.vision.supported && !vision.enabled)
-          "
-        /><el-button :disabled="task.pending.value" @click="openTraining"
-          >到知识库训练场测试识图</el-button
-        ></template
-      >
-      <template v-else-if="viewKey === 'auto'"
+      <template v-if="viewKey === 'auto'"
         ><p>
           此处保留全局 AI 回复超时配置；逐条批准模式不自动发送兜底消息。下方可配置本店平台催付规则。
         </p>
@@ -953,7 +941,7 @@ async function save() {
           type="primary"
           native-type="submit"
           :loading="task.pending.value"
-          :disabled="!runtime.available || (viewKey === 'image' && visionConflict)"
+          :disabled="!runtime.available"
           >保存配置</el-button
         ><el-button
           :disabled="task.pending.value"

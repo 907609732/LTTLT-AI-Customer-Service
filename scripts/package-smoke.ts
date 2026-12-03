@@ -14,8 +14,9 @@ fs.mkdirSync(output, { recursive: true })
 const expectedVersion = z
   .object({ version: z.string().min(1) })
   .parse(JSON.parse(fs.readFileSync(path.resolve('package.json'), 'utf8'))).version
-const expectedFooterVersion =
-  '当前版本 v' + expectedVersion + (process.env.VITE_TEST_BUILD === '1' ? ' · 测试版本' : '')
+const expectedChannel =
+  process.env.VITE_TEST_BUILD === '1' || /^\d+\.\d+\.\d+-/.test(expectedVersion) ? '测试版' : '正式版'
+const expectedFooterVersion = `${expectedChannel} v${expectedVersion}`
 const executable = path.resolve(
   process.env.LINGTU_PACKAGED_EXE ||
     process.env.YUNDUO_PACKAGED_EXE ||

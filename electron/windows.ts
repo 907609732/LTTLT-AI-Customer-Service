@@ -93,6 +93,7 @@ export function createWindow(
     title: PRODUCT_NAME,
     icon: appIconPath,
     webPreferences: {
+      additionalArguments: app.isPackaged ? ['--lingtu-packaged'] : [],
       preload: path.join(
         __dirname,
         options.developerDebug && !app.isPackaged ? 'developer-preload.cjs' : 'preload.cjs',

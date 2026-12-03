@@ -1318,7 +1318,7 @@ export async function businessChecks(options: {
       assert.equal(s.stores.find((row) => row.id === storeA)?.aiEnabled, false)
       assert.equal(s.welcomeByStore[storeA].version, 1)
       await load('/shop/manage?panel=image')
-      await wait(`document.body.innerText.includes('不限制模型名称')`)
+      await wait(`document.querySelector('.model-facts')?.textContent.includes('fixture-custom-multimodal')`)
       assert.equal(
         await win.webContents.executeJavaScript(
           `document.body.innerText.includes('请在模型设置连接 Qwen3-VL')`,
@@ -1326,7 +1326,7 @@ export async function businessChecks(options: {
         false,
       )
       const visionSwitch = await win.webContents.executeJavaScript(
-        `Boolean(document.querySelector('.runtime-form .el-switch:not(.is-disabled)'))`,
+        `Boolean(document.querySelector('.image-settings .el-switch:not(.is-disabled)'))`,
       )
       assert.equal(visionSwitch, true)
       const shot = await win.webContents.capturePage()
@@ -1802,13 +1802,8 @@ export async function businessChecks(options: {
           (await win.webContents.capturePage()).toPNG(),
         )
         log('workorder-fallback')
-        await load('/shop/manage?panel=shops')
-        for (const selector of ['.top-compute-trigger', '.simple-login-dialog .api-entry button']) {
-          const button = `document.querySelector(${JSON.stringify(selector)})`
-          await wait(`Boolean(${button}?.getClientRects().length && !${button}.disabled)`)
-          await win.webContents.executeJavaScript(`${button}.click()`)
-        }
-        await wait(`Boolean(document.querySelector('.vision-model-settings'))`)
+        await load('/shop/manage?panel=image')
+        await wait(`Boolean(document.querySelector('[aria-label="图片模型 API Key"]'))`)
         assert.equal(
           await win.webContents.executeJavaScript(
             `document.querySelector('[aria-label="图片模型 API Key"]')?.value`,
@@ -1826,10 +1821,10 @@ export async function businessChecks(options: {
         )
         await new Promise((resolve) => setTimeout(resolve, 300))
         fs.writeFileSync(
-          path.resolve('.local/artifacts/desktop/login-vision-safe-key.png'),
+          path.resolve('.local/artifacts/desktop/image-settings-safe-key.png'),
           (await win.webContents.capturePage()).toPNG(),
         )
-        log('login-vision-mounted')
+        log('image-settings-mounted')
         fs.writeFileSync(visionFile, '{broken')
         visionDirty = true
         await restart()

@@ -42,6 +42,7 @@ export interface DesktopApi extends Partial<ReceptionBridge> {
   schedulerExecute?(command: SchedulerCommand): Promise<SchedulerSnapshot>
   knowledge?: import('./knowledge-client').KnowledgeBridge
   readonly isElectron: boolean
+  readonly isPackaged?: boolean
   readonly onboardingPresentation?: boolean
   minimize(): Promise<void>
   toggleMaximize(): Promise<boolean>

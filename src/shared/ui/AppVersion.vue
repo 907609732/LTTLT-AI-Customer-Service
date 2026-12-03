@@ -1,15 +1,16 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-const props = withDefaults(defineProps<{ prefix?: string }>(), { prefix: 'v' })
-const version = __APP_VERSION__
-const testSuffix = import.meta.env.VITE_TEST_BUILD === '1' ? ' · 测试版本' : ''
-const label = computed(() => `${props.prefix}${version}${testSuffix}`)
+import { getDesktop } from '../platform/desktop'
+import { appVersionLabel } from './app-version-label'
+
+const label = appVersionLabel(
+  __APP_VERSION__,
+  getDesktop().isPackaged === true,
+  import.meta.env.VITE_TEST_BUILD === '1',
+)
 </script>
 
 <template>
-  <span class="app-version" :title="`当前软件版本 v${version}`" aria-label="软件版本">{{
-    label
-  }}</span>
+  <span class="app-version" :title="label" aria-label="软件版本">{{ label }}</span>
 </template>
 
 <style scoped>
@@ -22,7 +23,7 @@ const label = computed(() => `${props.prefix}${version}${testSuffix}`)
   font-size: 12px;
   line-height: 18px;
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   user-select: text;
 }
 </style>

@@ -3,6 +3,7 @@ import path from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { validateManagedServiceRequest } from './managed-service-request'
+import { managedIssueMessage } from '../src/shared/managed-issue'
 import {
   MANAGED_CONTEXT_POLICY_TTL_MS,
   managedContextPolicySchema,
@@ -262,8 +263,11 @@ export function createManagedController(options: {
     if (!state.account) throw new options.factory.ManagedSessionError('session_expired')
     if (state.account.trial.expiresAt <= Date.now() / 1000)
       throw new options.factory.ManagedSessionError('trial_expired')
-    if (state.account.trial.remaining < 1)
-      throw new options.factory.ManagedSessionError('trial_exhausted')
+    if (state.account.trial.remaining < 1) {
+      const error = new options.factory.ManagedSessionError('trial_exhausted')
+      error.message = managedIssueMessage({ code: 'trial_exhausted', message: error.message })
+      throw error
+    }
   }
   /**
    * Policy reads stay optional for the legacy reception path. Learning passes

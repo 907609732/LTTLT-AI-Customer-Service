@@ -1767,7 +1767,22 @@ export function createLocalRuntime(options: {
     () => host.close(),
   ])
   return {
-    start: async (startOptions: { restoreAi?: boolean } = {}) => {
+    start: async (
+      startOptions: { restoreAi?: boolean; clearPreviousDailyLimit?: boolean } = {},
+    ) => {
+      // Only a new desktop process may discard this cached refusal. Workspace rebuilds
+      // keep the current pause, and requests with unknown outcomes still require review.
+      if (startOptions.clearPreviousDailyLimit) {
+        const { modelIssue: issue } = snapshotSchema
+          .pick({ modelIssue: true })
+          .parse(localBackend.snapshot())
+        if (issue?.code === 'daily_limit') {
+          await localBackend.execute({
+            action: 'acknowledge-model-issue',
+            values: { confirmed: true, code: issue.code, at: issue.at },
+          })
+        }
+      }
       await managed.init()
       if (closed) return
       await resumeStorePurges(purgePorts)

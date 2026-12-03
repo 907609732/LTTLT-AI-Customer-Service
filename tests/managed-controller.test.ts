@@ -252,7 +252,7 @@ describe('托管账号和模式隔离', () => {
     login.dispose()
     const controller = f.make()
     await controller.init()
-    expect(() => controller.ready()).toThrow('次数')
+    expect(() => controller.ready()).toThrow('次数已用完。请点击左下角「添加客服」')
     await expect(controller.serviceRequest('/billing')).resolves.toEqual({ plans: [] })
   })
   it('团队和计费请求仅在主进程使用现有授权，拒绝任意路径和账号切换后的请求', async () => {

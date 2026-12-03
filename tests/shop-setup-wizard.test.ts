@@ -348,12 +348,18 @@ it('从通用问答打开并关闭原店铺设置时留在知识库，传统入�
   expect(router.currentRoute.value.path).toBe('/')
   expect(wrapper.get('.shop-setup-page').text()).toContain('乙店')
 })
-it('从知识库跳到本店换货政策，聚焦对应一项并显示相似问法', async () => {
+it('从知识库定位本店政策，逐条添加和移除相似问法', async () => {
   const { wrapper, setup, router } = await fixture()
   setup.dismiss()
   await router.push('/knowledge')
   setup.open('shop-a', { keepKnowledgeOpen: true, topic: 'exchange' })
-  const fields = { question: '能换货吗？', keywords: '怎么换货', category: '', matchEnabled: true, answerImageIds: [] }
+  const fields = {
+    question: '能换货吗？',
+    keywords: '怎么换货\n不合适能换吗',
+    category: '售后',
+    matchEnabled: false,
+    answerImageIds: ['existing-image'],
+  }
   setup.faq.rows.exchange = { baseline: { ...fields }, draft: { ...fields } }
   setup.faq.loaded = true
   setup.loaded = true
@@ -362,7 +368,33 @@ it('从知识库跳到本店换货政策，聚焦对应一项并显示相似问�
   expect(row.classes()).toContain('targeted')
   expect(document.activeElement).toBe(row.element)
   expect(wrapper.findAll('.field-section.targeted')).toHaveLength(1)
-  expect((row.get('textarea[aria-label="能换货吗？的相似问法"]').element as HTMLTextAreaElement).value).toBe('怎么换货')
+  expect(row.text()).not.toContain('更多问答设置')
+  const input = row.get<HTMLInputElement>('input[aria-label="能换货吗？的相似问法"]')
+  const add = row.get('button[aria-label="添加相似问法"]')
+  expect(add.attributes('disabled')).toBeDefined()
+
+  await row.get('button[aria-label="移除问法：怎么换货"]').trigger('click')
+  expect(row.find('button[aria-label="移除问法：怎么换货"]').exists()).toBe(false)
+  expect(row.find('button[aria-label="移除问法：不合适能换吗"]').exists()).toBe(true)
+
+  await input.setValue('  不合适能换吗  ')
+  expect(add.attributes('disabled')).toBeDefined()
+  await input.trigger('keydown', { key: 'Enter' })
+  expect(setup.faq.rows.exchange!.draft.keywords).toBe('不合适能换吗')
+
+  await input.setValue('  能换个尺寸吗  ')
+  await input.trigger('keydown', { key: 'Enter', isComposing: true })
+  expect(setup.faq.rows.exchange!.draft.keywords).toBe('不合适能换吗')
+  await input.trigger('keydown', { key: 'Enter' })
+  expect(input.element.value).toBe('')
+  expect(row.find('button[aria-label="移除问法：能换个尺寸吗"]').exists()).toBe(true)
+
+  await input.setValue('买错规格怎么办')
+  await add.trigger('click')
+  expect(setup.faq.rows.exchange!.draft).toEqual({
+    ...fields,
+    keywords: '不合适能换吗\n能换个尺寸吗\n买错规格怎么办',
+  })
   expect(wrapper.text()).toContain('保存本项并返回知识库')
 })
 it('按参考图展示整页六步引导和真实商品数量，不伪造学习进度', async () => {

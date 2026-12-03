@@ -1,96 +1,116 @@
 <script setup lang="ts">
-import { ref, onBeforeUnmount } from 'vue'
-import type { LibraryAsset } from '@/shared/contracts/knowledge-client'
-import { createKnowledgeClient } from '../manager-service'
-import type { SetupFaqFields } from '../setup-faq-drafts'
-import KnowledgeThumbnail from './KnowledgeThumbnail.vue'
+import { computed, ref } from 'vue'
+import { parseSetupFaqKeywords } from '../setup-faq-drafts'
 
-const props = defineProps<{ draft: SetupFaqFields; workspace: string }>()
-const client = createKnowledgeClient(props.workspace)
-const choices = ref<LibraryAsset[]>()
-const busy = ref(false)
-const error = ref('')
-let mounted = true
-onBeforeUnmount(() => {
-  mounted = false
-})
-async function choose(importFirst = false) {
-  if (busy.value) return
-  busy.value = true
-  error.value = ''
-  try {
-    if (importFirst) await client.importMedia()
-    if (!mounted) return
-    const assets = await client.library()
-    if (mounted) choices.value = assets.filter((asset) => asset.mimeType.startsWith('image/'))
-  } catch (e) {
-    if (mounted) error.value = e instanceof Error ? e.message : String(e)
-  } finally {
-    busy.value = false
-  }
+defineProps<{ question: string }>()
+const keywordText = defineModel<string>('keywords', { required: true })
+const input = ref('')
+const keywords = computed(() => parseSetupFaqKeywords(keywordText.value))
+const candidate = computed(() => input.value.trim())
+const atLimit = computed(() => keywords.value.length >= 100)
+const canAdd = computed(
+  () => candidate.value.length > 0 && !atLimit.value && !keywords.value.includes(candidate.value),
+)
+
+function addKeyword(event?: KeyboardEvent) {
+  if (event?.isComposing || event?.keyCode === 229) return
+  event?.preventDefault()
+  if (!canAdd.value) return
+  keywordText.value = [...keywords.value, candidate.value].join('\n')
+  input.value = ''
+}
+
+function removeKeyword(keyword: string) {
+  keywordText.value = keywords.value.filter((item) => item !== keyword).join('\n')
 }
 </script>
+
 <template>
   <div class="faq-fields">
-    <label
-      >相似问法<el-input
-        v-model="draft.keywords"
-        type="textarea"
-        :rows="2"
-        placeholder="每行填写一种问法"
-        :aria-label="draft.question + '的相似问法'"
-    /></label>
-    <details>
-      <summary>更多问答设置</summary>
-      <label>问题<el-input v-model="draft.question" maxlength="4000" aria-label="问题" /></label>
-      <label
-        >问题分类<el-input v-model="draft.category" maxlength="200" aria-label="问题分类"
-      /></label>
-      <el-checkbox v-model="draft.matchEnabled">参与匹配</el-checkbox>
-      <div v-for="(id, index) in draft.answerImageIds" :key="id">
-        <KnowledgeThumbnail :asset-id="id" :load="client.asset" />
-        <el-button @click="draft.answerImageIds.splice(index, 1)">移除图片</el-button>
-      </div>
-      <div>
-        <el-button :disabled="busy" @click="choices ? (choices = undefined) : choose()"
-          >选择回复图片</el-button
+    <span class="faq-fields-label">相似问法</span>
+    <ul v-if="keywords.length" class="faq-keywords">
+      <li v-for="keyword in keywords" :key="keyword" class="faq-keyword">
+        <span>{{ keyword }}</span>
+        <button
+          type="button"
+          class="faq-keyword-remove"
+          :aria-label="'移除问法：' + keyword"
+          @click="removeKeyword(keyword)"
         >
-      </div>
-      <div v-if="choices">
-        <el-button :disabled="busy" @click="choose(true)">从电脑导入</el-button>
-        <span v-if="!choices.length">素材库暂无图片</span>
-        <el-button
-          v-for="asset in choices"
-          :key="asset.id"
-          :disabled="draft.answerImageIds.includes(asset.id) || draft.answerImageIds.length >= 20"
-          @click="draft.answerImageIds.push(asset.id)"
-          >{{ asset.name }}</el-button
-        >
-      </div>
-      <p v-if="error" role="alert">{{ error }}</p>
-    </details>
+          <span aria-hidden="true">×</span>
+        </button>
+      </li>
+    </ul>
+    <div class="faq-keyword-input">
+      <el-input
+        v-model="input"
+        maxlength="200"
+        :disabled="atLimit"
+        :placeholder="atLimit ? '相似问法最多 100 条' : '输入一种问法，按回车添加'"
+        :aria-label="question + '的相似问法'"
+        @keydown.enter="addKeyword"
+      />
+      <el-button :disabled="!canAdd" aria-label="添加相似问法" @click="addKeyword()"
+        >添加</el-button
+      >
+    </div>
   </div>
 </template>
+
 <style scoped>
 .faq-fields {
+  display: grid;
+  gap: 8px;
   min-width: 0;
   margin-top: 10px;
 }
-label {
-  display: grid;
-  gap: 5px;
+.faq-fields-label {
   font-size: 14px;
 }
-details {
-  margin-top: 8px;
+.faq-keywords {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
-summary {
-  cursor: pointer;
-  color: #506388;
+.faq-keyword {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 2px 4px 2px 10px;
+  border: 1px solid var(--el-border-color-light);
+  border-radius: 6px;
+  background: var(--el-fill-color-light);
+  color: var(--el-text-color-primary);
   font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
 }
-details label,
-details button {
-  margin-top: 8px;
+.faq-keyword-remove {
+  flex: 0 0 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--el-text-color-regular);
+  font: inherit;
+  font-size: 17px;
+  line-height: 1;
+  cursor: pointer;
+}
+.faq-keyword-remove:hover,
+.faq-keyword-remove:focus-visible {
+  background: var(--el-fill-color-dark);
+  color: var(--el-text-color-primary);
+}
+.faq-keyword-input {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
 }
 </style>

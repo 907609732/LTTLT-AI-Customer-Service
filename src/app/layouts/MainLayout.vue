@@ -18,7 +18,7 @@ import { openKnowledgeManager } from '@/modules/knowledge'
 import { LoginDialog } from '@/modules/settings'
 import { AddShopDialog, StoreSidebarCard, useShopSetupStore } from '@/modules/shops'
 import { getDesktop } from '@/shared/platform/desktop'
-import { managedIssueMessage } from '@/shared/managed-issue'
+import { managedIssueMessage, managedIssueNeedsSupport } from '@/shared/managed-issue'
 import { notifyUnavailable } from '@/shared/ui/feedback'
 import { useRuntimeStore } from '@/shared/state/runtime'
 import { useTask } from '@/shared/ui/use-task'
@@ -190,17 +190,18 @@ async function closeShop(shop: LocalStore) {
   })
 }
 async function setAi(shop: LocalStore) {
+  const cancelRestore =
+    shop.aiRestore?.desiredEnabled && ['waiting', 'restoring'].includes(shop.aiRestore.status)
+  const enabled = !shop.aiEnabled && !cancelRestore
+  if (enabled && runtime.snapshot.modelIssue) {
+    loginVisible.value = true
+    return
+  }
   await task.run(async () => {
     const r = await runtime.run({
       action: 'set-ai',
       storeId: shop.id,
-      values: {
-        enabled: !(
-          shop.aiEnabled ||
-          (shop.aiRestore?.desiredEnabled &&
-            ['waiting', 'restoring'].includes(shop.aiRestore.status))
-        ),
-      },
+      values: { enabled },
     })
     task.message.value = r.message
   })
@@ -217,6 +218,10 @@ const canEnableAi = (shop: LocalStore) =>
 const canEnableAllAi = computed(() => runtime.snapshot.stores.some(canEnableAi))
 
 async function setAllAi(enabled: boolean) {
+  if (enabled && runtime.snapshot.modelIssue) {
+    loginVisible.value = true
+    return
+  }
   await task.run(async () => {
     if (!enabled) {
       const result = await runtime.run({ action: 'batch', values: { operation: 'disable' } })
@@ -353,11 +358,21 @@ async function navigate(path: string) {
       >
         <el-alert
           v-if="runtime.snapshot.modelIssue"
-          :title="managedIssueMessage(runtime.snapshot.modelIssue)"
+          title="AI 接待已暂停"
           type="error"
+          show-icon
           :closable="false"
           @click="loginVisible = true"
-        />
+        >
+          <p>{{ managedIssueMessage(runtime.snapshot.modelIssue) }}</p>
+          <el-button size="small" @click.stop="loginVisible = true">查看原因</el-button>
+          <el-button
+            v-if="managedIssueNeedsSupport(runtime.snapshot.modelIssue.code)"
+            size="small"
+            @click.stop="contactVisible = true"
+            >联系客服</el-button
+          >
+        </el-alert>
         <el-alert
           v-if="task.error.value || runtime.error"
           :title="task.error.value || runtime.error"
@@ -445,10 +460,12 @@ async function navigate(path: string) {
             v-for="shop in shops"
             :key="shop.id"
             :shop="shop"
+            :pause-reason="managedIssueMessage(runtime.snapshot.modelIssue)"
             :selected="runtime.platformStoreId === shop.id"
             :busy="task.pending.value"
             @open="openShop(shop)"
             @toggle-ai="setAi(shop)"
+            @show-pause-reason="loginVisible = true"
             @send-mode="setSendMode(shop, $event)"
             @setup="setup.open(shop.id)"
             @import-knowledge="task.run(() => openKnowledgeManager(shop.id))"

@@ -95,6 +95,12 @@ describe('store sync real upstream persistence', () => {
         storeId: source.id,
         values: { mode: 'custom', keywords: ['人工', '投诉'] },
       })
+      expect(snapshot().visionByStore[target.id]).toEqual({ enabled: true, version: 0 })
+      await execute({
+        action: 'save-vision-settings',
+        storeId: target.id,
+        values: { enabled: false, version: 0 },
+      })
       const service = createStoreSync({ directory, port })
       const p = await service.preview({
         sourceStoreId: source.id,

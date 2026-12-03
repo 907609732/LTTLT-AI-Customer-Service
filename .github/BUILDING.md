@@ -51,4 +51,4 @@
 - 桌面构建为只读 `contents`；发布附件上传只为读取 Actions、写入指定草稿 Release 使用短期 `GITHUB_TOKEN`，不新增长期密钥。
 - 托管服务工作流为只读，只产出 Windows 本机预览构建和验证证据，不随桌面安装包分发。
 - 不要在工作流、产物或日志中写入仓库账号、服务端管理员密码、模型 Key、Cookie 或业务数据。
-- GitHub Actions 产物是开发构建；已发布版本的源码、附件与验收边界以[发布验收记录](../docs/RELEASE_V1.0.37.md)为准。
+- GitHub Actions 产物是开发构建；已发布版本的源码、附件与验收边界以[发布验收记录](https://github.com/907609732/LTTLT-AI-Customer-Service/blob/494637d006b7504e668845d500ad26b88e5ad126/docs/RELEASE_V1.0.37.md)为准。
