@@ -81,7 +81,9 @@ export function useKnowledgeManager() {
     allScope = ref(false)
   const detail = ref<KnowledgeDetail>(),
     detailBinding = ref<ProductBinding>(),
-    detailTab = ref<'profile' | 'qa' | 'sources' | 'package' | 'trial' | 'bindings'>('qa')
+    detailTab = ref<'profile' | 'qa' | 'sources' | 'package' | 'trial' | 'bindings' | 'organize'>(
+      'qa',
+    )
   let packageSaveGuard: (() => Promise<void>) | undefined
   function setPackageSaveGuard(guard?: () => Promise<void>) {
     packageSaveGuard = guard
@@ -1060,10 +1062,13 @@ export function useKnowledgeManager() {
     notice.value = `已发布 ${batchResults.value.filter((r) => r.status === 'approved').length} 条，跳过 ${batchResults.value.filter((r) => r.status === 'skipped').length} 条，失败 ${batchResults.value.filter((r) => r.status === 'failed').length} 条；请查看逐商品结果。`
     await refresh()
     if (detail.value && detailBinding.value)
-      await openProduct({
-        canonical: detail.value.canonical!,
-        binding: detailBinding.value,
-      }, 'qa')
+      await openProduct(
+        {
+          canonical: detail.value.canonical!,
+          binding: detailBinding.value,
+        },
+        'qa',
+      )
   }
   const pendingPage = (
     service: ReturnType<typeof client>,

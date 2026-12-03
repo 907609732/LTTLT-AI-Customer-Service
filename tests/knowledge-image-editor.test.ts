@@ -32,7 +32,6 @@ function mountDialog(
 ) {
   return mount(KnowledgeImageEditorDialog, {
     props: {
-      title: '小米米家智能门锁',
       images,
       loadAsset: async () => '',
       saveDescriptions: overrides.saveDescriptions ?? (async () => ({ saved: 1 })),
@@ -70,7 +69,7 @@ it('未保存的图片说明禁用开始训练入口，保存修改后恢复', a
 it('renders each image training row and writes entered descriptions to the knowledge base', async () => {
   const saveDescriptions = vi.fn(async () => ({ saved: 1 }))
   const wrapper = mountDialog({ saveDescriptions })
-  expect(wrapper.text()).toContain('小米米家智能门锁 · 共 2 张图片')
+  expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
   expect(wrapper.findAll('.kie-card')).toHaveLength(2)
   expect((wrapper.get('input.kie-name').element as HTMLInputElement).value).toBe(
     'images/carousel_01.jpg',
@@ -80,8 +79,6 @@ it('renders each image training row and writes entered descriptions to the knowl
   await flushPromises()
   expect(saveDescriptions).toHaveBeenCalledWith([{ sourceId: 's2', description: '门锁正面' }])
   expect(wrapper.text()).toContain('已写入知识库 1 张图片训练说明')
-  await button(wrapper, '取消').trigger('click')
-  expect(wrapper.emitted('close')).toHaveLength(1)
   wrapper.unmount()
 })
 it('keeps ordering and reset in the local draft only', async () => {
