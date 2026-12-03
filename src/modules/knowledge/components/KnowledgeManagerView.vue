@@ -205,11 +205,6 @@ const {
   trainImageDescription,
   startLearn,
   chooseSources,
-  archiveChats,
-  confirmArchive,
-  archiveOpen,
-  archiveFrom,
-  archiveTo,
   learnStore,
   applyImport,
   importPreview,
@@ -623,20 +618,6 @@ async function confirmUnlink() {
       :load-asset="loadAsset"
       @close="ocrPreview = undefined"
     />
-    <div v-if="archiveOpen" class="knowledge-modal-backdrop">
-      <section class="knowledge-modal" role="dialog" aria-label="选择归档聊天范围">
-        <h2>本机归档聊天</h2>
-        <p>
-          仅导入当前店铺已实际归档的买家/客服文字。每会话最多现有100条，媒体只计数；不主动读取平台历史。
-        </p>
-        <label>开始日期<input v-model="archiveFrom" type="date" /></label
-        ><label>结束日期<input v-model="archiveTo" type="date" /></label>
-        <footer>
-          <button @click="archiveOpen = false">取消</button
-          ><button :disabled="busy" @click="run(confirmArchive)">读取并预览所选范围</button>
-        </footer>
-      </section>
-    </div>
     <KnowledgeImportPreview
       v-if="importPreview"
       :preview="importPreview"
@@ -710,13 +691,10 @@ async function confirmUnlink() {
         :busy="busy"
         :store-id="storeId"
         :store-name="currentStore?.storeName"
-        :tab="tab"
         :context-key="`${runtime.snapshot.workspaceId}:${storeId}:${tab}:${view}`"
         :read-only="summary?.readOnly"
         :capabilities="capabilities"
         @catalog="readCatalog('', '')"
-        @archive="run(archiveChats)"
-        @sources="run(chooseSources)"
         @write="run(writeOne)"
         @backup="run(backupStore)"
         @restore="run(chooseStoreRestore)"
