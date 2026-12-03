@@ -15,7 +15,9 @@ const expectedVersion = z
   .object({ version: z.string().min(1) })
   .parse(JSON.parse(fs.readFileSync(path.resolve('package.json'), 'utf8'))).version
 const expectedChannel =
-  process.env.VITE_TEST_BUILD === '1' || /^\d+\.\d+\.\d+-/.test(expectedVersion) ? '测试版' : '正式版'
+  process.env.VITE_TEST_BUILD === '1' || /^\d+\.\d+\.\d+-/.test(expectedVersion)
+    ? '测试版'
+    : '正式版'
 const expectedFooterVersion = `${expectedChannel} v${expectedVersion}`
 const executable = path.resolve(
   process.env.LINGTU_PACKAGED_EXE ||
@@ -371,13 +373,14 @@ try {
         JSON.stringify(sidebar),
     )
   await evaluate(`document.querySelector('button[aria-label="添加店铺"]').click()`)
-  const guideIds = ['jd', 'qianniu']
-  for (const id of guideIds) {
-    await evaluate(
-      `document.querySelector('[data-platform="${id}"]').parentElement.querySelector('a').click()`,
-    )
-  }
-  const expectedUrls = guideIds.map((id) => 'https://lttlt.top/guides/store/' + id + '/')
+  const qianniuGuide = '.add-platform-dialog [data-platform="qianniu"] + a'
+  const expectedUrls = ['https://lttlt.top/guides/store/qianniu/']
+  const visibleGuides = await evaluate(
+    `[...document.querySelectorAll('.add-platform-dialog .platform-guide-card a')].map(link => link.href)`,
+  )
+  if (JSON.stringify(visibleGuides) !== JSON.stringify(expectedUrls))
+    throw new Error('平台教程入口不匹配: ' + JSON.stringify(visibleGuides))
+  await evaluate(`document.querySelector(${JSON.stringify(qianniuGuide)}).click()`)
   let received: unknown
   for (let attempt = 0; attempt < 30; attempt++) {
     received = await mainEvaluate('globalThis.__lingtuGuideUrls')

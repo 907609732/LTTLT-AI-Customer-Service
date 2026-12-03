@@ -134,8 +134,13 @@ export function createSetupFaqDrafts(
           expectedRevision: entry.revision,
         })
         if (!result.success) {
-          if (!row.draft.question.trim()) throw Error('请填写「' + setupQuestions[topic][0] + '」的问题')
-          throw Error('请核对「' + setupQuestions[topic][0] + '」的问答设置。相似问法最多100种，每种最多200字。')
+          if (!row.draft.question.trim())
+            throw Error('请填写「' + setupQuestions[topic][0] + '」的问题')
+          throw Error(
+            '请核对「' +
+              setupQuestions[topic][0] +
+              '」的问答设置。相似问法最多100种，每种最多200字。',
+          )
         }
         await client.command({ type: 'edit-setup-answer', edit: result.data })
         assertCurrent()

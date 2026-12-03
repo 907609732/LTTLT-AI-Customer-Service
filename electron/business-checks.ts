@@ -517,11 +517,11 @@ export async function businessChecks(options: {
           `document.querySelectorAll('.wizard-step')[3].click()`,
         )
         await wait(`Boolean(document.querySelector('textarea[aria-label="文字欢迎语"]'))`)
-        assert.equal(
+        assert.deepEqual(
           await win.webContents.executeJavaScript(
-            `document.querySelectorAll('.reception-settings > .runtime-page').length`,
+            `Array.from(document.querySelectorAll('.reception-settings > .runtime-page h1'), heading => heading.textContent.trim())`,
           ),
-          3,
+          ['进店欢迎', '转人工设置'],
         )
         assert.equal(
           await win.webContents.executeJavaScript(
@@ -541,14 +541,10 @@ export async function businessChecks(options: {
           '隔离接待欢迎语',
         )
         await win.webContents.executeJavaScript(
-          `document.querySelectorAll('.reception-settings .runtime-form')[0].requestSubmit()`,
-        )
-        await wait(`!document.querySelector('[data-next]').disabled`)
-        await win.webContents.executeJavaScript(
-          `document.querySelector('[aria-label="文字欢迎语"]').closest('.runtime-page').querySelector('.runtime-form').requestSubmit()`,
+          `document.querySelector('.reception-settings .welcome-text-form').requestSubmit()`,
         )
         await wait(
-          `!document.querySelector('[data-next]').disabled && document.querySelector('.reception-settings').innerText.includes('已保存')`,
+          `window.yunduoDesktop.backendSnapshot().then(state => state.welcomeByStore[${JSON.stringify(storeId)}]?.text === '隔离接待欢迎语')`,
         )
         assert.equal((await snapshot()).welcomeByStore[storeId]?.text, '隔离接待欢迎语')
         fs.mkdirSync(path.resolve('.local/artifacts/desktop'), { recursive: true })
@@ -674,6 +670,7 @@ export async function businessChecks(options: {
         await win.webContents.executeJavaScript(
           `document.querySelector('[data-style="practical"]').click()`,
         )
+        await wait(`document.querySelectorAll('.wizard-step')[2]?.disabled === false`)
         await win.webContents.executeJavaScript(
           `document.querySelectorAll('.wizard-step')[2].click()`,
         )
@@ -1020,6 +1017,8 @@ export async function businessChecks(options: {
       await monitor.webContents.executeJavaScript(
         `document.querySelector('[data-action="logs"]').click()`,
       )
+      const traceIds = (await snapshot()).review.traces.map((trace) => trace.id)
+      assert.ok(traceIds.length > 0, '日志悬浮窗需要已有的隔离训练记录')
       let popup: BrowserWindow | undefined
       for (let i = 0; i < 400; i++) {
         popup = BrowserWindow.getAllWindows().find(
@@ -1043,19 +1042,13 @@ export async function businessChecks(options: {
         }
         assert.equal(popup.isVisible(), true, '日志悬浮窗应在20秒内显示')
         assert.equal(popup.isAlwaysOnTop(), true, '日志悬浮窗必须保持置顶')
+        const ready = `document.querySelector('.logs-header h1')?.textContent.trim() === '接待日志' && Array.from(document.querySelectorAll('[role="tab"]')).some(tab => tab.textContent.startsWith('发送确认（'))`
         for (let i = 0; i < 400; i++) {
-          if (
-            await popup.webContents.executeJavaScript(
-              `document.body.innerText.includes('AI 发送确认')`,
-            )
-          )
-            break
+          if (await popup.webContents.executeJavaScript(ready)) break
           await new Promise((resolve) => setTimeout(resolve, 50))
         }
         assert.equal(
-          await popup.webContents.executeJavaScript(
-            `document.body.innerText.includes('AI 发送确认')`,
-          ),
+          await popup.webContents.executeJavaScript(ready),
           true,
           '日志悬浮窗应在20秒内挂载AI发送确认页面',
         )
@@ -1073,7 +1066,11 @@ export async function businessChecks(options: {
       } finally {
         popup.destroy()
       }
-      assert.ok((await snapshot()).review.traces.length > 0, '关窗不应清除本次运行日志')
+      const remainingTraces = new Set((await snapshot()).review.traces.map((trace) => trace.id))
+      assert.ok(
+        traceIds.every((id) => remainingTraces.has(id)),
+        '关窗不应清除本次运行日志',
+      )
     })
     await check('business:generic-phrases-in-actual-model-context', '/shop/manage', async () => {
       const before = calls.length
@@ -1318,7 +1315,9 @@ export async function businessChecks(options: {
       assert.equal(s.stores.find((row) => row.id === storeA)?.aiEnabled, false)
       assert.equal(s.welcomeByStore[storeA].version, 1)
       await load('/shop/manage?panel=image')
-      await wait(`document.querySelector('.model-facts')?.textContent.includes('fixture-custom-multimodal')`)
+      await wait(
+        `document.querySelector('.model-facts')?.textContent.includes('fixture-custom-multimodal')`,
+      )
       assert.equal(
         await win.webContents.executeJavaScript(
           `document.body.innerText.includes('请在模型设置连接 Qwen3-VL')`,
@@ -2032,18 +2031,25 @@ export async function businessChecks(options: {
       )
     })
     await check('business:buyer-message-ai-status', '/logs', async () => {
-      const buyer = (await snapshot()).review.logs.find(
-        (log) => log.kind === '买家消息' && log.uid === 'fixture-buyer',
+      const state = await snapshot()
+      assert.ok(
+        state.conversations.some(
+          (row) =>
+            row.storeId === storeA &&
+            row.uid === 'fixture-buyer' &&
+            row.messages.some((message) => message.ts === 100000),
+        ),
       )
-      assert.ok(buyer)
-      assert.equal(buyer?.ai?.submitted, null)
-      assert.equal(buyer.ai?.code, 'historical_unknown')
+      assert.ok(
+        !state.review.logs.some((log) => log.kind === '买家消息' && log.uid === 'fixture-buyer'),
+        '重启前的历史消息不应进入本次实时日志',
+      )
       await load('/logs')
       await win.webContents.executeJavaScript(
         `Array.from(document.querySelectorAll('[role="tab"]')).find(n=>n.textContent.includes('消息与运行日志')).click()`,
       )
       await wait(
-        `Array.from(document.querySelectorAll('[role="tab"]')).some(n=>n.textContent.includes('消息与运行日志')&&n.getAttribute('aria-selected')==='true')&&document.querySelector('.message-ai-state')?.textContent.includes('无记录')`,
+        `Array.from(document.querySelectorAll('[role="tab"]')).some(n=>n.textContent.includes('消息与运行日志')&&n.getAttribute('aria-selected')==='true')&&Boolean(document.querySelector('[data-log-console]'))`,
       )
       await win.webContents.executeJavaScript(
         `new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))`,

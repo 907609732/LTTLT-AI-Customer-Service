@@ -1054,7 +1054,8 @@ export function createLocalRuntime(options: {
     knowledgeContext: knowledge.context,
     resolveProductContext: knowledge.resolveProductContext,
     productReply: (input: Parameters<typeof productReply>[0]) =>
-      answerGroupReply(input, knowledge, id => providerStore(id)?.platform === 'pdd-web') ?? productReply(input),
+      answerGroupReply(input, knowledge, (id) => providerStore(id)?.platform === 'pdd-web') ??
+      productReply(input),
     onKnowledgeModel: (port: KnowledgeModelPort) => {
       const basePort: KnowledgeModelPort = {
         complete: createKnowledgeModelCompletion({
@@ -1129,8 +1130,12 @@ export function createLocalRuntime(options: {
         : resolveReceptionKeywordSafety(safety, customKeywords, keywordSettings.snapshot()),
     prepareModelContext: (input: Parameters<typeof assistedContext>[0]) => {
       // 托管模式把摘要交给服务端免费内部接口；本机 Key 模式仍走当前模型完成器。
-      const prepared = withCurrentProductOptions(knowledge.preparePackageContext(input), (storeId, productId) =>
-        knowledgeRepository.replyBinding(storeId, productId, '') ? platformProducts.get(storeId, productId) : null,
+      const prepared = withCurrentProductOptions(
+        knowledge.preparePackageContext(input),
+        (storeId, productId) =>
+          knowledgeRepository.replyBinding(storeId, productId, '')
+            ? platformProducts.get(storeId, productId)
+            : null,
       )
       return managed.active.mode === 'managed'
         ? managedContext.prepare(sizeContext, prepared)

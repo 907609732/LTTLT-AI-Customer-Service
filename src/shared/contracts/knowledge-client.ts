@@ -280,7 +280,9 @@ export interface KnowledgeRestorePreview {
   originalFiles: string[]
   message: string
 }
-export const knowledgeManagerTabSchema = z.enum(['products', 'general', 'custom', 'training']).transform(tab => tab === 'custom' ? 'general' : tab)
+export const knowledgeManagerTabSchema = z
+  .enum(['products', 'general', 'custom', 'training'])
+  .transform((tab) => (tab === 'custom' ? 'general' : tab))
 export type KnowledgeManagerTab = z.infer<typeof knowledgeManagerTabSchema>
 /** The owner may request a tab and product preset; the renderer still resolves both against the shop. */
 export const knowledgeOpenSchema = z

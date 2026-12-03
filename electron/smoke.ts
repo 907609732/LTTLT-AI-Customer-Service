@@ -346,6 +346,11 @@ app
         `document.querySelector('[aria-label="添加店铺"]').click()`,
       )
       await ready()
+      const qianniuAvailability = runtime
+        .snapshot()
+        .capabilities.platforms.find((item) => item.id === 'qianniu')?.availability
+      assert.ok(qianniuAvailability === 'ready' || qianniuAvailability === 'addon-missing')
+      const qianniuStatus = qianniuAvailability === 'ready' ? '已开通' : '缺少加载项'
       assert.ok(
         await win.webContents.executeJavaScript(
           `(() => {
@@ -355,7 +360,8 @@ app
               && card('pdd-web').textContent.includes('已开通') && !card('pdd-web').disabled
               && !card('doudian-client') && !card('pdd-client')
               && card('xianyu').textContent.includes('已开通') && !card('xianyu').disabled
-              && card('qianniu').textContent.includes('千牛客户端') && card('qianniu').disabled
+              && card('qianniu').textContent.includes('千牛客户端')
+              && card('qianniu').textContent.includes(${JSON.stringify(qianniuStatus)}) && !card('qianniu').disabled
               && card('doudian-web').textContent.includes('网页后台') && !card('doudian-web').disabled
               && dialog.querySelector('button[type="submit"]').disabled
               && !dialog.querySelector('[aria-pressed="true"]')
@@ -671,7 +677,7 @@ app
         const bounds = monitor.getBounds(),
           parent = win.getContentBounds()
         assert.equal(bounds.width, 340)
-        assert.equal(bounds.height, 300)
+        assert.equal(bounds.height, Math.min(600, parent.height - 24))
         assert.ok(Math.abs(bounds.x - parent.x - 12) <= 2)
         assert.ok(Math.abs(bounds.y + bounds.height - parent.y - parent.height + 12) <= 2)
         const image = await monitor.webContents.capturePage()

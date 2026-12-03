@@ -765,20 +765,32 @@ export class KnowledgeRepository {
     return this.publishReviewed(input, 'human-review')
   }
   isEditedSetupAnswer(entry: KnowledgeEntry) {
-    return entry.status === 'approved' && entry.approved?.origin === 'setup' &&
-      !!this.db.prepare('SELECT 1 FROM reviews WHERE entry_id=? AND revision=? AND reason=?').get(
-        entry.id, entry.revision, 'shop-policy-edit',
-      )
+    return (
+      entry.status === 'approved' &&
+      entry.approved?.origin === 'setup' &&
+      !!this.db
+        .prepare('SELECT 1 FROM reviews WHERE entry_id=? AND revision=? AND reason=?')
+        .get(entry.id, entry.revision, 'shop-policy-edit')
+    )
   }
   previousPolicyEdit(entryId: string) {
-    const record = this.db.prepare(
-      'SELECT v.body, r.reason FROM reviews r JOIN entry_versions v ON v.id=r.entry_id AND v.revision=r.revision WHERE r.entry_id=? ORDER BY r.revision DESC LIMIT 1',
-    ).get(entryId) as { body: string; reason: string } | undefined
-    return record?.reason === 'shop-policy-edit' ? JSON.parse(record.body) as KnowledgeVersion : null
+    const record = this.db
+      .prepare(
+        'SELECT v.body, r.reason FROM reviews r JOIN entry_versions v ON v.id=r.entry_id AND v.revision=r.revision WHERE r.entry_id=? ORDER BY r.revision DESC LIMIT 1',
+      )
+      .get(entryId) as { body: string; reason: string } | undefined
+    return record?.reason === 'shop-policy-edit'
+      ? (JSON.parse(record.body) as KnowledgeVersion)
+      : null
   }
   publishReviewed(
     input: KnowledgePublishInput,
-    reason: 'human-review' | 'legacy-preserved' | 'manual-correction' | 'shop-policy' | 'shop-policy-edit',
+    reason:
+      | 'human-review'
+      | 'legacy-preserved'
+      | 'manual-correction'
+      | 'shop-policy'
+      | 'shop-policy-edit',
   ) {
     const value = knowledgePublishSchema.parse(input)
     return this.transaction(() => {
@@ -962,7 +974,8 @@ export class KnowledgeRepository {
         draft: copy,
         approved: null,
       } satisfies KnowledgeEntry)
-      this.db.prepare('INSERT INTO entry_versions VALUES(?,?,0,?)')
+      this.db
+        .prepare('INSERT INTO entry_versions VALUES(?,?,0,?)')
         .run(copy.id, copy.revision, JSON.stringify(copy))
       this.withdraw(id, entry.revision)
     })
@@ -1120,7 +1133,9 @@ export class KnowledgeRepository {
     // and one old displayed SKU must make the displayed price projection expired.
     const priceTimes = new Map<string, number>()
     const latest = new Map<string, { price: string; removed: boolean }>()
-    const specifications = includeSpecifications ? this.replySkus(binding.storeId, binding.productId) : []
+    const specifications = includeSpecifications
+      ? this.replySkus(binding.storeId, binding.productId)
+      : []
     for (const row of rows) {
       const parsed = z
         .object({
@@ -1132,10 +1147,16 @@ export class KnowledgeRepository {
       if (!parsed.success) continue
       const snapshot = parsed.data
       const price = snapshot.price?.trim()
-      if (includeSpecifications && !latest.has(row.skuId) &&
-          (snapshot.productId === undefined || snapshot.productId === binding.productId) &&
-          (snapshot.skuId === undefined || snapshot.skuId === row.skuId)) {
-        latest.set(row.skuId, { price: price ?? '', removed: snapshot.availability === 'not-listed' })
+      if (
+        includeSpecifications &&
+        !latest.has(row.skuId) &&
+        (snapshot.productId === undefined || snapshot.productId === binding.productId) &&
+        (snapshot.skuId === undefined || snapshot.skuId === row.skuId)
+      ) {
+        latest.set(row.skuId, {
+          price: price ?? '',
+          removed: snapshot.availability === 'not-listed',
+        })
       }
       if (!price) continue
       const previous = priceTimes.get(price)
@@ -1158,7 +1179,9 @@ export class KnowledgeRepository {
         .filter((id) => !latest.get(id)?.removed && (id || latest.get(id)?.price))
         .map((skuId) => ({
           skuId,
-          label: skuId ? specifications.find((s) => s.skuId === skuId)?.specification || `规格编号 ${skuId}` : '商品价',
+          label: skuId
+            ? specifications.find((s) => s.skuId === skuId)?.specification || `规格编号 ${skuId}`
+            : '商品价',
           price: latest.get(skuId)?.price || '',
         })),
       capturedAt,
@@ -1916,14 +1939,29 @@ export class KnowledgeRepository {
         return this.transaction(() => {
           const entry = this.getEntry(entryId)
           const approved = entry?.approved
-          if (!entry || entry.status !== 'approved' || approved?.origin !== 'setup' ||
-              approved.scope.kind !== 'store' || approved.scope.storeId !== storeId ||
-              entry.draft.scope.kind !== 'store' || entry.draft.scope.storeId !== storeId)
+          if (
+            !entry ||
+            entry.status !== 'approved' ||
+            approved?.origin !== 'setup' ||
+            approved.scope.kind !== 'store' ||
+            approved.scope.storeId !== storeId ||
+            entry.draft.scope.kind !== 'store' ||
+            entry.draft.scope.storeId !== storeId
+          )
             throw Error('基础设置问答已变化，请刷新后重试')
-          const saved = this.saveDraft({ ...content, id: entryId, expectedRevision,
-            scope: approved.scope, answer: approved.answer, origin: 'setup', conflictKey: approved.conflictKey })
-          return this.publishReviewed({ entryId, expectedDraftRevision: saved.revision,
-            expectedSourceRevisions: {} }, 'shop-policy-edit')
+          const saved = this.saveDraft({
+            ...content,
+            id: entryId,
+            expectedRevision,
+            scope: approved.scope,
+            answer: approved.answer,
+            origin: 'setup',
+            conflictKey: approved.conflictKey,
+          })
+          return this.publishReviewed(
+            { entryId, expectedDraftRevision: saved.revision, expectedSourceRevisions: {} },
+            'shop-policy-edit',
+          )
         })
       }
       case 'save-draft':

@@ -924,10 +924,7 @@ const afterSales = [
           :closable="false"
           show-icon
         />
-        <el-button
-          v-if="setup.faq.conflict"
-          :disabled="navigationBusy"
-          @click="acceptLatestFaq"
+        <el-button v-if="setup.faq.conflict" :disabled="navigationBusy" @click="acceptLatestFaq"
           >载入本项最新问答</el-button
         >
         <el-button

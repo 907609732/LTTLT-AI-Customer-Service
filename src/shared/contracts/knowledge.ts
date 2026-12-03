@@ -347,16 +347,23 @@ export interface KnowledgeMigrationState {
   inputHashes: Record<string, string>
   idMap: Record<string, string>
 }
-export const setupAnswerEditSchema = knowledgeDraftSchema.pick({
-  question: true, keywords: true, category: true, answerImageIds: true, matchEnabled: true,
-}).extend({ entryId: id, storeId: id, expectedRevision: revision }).strict()
+export const setupAnswerEditSchema = knowledgeDraftSchema
+  .pick({
+    question: true,
+    keywords: true,
+    category: true,
+    answerImageIds: true,
+    matchEnabled: true,
+  })
+  .extend({ entryId: id, storeId: id, expectedRevision: revision })
+  .strict()
 export type SetupAnswerEdit = z.input<typeof setupAnswerEditSchema>
 
 /** No paths or reviewer identities are accepted from renderer/model data. */
 export const knowledgeCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('save-canonical'), canonical: canonicalProductInputSchema }).strict(),
   z.object({ type: z.literal('bind-product'), binding: productBindingInputSchema }).strict(),
-  z.object({type: z.literal('edit-setup-answer'), edit: setupAnswerEditSchema}).strict(),
+  z.object({ type: z.literal('edit-setup-answer'), edit: setupAnswerEditSchema }).strict(),
   z.object({ type: z.literal('save-draft'), draft: knowledgeDraftSchema }).strict(),
   z.object({ type: z.literal('publish'), review: knowledgePublishSchema }).strict(),
   z.object({ type: z.literal('withdraw'), entryId: id, expectedRevision: revision }).strict(),

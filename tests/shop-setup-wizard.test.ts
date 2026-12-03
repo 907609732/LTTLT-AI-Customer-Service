@@ -330,7 +330,9 @@ async function fixture() {
 it('从通用问答打开并关闭原店铺设置时留在知识库，传统入口仍可切换店铺', async () => {
   const { wrapper, runtime, setup, router } = await fixture()
   runtime.snapshot.stores.push({
-    ...runtime.snapshot.stores[0]!, id: 'shop-b', storeName: '乙店',
+    ...runtime.snapshot.stores[0]!,
+    id: 'shop-b',
+    storeName: '乙店',
   })
   setup.dismiss()
   await router.push('/knowledge')

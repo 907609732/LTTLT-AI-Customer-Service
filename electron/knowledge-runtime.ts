@@ -47,11 +47,14 @@ import type {
 } from '../src/shared/contracts/knowledge-pipeline'
 
 function isActiveShopPolicyAnswer(entry: KnowledgeEntry, storeId?: string) {
-  return entry.status === 'approved' &&
-    entry.approved?.origin === 'setup' && entry.approved.scope.kind === 'store' &&
+  return (
+    entry.status === 'approved' &&
+    entry.approved?.origin === 'setup' &&
+    entry.approved.scope.kind === 'store' &&
     entry.draft.scope.kind === 'store' &&
     entry.draft.scope.storeId === entry.approved.scope.storeId &&
     (!storeId || entry.approved.scope.storeId === storeId)
+  )
 }
 
 /** Registered by collection/learning services. start/resume must return jobId before worker I/O. */
@@ -540,11 +543,13 @@ export function createKnowledgeRuntime(options: {
       const thread = z
         .array(z.object({ from: z.string(), content: z.string() }))
         .parse(input.thread)
-      const query = currentBuyerMessage(input.reviewContext) ??
+      const query =
+        currentBuyerMessage(input.reviewContext) ??
         thread
           .slice()
           .reverse()
-          .find((row) => row.from === 'buyer')?.content ?? ''
+          .find((row) => row.from === 'buyer')?.content ??
+        ''
       const rows = repo.replyProducts(context.data.storeId)
       const explicit = rows.filter((row) => {
         const escaped = row.productId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -677,7 +682,10 @@ export function createKnowledgeRuntime(options: {
       const thread = z
         .array(z.object({ from: z.string(), content: z.string() }))
         .parse(input.thread)
-      const query = currentBuyerMessage(input.reviewContext) ?? [...thread].reverse().find((m) => m.from === 'buyer')?.content ?? ''
+      const query =
+        currentBuyerMessage(input.reviewContext) ??
+        [...thread].reverse().find((m) => m.from === 'buyer')?.content ??
+        ''
       // Titles are used only when exactly one active physical product has this exact title.
       const titles = input.goodsTitle
         ? repo
@@ -1082,18 +1090,21 @@ export function createKnowledgeRuntime(options: {
         const needle = search?.toLocaleLowerCase() || ''
         const entries = repo.rows<KnowledgeEntry>('entries').filter((entry) => {
           const scope = entry.draft.scope
-          const eligible = request.kind === 'setup'
-            ? Boolean(storeId && isActiveShopPolicyAnswer(entry, storeId))
-            : entry.status !== 'withdrawn' &&
-              (request.kind !== 'custom' || !isShopPolicyEntry(entry)) &&
-              (scope.kind === 'template' || (scope.kind === 'store' && (!storeId || scope.storeId === storeId)))
+          const eligible =
+            request.kind === 'setup'
+              ? Boolean(storeId && isActiveShopPolicyAnswer(entry, storeId))
+              : entry.status !== 'withdrawn' &&
+                (request.kind !== 'custom' || !isShopPolicyEntry(entry)) &&
+                (scope.kind === 'template' ||
+                  (scope.kind === 'store' && (!storeId || scope.storeId === storeId)))
           if (!eligible || !needle) return eligible
           if (!request.kind) return JSON.stringify(entry.draft).toLocaleLowerCase().includes(needle)
           const version = request.kind === 'setup' ? entry.approved : entry.draft
           return Boolean(
-            version && [version.question, version.answer, ...version.keywords].some((value) =>
-              value.toLocaleLowerCase().includes(needle),
-            ),
+            version &&
+              [version.question, version.answer, ...version.keywords].some((value) =>
+                value.toLocaleLowerCase().includes(needle),
+              ),
           )
         })
         return {
@@ -1122,8 +1133,11 @@ export function createKnowledgeRuntime(options: {
           if (query.storeId) await options.syncShopPolicy?.(query.storeId)
           active()
           const summary = repo.summary(query.storeId)
-          const entries = repo.rows<KnowledgeEntry>('entries')
-            .filter((entry) => Boolean(query.storeId && isActiveShopPolicyAnswer(entry, query.storeId)))
+          const entries = repo
+            .rows<KnowledgeEntry>('entries')
+            .filter((entry) =>
+              Boolean(query.storeId && isActiveShopPolicyAnswer(entry, query.storeId)),
+            )
           return {
             ...summary,
             products: repo
@@ -1212,9 +1226,14 @@ export function createKnowledgeRuntime(options: {
             usage.set(id, list)
           }
         }
-        for (const entry of repo.rows<import('../src/shared/contracts/knowledge').KnowledgeEntry>('entries')) {
+        for (const entry of repo.rows<import('../src/shared/contracts/knowledge').KnowledgeEntry>(
+          'entries',
+        )) {
           if (entry.status === 'withdrawn') continue
-          const ids = new Set([...(entry.draft.answerImageIds ?? []), ...(entry.approved?.answerImageIds ?? [])])
+          const ids = new Set([
+            ...(entry.draft.answerImageIds ?? []),
+            ...(entry.approved?.answerImageIds ?? []),
+          ])
           for (const id of ids) {
             const list = usage.get(id) ?? []
             list.push(entry.draft.question)

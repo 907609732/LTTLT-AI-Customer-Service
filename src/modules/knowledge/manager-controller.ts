@@ -1070,10 +1070,7 @@ export function useKnowledgeManager() {
             type: 'products',
             page: { storeId: scope.shop, search: scope.search, offset, limit },
           })
-        : service.general(
-            { storeId: scope.shop, search: scope.search, offset, limit },
-            'setup',
-          )
+        : service.general({ storeId: scope.shop, search: scope.search, offset, limit }, 'setup')
   }
   async function bulkReview() {
     const scope = listingScope(),

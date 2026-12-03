@@ -506,7 +506,12 @@ it('projects only real platform prices and expires by the earliest displayed pri
     })
   dynamic(binding, '10.00', now - 2 * 60 * 60 * 1000)
   dynamic(skuNew, '20.00', now - 5 * 60 * 1000)
-  const samePrice = f.repository.bindProduct({ canonicalId: canonical.id, storeId: 'a', productId: binding.productId, skuId: 'same-price' })
+  const samePrice = f.repository.bindProduct({
+    canonicalId: canonical.id,
+    storeId: 'a',
+    productId: binding.productId,
+    skuId: 'same-price',
+  })
   dynamic(samePrice, '20.00', now)
   dynamic(skuMissing, undefined, now)
   f.repository.saveSource({
@@ -519,7 +524,12 @@ it('projects only real platform prices and expires by the earliest displayed pri
   const cleared = dynamic(binding, '30.00', now)
   f.repository.setMetadata(`cleared-source:${cleared.id}`, '1')
   const result = f.service.read('a', binding.id).platformPrice
-  expect(result.rows?.filter((row) => row.price === '20.00').map((row) => row.skuId).sort()).toEqual(['new', 'same-price'])
+  expect(
+    result.rows
+      ?.filter((row) => row.price === '20.00')
+      .map((row) => row.skuId)
+      .sort(),
+  ).toEqual(['new', 'same-price'])
   expect(result.rows).toContainEqual({ skuId: 'missing', label: '规格编号 missing', price: '' })
   expect(new Set(result.prices)).toEqual(new Set(['10.00', '20.00']))
   expect(result.capturedAt).toBe(now - 2 * 60 * 60 * 1000)

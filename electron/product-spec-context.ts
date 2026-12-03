@@ -219,11 +219,7 @@ export function withCurrentProductOptions(
   const ctx = reviewSchema.safeParse(input.reviewContext)
   if (!ctx.success || !ctx.data.productId) return input
   const detail = getDetail(ctx.data.storeId, ctx.data.productId)
-  if (
-    !detail ||
-    detail.productId !== ctx.data.productId ||
-    !hasVerifiedOrderOptions(detail)
-  )
+  if (!detail || detail.productId !== ctx.data.productId || !hasVerifiedOrderOptions(detail))
     return input
   const specifications = detail.skus
     .map((sku) => sku.specs.map((spec) => spec.value).join(' / '))
