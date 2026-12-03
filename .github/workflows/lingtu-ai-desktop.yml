@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
   pull_request:
   push:
-    branches: [main]
+    branches: [trunk, main]
 
 permissions:
   contents: read
@@ -16,6 +16,15 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  stable-source:
+    if: github.event_name == 'pull_request' && github.base_ref == 'main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require promotion from this repository's trunk
+        env:
+          HEAD_BRANCH: ${{ github.head_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: test "$HEAD_BRANCH" = trunk && test "$HEAD_REPO" = "$GITHUB_REPOSITORY"
   windows:
     runs-on: windows-latest
     timeout-minutes: 60
@@ -49,8 +58,14 @@ jobs:
       - name: Package NSIS installer and ZIP in the cloud
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-        run: npx electron-builder --config config/electron-builder.json --win nsis zip --x64 --publish never --config.electronDist=node_modules/electron/dist
+          VITE_TEST_BUILD: ${{ github.ref == 'refs/heads/main' && '0' || '1' }}
+        run: |
+          npx vite build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npx electron-builder --config config/electron-builder.json --win nsis zip --x64 --publish never --config.electronDist=node_modules/electron/dist
       - name: Inspect archive and launch the real packaged application
+        env:
+          VITE_TEST_BUILD: ${{ github.ref == 'refs/heads/main' && '0' || '1' }}
         run: npm run test:packaged
       - name: Record exact source and checksums
         env:

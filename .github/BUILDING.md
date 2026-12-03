@@ -6,10 +6,14 @@
 
 | 工作流                                                    | 触发方式                        | 作用                                                                                                  |
 | --------------------------------------------------------- | ------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| [Windows 桌面构建](workflows/lingtu-ai-desktop.yml)       | 手动、Pull Request、推送 `main` | 完整源码检查、真实桌面验收、知识库专项、NSIS/ZIP 打包、成品启动验收、清单与校验值生成、Artifacts 上传 |
+| [Windows 桌面构建](workflows/lingtu-ai-desktop.yml)       | 手动、Pull Request、推送 `trunk` 或 `main` | 完整源码检查、真实桌面验收、知识库专项、NSIS/ZIP 打包、成品启动验收、清单与校验值生成、Artifacts 上传 |
 | [已验证发布附件上传](workflows/lingtu-release-assets.yml) | 仅手动                          | 校验已有草稿 Release、成功构建记录和确切源码，再上传已验证附件                                        |
 
 ## 桌面构建
+
+在默认分支 `trunk` 开发，或将短分支 PR 合回 `trunk`。推送后从对应提交的 Actions 运行下载测试版。测试版验收通过后发起同仓 `trunk → main` 的 PR，在 PR 中记录验收的提交 SHA、构建链接和实际测试结果。新增提交后重新核对候选版本。合并时使用 merge commit 保留两条长期分支的共同历史。紧急修复也走同一流程，可单独作为一个交付批次。
+
+`main` 收录通过检查和验收的批次。合并后以该次 `main` 构建验证稳定版，正式交付时再给对应提交打版本标签。构建完成不会自动公开发布。
 
 `lingtu-ai-desktop.yml` 使用 Windows 与 Node.js 24，依次执行：
 
@@ -35,7 +39,7 @@
 `lingtu-release-assets.yml` 只允许手动触发，必须输入已有草稿 Release 的 tag、成功的桌面构建 run ID 和确切源码 SHA。工作流仅在 `main` 上运行并校验：
 
 - tag 格式、源码提交与 tag 指向一致。
-- 指定构建运行成功、来自桌面工作流，且提交 SHA 一致。
+- 指定构建为 `main` 的 push 或手动桌面构建，运行成功且提交 SHA 一致。
 - 目标 Release 已存在且仍为草稿。
 - 下载的附件集合、`RELEASE-MANIFEST.json` 版本/源码/构建地址与 tag、源码 SHA 一致。
 - `SHA256SUMS.txt` 中的每一项都与实际文件重新计算的 SHA-256 匹配。
