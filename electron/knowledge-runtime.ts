@@ -80,7 +80,11 @@ export interface KnowledgeLearningRequest {
    * Called exactly once after all local policy/source checks and immediately
    * before the paid request. A checkpoint must not claim submission earlier.
    */
-  beforeSubmit(approval: { maxTokens: number; maxCallsPerProduct: number; maxConcurrency: number }): void
+  beforeSubmit(approval: {
+    maxTokens: number
+    maxCallsPerProduct: number
+    maxConcurrency: number
+  }): void
 }
 
 /** Main-process only. Neither keys, arbitrary URLs nor publication are part of this model port. */

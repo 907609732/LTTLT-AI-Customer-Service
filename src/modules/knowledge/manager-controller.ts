@@ -81,7 +81,7 @@ export function useKnowledgeManager() {
     allScope = ref(false)
   const detail = ref<KnowledgeDetail>(),
     detailBinding = ref<ProductBinding>(),
-    detailTab = ref<'qa' | 'sources' | 'package' | 'trial' | 'bindings'>('qa')
+    detailTab = ref<'profile' | 'qa' | 'sources' | 'package' | 'trial' | 'bindings'>('qa')
   let packageSaveGuard: (() => Promise<void>) | undefined
   function setPackageSaveGuard(guard?: () => Promise<void>) {
     packageSaveGuard = guard
@@ -692,6 +692,11 @@ export function useKnowledgeManager() {
   async function closeEditor() {
     // 包编辑与旧问答共用窗口关闭保护；保存失败不能隐藏仍有人工编辑的窗口。
     await packageSaveGuard?.()
+    if (productProfile.saving.value) throw Error('正在保存商品资料，请稍候')
+    if (productProfile.dirty.value && !(await productProfile.save())) {
+      detailTab.value = 'profile'
+      throw Error(productProfile.error.value || '商品资料尚未保存')
+    }
     maintenance.clearRestorePreview()
     do {
       await saveDraft()
@@ -819,14 +824,35 @@ export function useKnowledgeManager() {
     trialSku.value = ''
     if (tab === 'bindings') await loadCanonicals()
   }
+  async function loadEditorProfile() {
+    const binding = detailBinding.value
+    if (
+      !binding ||
+      productProfile.loading.value ||
+      productProfile.profile.value?.binding.id === binding.id
+    )
+      return
+    await productProfile.open(binding.id)
+  }
   async function openProductProfile(row: KnowledgeProductCard, trigger?: HTMLElement) {
-    if (row.binding.storeId !== storeId.value)
-      throw Error('商品不属于当前知识库店铺，请刷新商品列表后重试')
-    productProfileFocus.value = trigger
     await run(async () => {
-      await closeEditor()
-      await productProfile.open(row)
+      await openProduct(row, 'profile')
+      productProfileFocus.value = trigger
+      await loadEditorProfile()
     })
+  }
+  async function finishEditor() {
+    await closeEditor()
+    productProfileFocus.value?.focus({ preventScroll: true })
+  }
+  async function closeProductProfile() {
+    if (!(await productProfile.close())) return
+    await finishEditor()
+  }
+  async function saveProductProfile() {
+    if (!(await productProfile.save())) return false
+    await finishEditor()
+    return true
   }
   async function openProductPanel(
     panel: KnowledgeProductProfilePanel,
@@ -834,26 +860,19 @@ export function useKnowledgeManager() {
     entryId?: string,
   ) {
     await run(async () => {
-      const current = productProfile.profile.value
-      if (!current) return
-      if (productProfile.saving.value) {
-        productProfile.setError('正在保存商品资料，请稍候')
-        return
-      }
-      if (productProfile.dirty.value) {
-        productProfile.setError(
-          panel === 'trial'
-            ? '请先保存或取消商品资料修改，再进入 AI 训练场'
-            : '请先保存或取消商品资料修改，再进入知识点编辑',
-        )
-        return
-      }
-      await productProfile.close()
+      if (!detailBinding.value || productProfile.saving.value) return
       if (panel === 'trial') {
-        await openTraining(current.binding)
+        if (productProfile.dirty.value) {
+          productProfile.setError('请先保存或取消商品资料修改，再进入 AI 训练场')
+          return
+        }
+        await openTraining(detailBinding.value)
         return
       }
-      await openProduct(current, panel)
+      await packageSaveGuard?.()
+      await saveDraft()
+      detailTab.value = panel
+      if (panel === 'bindings') await loadCanonicals()
       if (entryId) {
         const point = editableEntries.value.find((entry) => entry.id === entryId)
         if (!point) throw Error('该知识点已变化，请重新打开商品')
@@ -1618,9 +1637,11 @@ export function useKnowledgeManager() {
     productProfileSaving: productProfile.saving,
     productProfileError: productProfile.error,
     productProfileFocus,
-    closeProductProfile: productProfile.close,
+    loadEditorProfile,
+    finishEditor,
+    closeProductProfile,
     updateProductProfileForm: productProfile.updateForm,
-    saveProductProfile: productProfile.save,
+    saveProductProfile,
     openProductPanel,
     openTraining,
     loadTrainingProducts,

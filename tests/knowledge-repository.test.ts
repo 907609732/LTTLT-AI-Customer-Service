@@ -376,7 +376,9 @@ describe('durable SQLite knowledge repository', () => {
       text: '未审核图片提取',
       assetIds: [asset.id],
     })
-    expect(repository.listProducts({ storeId: 'a', limit: 1 }).items[0]?.sourceSummary.thumbnailAssetId).toBeNull()
+    expect(
+      repository.listProducts({ storeId: 'a', limit: 1 }).items[0]?.sourceSummary.thumbnailAssetId,
+    ).toBeNull()
     repository.saveSource({
       kind: 'platform',
       storeId: 'a',
@@ -391,8 +393,19 @@ describe('durable SQLite knowledge repository', () => {
     expect(
       repository.listProducts({ storeId: 'a', offset: 1, limit: 1 }).items[0]?.binding.productId,
     ).toBe('second')
+    expect(
+      repository
+        .listCanonicals({ search: '棉衬衫' })
+        .items.find((item) => item.id === first.canonical.id)?.thumbnailAssetId,
+    ).toBe(asset.id)
     repository.unlinkBinding(first.binding.id, first.binding.revision)
     expect(repository.listCanonicals({ search: '棉衬衫' }).total).toBe(2)
+    expect(
+      repository
+        .listCanonicals({ search: '棉衬衫' })
+        .items.find((item) => item.id === first.canonical.id)?.thumbnailAssetId,
+    ).toBeUndefined()
+
     expect(
       repository.resolveKnowledge({ storeId: 'a', productId: 'p', query: '未审核图片提取' })
         .citations,

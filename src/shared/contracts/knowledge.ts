@@ -70,6 +70,8 @@ export function isShopPolicyEntry(entry: KnowledgeEntry) {
   return entry.draft.origin === 'setup' || entry.approved?.origin === 'setup'
 }
 export interface CanonicalProduct {
+  /** List projection, resolved from a current platform image. */
+  thumbnailAssetId?: string
   id: string
   title: string
   code: string

@@ -1415,7 +1415,10 @@ export class KnowledgeRepository {
           AND peer.store_id<>b.store_id AND peer.active=1 AND peer.sku_id='') AS shared
           FROM bindings b JOIN canonical c ON c.id=b.canonical_id WHERE ${where} ORDER BY b.rowid LIMIT ? OFFSET ?`,
       )
-      .all(input.storeId, search, search, page.limit, page.offset) as { body: string; shared: number }[]
+      .all(input.storeId, search, search, page.limit, page.offset) as {
+      body: string
+      shared: number
+    }[]
     const entries = this.rows<KnowledgeEntry>('entries')
     const bindingIds = bindings.map((row) => (JSON.parse(row.body) as ProductBinding).id)
     const placeholders = bindingIds.map(() => '?').join(',')
@@ -1601,10 +1604,34 @@ export class KnowledgeRepository {
         .get(search, search) as { count: number }
     ).count
     const rows = this.db
-      .prepare(`SELECT body FROM canonical WHERE ${where} ORDER BY rowid LIMIT ? OFFSET ?`)
-      .all(search, search, page.limit, page.offset) as { body: string }[]
+      .prepare(
+        `SELECT c.body,
+        (SELECT a.id FROM bindings b
+          JOIN sources s ON s.binding_id=b.id
+          JOIN json_each(s.body,'$.assetIds') ref
+          JOIN assets a ON a.id=ref.value
+          WHERE b.canonical_id=c.id AND b.active=1
+            AND json_extract(s.body,'$.kind')='platform'
+            AND COALESCE(json_extract(s.body,'$.removed'),0)=0
+            AND NOT EXISTS(SELECT 1 FROM metadata m WHERE m.key='cleared-source:'||s.id AND m.value='1')
+            AND json_extract(a.body,'$.mimeType') IN ('image/png','image/jpeg','image/gif','image/webp')
+            AND json_extract(a.body,'$.size') BETWEEN 1 AND 20000000
+          ORDER BY (b.sku_id='') DESC,
+            CASE json_extract(s.body,'$.label')
+              WHEN '平台图片资料' THEN 0 WHEN '平台目录快照' THEN 1 ELSE 2 END,
+            b.rowid,s.rowid,ref.key LIMIT 1
+        ) AS thumbnailAssetId
+        FROM (SELECT id,body FROM canonical WHERE ${where} ORDER BY rowid LIMIT ? OFFSET ?) c`,
+      )
+      .all(search, search, page.limit, page.offset) as {
+      body: string
+      thumbnailAssetId: string | null
+    }[]
     return {
-      items: rows.map((row) => JSON.parse(row.body) as CanonicalProduct),
+      items: rows.map(({ body, thumbnailAssetId }) => ({
+        ...(JSON.parse(body) as CanonicalProduct),
+        ...(thumbnailAssetId ? { thumbnailAssetId } : {}),
+      })),
       total,
       revision: this.revision,
     }

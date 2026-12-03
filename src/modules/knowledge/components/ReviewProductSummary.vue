@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { KnowledgeEntry } from '@/shared/contracts/knowledge'
-import KnowledgeProductImage from './KnowledgeProductImage.vue'
+import KnowledgeProductImage from '@/shared/ui/ProductImage.vue'
 defineProps<{
   products?: KnowledgeEntry['reviewProducts']
   load: (id: string) => Promise<string>

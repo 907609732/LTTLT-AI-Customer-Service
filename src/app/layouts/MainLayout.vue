@@ -66,8 +66,13 @@ async function changeZoom(event: Event) {
     })
   })
 }
+const inConfigurationCenter = computed(
+  () =>
+    route.matched.some((record) => record.name === 'shop-manage') ||
+    route.name === 'knowledge-manager',
+)
 const showShopSidebar = computed(
-  () => route.name !== 'shop-manage' && route.name !== 'shop-recharge',
+  () => !inConfigurationCenter.value && route.name !== 'shop-recharge',
 )
 const navigation = [
   { label: '店铺首页', path: '/', icon: IconHomeFilled },
@@ -319,7 +324,9 @@ async function navigate(path: string) {
         <button
           v-for="item in navigation"
           :key="item.path"
-          :class="{ active: route.path === item.path }"
+          :class="{
+            active: item.path === '/shop/manage' ? inConfigurationCenter : route.path === item.path,
+          }"
           @click="navigate(item.path)"
         >
           <el-icon class="nav-icon"><component :is="item.icon" /></el-icon
