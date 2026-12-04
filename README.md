@@ -12,7 +12,7 @@
 
 集中管理店铺、商品知识、AI 回复与接待记录，辅助处理商品问题、物流咨询和售后沟通。搭配[采购订单整理](https://github.com/907609732/lingtu-order-export)与[拆包录像取证](https://github.com/907609732/lingtu-recorder)，覆盖采购核对、包裹留证和售后接待。
 
-**简体中文** · [English](README.en.md)
+**简体中文** · [English](README.en.md) · [产品官网](https://kefu.lttlt.top/)
 
 **支持 MCP 功能调用**，可让外部 AI 查询店铺与知识；CLI 和受限配置读写从 v1.0.70 起提供。
 

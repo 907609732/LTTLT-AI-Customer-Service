@@ -8,7 +8,7 @@
 
 **Pinduoduo and Xianyu are available for normal use, as confirmed by the project maintainer through live-store use.**
 
-Manage stores, product knowledge, AI reply drafts and conversation records. Help staff answer product questions, logistics enquiries and after-sales requests. Use it alongside [purchase-order organization](https://github.com/907609732/lingtu-order-export/blob/master/docs/README.en.md) and [parcel video evidence](https://github.com/907609732/lingtu-recorder/blob/main/README.en.md) to review purchases, parcel handling and customer issues.
+Manage stores, product knowledge, AI reply drafts and conversation records. Help staff answer product questions, logistics enquiries and after-sales requests. Use it alongside [purchase-order organization](https://github.com/907609732/lingtu-order-export/blob/master/docs/README.en.md) and [parcel video evidence](https://github.com/907609732/lingtu-recorder/blob/main/README.en.md) to review purchases, parcel handling and customer issues. · [Official website](https://kefu.lttlt.top/)
 
 [简体中文](README.md) · **English**
 
