@@ -4,6 +4,23 @@
 
 同一采集任务连续读取详情时复用已核对的商品列表页，每件仍校验店铺身份、目录范围和商品编号。当前商品的图片最多三路下载，同时最多提前读取下一件详情。图片与资料按商品顺序保存，下一件读取失败时保留已经写入的商品，继续采集时从剩余商品恢复。暂停或取消会终止在途读取。
 
+### 从任务错误定位到源码
+
+在对应店铺的「知识库」打开出错的采集任务，展开「查看采集诊断日志」。先找到与失败时间匹配的记录，记下步骤、错误原文和商品编号（日志有显示时）。日志仅保留最近 80 条。旧任务若没有详细日志，可在任务允许继续时点「继续」，再查看本轮记录。
+
+如果任务只显示「商品采集未完成：…」，复制冒号后的原文，用编辑器的全局搜索定位。下表行号对应本文修订时的源码，后续代码移动时以错误原文为准。
+
+| 日志或界面上的提示 | 源码位置 | 核对什么 |
+| --- | --- | --- |
+| 商品页码尚未验证，无法恢复此游标 | [pdd-learning-provider.ts 第 1142 行](../electron/pdd-learning-provider.ts#L1142) | 恢复目标页与页面实际显示的页码是否一致。 |
+| 平台商品总数已变化，请重新建立采集范围 | [pdd-learning-provider.ts 第 1145 行](../electron/pdd-learning-provider.ts#L1145) | 已保存或复用的总数与当前页面总数是否一致。 |
+| 所选商品已不在已验证目录页 | [pdd-learning-provider.ts 第 1150 行](../electron/pdd-learning-provider.ts#L1150) | 目标商品是否仍在已核对的目录页。 |
+| 平台详情商品编号不一致 | [pdd-learning-provider.ts 第 1167 行](../electron/pdd-learning-provider.ts#L1167) | 详情返回的商品编号与列表条目的编号。 |
+| 图片读取失败，或提示图片来源未确认 | [collector.ts 第 569 行](../electron/knowledge/collector.ts#L569)、[pdd-learning-provider.ts 第 1514 行](../electron/pdd-learning-provider.ts#L1514) | 从图片下载失败记录读取原始错误。若提示来源未确认，检查图片 URL 是否来自本轮已核对的列表或详情，以及来源域是否受支持。 |
+
+「商品采集未完成」的包装位置在 [pdd-learning-provider.ts 第 1236 行](../electron/pdd-learning-provider.ts#L1236)，诊断记录写入任务的位置在 [collector.ts 第 402 行](../electron/knowledge/collector.ts#L402)。若用户提供的是平台数字错误码，先保留原始码和对应步骤，再搜索该码。文中提到的 54001 对应平台人工验证。
+
+
 ## 真实店铺的启动方式与人工验证
 
 使用正式客户端，或在客户端项目目录用 `npm start` 正常启动源码版。沿用原用户数据目录和店铺登录状态。真实店铺验收禁止用 Playwright 启动或附加调试器，启动参数不得包含 `--inspect`、`--inspect-brk`、`--remote-debugging-port` 或 `--remote-debugging-pipe`。关闭 F12 面板不会移除进程的调试参数。
