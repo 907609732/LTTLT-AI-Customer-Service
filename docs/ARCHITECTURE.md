@@ -1,12 +1,12 @@
 # 架构导航
 
-新店八步引导沿 `AddShopDialog → setup-store → ShopOnboardingGuide / ShopSetupGuide` 复用现有基础设置。新店登录检测不再自动推进；“我已登录”执行原 open-store 并核对当前快照身份，才进入知识导入。导入页默认只有“开始读取/跳过”两个大按钮，开始读取按平台复用目录或文件选择；源码 GM 登记过的 `developerSimulation` 模拟店改为读取本店固定样例，不弹本地文件选择，跳过复用原设置流程。已有店铺 open 仍进入原基础设置。切换目标始终重新建立版本租约，暂时隐藏当前引导保留本会话草稿/任务；账号或工作区变更清空内存状态，后台任务沿既有知识任务存储保存。
+新店八步引导沿 `AddShopDialog → setup-store → ShopOnboardingGuide / ShopSetupGuide` 复用现有基础设置。新店登录检测不再自动推进；“我已登录”执行原 open-store 并核对当前快照身份，才进入知识导入。导入页按平台能力显示读取目录、确认导入和学习入口；源码 GM 登记过的 `developerSimulation` 模拟店改为读取本店固定样例，不弹本地文件选择，跳过复用原设置流程。已登记店铺可通过菜单打开基础设置或继续新手引导。引导检查点按工作区、模型来源、账号和店铺分开保存步骤及任务编号；任务结果仍从原知识任务存储读取。切换目标更新租约，账号或工作区变更清空内存状态。
 
 源码 GM 的 `onboarding` 扩展只存在于回复监控；`local-runtime → developer-debug/onboarding` 用现有 `add-store` 创建实际平台 `sim-local` 的模拟店，元数据单独记录用户选择的模拟平台/样例并只读投影为快照 `developerSimulation`。侧栏/店铺列表首次点击模拟验收店会复用 `queueAfterLogin` 进入正常新店引导；模拟店没有平台认证，登录步骤按本地模拟通道判断。导入页“开始读取”对已登记模拟店经普通 `knowledge/pipeline` 的 `simulation-sources` 动作读取固定 fixture：主进程同时校验 `!app.isPackaged`、店铺仍为 `sim-local` 且存在登记元数据，再复用现有 importer 登记来源；随后仍走原 `preview-import`、确认导入和进度结果。未登记模拟店、真实店铺和打包版都拒绝，不打开文件选择、不访问真实平台或模型。fixture 写入复用 knowledge importer 与未审核草稿，导出复用 `exportKnowledge` 写本机临时文件；真实店铺在任何 seed/verify/export 前被拒绝。所有创建与知识测试都在 `!app.isPackaged` 下装配，不进入打包版 IPC/入口。
 
 新 preload 通过可选 `onboardingPresentation=true` 静态声明原生留顶能力，经共享适配器进入运行状态。旧 preload 缺少该能力时维持原六步基础设置路径，不因仅更新前端而让原生网页盖住新步骤条；新能力随正常主进程/preload 同批源码编译生效，不用环境变量或渲染开关伪造当前进程版本。
 
-`knowledge/onboarding` 只经知识 client 的既有 pipeline/query 调用目录、文件预览、导入、估算和学习。只跟踪本次明确提交的 jobId；文件学习取 import checkpoint 的实际拆分 sourceIds，和本店资料/绑定交叉核对；采集学习限定本次任务的绑定及更新资料。结果未知闭锁重复提交，不自动处理历史待确认任务。`presentStore` 增加可选 `default | onboarding-login` 布局模式，通过原服务主 frame IPC 校验后传给 platform-host；两种固定顶边为72/216逻辑像素，渲染层不能提交任意几何值。未重新编译主进程时不能宣称原生留顶已生效。
+`knowledge/onboarding` 只经知识 client 的既有 pipeline/query 调用目录、文件预览、导入、估算和学习。只跟踪当前引导明确提交或从该引导检查点恢复的 jobId；文件学习取 import checkpoint 的实际拆分 sourceIds，和本店资料/绑定交叉核对；采集学习限定本次任务的绑定及更新资料。结果未知闭锁重复提交，不自动处理历史待确认任务。`presentStore` 增加可选 `default | onboarding-login` 布局模式，通过原服务主 frame IPC 校验后传给 platform-host；两种固定顶边为72/216逻辑像素，渲染层不能提交任意几何值。未重新编译主进程时不能宣称原生留顶已生效。
 
 2026-11-19 托管商品学习：`knowledge-pipeline-assembly → knowledge-runtime 动态 prepareLearning → createManagedLearningPort → 原 vendor managed queue/chat` 贯通来源/策略预检。`electron/managed-learning.ts` 只从当前店铺真实 PDD 采集来源派生学习用途、策略版本及文字/图片类型；managed 学习使用 basePort，提交钩子由原队列内 `isCurrent` 触发，先复核暂停、账号、来源版本及商品预算，再持久化 submitted。估算在预检后通过同一事务复读并原子消费；本机 Key 不暴露托管预检，保留旧计划与独立视觉路径。候选单品预算可配置 1–40，默认 20、学习默认关闭，配置、任务估算确认与人工审核分别保留。实现、部署与实际模型边界见 [托管接线](MANAGED_SERVICE.md) 和 [修复回执](parallel/MANAGED_LEARNING_FIX_20261119.md)。
 
