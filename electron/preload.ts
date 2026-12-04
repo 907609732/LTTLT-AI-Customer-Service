@@ -8,7 +8,6 @@ import { developerDebugChannels } from '../src/shared/contracts/developer-debug'
 const api: DesktopApi = {
   checkForUpdates: (manual) => ipcRenderer.invoke('app:check-updates', manual),
   isElectron: true,
-  isPackaged: process.argv.includes('--lingtu-packaged'),
   onboardingPresentation: true,
   knowledge: Object.freeze<import('../src/shared/contracts/knowledge-client').KnowledgeBridge>({
     onNavigate: (listener) => {

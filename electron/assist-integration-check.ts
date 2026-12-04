@@ -148,15 +148,9 @@ app
       await wait(
         () =>
           auxiliary.webContents.executeJavaScript(
-            'document.querySelectorAll("[data-assist-tab]").length === 3',
+            'document.querySelectorAll("[data-assist-tab]").length === 4',
           ),
-        '辅助中心三项导航未挂载',
-      )
-      assert.equal(
-        await auxiliary.webContents.executeJavaScript(
-          `Boolean(document.querySelector('[data-assist-tab="handoff"].active')) && Boolean(document.querySelector('[data-consult-status="pending"].active'))`,
-        ),
-        true,
+        '真实辅助中心四标签未挂载',
       )
       assert.equal(created, 1)
       assert.equal(auxiliary.getBounds().width, 300)
@@ -178,7 +172,7 @@ app
         await auxiliary.webContents.executeJavaScript(
           'Array.from(document.querySelectorAll("[data-assist-tab]")).map(n=>n.dataset.assistTab)',
         ),
-        ['handoff', 'ticket', 'aftersale'],
+        ['consult', 'handoff', 'ticket', 'aftersale'],
       )
       assert.deepEqual(
         await auxiliary.webContents.executeJavaScript('window.__vueErrors || []'),

@@ -3,7 +3,6 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import ElementPlus from 'element-plus'
-import AssistStoreFilter from '../src/modules/auxiliary/components/AssistStoreFilter.vue'
 import AiAssistCenterView from '../src/modules/auxiliary/components/AiAssistCenterView.vue'
 import { useRuntimeStore } from '../src/shared/state/runtime'
 import { defaultAssistPreferences, type AssistWindowState } from '../src/shared/contracts/assist'
@@ -81,7 +80,7 @@ async function fixture(
       storeId: 's1',
       uid: 'a',
       name: '甲顾客',
-      status: 'handoff',
+      status: 'pending',
       updatedAt: 100,
       messages: [{ from: 'buyer', content: '甲的问题', ts: 100 }],
     },
@@ -89,7 +88,6 @@ async function fixture(
       storeId: 's1',
       uid: 'b',
       name: '乙顾客',
-      handoffAlert: 'replied',
       status: 'replied',
       updatedAt: 200,
       messages: [
@@ -101,7 +99,7 @@ async function fixture(
       storeId: 's1',
       uid: 'c',
       name: '丙顾客',
-      status: 'pending',
+      status: 'handoff',
       updatedAt: 300,
       messages: [{ from: 'buyer', content: '丙需人工', ts: 300 }],
     },
@@ -128,27 +126,15 @@ async function fixture(
   await flushPromises()
   return { runtime, run, wrapper }
 }
-it('默认预警只列待人工会话，平台事项没有数据时不伪装已同步', async () => {
+it('四标签使用真实状态分流，平台事项没有数据时不伪装已同步', async () => {
   const { wrapper } = await fixture()
-  expect(wrapper.findAll('[data-assist-tab]')).toHaveLength(3)
+  expect(wrapper.findAll('[data-assist-tab]')).toHaveLength(4)
   expect(wrapper.findAll('[data-conversation]')).toHaveLength(1)
   expect(wrapper.find('[data-conversation]').text()).toContain('甲顾客')
   await wrapper.find('[data-assist-tab="handoff"]').trigger('click')
-  expect(wrapper.find('[data-conversation]').text()).toContain('甲顾客')
+  expect(wrapper.find('[data-conversation]').text()).toContain('丙顾客')
   await wrapper.find('[data-assist-tab="aftersale"]').trigger('click')
   expect(wrapper.text()).toContain('同步')
-  wrapper.unmount()
-})
-it('预警列表在待回复和已回复都显示闲鱼图标', async () => {
-  const { wrapper, runtime } = await fixture()
-  runtime.snapshot.stores[0]!.platform = 'xianyu'
-  await flushPromises()
-  for (const status of ['pending', 'replied']) {
-    await wrapper.get(`[data-consult-status="${status}"]`).trigger('click')
-    expect(wrapper.get('[data-conversation] img[alt="闲鱼"]').attributes('src')).toContain(
-      'workbench-platform-xianyu',
-    )
-  }
   wrapper.unmount()
 })
 it('辅助浮窗导航事件切到目标标签和工单子页', async () => {
@@ -161,7 +147,7 @@ it('辅助浮窗导航事件切到目标标签和工单子页', async () => {
   listener({ tab: 'aftersale' })
   await flushPromises()
   expect(wrapper.find('[data-assist-tab="aftersale"]').classes()).toContain('active')
-  await wrapper.find('[data-assist-tab="handoff"]').trigger('click')
+  await wrapper.find('[data-assist-tab="consult"]').trigger('click')
   await wrapper.find('[data-consult-status="replied"]').trigger('click')
   expect(wrapper.find('[data-consult-status="replied"]').classes()).toContain('active')
   listener({ tab: 'consult' })
@@ -227,11 +213,7 @@ it('输入法与Shift Enter不发送，切换工作区清空选择和草稿', as
 
 it('关闭需确认，只关闭辅助浮窗而不调用应用关闭或改变AI', async () => {
   const { wrapper, run } = await fixture({ native: true })
-  expect(wrapper.get('.assist-titlebar').classes()).toContain('assist-window-titlebar')
-  await wrapper.get('[aria-label="最小化辅助中心"]').trigger('click')
-  await flushPromises()
-  expect(mockDesktop.minimize).toHaveBeenCalledTimes(1)
-  expect(wrapper.find('[aria-label="关闭辅助中心"]').exists()).toBe(true)
+  expect(wrapper.find('[aria-label="关闭辅助中心"]').exists()).toBe(false)
   expect(wrapper.find('[data-window-drag]').exists()).toBe(false)
   await systemClose()
   expect(mockDesktop.closeAssist).not.toHaveBeenCalled()
@@ -259,7 +241,11 @@ it('定位使用受限主窗口API，离线店铺不能借其他在线店发送'
   const { wrapper, runtime, run } = await fixture({ native: true })
   await wrapper.find('[data-conversation]').trigger('click')
   await flushPromises()
-  expect(wrapper.find('[data-consult-status="pending"]').text()).toContain('1')
+  await wrapper
+    .findAll('button')
+    .find((button) => button.text() === '定位')!
+    .trigger('click')
+  await flushPromises()
   expect(mockDesktop.openAssistConversation).toHaveBeenCalledWith({
     workspaceId: 'workspace-one',
     storeId: 's1',
@@ -432,7 +418,7 @@ it('Ctrl Tab只在面板按键事件中切换当前列表，Enter显式发送当
     storeId: 's1',
     uid: 'd',
     name: '丁顾客',
-    status: 'handoff',
+    status: 'pending',
     updatedAt: 500,
     messages: [{ from: 'buyer', content: '丁的问题', ts: 500 }],
   })
@@ -539,8 +525,12 @@ it('工单A的延迟备注响应不会切回A或清空工单B的新备注', asyn
 })
 it('切工作区清空店铺筛选、纠错输入与工单备注，旧工单失败不写新错误', async () => {
   const { wrapper, runtime, run } = await fixture()
-  wrapper.findAllComponents(AssistStoreFilter).at(-1)!.vm.$emit('update:modelValue', 's1')
-  await flushPromises()
+  await wrapper.find('[aria-label="辅助中心设置"]').trigger('click')
+  await wrapper.find('[aria-label="辅助中心店铺筛选"]').setValue('s1')
+  await wrapper
+    .findAll('button')
+    .find((button) => button.text() === '完成')!
+    .trigger('click')
   const base = {
     id: 'order-a',
     storeId: 's1',
@@ -573,6 +563,14 @@ it('切工作区清空店铺筛选、纠错输入与工单备注，旧工单失�
     .trigger('click')
   runtime.snapshot.workspaceId = 'new-account'
   await flushPromises()
+  await wrapper.find('[aria-label="辅助中心设置"]').trigger('click')
+  expect((wrapper.find('[aria-label="辅助中心店铺筛选"]').element as HTMLSelectElement).value).toBe(
+    '',
+  )
+  await wrapper
+    .findAll('button')
+    .find((button) => button.text() === '完成')!
+    .trigger('click')
   expect(wrapper.find('[aria-label="工单跟进备注"]').exists()).toBe(false)
   fail(new Error('旧账号特有错误'))
   await flushPromises()
@@ -581,8 +579,6 @@ it('切工作区清空店铺筛选、纠错输入与工单备注，旧工单失�
   expect((wrapper.find('[aria-label="工单跟进备注"]').element as HTMLTextAreaElement).value).toBe(
     '',
   )
-  await wrapper.get('[data-assist-tab="handoff"]').trigger('click')
-  expect(wrapper.findAllComponents(AssistStoreFilter).at(-1)!.props('modelValue')).toBe('')
   wrapper.unmount()
 })
 it('纠错草稿与确认勾选不会跨工作区保留，离线状态不显示接待', async () => {
@@ -649,101 +645,20 @@ it('工单A的延迟状态响应不会重新打开或覆盖工单B', async () =>
   expect(wrapper.find('.assist-settings').text()).toContain('工单乙')
   wrapper.unmount()
 })
-it('切换预警子页清空收件人并保留草稿', async () => {
+it('切换预警标签清空当前收件人，不能沿用咨询顾客发送', async () => {
   const { wrapper, run } = await fixture()
   await wrapper.find('[data-conversation]').trigger('click')
   await flushPromises()
   await wrapper.find('textarea').setValue('咨询草稿')
-  await wrapper.find('[data-consult-status="replied"]').trigger('click')
+  await wrapper.find('[data-assist-tab="handoff"]').trigger('click')
   expect((wrapper.find('textarea').element as HTMLTextAreaElement).value).toBe('')
   expect(wrapper.find('[aria-label="发送给当前顾客"]').attributes('disabled')).toBeDefined()
   run.mockClear()
   await wrapper.find('[aria-label="发送给当前顾客"]').trigger('click')
   expect(run).not.toHaveBeenCalled()
-  await wrapper.find('[data-assist-tab="handoff"]').trigger('click')
+  await wrapper.find('[data-assist-tab="consult"]').trigger('click')
   await wrapper.find('[data-conversation]').trigger('click')
   await flushPromises()
   expect((wrapper.find('textarea').element as HTMLTextAreaElement).value).toBe('咨询草稿')
-  wrapper.unmount()
-})
-it('同名会话按 ID 跳转，打开和接手后仍待回复，收到回执后才换页', async () => {
-  const { wrapper, runtime, run } = await fixture({ native: true })
-  const row = runtime.snapshot.conversations[0]!
-  runtime.snapshot.conversations[2]!.name = row.name
-  await wrapper.get('[data-conversation]').trigger('click')
-  await flushPromises()
-  expect(mockDesktop.openAssistConversation).toHaveBeenCalledWith({
-    workspaceId: 'workspace-one',
-    storeId: 's1',
-    conversationId: 'a',
-  })
-  row.handoffAcceptedAt = 130
-  await flushPromises()
-  expect(wrapper.get('[data-conversation]').text()).toContain('甲的问题')
-  expect(run.mock.calls.some(([cmd]) => cmd.action === 'send-reply')).toBe(false)
-  row.handoffAlert = 'replied'
-  await flushPromises()
-  expect(wrapper.findAll('[data-conversation]')).toHaveLength(0)
-  await wrapper.get('[data-consult-status="replied"]').trigger('click')
-  expect(
-    wrapper.findAll('[data-conversation]').map((r) => r.attributes('data-conversation')),
-  ).toContain(JSON.stringify(['s1', 'a']))
-  wrapper.unmount()
-})
-it('店铺筛选菜单与已选项都使用对应平台的小图标', async () => {
-  const { wrapper, runtime } = await fixture()
-  const shop = runtime.snapshot.stores[0]!
-  shop.platform = 'xianyu'
-  shop.storeName = '闲鱼一店'
-  runtime.snapshot.stores.push({ ...shop, id: 's2', storeName: '五金店', platform: 'pdd-web' })
-  await flushPromises()
-  const picker = wrapper.getComponent(AssistStoreFilter)
-  const options = picker.findAllComponents({ name: 'ElOption' })
-  expect(options.map((option) => option.props('label'))).toEqual(['全部店铺', '闲鱼一店', '五金店'])
-  expect(options[1]!.get('img').attributes('alt')).toBe('闲鱼')
-  expect(options[2]!.get('img').attributes('alt')).toBe('拼多多')
-  await options[1]!.trigger('click')
-  expect(picker.get('.el-select__prefix img').attributes('src')).toBe(
-    options[1]!.get('img').attributes('src'),
-  )
-  expect(picker.props('modelValue')).toBe('s1')
-  await options[0]!.trigger('click')
-  expect(picker.props('modelValue')).toBe('')
-  wrapper.unmount()
-})
-it('未选中会话时也可以从该行直接转回 AI', async () => {
-  const { wrapper, run } = await fixture()
-  await wrapper.get('.assist-resume').trigger('click')
-  expect(run).toHaveBeenCalledWith({
-    action: 'resume-conversation',
-    storeId: 's1',
-    conversationId: 'a',
-  })
-})
-it('音量自动保存，三行试听分别使用已保存音量', async () => {
-  const { wrapper } = await fixture({ native: true })
-  const state = await mockDesktop.assistState()
-  mockDesktop.updateAssistPreferences.mockImplementation(async (patch) =>
-    Object.assign(state, patch),
-  )
-  await wrapper.get('[aria-label="辅助中心设置"]').trigger('click')
-  expect(wrapper.get('.assist-settings').findComponent(AssistStoreFilter).exists()).toBe(false)
-  const slider = wrapper.get('[aria-label="提示音音量"]')
-  await slider.setValue('23')
-  await flushPromises()
-  expect(mockDesktop.updateAssistPreferences).toHaveBeenCalledWith(
-    { volume: 0.23 },
-    'workspace-one',
-  )
-  expect(wrapper.get('output').text()).toBe('23%')
-  for (const [label, kind] of [
-    ['转人工', 'handoff'],
-    ['工单', 'ticket'],
-    ['售后', 'aftersale'],
-  ]) {
-    await wrapper.get('[aria-label="试听' + label + '提醒"]').trigger('click')
-    await flushPromises()
-    expect(sound).toHaveBeenLastCalledWith(0.23, kind, 'voice')
-  }
   wrapper.unmount()
 })

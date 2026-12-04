@@ -494,9 +494,7 @@ it('基础设置与知识库共用发货地，地址变化保留问法、分类�
     ).toThrow()
     repo.execute({ type: 'edit-setup-answer', edit })
     expect(() => repo.execute({ type: 'edit-setup-answer', edit })).toThrow()
-    const command = vi.fn((input: Parameters<typeof repo.execute>[0]) =>
-      Promise.resolve(repo.execute(input)),
-    )
+    const command = vi.fn((input: Parameters<typeof repo.execute>[0]) => Promise.resolve(repo.execute(input)))
     const faq = createSetupFaqDrafts(() => ({
       command,
       general: async () => {
@@ -524,7 +522,7 @@ it('基础设置与知识库共用发货地，地址变化保留问法、分类�
     expect(repo.getEntry(entry.id)?.approved).toMatchObject({
       answer: '从杭州、宁波发货。',
       question: edit.question,
-      keywords: ['仓库在哪发货', '从哪发'],
+      keywords: ['仓库在哪发货','从哪发'],
       origin: 'setup',
       category: '仓储物流',
       matchEnabled: false,
@@ -542,22 +540,12 @@ it('基础设置与知识库共用发货地，地址变化保留问法、分类�
     expect(repo.getEntry(entry.id)?.approved).toBeNull()
     sync()
     expect(repo.getEntry(entry.id)?.approved).toMatchObject({
-      scope: { kind: 'store', storeId: 'a' },
-      question: edit.question,
-      answer: '从杭州、宁波发货。',
-      matchEnabled: false,
-      answerImageIds: [image.id],
+      scope: {kind:'store',storeId:'a'}, question:edit.question, answer:'从杭州、宁波发货。',
+      matchEnabled:false, answerImageIds:[image.id],
     })
     await faq.load('isolated', 'a')
     faq.rows.value.origin!.draft.category = '未提交的分类'
-    repo.execute({
-      type: 'edit-setup-answer',
-      edit: {
-        ...edit,
-        expectedRevision: repo.getEntry(entry.id)!.revision,
-        category: '另一窗口的分类',
-      },
-    })
+    repo.execute({ type: 'edit-setup-answer', edit: { ...edit, expectedRevision: repo.getEntry(entry.id)!.revision, category: '另一窗口的分类' } })
     await expect(faq.save('isolated', 'a', () => {}, 'origin')).rejects.toThrow('载入本项最新问答')
     faq.acceptLatest()
     expect(faq.rows.value.origin!.draft.category).toBe('另一窗口的分类')

@@ -400,11 +400,9 @@ it('connects a real standard MCP client to the built stdio connector and saves a
 it('rejects simulation on a live platform before invoking any command', async () => {
   const f = fixture()
   f.state.stores[0]!.platform = 'pdd-web'
-  await expect(
-    f.service.call({
-      tool: 'lingtu_simulate_question',
-      args: { workspaceId: 'w', storeId: 'a', requestId: 'sim-1', question: '你好' },
-    }),
-  ).rejects.toThrow('本机模拟店铺')
+  await expect(f.service.call({
+    tool: 'lingtu_simulate_question',
+    args: { workspaceId: 'w', storeId: 'a', requestId: 'sim-1', question: '你好' },
+  })).rejects.toThrow('本机模拟店铺')
   expect(f.execute).not.toHaveBeenCalled()
 })

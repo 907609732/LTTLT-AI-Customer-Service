@@ -1,15 +1,14 @@
 import { afterEach, expect, it, vi } from 'vitest'
 
 const windows = vi.hoisted(
-  () =>
-    [] as { ready?: () => void; calls: string[]; options?: { icon?: string; frame?: boolean } }[],
+  () => [] as { ready?: () => void; calls: string[]; options?: { icon?: string } }[],
 )
 vi.mock('electron', () => ({
   app: { isPackaged: false },
   BrowserWindow: class {
     calls: string[] = []
     ready?: () => void
-    options?: { icon?: string; frame?: boolean }
+    options?: { icon?: string }
     webContents = {
       id: 1,
       once: vi.fn(),
@@ -17,7 +16,7 @@ vi.mock('electron', () => ({
       setWindowOpenHandler: vi.fn(),
       session: { setPermissionRequestHandler: vi.fn() },
     }
-    constructor(options?: { icon?: string; frame?: boolean }) {
+    constructor(options?: { icon?: string }) {
       this.options = options
       windows.push(this)
     }
@@ -56,7 +55,6 @@ it('辅助窗口与离屏验收不会自动最大化', () => {
   createWindow({ auxiliary: true, startMaximized: true })
   createWindow({ smoke: true, startMaximized: true })
   expect(windows.map((win) => win.ready)).toEqual([undefined, undefined])
-  expect(windows[0]!.options?.frame).toBe(false)
   expect(windows.map((win) => win.calls)).toEqual([['removeMenu'], []])
 })
 it('源码窗口使用 public 中存在的圆形图标，不依赖可能缺失的 dist', () => {

@@ -14,7 +14,6 @@ import {
   restoreFilters,
   persistFilters,
 } from '../filters'
-import ProductSelect from '@/shared/ui/ProductSelect.vue'
 import RuntimePanel from '@/shared/ui/RuntimePanel.vue'
 import { useRuntimeStore } from '@/shared/state/runtime'
 import { useTask } from '@/shared/ui/use-task'
@@ -91,27 +90,11 @@ watch(
   { immediate: true },
 )
 const productOptions = computed(() => {
-  const options = new Map<
-    string,
-    { value: string; title: string; subtitle: string; imageUrl?: string }
-  >()
-  for (const row of rows.value) {
-    if (!row.productKey) continue
-    options.set(row.productKey, {
-      value: row.productKey,
-      title: row.product || row.productKey,
-      subtitle: row.productKey,
-      imageUrl: row.linked?.imageUrl || options.get(row.productKey)?.imageUrl,
-    })
-  }
-  for (const product of catalog.products.value)
-    options.set(product.productId, {
-      value: product.productId,
-      title: product.title || product.productId,
-      subtitle: product.productId,
-      imageUrl: product.imageUrl || options.get(product.productId)?.imageUrl,
-    })
-  return [...options.values()]
+  const options = new Map(
+    rows.value.filter((r) => r.productKey).map((r) => [r.productKey, r.product || r.productKey]),
+  )
+  for (const p of catalog.products.value) options.set(p.productId, p.title || p.productId)
+  return Array.from(options, ([value, label]) => ({ value, label }))
 })
 const rows = computed(() => {
   const conversations = new Map(
@@ -302,12 +285,13 @@ async function review() {
           >内容关键词<el-input v-model="draft.keyword" placeholder="例如：退货、尺码" clearable
         /></label>
         <label
-          >商品<ProductSelect
-            v-model="draft.product"
-            label="筛选商品"
-            empty-label="全部"
-            :options="productOptions"
-        /></label>
+          >商品<el-select v-model="draft.product"
+            ><el-option label="全部" value="" /><el-option
+              v-for="p in productOptions"
+              :key="p.value"
+              :label="p.label"
+              :value="p.value" /></el-select
+        ></label>
         <label
           >对话时间<el-select v-model="draft.days"
             ><el-option

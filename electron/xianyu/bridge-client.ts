@@ -1,4 +1,3 @@
-import { inspectXianyuThreads } from './thread-rows'
 import { bundledProjectRoot } from '../bundled-project-root'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
@@ -72,8 +71,6 @@ interface PageBridgeMessage {
   id?: unknown
   ok?: unknown
   data?: unknown
-  threadStats?: { duplicateRows: number; resolvedRows: number; unsafeActive: boolean }
-  threadRows?: ReturnType<typeof inspectXianyuThreads>
   headerItemId?: string
   err?: unknown
   name?: unknown
@@ -176,7 +173,6 @@ export class XianyuPageBridge {
   readonly #webContents: WebContents
   readonly #logger: XianyuBridgeLogger
   readonly #events = new XianyuEventBus()
-  #threadStatus = ''
   #nextId = 1
   #injected = false
   #drainTimer: NodeJS.Timeout | undefined
@@ -263,30 +259,12 @@ export class XianyuPageBridge {
     this.#assertOrigin(webContents)
     const id = this.#nextId++
     const request = JSON.stringify({ id, op, args })
-    const inspect = args.buyerIdAttr === 'data-lingtu-thread'
-    const selectors = [
-      args.conversationItem,
-      args.conversationNick,
-      args.conversationActive,
-      args.paneNick,
-    ]
-    const key = args.expectedBuyer ?? args.target
     const expression = `(function () {
       return new Promise(function (resolve, reject) {
         var api = window.__lingtuXianyu;
         var bridge = window.__shanhui;
         if (!api || !bridge || typeof bridge.handle !== 'function') {
           reject(new Error('xianyu_bridge_missing'));
-          return;
-        }
-        var rows = ${inspect ? `(${inspectXianyuThreads.toString()})(...${JSON.stringify(selectors)})` : 'null'};
-        if (rows && rows.blocked.includes(${JSON.stringify(key ?? '')})) {
-          resolve({kind:'reply', id:${id}, ok:false, err:'同名会话缺少唯一标识'});
-          return;
-        }
-        if (rows && rows.unsafeActive && ${JSON.stringify(op === 'readChat' || op === 'activeBuyer' || !!args.expectedBuyer)}) {
-          resolve({kind:'reply', id:${id}, ok:${!args.expectedBuyer}, err:'聊天区尚未确认目标会话',
-            data:{count:-2,activeCount:-2,nick:null,buyerNick:null,messages:[]}});
           return;
         }
         var timer = setTimeout(function () {
@@ -298,8 +276,6 @@ export class XianyuPageBridge {
         api.pending[${id}] = function (message) {
           clearTimeout(timer);
           ${op === 'readChat' ? `message.headerItemId = (${readChatHeaderItemId.toString()})();` : ''}
-          if (rows) message.threadStats = {duplicateRows:rows.duplicateRows,resolvedRows:rows.resolvedRows,unsafeActive:rows.unsafeActive};
-          ${op === 'pendingChats' ? 'message.threadRows = rows;' : ''}
           resolve(message);
         };
         try {
@@ -338,25 +314,7 @@ export class XianyuPageBridge {
         'bridge_rejected',
       )
     }
-    if (message.threadStats) {
-      const { duplicateRows, resolvedRows } = message.threadStats
-      const status = `${resolvedRows}/${duplicateRows}`
-      if (duplicateRows && status !== this.#threadStatus)
-        this.#logger.info(`闲鱼列表同名会话已区分 ${status} 条`)
-      this.#threadStatus = status
-    }
     const data = parseReplyData(message.data)
-    if (op === 'pendingChats' && data && typeof data === 'object' && message.threadRows) {
-      const { previews, blocked, duplicateRows, resolvedRows } = message.threadRows
-      const pending = Reflect.get(data, 'pending')
-      return {
-        ...data,
-        previews,
-        duplicateRows,
-        resolvedRows,
-        pending: Array.isArray(pending) ? pending.filter((uid) => !blocked.includes(uid)) : [],
-      }
-    }
     if (op === 'readChat' && data && typeof data === 'object') {
       // The upstream headinfo cache may still belong to the previously opened conversation.
       // Keep its title only if the visible header independently confirms the item ID.

@@ -240,7 +240,7 @@ describe('托管账号和模式隔离', () => {
       client_request_id,
     ])
     expect(requests.every((call) => call.bearer === 'Bearer fixture-access-secret')).toBe(true)
-    expect(f.submitted.mock.calls.map(([id]) => id)).toEqual(['fixture-trace', 'fixture-trace'])
+    expect(f.submitted.mock.calls).toEqual([['fixture-trace'], ['fixture-trace']])
   })
   it('额度耗尽仍能读取充值与团队业务，AI生成继续拒绝', async () => {
     vi.useFakeTimers()
@@ -252,7 +252,7 @@ describe('托管账号和模式隔离', () => {
     login.dispose()
     const controller = f.make()
     await controller.init()
-    expect(() => controller.ready()).toThrow('次数已用完。请点击左下角「添加客服」')
+    expect(() => controller.ready()).toThrow('次数')
     await expect(controller.serviceRequest('/billing')).resolves.toEqual({ plans: [] })
   })
   it('团队和计费请求仅在主进程使用现有授权，拒绝任意路径和账号切换后的请求', async () => {
@@ -374,11 +374,7 @@ describe('托管账号和模式隔离', () => {
     expect(chatCalls[0]?.bearer).toBe('Bearer fixture-access-secret')
     expect(JSON.stringify(chatCalls[0]?.body)).not.toContain('fixture-trace')
     expect(f.submitted).toHaveBeenCalledTimes(1)
-    expect(f.submitted).toHaveBeenCalledWith(
-      'fixture-trace',
-      '/api/client/chat/completions',
-      expect.any(String),
-    )
+    expect(f.submitted).toHaveBeenCalledWith('fixture-trace')
     f.setError('request_uncertain')
     await expect(
       controller.chat({ ...payload, client_request_id: 'fixture-request-2' }, {}),
@@ -406,11 +402,7 @@ describe('托管账号和模式隔离', () => {
     expect(summaries[0]?.body).toEqual(input)
     expect(summaries[0]?.bearer).toBe('Bearer fixture-access-secret')
     expect(f.calls.filter((call) => call.url.endsWith('/chat/completions'))).toHaveLength(0)
-    expect(f.submitted).toHaveBeenCalledWith(
-      'summary-trace',
-      '/api/client/chat/summaries',
-      expect.any(String),
-    )
+    expect(f.submitted).toHaveBeenCalledWith('summary-trace')
     expect(JSON.stringify(summaries[0]?.body)).not.toContain('summary-trace')
   })
 

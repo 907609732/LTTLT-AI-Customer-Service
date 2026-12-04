@@ -5,20 +5,14 @@ import net from 'node:net'
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { z } from 'zod'
-import { currentDesktopBuildChannel } from './desktop-build-channel.ts'
-
-process.env.VITE_TEST_BUILD = currentDesktopBuildChannel() === 'test' ? '1' : '0'
 
 const output = path.resolve('.local/artifacts/packaged')
 fs.mkdirSync(output, { recursive: true })
 const expectedVersion = z
   .object({ version: z.string().min(1) })
   .parse(JSON.parse(fs.readFileSync(path.resolve('package.json'), 'utf8'))).version
-const expectedChannel =
-  process.env.VITE_TEST_BUILD === '1' || /^\d+\.\d+\.\d+-/.test(expectedVersion)
-    ? '测试版'
-    : '正式版'
-const expectedFooterVersion = `${expectedChannel} v${expectedVersion}`
+const expectedFooterVersion =
+  '当前版本 v' + expectedVersion + (process.env.VITE_TEST_BUILD === '1' ? ' · 测试版本' : '')
 const executable = path.resolve(
   process.env.LINGTU_PACKAGED_EXE ||
     process.env.YUNDUO_PACKAGED_EXE ||
@@ -346,7 +340,7 @@ try {
       const update = footer?.querySelector('button.app-update-check');
       const visible = (node) => Boolean(node && node.getClientRects().length);
       // 自动检查完成后停在明确的最终状态；更新提示自带的关闭/下载按钮属于同一流程。
-      const settled = ['检查更新','检查失败，点击重试','已是最新版本 · 再次检查','暂无正式版本 · 再次检查','发现新版本','重试更新','有新版本'];
+      const settled = ['检查更新','检查失败，点击重试','已是最新版本 · 再次检查','暂无正式版本 · 再次检查','发现新版本'];
       const allowed = new Set([monitor, contact, update, ...(footer?.querySelectorAll('.app-update-notice button') || [])]);
       return {
         ok: Boolean(footer && !quick && visible(monitor) && visible(contact) && !tutorial &&
@@ -373,14 +367,13 @@ try {
         JSON.stringify(sidebar),
     )
   await evaluate(`document.querySelector('button[aria-label="添加店铺"]').click()`)
-  const qianniuGuide = '.add-platform-dialog [data-platform="qianniu"] + a'
-  const expectedUrls = ['https://lttlt.top/guides/store/qianniu/']
-  const visibleGuides = await evaluate(
-    `[...document.querySelectorAll('.add-platform-dialog .platform-guide-card a')].map(link => link.href)`,
-  )
-  if (JSON.stringify(visibleGuides) !== JSON.stringify(expectedUrls))
-    throw new Error('平台教程入口不匹配: ' + JSON.stringify(visibleGuides))
-  await evaluate(`document.querySelector(${JSON.stringify(qianniuGuide)}).click()`)
+  const guideIds = ['jd', 'qianniu']
+  for (const id of guideIds) {
+    await evaluate(
+      `document.querySelector('[data-platform="${id}"]').parentElement.querySelector('a').click()`,
+    )
+  }
+  const expectedUrls = guideIds.map((id) => 'https://lttlt.top/guides/store/' + id + '/')
   let received: unknown
   for (let attempt = 0; attempt < 30; attempt++) {
     received = await mainEvaluate('globalThis.__lingtuGuideUrls')

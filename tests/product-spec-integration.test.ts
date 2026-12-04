@@ -299,16 +299,9 @@ it('keeps verified options when only collected attributes conflict', async () =>
   const f = await fixture(true)
   const product = detail()
   product.detailStatus = 'partial'
-  product.detailNote =
-    '0个SKU动态字段未完整核对；缺失值不补零；attributes：页面属性与本轮原生属性响应冲突'
+  product.detailNote = '0个SKU动态字段未完整核对；缺失值不补零；attributes：页面属性与本轮原生属性响应冲突'
   const section = { status: 'captured' as const, source: 'page', reason: '' }
-  product.collectionCoverage = {
-    basic: section,
-    description: section,
-    services: section,
-    shipping: section,
-    attributes: { status: 'unavailable', source: 'native+page', reason: '属性冲突' },
-  }
+  product.collectionCoverage = { basic: section, description: section, services: section, shipping: section, attributes: { status: 'unavailable', source: 'native+page', reason: '属性冲突' } }
   for (const sku of product.skus) sku.isOnSale = 1
   f.sources.upsert(f.alpha, product)
   await f.production(f.alpha, '要国内版白色应该怎么选？')

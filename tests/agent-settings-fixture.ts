@@ -78,7 +78,7 @@ export function createConfigExecute(state: BackendSnapshot, writes: BackendComma
     }
     if (input.action === 'save-vision-settings') {
       const storeId = input.storeId ?? ''
-      const current = state.visionByStore[storeId] ?? { enabled: true, version: 0 }
+      const current = state.visionByStore[storeId] ?? { enabled: false, version: 0 }
       if (input.values.version !== current.version) throw Error('图片识别配置已更新，请重新载入')
       const enabled = Boolean(input.values.enabled)
       if (enabled && !state.capabilities.vision.supported)

@@ -62,10 +62,7 @@ export function createAssistWindowManager(options: {
     const target = file()
     if (!fs.existsSync(target)) return
     if (fs.statSync(target).size > 8192) throw new Error('辅助中心偏好配置过大，请检查本机文件')
-    preferences = assistPreferencesSchema.parse({
-      handoffSound: 'voice',
-      ...JSON.parse(fs.readFileSync(target, 'utf8')),
-    })
+    preferences = assistPreferencesSchema.parse(JSON.parse(fs.readFileSync(target, 'utf8')))
   }
   function persist() {
     const target = file()
@@ -257,8 +254,8 @@ export function createAssistWindowManager(options: {
         preferences = previous
         throw error
       }
-      if (previous.pinned !== preferences.pinned) caller.setAlwaysOnTop(preferences.pinned)
-      if (previous.docked !== preferences.docked) position()
+      caller.setAlwaysOnTop(preferences.pinned)
+      position()
       broadcast()
       return state(caller)
     },

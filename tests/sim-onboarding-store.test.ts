@@ -1,9 +1,7 @@
-import { beforeEach, expect, it, vi } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { useShopSetupStore } from '../src/modules/shops/setup-store'
 import { useRuntimeStore } from '../src/shared/state/runtime'
-
-beforeEach(() => localStorage.clear())
 
 const workspaceId = '00000000-0000-4000-8000-000000000001'
 function fixture(platform: string) {

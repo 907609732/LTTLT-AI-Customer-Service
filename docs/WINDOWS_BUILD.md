@@ -2,7 +2,7 @@
 
 ## 不构建的手动源码入口（2026-11-19）
 
-在仓库根目录的命令窗口运行 `powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File .\scripts\start-source.ps1 -NoBuild`。该模式只运行 Vite 与已有 `dist-electron`，不会执行 npm 安装、build 或打包。使用应用默认的原账号/知识数据目录，不新建隔离资料。Electron 与 Vite 输出直接写入 `.local/artifacts/source-live/<时间>/`，避免继承断开的终端日志管道；控制台关闭会结束本次进程树。必须先退出原源码实例和开发服务，脚本不会终止未知的端口占用进程。主进程源码更改须另行构建才能应用。
+双击根目录 `启动源码（不构建）.bat`，启动脚本的 `-NoBuild` 分支只运行 Vite 与已有 `dist-electron`，不会执行 npm 安装、build 或打包。使用应用默认的原账号/知识数据目录，不新建隔离资料。Electron 与 Vite 输出直接写入 `artifacts/source-live/<时间>/`，避免继承断开的终端日志管道；控制台关闭会结束本次进程树。必须先退出原源码实例和开发服务，脚本不会终止未知的端口占用进程。主进程源码更改须另行构建才能应用。
 
 以下为历史构建环境修复记录，不表示本次执行过构建。
 

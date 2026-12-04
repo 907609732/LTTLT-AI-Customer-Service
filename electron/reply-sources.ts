@@ -65,7 +65,7 @@ export class ReplySources {
       body = e.content ?? e.text
     const keys: string[] = []
     if (e.msgId) keys.push(hash(e.storeId, uid, 'id', String(e.msgId)))
-    else if (typeof body === 'string')
+    else if (source === 'human' && typeof body === 'string')
       keys.push(hash(e.storeId, uid, 'event', e.ts, body.slice(0, 10000)))
     for (const key of keys) {
       const old = this.entries.get(key)
@@ -86,7 +86,9 @@ export class ReplySources {
       messages: c.messages.map((m) => {
         if (m.from !== 'seller') return m
         const byId = m.msgId ? this.entries.get(hash(c.storeId, c.uid, 'id', m.msgId)) : undefined
-        const byEvent = this.entries.get(hash(c.storeId, c.uid, 'event', m.ts, m.content))
+        const byEvent = !m.msgId
+          ? this.entries.get(hash(c.storeId, c.uid, 'event', m.ts, m.content))
+          : undefined
         const replySource =
           byId && byEvent && byId.source !== byEvent.source
             ? 'unknown'

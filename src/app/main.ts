@@ -1,5 +1,4 @@
 import { createApp } from 'vue'
-import { storeLabelKey } from '@/shared/platform/store-labels'
 import { createPinia } from 'pinia'
 import ElementPlus from 'element-plus'
 import zhCn from 'element-plus/es/locale/lang/zh-cn'
@@ -26,10 +25,6 @@ app.use(ElementPlus, { locale: zhCn })
 app.use(router)
 provideServices(app)
 const runtime = useRuntimeStore()
-app.provide(
-  storeLabelKey,
-  (id, fallback) => runtime.snapshot.stores.find((s) => s.id === id)?.note?.trim() || fallback,
-)
 const desktop = getDesktop()
 const disposeKnowledgeNavigation = installKnowledgeNavigation(
   desktop.knowledge,

@@ -21,11 +21,7 @@ it('uses the store FAQ variant, retains image order and rejects a stale approval
       answerImageIds: images.map((v) => v.id),
     }
     const initial = repo.saveDraft(draft)
-    repo.publish({
-      entryId: initial.id,
-      expectedDraftRevision: initial.revision,
-      expectedSourceRevisions: {},
-    })
+    repo.publish({entryId: initial.id, expectedDraftRevision: initial.revision, expectedSourceRevisions: {}})
     const query = '您好，请问仓库在哪里呀？'
     const match = media.matchAnswerGroup({ storeId: 'pdd-test', query })!
     expect(match.answer).toBe(draft.answer)
@@ -40,16 +36,12 @@ it('uses the store FAQ variant, retains image order and rejects a stale approval
       Buffer.from('second.png').toString('base64'),
     )
     const updated = repo.saveDraft({
-      ...draft,
-      id: match.entryId,
-      expectedRevision: match.entryRevision,
-      matchEnabled: false,
+        ...draft,
+        id: match.entryId,
+        expectedRevision: match.entryRevision,
+        matchEnabled: false,
     })
-    repo.publish({
-      entryId: updated.id,
-      expectedDraftRevision: updated.revision,
-      expectedSourceRevisions: {},
-    })
+    repo.publish({entryId: updated.id, expectedDraftRevision: updated.revision, expectedSourceRevisions: {}})
     expect(media.answerGroupCurrent(match)).toBe(false)
     expect(() => media.readAnswerGroupImage(match, 1)).toThrow()
     expect(media.matchAnswerGroup({ storeId: 'pdd-test', query })).toBeNull()

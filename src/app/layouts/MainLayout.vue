@@ -18,7 +18,7 @@ import { openKnowledgeManager } from '@/modules/knowledge'
 import { LoginDialog } from '@/modules/settings'
 import { AddShopDialog, StoreSidebarCard, useShopSetupStore } from '@/modules/shops'
 import { getDesktop } from '@/shared/platform/desktop'
-import { managedIssueMessage, managedIssueNeedsSupport } from '@/shared/managed-issue'
+import { managedIssueMessage } from '@/shared/managed-issue'
 import { notifyUnavailable } from '@/shared/ui/feedback'
 import { useRuntimeStore } from '@/shared/state/runtime'
 import { useTask } from '@/shared/ui/use-task'
@@ -32,12 +32,6 @@ const router = useRouter(),
   task = useTask()
 const pendingReplyCount = computed(
   () => runtime.snapshot.review.replies.filter((reply) => reply.status === 'pending').length,
-)
-const handoffCount = computed(
-  () =>
-    runtime.snapshot.conversations.filter(
-      (c) => c.handoffAlert === 'pending' || (!c.handoffAlert && c.status === 'handoff'),
-    ).length,
 )
 const zoomPercent = ref(100)
 watch(
@@ -66,13 +60,8 @@ async function changeZoom(event: Event) {
     })
   })
 }
-const inConfigurationCenter = computed(
-  () =>
-    route.matched.some((record) => record.name === 'shop-manage') ||
-    route.name === 'knowledge-manager',
-)
 const showShopSidebar = computed(
-  () => !inConfigurationCenter.value && route.name !== 'shop-recharge',
+  () => route.name !== 'shop-manage' && route.name !== 'shop-recharge',
 )
 const navigation = [
   { label: '店铺首页', path: '/', icon: IconHomeFilled },
@@ -113,9 +102,7 @@ const shops = computed(() =>
   runtime.snapshot.stores.filter(
     (shop) =>
       (shopStatus.value === 'online' ? shop.runtime.online : !shop.runtime.online) &&
-      [shop.storeName, shop.platformStoreName || '', shop.platform].some((value) =>
-        value.includes(shopQuery.value),
-      ),
+      [shop.storeName, shop.platform].some((value) => value.includes(shopQuery.value)),
   ),
 )
 const platformViewVisible = computed(
@@ -193,16 +180,6 @@ async function openShop(shop: LocalStore) {
     await runtime.presentStore(shop.id, platformViewVisible.value)
   })
 }
-async function openOnboarding(shop: LocalStore) {
-  const workspace = runtime.snapshot.workspaceId
-  await openShop(shop)
-  if (
-    route.path === '/' &&
-    runtime.selectedStoreId === shop.id &&
-    runtime.snapshot.workspaceId === workspace
-  )
-    setup.resumeOnboarding(shop.id)
-}
 async function closeShop(shop: LocalStore) {
   if (setup.storeId === shop.id) setup.dismiss()
   const workspace = runtime.snapshot.workspaceId
@@ -213,18 +190,17 @@ async function closeShop(shop: LocalStore) {
   })
 }
 async function setAi(shop: LocalStore) {
-  const cancelRestore =
-    shop.aiRestore?.desiredEnabled && ['waiting', 'restoring'].includes(shop.aiRestore.status)
-  const enabled = !shop.aiEnabled && !cancelRestore
-  if (enabled && runtime.snapshot.modelIssue) {
-    loginVisible.value = true
-    return
-  }
   await task.run(async () => {
     const r = await runtime.run({
       action: 'set-ai',
       storeId: shop.id,
-      values: { enabled },
+      values: {
+        enabled: !(
+          shop.aiEnabled ||
+          (shop.aiRestore?.desiredEnabled &&
+            ['waiting', 'restoring'].includes(shop.aiRestore.status))
+        ),
+      },
     })
     task.message.value = r.message
   })
@@ -241,10 +217,6 @@ const canEnableAi = (shop: LocalStore) =>
 const canEnableAllAi = computed(() => runtime.snapshot.stores.some(canEnableAi))
 
 async function setAllAi(enabled: boolean) {
-  if (enabled && runtime.snapshot.modelIssue) {
-    loginVisible.value = true
-    return
-  }
   await task.run(async () => {
     if (!enabled) {
       const result = await runtime.run({ action: 'batch', values: { operation: 'disable' } })
@@ -312,7 +284,7 @@ async function navigate(path: string) {
   }
   await task.run(async () => {
     if (!desktop.openAssist) throw new Error('辅助中心窗口尚未接入，请更新桌面程序')
-    await desktop.openAssist({ tab: 'handoff' })
+    await desktop.openAssist()
   })
 }
 </script>
@@ -324,19 +296,11 @@ async function navigate(path: string) {
         <button
           v-for="item in navigation"
           :key="item.path"
-          :class="{
-            active: item.path === '/shop/manage' ? inConfigurationCenter : route.path === item.path,
-          }"
+          :class="{ active: route.path === item.path }"
           @click="navigate(item.path)"
         >
           <el-icon class="nav-icon"><component :is="item.icon" /></el-icon
-          ><span>{{ item.label }}</span
-          ><strong
-            v-if="item.path === '/float/assist' && handoffCount"
-            class="handoff-count"
-            :aria-label="`转人工待回复 ${handoffCount} 条`"
-            >{{ handoffCount }}</strong
-          >
+          ><span>{{ item.label }}</span>
         </button>
       </nav>
       <TopComputeCapsule
@@ -389,21 +353,11 @@ async function navigate(path: string) {
       >
         <el-alert
           v-if="runtime.snapshot.modelIssue"
-          title="AI 接待已暂停"
+          :title="managedIssueMessage(runtime.snapshot.modelIssue)"
           type="error"
-          show-icon
           :closable="false"
           @click="loginVisible = true"
-        >
-          <p>{{ managedIssueMessage(runtime.snapshot.modelIssue) }}</p>
-          <el-button size="small" @click.stop="loginVisible = true">查看原因</el-button>
-          <el-button
-            v-if="managedIssueNeedsSupport(runtime.snapshot.modelIssue.code)"
-            size="small"
-            @click.stop="contactVisible = true"
-            >联系客服</el-button
-          >
-        </el-alert>
+        />
         <el-alert
           v-if="task.error.value || runtime.error"
           :title="task.error.value || runtime.error"
@@ -491,14 +445,11 @@ async function navigate(path: string) {
             v-for="shop in shops"
             :key="shop.id"
             :shop="shop"
-            :pause-reason="managedIssueMessage(runtime.snapshot.modelIssue)"
             :selected="runtime.platformStoreId === shop.id"
             :busy="task.pending.value"
             @open="openShop(shop)"
             @toggle-ai="setAi(shop)"
-            @show-pause-reason="loginVisible = true"
             @send-mode="setSendMode(shop, $event)"
-            @onboarding="openOnboarding(shop)"
             @setup="setup.open(shop.id)"
             @import-knowledge="task.run(() => openKnowledgeManager(shop.id))"
             @settings="notifyUnavailable('店铺设置入口已预留，功能暂未接入')"
@@ -585,16 +536,5 @@ async function navigate(path: string) {
 }
 .store-sidebar {
   position: relative;
-}
-</style>
-
-<style scoped>
-.handoff-count {
-  border-radius: 10px;
-  padding: 1px 6px;
-  color: white;
-  background: #bd372b;
-  font-size: 12px;
-  line-height: 16px;
 }
 </style>

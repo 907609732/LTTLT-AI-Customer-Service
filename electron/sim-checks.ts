@@ -175,16 +175,6 @@ export async function simChecks(options: {
     assert.ok(target)
     assert.equal(target.messages.at(-1)?.content, '你好，这件卫衣有 L 码吗？')
     assert.equal(target.messages.at(-1)?.from, 'buyer')
-    const isBuyerLog = (log: BackendSnapshot['review']['logs'][number]) =>
-      log.kind === '买家消息' && log.storeId === storeId && log.uid === buyerUid
-    const logged = await until(
-      snapshot,
-      (value) => value.review.logs.some((log) => isBuyerLog(log) && Boolean(log.ai)),
-      '当前模拟消息没有进入会话日志',
-    )
-    const log = logged.review.logs.find(isBuyerLog)
-    assert.equal(log?.ai?.code, 'store_ai_off')
-    assert.equal(log?.ai?.submitted, false)
   })
 
   await check('sim:manual-reply-after-approval', '/', async () => {

@@ -100,10 +100,9 @@ it('未知总数不伪造百分比，部分完成不能显示导入成功', asyn
   await c.refreshJob()
   expect(c.percent.value).toBe(50)
   expect(c.imported.value).toBe(false)
-  expect(c.notice.value).toBe('')
-  expect(c.error.value).toContain('待确认')
+  expect(c.notice.value).toContain('待确认')
 })
-it('文件必须预览确认，导入后不自动学习，点击开始学习后自动估算且只提交一次', async () => {
+it('文件必须预览确认，导入后不自动学习，学习只用本次资料且须再次确认', async () => {
   const { controller: c, pipeline, job } = fixture()
   await c.chooseFiles()
   expect(pipeline.mock.calls.some(([input]) => input.action === 'start')).toBe(false)
@@ -112,10 +111,10 @@ it('文件必须预览确认，导入后不自动学习，点击开始学习后�
   job.progress = { completed: 1, total: 1 }
   await c.refreshJob()
   expect(c.imported.value).toBe(true)
+  await c.estimateLearning()
+  expect(c.estimate.value?.message).toBe('预计1次调用')
   expect(pipeline.mock.calls.filter(([input]) => input.action === 'start')).toHaveLength(1)
-  await Promise.all([c.startLearning(), c.startLearning()])
-  expect(pipeline.mock.calls.filter(([input]) => input.action === 'estimate')).toHaveLength(1)
-  expect(pipeline.mock.calls.filter(([input]) => input.action === 'start')).toHaveLength(2)
+  await c.startLearning()
   expect(pipeline).toHaveBeenLastCalledWith({
     action: 'start',
     kind: 'learn',

@@ -56,10 +56,6 @@ export interface KnowledgeVersion {
   updatedAt: number
 }
 export interface KnowledgeEntry {
-  /** Current-store product associations supplied by the review list only. */
-  reviewProducts?: (Pick<ProductBinding, 'id' | 'title' | 'productId' | 'skuId'> & {
-    thumbnailAssetId?: string
-  })[]
   id: string
   revision: number
   status: 'draft' | 'approved' | 'withdrawn' | 'stale'
@@ -70,8 +66,6 @@ export function isShopPolicyEntry(entry: KnowledgeEntry) {
   return entry.draft.origin === 'setup' || entry.approved?.origin === 'setup'
 }
 export interface CanonicalProduct {
-  /** List projection, resolved from a current platform image. */
-  thumbnailAssetId?: string
   id: string
   title: string
   code: string
@@ -219,7 +213,6 @@ export interface KnowledgePage<T> {
   revision: number
 }
 export interface KnowledgeProductCard {
-  sharedAcrossStores?: boolean
   /** Store-local title from the dedicated manual source; binding/canonical stay unchanged. */
   displayTitle?: string
   /** List-only bounded projection; full copy stays in the dedicated editor read. */
@@ -231,7 +224,6 @@ export interface KnowledgeProductCard {
   productSummary?: {
     skuCount: number
     price?: string
-    priceMax?: string
     priceExpired?: boolean
     specifications: string[]
     capturedAt: number | null
@@ -355,23 +347,16 @@ export interface KnowledgeMigrationState {
   inputHashes: Record<string, string>
   idMap: Record<string, string>
 }
-export const setupAnswerEditSchema = knowledgeDraftSchema
-  .pick({
-    question: true,
-    keywords: true,
-    category: true,
-    answerImageIds: true,
-    matchEnabled: true,
-  })
-  .extend({ entryId: id, storeId: id, expectedRevision: revision })
-  .strict()
+export const setupAnswerEditSchema = knowledgeDraftSchema.pick({
+  question: true, keywords: true, category: true, answerImageIds: true, matchEnabled: true,
+}).extend({ entryId: id, storeId: id, expectedRevision: revision }).strict()
 export type SetupAnswerEdit = z.input<typeof setupAnswerEditSchema>
 
 /** No paths or reviewer identities are accepted from renderer/model data. */
 export const knowledgeCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('save-canonical'), canonical: canonicalProductInputSchema }).strict(),
   z.object({ type: z.literal('bind-product'), binding: productBindingInputSchema }).strict(),
-  z.object({ type: z.literal('edit-setup-answer'), edit: setupAnswerEditSchema }).strict(),
+  z.object({type: z.literal('edit-setup-answer'), edit: setupAnswerEditSchema}).strict(),
   z.object({ type: z.literal('save-draft'), draft: knowledgeDraftSchema }).strict(),
   z.object({ type: z.literal('publish'), review: knowledgePublishSchema }).strict(),
   z.object({ type: z.literal('withdraw'), entryId: id, expectedRevision: revision }).strict(),

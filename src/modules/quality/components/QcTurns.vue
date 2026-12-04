@@ -13,34 +13,21 @@ import {
 import type { z } from 'zod'
 import IconEditPen from '@/UI/icons/IconEditPen.vue'
 import IconDocument from '@/UI/icons/IconDocument.vue'
-import ProductSelect from '@/shared/ui/ProductSelect.vue'
 import QcReplyEvidence from './QcReplyEvidence.vue'
 const props = defineProps<{
   record: QualityRecord
   messages: TurnMessage[]
-  catalog?: { productId?: string; title?: string; imageUrl?: string }[]
+  catalog?: { productId?: string; title?: string }[]
 }>()
 const runtime = useRuntimeStore(),
   view = ref<TurnView>({ turns: {}, products: [] })
 const options = computed(() => {
-  const catalog = props.catalog ?? []
-  const bound = new Set(view.value.products.map((item) => item.productId))
-  const images = new Map(catalog.map((item) => [item.productId, item.imageUrl]))
+  const bound = new Set(view.value.products.map((b) => b.productId))
   return [
-    ...view.value.products.map((item) => ({
-      value: 'binding:' + item.id,
-      title: item.title,
-      subtitle: item.productId,
-      imageUrl: images.get(item.productId),
-    })),
-    ...catalog
-      .filter((item) => item.productId && !bound.has(item.productId))
-      .map((item) => ({
-        value: 'catalog:' + item.productId,
-        title: item.title || item.productId!,
-        subtitle: item.productId,
-        imageUrl: item.imageUrl,
-      })),
+    ...view.value.products.map((b) => ({ id: 'binding:' + b.id, title: b.title })),
+    ...(props.catalog || [])
+      .filter((p) => p.productId && !bound.has(p.productId))
+      .map((p) => ({ id: 'catalog:' + p.productId, title: p.title || p.productId! })),
   ]
 })
 const active = ref(''),
@@ -172,13 +159,19 @@ onMounted(() => request())
               ><el-radio-button value="store">本店通用</el-radio-button
               ><el-radio-button value="products">指定商品</el-radio-button></el-radio-group
             >
-            <ProductSelect
+            <el-select
               v-if="scope === 'products'"
               v-model="bindings"
-              :options="options"
-              label="选择一个或多个商品"
               multiple
-            />
+              filterable
+              placeholder="选择一个或多个商品"
+            >
+              <el-option
+                v-for="product in options"
+                :key="product.id"
+                :label="product.title"
+                :value="product.id"
+            /></el-select>
             <el-button
               type="primary"
               :disabled="busy || !question.trim() || (scope === 'products' && !bindings.length)"

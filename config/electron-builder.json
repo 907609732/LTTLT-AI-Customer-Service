@@ -79,7 +79,6 @@
     "allowToChangeInstallationDirectory": true,
     "createDesktopShortcut": true,
     "deleteAppDataOnUninstall": false,
-    "include": "config/uninstall-data.nsh",
     "artifactName": "LingtuAI-Setup-${version}-win-${arch}.${ext}",
     "installerIcon": "src/UI/public/lingtu-ai.ico",
     "uninstallerIcon": "src/UI/public/lingtu-ai.ico",

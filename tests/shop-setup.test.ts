@@ -15,7 +15,6 @@ vi.mock('../src/modules/knowledge/manager-service', () => ({
 }))
 
 beforeEach(() => {
-  localStorage.clear()
   setActivePinia(createPinia())
   knowledge.open.mockClear()
 })
@@ -68,12 +67,8 @@ it('新店引导切换目标必须重置旧加载状态与租约，普通基础�
   expect(setup.onboardingPhase).toBeNull()
   expect(setup.loaded).toBe(false)
   expect(setup.loading).toBe(false)
-  expect(setup.hasPendingOnboarding('shop-b')).toBe(false)
-  expect(setup.hasPendingOnboarding('shop-a')).toBe(true)
-  setup.resumeOnboarding('shop-a')
-  expect(setup.onboardingPhase).toBe('settings')
-  setup.onboardingPhase = 'complete'
-  expect(setup.hasPendingOnboarding('shop-a')).toBe(false)
+  setup.queueAfterLogin('shop-a')
+  expect(setup.onboardingPhase).toBe('login')
   expect(setup.loaded).toBe(false)
 })
 it('账号变化即使共用同一工作区也清除新店任务与草稿租约', () => {

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { KnowledgeCatalogPage } from '@/shared/contracts/knowledge-pipeline'
-import ProductChoice from '@/shared/ui/ProductChoice.vue'
+import KnowledgeThumbnail from './KnowledgeThumbnail.vue'
 const props = defineProps<{
   catalog: KnowledgeCatalogPage
   all?: boolean
@@ -66,12 +66,11 @@ function selectPage(event: Event) {
             />
           </td>
           <td>
-            <ProductChoice
-              image-only
-              :title="item.title"
-              :asset-id="item.hasThumbnail ? item.productId : undefined"
-              :load-asset="loadThumbnail"
-            />
+            <KnowledgeThumbnail
+              v-if="item.hasThumbnail && loadThumbnail"
+              :asset-id="item.productId"
+              :load="loadThumbnail"
+            /><span v-else class="catalog-no-image">暂无图片</span>
           </td>
           <td class="catalog-product-title">
             {{ item.title }}
@@ -126,6 +125,9 @@ function selectPage(event: Event) {
 .knowledge-catalog-table td {
   padding: 10px 12px;
 }
+.knowledge-catalog-table .knowledge-thumbnail {
+  vertical-align: middle;
+}
 .knowledge-catalog-table .selected td {
   background: #f0f5ff;
 }
@@ -142,5 +144,16 @@ function selectPage(event: Event) {
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
   min-width: 120px;
+}
+.catalog-no-image {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 52px;
+  height: 52px;
+  font-size: 12px;
+  background: #f4f6fa;
+  color: #64748b;
+  border-radius: 6px;
 }
 </style>

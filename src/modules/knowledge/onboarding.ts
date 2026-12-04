@@ -2,6 +2,7 @@ import { computed, ref, watch, type Ref } from 'vue'
 import type { KnowledgeJob } from '@/shared/contracts/knowledge'
 import type {
   KnowledgeCatalogPage,
+  KnowledgeEstimate,
   KnowledgeImportPreview,
 } from '@/shared/contracts/knowledge-pipeline'
 import { createKnowledgeClient } from './manager-service'
@@ -21,14 +22,15 @@ export function useKnowledgeOnboarding(options: {
   const canCollect = ref(false)
   const catalog = ref<KnowledgeCatalogPage>(),
     selected = ref<string[]>([])
-  const preview = ref<KnowledgeImportPreview>()
+  const preview = ref<KnowledgeImportPreview>(),
+    estimate = ref<KnowledgeEstimate>()
   const job = ref<KnowledgeJob>(),
     jobId = ref(''),
     imported = ref(false)
-  const sourceIds = ref<string[]>([])
-  const learningStatus = ref('')
+  const sourceIds = ref<string[]>([]),
+    bindingIds = ref<string[]>([])
   const submissionUnknown = ref(false)
-  const readProgress = ref<{ count: number; total: number | null; titles?: string[] }>()
+  const readProgress = ref<{ count: number; total: number | null }>()
   let generation = 0
   const client = () => (options.client ?? createKnowledgeClient)(options.workspaceId.value)
   const activeJob = computed(
@@ -42,18 +44,19 @@ export function useKnowledgeOnboarding(options: {
   })
   function reset() {
     generation++
-    learningStatus.value = ''
     busy.value = false
     error.value = notice.value = jobId.value = ''
     readProgress.value = undefined
     catalog.value = undefined
     canCollect.value = false
     preview.value = undefined
+    estimate.value = undefined
     job.value = undefined
     imported.value = false
     submissionUnknown.value = false
     selected.value = []
     sourceIds.value = []
+    bindingIds.value = []
   }
   watch(() => [options.storeId.value, options.workspaceId.value], reset, { flush: 'sync' })
   async function run(
@@ -93,18 +96,6 @@ export function useKnowledgeOnboarding(options: {
       selected.value = []
       notice.value = ''
       readProgress.value = { count: 0, total: null }
-      const initialProgress = readProgress.value
-      // Existing shop products can supply the animation while the platform returns its first page.
-      void service
-        .query({ type: 'products', page: { storeId: store, offset: 0, limit: 12 } })
-        .then((page) => {
-          current()
-          if (readProgress.value === initialProgress)
-            initialProgress.titles = page.items
-              .filter((item) => item.binding.storeId === store)
-              .map((item) => item.binding.title)
-        })
-        .catch(() => {})
       canCollect.value = false
       const capabilities = await service.pipeline({ action: 'capabilities', storeId: store })
       current()
@@ -112,11 +103,7 @@ export function useKnowledgeOnboarding(options: {
       current()
       // Keep the server's scope token. allMatching is not used: the exact previewed IDs are submitted.
       const items = [...page.items]
-      readProgress.value = {
-        count: items.length,
-        total: page.total,
-        titles: items.slice(0, 24).map((item) => item.title),
-      }
+      readProgress.value = { count: items.length, total: page.total }
       let lastPage = page
       let cursor = page.nextCursor
       for (let pages = 1; cursor; pages++) {
@@ -126,11 +113,7 @@ export function useKnowledgeOnboarding(options: {
         if (next.scopeToken !== page.scopeToken || next.identityVersion !== page.identityVersion)
           throw Error('商品范围已变化，请重新读取')
         items.push(...next.items)
-        readProgress.value = {
-          count: items.length,
-          total: next.total ?? page.total,
-          titles: items.slice(-24).map((item) => item.title),
-        }
+        readProgress.value = { count: items.length, total: next.total ?? page.total }
         lastPage = next
         cursor = next.nextCursor
       }
@@ -225,6 +208,7 @@ export function useKnowledgeOnboarding(options: {
       jobId.value = result.jobId
       job.value = undefined
       preview.value = undefined
+      estimate.value = undefined
     })
   }
   async function refreshJob() {
@@ -253,20 +237,17 @@ export function useKnowledgeOnboarding(options: {
       }
       if (found.kind === 'learn' && found.status === 'succeeded')
         notice.value = '学习完成，请到知识库审核草稿'
-      if (found.status === 'paused') notice.value = '任务已暂停'
-      if (found.kind === 'learn' && found.status === 'running') notice.value = ''
-      if (found.status === 'cancelled') notice.value = '任务已取消'
-      if (found.status === 'failed' || found.status === 'needs-confirmation') {
-        notice.value = ''
-        const status = found.status === 'failed' ? '任务失败' : '部分完成或待确认'
-        error.value = found.error?.trim() ? status + '：' + found.error.trim() : status
-      }
+      if (found.status === 'paused') notice.value = '任务已暂停，可从知识库继续或取消本次任务'
+      if (['failed', 'needs-confirmation', 'cancelled'].includes(found.status))
+        notice.value =
+          found.status === 'needs-confirmation'
+            ? `部分完成或待确认：${found.error}`
+            : found.status === 'cancelled'
+              ? '任务已取消'
+              : `任务失败：${found.error}`
     })
   }
-  async function startLearning() {
-    if (busy.value || activeJob.value || submissionUnknown.value) return
-    const owner = generation
-    learningStatus.value = '正在核对学习资料…'
+  async function estimateLearning() {
     await run(async (service, store, current) => {
       const completed = job.value
       if (!completed || completed.kind === 'learn' || completed.status !== 'succeeded')
@@ -325,23 +306,31 @@ export function useKnowledgeOnboarding(options: {
         if (offset + page.items.length >= page.total) break
         if (offset === 9900) throw Error('资料范围过大，请在知识库分批学习')
       }
-      if (matchedBindings.size > 1000) throw Error('本次商品过多，请在知识库分批学习')
-      if (!collectedSources.size) throw Error('本次没有新增可学习资料，可稍后在知识库选择')
-      const scope = {
+      bindingIds.value = [...matchedBindings]
+      sourceIds.value = [...collectedSources]
+      if (bindingIds.value.length > 1000) throw Error('本次商品过多，请在知识库分批学习')
+      if (!sourceIds.value.length) throw Error('本次没有新增可学习资料，可稍后在知识库选择')
+      const result = await service.pipeline({
+        action: 'estimate',
         storeId: store,
-        bindingIds: [...matchedBindings],
-        sourceIds: [...collectedSources],
-      }
-      learningStatus.value = '正在估算学习用量…'
-      const estimate = await service.pipeline({ action: 'estimate', ...scope })
+        bindingIds: [...bindingIds.value],
+        sourceIds: [...sourceIds.value],
+      })
       current()
-      learningStatus.value = '正在提交学习任务…'
+      estimate.value = result
+    })
+  }
+  async function startLearning() {
+    if (!estimate.value || activeJob.value || submissionUnknown.value) return
+    await run(async (service, store, current) => {
       submissionUnknown.value = true
       const result = await service.pipeline({
         action: 'start',
         kind: 'learn',
-        ...scope,
-        estimateId: estimate.estimateId,
+        storeId: store,
+        bindingIds: [...bindingIds.value],
+        sourceIds: [...sourceIds.value],
+        estimateId: estimate.value!.estimateId,
       })
       current()
       if (typeof result.jobId !== 'string' || !result.jobId)
@@ -349,30 +338,28 @@ export function useKnowledgeOnboarding(options: {
       submissionUnknown.value = false
       jobId.value = result.jobId
       job.value = undefined
-      notice.value = '学习任务已提交，正在读取进度'
+      estimate.value = undefined
     })
-    if (owner === generation) learningStatus.value = ''
   }
-  async function changeJob(action: 'pause' | 'cancel' | 'resume') {
+  async function cancel() {
     await run(async (service, store, current) => {
       if (!jobId.value) return
-      await service.pipeline({ action, storeId: store, jobId: jobId.value })
+      await service.pipeline({ action: 'cancel', storeId: store, jobId: jobId.value })
       current()
     })
-    if (!error.value) await refreshJob()
+    await refreshJob()
   }
   return {
-    learningStatus,
     busy,
     error,
     notice,
     catalog,
     canCollect,
     readProgress,
-    assetThumbnail: (assetId: string) => client().asset(assetId),
     thumbnail: createCatalogThumbnailLoader(catalog, options.storeId, client),
     selected,
     preview,
+    estimate,
     job,
     jobId,
     imported,
@@ -384,10 +371,9 @@ export function useKnowledgeOnboarding(options: {
     loadSimulation,
     startImport,
     refreshJob,
+    estimateLearning,
     startLearning,
-    cancel: () => changeJob('cancel'),
-    pause: () => changeJob('pause'),
-    resume: () => changeJob('resume'),
+    cancel,
     reset,
   }
 }

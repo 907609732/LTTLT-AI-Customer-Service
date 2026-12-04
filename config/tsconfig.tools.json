@@ -1,5 +1,5 @@
 {
   "extends": "../tsconfig.json",
-  "compilerOptions": { "types": ["node"], "allowImportingTsExtensions": true },
+  "compilerOptions": { "types": ["node"] },
   "include": ["../scripts/package-smoke.ts"]
 }

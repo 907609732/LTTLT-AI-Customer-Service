@@ -64,8 +64,8 @@ export async function domSendChecks(check: Check) {
   const load = async (mode: string) => {
     nativeInputs = 0
     // 旧 DOM 夹具没有真实 MMS 的 LI#middlePanel_list_<msgId>，因此显式声明聊天消息区
-    // `.chatMessage` 边界；hook 的 legacy 兜底只在该边界内读无 ID 气泡，绝不读左侧
-    // 联系人预览。真实中间消息结构另由下方 dom-send:real-middle-row 覆盖。
+    // `.chatMessage` 边界；hook v15 的 legacy 兜底只在该边界内读无 ID 气泡，绝不读左侧
+    // 联系人预览。真实中间消息结构另由下方 dom-send:v15-real-middle-row 覆盖。
     const html = `<!doctype html><html><body><div class="chat-item-box active" data-random="buyer-1">测试买家</div><div class="chatMessage"><div id="buyer-history"><div class="chat-item customerMessage"><p class="chat-message-content">买家原始问题</p></div></div></div><textarea style="width:400px;height:80px"></textarea>${mode === 'no-button' ? '' : '<button>发送</button>'}<div class="chatMessage"><div id="messages"></div></div><script>
       window.clicks=0;window.keys=0;window.inputs=[];document.addEventListener('keydown',()=>window.keys++);
       const input=document.querySelector('textarea');
@@ -217,16 +217,16 @@ export async function domSendChecks(check: Check) {
       assert.equal(nativeInputs, 2)
       assert.equal(await fixture.webContents.executeJavaScript('window.trusted'), true)
     })
-    await check('dom-send:real-middle-row', '/fixture/pdd', async () => {
+    await check('dom-send:v15-real-middle-row', '/fixture/pdd', async () => {
       await loadV13()
-      const text = '真实中间消息行单次发送'
+      const text = 'v15 真实中间消息行单次发送'
       assert.equal((await bulkAdapter.sendText('buyer', text)).ok, true)
       const s = (await fixture.webContents.executeJavaScript(
         `({clicks:window.clicks,keys:window.keys,hook:window.__PDD_WEB_VER,rows:document.querySelectorAll('[id^="middlePanel_list_"]').length,text:document.querySelector('.message-list').textContent})`,
       )) as { clicks: number; keys: number; hook: number; rows: number; text: string }
       assert.equal(s.clicks, 1)
       assert.equal(s.keys, 0)
-      assert.equal(s.hook, 17)
+      assert.equal(s.hook, 15)
       assert.equal(s.rows, 2, '初始消息 + 一条真实回显')
       assert.ok(s.text.includes(text))
       const history = (await adapter.reviewHistory('buyer', false)) as {

@@ -106,16 +106,10 @@ export function createContextCompressor(trace: (event: unknown) => string | unde
     const protectedKeys = new Set(protectedMessages.map((message) => JSON.stringify(message)))
     const sourceKeys = new Set(sourceMessages.map((message) => JSON.stringify(message)))
     const trigger = currentBuyerMessage(input.reviewContext)
-    const focus: ModelMessages = trigger
-      ? [
-          {
-            role: 'system',
-            content:
-              '只回答本轮买家消息。历史用于理解追问，商品卡和知识库只作参考。本轮只是问候时，简短回应问候即可。',
-          },
-          { role: 'user', content: JSON.stringify({ 本轮买家消息: trigger }) },
-        ]
-      : []
+    const focus: ModelMessages = trigger ? [
+      { role: 'system', content: '只回答本轮买家消息。历史用于理解追问，商品卡和知识库只作参考。本轮只是问候时，简短回应问候即可。' },
+      { role: 'user', content: JSON.stringify({ 本轮买家消息: trigger }) },
+    ] : []
     const messages = [
       ...sourceMessages,
       ...protectedMessages.filter((message) => !sourceKeys.has(JSON.stringify(message))),
