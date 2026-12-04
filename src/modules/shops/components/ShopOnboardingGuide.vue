@@ -1,14 +1,10 @@
 <script setup lang="ts">
-import InitialProductLearning from "./InitialProductLearning.vue"
-import AppActionButton from '@/shared/ui/AppActionButton.vue'
-import ShopWizardSteps from './ShopWizardSteps.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { ElMessageBox } from 'element-plus'
 import {
   LearningRateLimitWait,
   KnowledgeThumbnail,
   KnowledgeCatalogTable,
-  collectionIssueLabel,
 } from '@/modules/knowledge'
 import {
   knowledgeCollectionDiagnosticsSchema,
@@ -23,7 +19,6 @@ const setup = useShopSetupStore(),
 const steps = [
   '登录',
   '导入商品与学习',
-  '开始配置',
   '客服风格',
   '物流与发货',
   '接待设置',
@@ -108,8 +103,10 @@ const supportsCatalog = computed(
 const catalogStage = computed(
   () => supportsCatalog.value && !importing.value.jobId && !importing.value.submissionUnknown,
 )
-const readyToLearn = computed(() => importing.value.canStartLearning && !setup.viewingOnboardingJob)
-const partialCollection = computed(() => importing.value.partialCollection)
+const readyToLearn = computed(() => {
+  const { imported, job } = importing.value
+  return imported && job?.status === 'succeeded' && job.kind !== 'learn'
+})
 const readPercent = computed(() => {
   const progress = importing.value.readProgress
   if (!importing.value.busy) return null
@@ -177,41 +174,17 @@ onBeforeUnmount(() => {
 async function leave() {
   if (importing.value.busy || setup.pending || setup.saving) return
   if (importing.value.activeJob) {
-    const storeId = setup.storeId
-    const jobId = importing.value.jobId
     try {
-      await ElMessageBox.confirm(
-        '当前任务将继续在后台执行。点击「继续引导」可回来查看进度。',
-        '退出引导',
-        {
-          confirmButtonText: '后台执行并退出',
-          cancelButtonText: '留在引导',
-          customClass: 'onboarding-exit-box',
-        },
-      )
+      await ElMessageBox.confirm('当前任务将继续在后台执行，可从知识库查看。', '退出引导', {
+        confirmButtonText: '后台执行并退出',
+        cancelButtonText: '留在引导',
+        customClass: 'onboarding-exit-box',
+      })
     } catch {
       return
     }
-    if (setup.storeId === storeId && importing.value.jobId === jobId && showing.value)
-      setup.dismissOnboardingToBackground()
-    return
   }
   setup.dismiss()
-}
-async function skipLearning() {
-  const storeId = setup.storeId
-  await ElMessageBox.alert(
-    '商品资料已保留。之后可进入「配置中心 → 知识库 → 商品」，勾选要学习的商品，再点击「学习选中的商品」。',
-    '暂时跳过学习',
-    {
-      confirmButtonText: '继续设置',
-      showClose: false,
-      closeOnPressEscape: false,
-      customClass: 'onboarding-exit-box',
-    },
-  )
-  if (setup.storeId === storeId && showing.value && setup.onboardingPhase === 'import')
-    setup.startOnboardingSettings()
 }
 async function finish() {
   setup.finish()
@@ -221,7 +194,7 @@ async function finish() {
 </script>
 <template>
   <section
-    v-if="showing"
+    v-if="showing && !(setup.onboardingPhase === 'settings' && setup.step === 0)"
     class="new-store-header"
     aria-label="新店铺引导"
   >
@@ -233,29 +206,35 @@ async function finish() {
         稍后继续
       </button>
     </div>
-    <ShopWizardSteps
-      class="new-store-steps"
-      :steps="steps"
-      :current="setup.onboardingIndex"
-      :disabled="setup.onboardingStepDisabled"
-      @select="setup.selectOnboardingStep"
-      :deferred="setup.onboardingImportNote.includes('稍后') ? 1 : undefined"
-      label="新店铺设置步骤"
-    />
+    <ol class="new-store-steps">
+      <li
+        v-for="(label, index) in steps"
+        :key="label"
+        :class="{ current: setup.onboardingIndex === index, done: setup.onboardingIndex > index }"
+        :aria-current="setup.onboardingIndex === index ? 'step' : undefined"
+      >
+        <span>{{
+          index === 1 && setup.onboardingImportNote.includes('稍后')
+            ? '—'
+            : setup.onboardingIndex > index
+              ? '✓'
+              : index + 1
+        }}</span
+        >{{ label }}
+      </li>
+    </ol>
     <div v-if="setup.onboardingPhase === 'login'" class="login-confirm">
       <span>请在下方完成平台登录</span
-      ><AppActionButton highlight :loading="setup.pending" @click="setup.confirmLogin"
-        >我已登录</AppActionButton
+      ><el-button type="primary" :loading="setup.pending" @click="setup.confirmLogin"
+        >我已登录</el-button
       ><span v-if="setup.error" role="alert">{{ setup.error }}</span>
     </div>
   </section>
   <section
-    v-if="showing && (setup.onboardingPhase === 'import' || setup.viewingOnboardingJob)"
+    v-if="showing && setup.onboardingPhase === 'import'"
     class="new-store-content"
     aria-label="导入商品与学习"
   >
-    <InitialProductLearning :catalog-state="importing.catalog ? (importing.catalog.complete && importing.catalog.items.length && importing.catalog.items.every(item => item.imported) ? 'imported' : 'pending') : undefined" :store-id="setup.storeId" :workspace-id="runtime.snapshot.workspaceId" :show-task="Boolean(importing.jobId || importing.busy || importing.preview || importing.submissionUnknown)">
-      <template #continue><el-button @click="setup.startOnboardingSettings()">继续设置</el-button></template>
     <h1 v-if="!catalogStage">导入商品与学习</h1>
     <p v-if="simulationStore && setup.shop?.developerSimulation">
       模拟验收店将读取本店固定的本机样例。
@@ -316,20 +295,21 @@ async function finish() {
             }}</b>
           </div>
         </div>
-        <AppActionButton
+        <el-button
+          type="primary"
           :disabled="importing.busy"
           data-onboarding-start
           @click="importing.loadCatalog"
-          >{{ importing.busy ? '正在读取…' : '读取在售商品' }}</AppActionButton
+          >{{ importing.busy ? '正在读取…' : '读取在售商品' }}</el-button
         >
         <span v-if="importing.error" role="alert">{{ importing.error }}</span>
       </div>
-      <AppActionButton
+      <el-button
         v-if="!catalogStage && !importing.preview"
         :disabled="importing.busy"
         data-onboarding-start
         @click="simulationStore ? importing.loadSimulation() : importing.chooseFiles()"
-        >{{ simulationStore ? '读取模拟样例' : '选择资料文件' }}</AppActionButton
+        >{{ simulationStore ? '读取模拟样例' : '选择资料文件' }}</el-button
       >
       <div v-if="visibleCatalog" class="import-selection catalog-picker">
         <h2>{{ viewOnlyCatalog ? '在售商品目录' : '选择在售商品' }}</h2>
@@ -357,11 +337,12 @@ async function finish() {
             <span>{{ page }} / {{ pageCount }}</span>
             <el-button :disabled="page >= pageCount" @click="page++">下一页</el-button>
           </template>
-          <AppActionButton
+          <el-button
             v-if="!viewOnlyCatalog"
+            type="primary"
             :disabled="!importing.selected.length || importing.busy"
             @click="importing.startImport('collect')"
-            >确认导入商品</AppActionButton
+            >确认导入商品</el-button
           >
         </div>
       </div>
@@ -378,8 +359,11 @@ async function finish() {
             {{ row.label }} · {{ row.target }}：{{ row.text.slice(0, 160) }}
           </li>
         </ul>
-        <AppActionButton :disabled="importing.busy" @click="importing.startImport('import')"
-          >确认导入资料</AppActionButton
+        <el-button
+          type="primary"
+          :disabled="importing.busy"
+          @click="importing.startImport('import')"
+          >确认导入资料</el-button
         >
       </div>
     </template>
@@ -428,27 +412,17 @@ async function finish() {
           </div>
         </div>
         <div class="job-summary">
-          <div class="job-summary-heading">
-            <div>
-              <h2>
-                {{
-                  importing.job?.kind === 'learn' || (!importing.job && importing.imported)
-                    ? '模型学习'
-                    : '资料导入'
-                }}
-              </h2>
-              <p v-if="importing.job">
-                已处理 {{ importing.job.progress.completed }} /
-                {{ importing.job.progress.total ?? '总数待确认' }}
-              </p>
-            </div>
-            <AppActionButton
-              v-if="setup.viewingOnboardingJob"
-              :disabled="importing.busy"
-              data-onboarding-skip
-              @click="setup.returnToOnboardingSettings()"
-            >继续设置</AppActionButton>
-          </div>
+          <h2>
+            {{
+              importing.job?.kind === 'learn' || (!importing.job && importing.imported)
+                ? '模型学习'
+                : '资料导入'
+            }}
+          </h2>
+          <p v-if="importing.job">
+            已处理 {{ importing.job.progress.completed }} /
+            {{ importing.job.progress.total ?? '总数待确认' }}
+          </p>
           <LearningRateLimitWait :job="importing.job">
             <el-button :disabled="importing.busy" @click="importing.pause()">暂停学习</el-button>
             <el-button :disabled="importing.busy" @click="importing.cancel()">取消任务</el-button>
@@ -476,32 +450,14 @@ async function finish() {
               {{ learningMaterial.excerpt }}
             </p>
           </div>
-          <el-alert
-            v-if="partialCollection"
-            :title="`${partialCollection.readyProductIds.size} 件可学习，${partialCollection.pendingCount} 件待核对`"
-            description="待核对的商品暂不参与本次学习，可在知识库查看已保存的资料或重新采集。"
-            type="warning"
-            :closable="false"
-          />
           <div v-if="readyToLearn">
-            <AppActionButton
+            <el-button
+              type="primary"
               :loading="Boolean(importing.learningStatus)"
               :disabled="importing.busy || importing.submissionUnknown"
               @click="importing.startLearning"
-              >{{
-                importing.learningStatus ||
-                (partialCollection
-                  ? `开始学习 ${partialCollection.readyProductIds.size} 件商品`
-                  : '开始学习')
-              }}</AppActionButton
+              >{{ importing.learningStatus || '开始学习' }}</el-button
             >
-            <el-button
-              :disabled="importing.busy || importing.submissionUnknown"
-              data-onboarding-skip-learning
-              @click="skipLearning"
-            >
-              暂时跳过
-            </el-button>
             <el-alert
               v-if="importing.error"
               :title="importing.error"
@@ -547,9 +503,7 @@ async function finish() {
                 已读库存 {{ row.skuStocks }} 项 · 图片 {{ row.acquiredImages }} /
                 {{ row.expectedImages }} 张
               </p>
-              <p v-for="(issue, index) in row.limitations" :key="index">
-                {{ collectionIssueLabel(issue) }}
-              </p>
+              <p v-for="(issue, index) in row.limitations" :key="index">{{ issue }}</p>
             </div>
           </article>
         </div>
@@ -564,30 +518,23 @@ async function finish() {
     />
     <footer
       v-if="
-        !setup.viewingOnboardingJob &&
-        (!readyToLearn &&
-          (partialCollection ||
-            !catalogStage ||
-            importing.catalog ||
-            setup.shop?.platform === 'xianyu'))
+        !readyToLearn && (!catalogStage || importing.catalog || setup.shop?.platform === 'xianyu')
       "
     >
-      <AppActionButton
+      <el-button
         :disabled="importing.busy"
+        type="primary"
         data-onboarding-skip
         @click="setup.startOnboardingSettings(importing.activeJob)"
         >{{
           importing.activeJob
-              ? '后台执行并继续设置'
-              : partialCollection
-                ? '稍后处理，开始设置'
-                : importing.imported || (importing.catalog && viewOnlyCatalog)
-                  ? '开始设置'
-                  : '稍后导入，开始设置'
-        }}</AppActionButton
+            ? '后台执行并继续设置'
+            : importing.imported || (importing.catalog && viewOnlyCatalog)
+              ? '开始设置'
+              : '稍后导入，开始设置'
+        }}</el-button
       >
     </footer>
-    </InitialProductLearning>
   </section>
   <section
     v-if="showing && setup.onboardingPhase === 'complete'"
@@ -596,10 +543,9 @@ async function finish() {
   >
     <h1>设置完成</h1>
     <p>本店客服设置已保存。</p>
-    <AppActionButton @click="finish">返回店铺首页</AppActionButton>
+    <el-button type="primary" @click="finish">返回店铺首页</el-button>
   </section>
 </template>
-<style scoped src="./catalog-ring.css"></style>
 <style scoped>
 .collection-details {
   overflow-wrap: anywhere;
@@ -648,7 +594,6 @@ async function finish() {
   border-bottom: 1px solid #dce5f4;
   z-index: 5000;
   overflow: hidden;
-  container: shop-guide / inline-size;
 }
 .new-store-title {
   display: flex;
@@ -663,19 +608,49 @@ async function finish() {
   cursor: pointer;
 }
 .new-store-steps {
+  display: flex;
+  gap: 10px;
+  list-style: none;
   padding: 6px 0;
+  margin: 0;
+  overflow-x: auto;
+  white-space: nowrap;
+}
+.new-store-steps li {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #8291a8;
+  font-size: 12px;
+}
+.new-store-steps li span {
+  border-radius: 50%;
+  background: #eef2f7;
+  min-width: 23px;
+  height: 23px;
+  display: grid;
+  place-items: center;
+}
+.new-store-steps .current {
+  color: #2763eb;
+  font-weight: 600;
+}
+.new-store-steps .current span {
+  background: #2763eb;
+  color: white;
+}
+.new-store-steps .done {
+  color: #159c6b;
 }
 .login-confirm {
   display: flex;
   align-items: center;
-  gap: 4px 14px;
-  flex-wrap: wrap;
+  gap: 14px;
   font-size: 13px;
-  min-height: 44px;
+  height: 44px;
 }
 .login-confirm [role='alert'] {
-  flex: 1 1 180px;
-  min-width: 0;
   color: #c53636;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -833,12 +808,6 @@ async function finish() {
 .job-summary {
   overflow-wrap: anywhere;
 }
-.job-summary-heading {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px 24px;
-}
 .job-summary p {
   margin: 8px 0;
   line-height: 1.6;
@@ -851,6 +820,34 @@ async function finish() {
     grid-template-columns: 1fr;
     gap: 8px;
   }
+}
+.catalog-ring {
+  width: clamp(160px, 18vw, 206px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fff 0%, #fff9 66%, transparent 68%);
+
+  display: grid;
+  place-items: center;
+  position: relative;
+  color: #253a62;
+  font-size: 30px;
+  font-variant-numeric: tabular-nums;
+}
+.catalog-ring svg {
+  position: absolute;
+  inset: 0;
+  transform: rotate(-90deg);
+}
+.catalog-ring circle {
+  fill: none;
+  stroke: #dfe6f4;
+  stroke-width: 3;
+}
+.catalog-ring .arc {
+  stroke: #486cf0;
+  stroke-linecap: round;
+  transition: stroke-dasharray 0.4s ease;
 }
 .spinning svg {
   animation: catalog-turn 1.15s linear infinite;

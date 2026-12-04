@@ -18,7 +18,6 @@ function ready(draft: ReturnType<typeof createBlankSetupDraft>) {
     designatedCourier: false,
     dispatchTime: '人工确认发货',
     freightInsurance: false,
-    insuranceExcessPayer: '',
     exchangeSupported: false,
     exchangePolicy: '',
     returnSupported: false,
@@ -353,17 +352,14 @@ describe('店铺向导规则适配', () => {
     await expect(f.service.save('a', draft)).rejects.toThrow(/补偿/)
     expect(f.commands.some((c) => c.action === 'save-model-profile')).toBe(false)
   })
-  it('物流默认选择与引导一致，各实例数组独立', () => {
+  it('售后预填不影响其他步骤，各实例数组独立', () => {
     const a = createBlankSetupDraft()
     a.origins.push('测试地')
     expect(createBlankSetupDraft()).toMatchObject({
       style: 'soft',
       origins: [],
       carriers: [],
-      designatedCourier: false,
-      dispatchTime: '24小时内',
-      freightInsurance: true,
-      insuranceExcessPayer: 'merchant',
+      designatedCourier: null,
       warrantyPolicy: '',
     })
   })

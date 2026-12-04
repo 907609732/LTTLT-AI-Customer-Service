@@ -8,7 +8,6 @@ import { useShopSetupStore } from '../src/modules/shops/setup-store'
 import { useRuntimeStore } from '../src/shared/state/runtime'
 
 afterEach(() => {
-  localStorage.clear()
   document.body.innerHTML = ''
 })
 async function fixture() {
@@ -157,7 +156,6 @@ it('添加后直接打开登录，失败重试只打开已建记录', async () =
   await flushPromises()
   expect(run.mock.calls.map(([c]) => c.action)).toEqual(['add-store', 'open-store'])
   expect(wrapper.text()).toContain('店铺已添加，登录界面打开失败')
-  expect(useShopSetupStore().hasPendingOnboarding('new-shop')).toBe(true)
   expect(wrapper.find('[data-platform="pdd-web"]').attributes('disabled')).toBeDefined()
   await wrapper.find('form').trigger('submit')
   await flushPromises()

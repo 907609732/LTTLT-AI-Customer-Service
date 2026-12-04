@@ -85,7 +85,8 @@ const emit = defineEmits<{
   ocr: [row: KnowledgeProductCard]
   remove: [row: KnowledgeProductCard]
   sources: [row: KnowledgeProductCard]
-  backup: [canonicalId: string, bindingId: string]
+  images: [row: KnowledgeProductCard]
+  backup: [canonicalId: string]
   approve: [row: KnowledgeProductCard]
 }>()
 /** 训练描述默认折叠，避免长文案把整张商品卡撑高。 */
@@ -228,17 +229,6 @@ function toggleDescription(sourceId: string) {
       >
         编辑
       </button>
-      <button
-        v-if="row.drafts > 0"
-        type="button"
-        class="primary knowledge-card-approve"
-        data-testid="knowledge-card-approve"
-        :disabled="pending || approving === row.binding.id"
-        :title="`把这件商品的 ${row.drafts} 条草稿（问答、资料、图片说明）审核发布，发布后 AI 客服即可检索`"
-        @click="emit('approve', row)"
-      >
-        {{ approving === row.binding.id ? '审核中…' : '通过审核' }}
-      </button>
       <button type="button" class="card-more" :popovertarget="`${menuPrefix}-${row.binding.id}`">
         更多
       </button>
@@ -252,8 +242,19 @@ function toggleDescription(sourceId: string) {
           ($event.currentTarget as HTMLElement).hidePopover?.()
         "
       >
-        <button @click="emit('backup', row.canonical.id, row.binding.id)">同款备份</button>
-        <button data-testid="product-training" @click="emit('training', row)">AI训练场</button>
+        <button @click="emit('backup', row.canonical.id)">同款备份</button>
+        <button
+          v-if="row.drafts > 0"
+          type="button"
+          class="primary knowledge-card-approve"
+          data-testid="knowledge-card-approve"
+          :disabled="pending || approving === row.binding.id"
+          :title="`把这件商品的 ${row.drafts} 条草稿（问答、资料、图片说明）审核发布，发布后 AI 客服即可检索`"
+          @click="emit('approve', row)"
+        >
+          {{ approving === row.binding.id ? '审核中…' : '通过审核' }}</button
+        ><button data-testid="product-training" @click="emit('training', row)">AI训练场</button
+        ><button type="button" class="primary" @click="emit('images', row)">整理知识库</button>
       </div>
     </div>
   </article>
@@ -367,9 +368,7 @@ summary:focus-visible {
   font-size: 12px;
   color: var(--km-muted);
 }
-.knowledge-card-footer > button.knowledge-card-counts {
-  background: #eff3ff;
-  border: 1px solid #d2dcf7;
+button.knowledge-card-counts {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -394,8 +393,7 @@ summary:focus-visible {
 }
 .knowledge-card-actions {
   display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: max-content;
+  grid-template-columns: auto auto;
   gap: 6px;
   align-items: start;
   justify-content: end;
@@ -410,15 +408,6 @@ summary:focus-visible {
   padding: 3px 10px;
   font-size: 13px;
   line-height: 20px;
-}
-.knowledge-card-actions > button:not(.primary) {
-  background: #fff;
-  border: 1px solid var(--km-border);
-}
-.knowledge-card-actions > button:not(.primary):enabled:hover,
-.knowledge-card-footer > button.knowledge-card-counts:enabled:hover {
-  background: #e8eeff;
-  border-color: #a8b9ed;
 }
 .knowledge-card-actions .card-more {
   display: flex;

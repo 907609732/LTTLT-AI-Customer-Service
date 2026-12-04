@@ -6,7 +6,6 @@ import type { KnowledgeEntry } from '@/shared/contracts/knowledge'
 import { computed, ref, watch } from 'vue'
 import IconSearch from '@/UI/icons/IconSearch.vue'
 import { knowledgeCollectionResultsSchema } from '@/shared/contracts/knowledge-pipeline'
-import { collectionIssueLabel } from '../collection-issue'
 import KnowledgeToolbar from './KnowledgeToolbar.vue'
 import KnowledgeProductRawMetadata from './KnowledgeProductRawMetadata.vue'
 import { platformProductDetailSchema } from '@/shared/contracts/platform-product'
@@ -338,6 +337,11 @@ const inlineJobs = computed(() => {
       ),
   )
 })
+function issueLabel(reason: string) {
+  return reason
+    .replace(/^0个SKU动态字段未完整核对；缺失值不补零；/, '')
+    .replace('attributes：页面属性与本轮原生属性响应冲突', '商品页面与平台返回的属性不一致')
+}
 if (props.embedded) onBeforeRouteLeave(prepareLeave)
 const packagePanel = ref<{ saveBeforeClose(): Promise<void> }>()
 const organizePanel = ref<InstanceType<typeof KnowledgeImageEditorDialog>>()
@@ -697,16 +701,10 @@ async function confirmUnlink() {
         @click="changeTab('general')"
       >
         通用问答 <small>{{ summary?.generalEntries ?? 0 }}</small></button
-      ><span class="spacer" />
-      <div class="knowledge-tools" role="group" aria-label="知识库管理">
-        <button :aria-current="view === 'review' ? 'page' : undefined" @click="showView('review')">
-          待审核 <small :class="{ outstanding: summary?.pending }">{{ summary?.pending ?? 0 }}</small>
-        </button>
-        <button :aria-current="view === 'misses' ? 'page' : undefined" @click="showView('misses')">
-          待学问题 <small :class="{ outstanding: summary?.misses }">{{ summary?.misses ?? 0 }}</small>
-        </button>
-        <button :aria-current="view === 'settings' ? 'page' : undefined" @click="showView('settings')">设置</button>
-      </div>
+      ><span class="spacer" /><button @click="showView('review')">
+        待审核 {{ summary?.pending ?? 0 }}</button
+      ><button @click="showView('misses')">待学问题 {{ summary?.misses ?? 0 }}</button
+      ><button @click="showView('settings')">设置</button>
     </nav>
     <p v-if="error" class="knowledge-alert error" role="alert">
       {{ error }}
@@ -812,7 +810,7 @@ async function confirmUnlink() {
         <ul>
           <li v-for="item in collectionReceipt.pending" :key="item.productId">
             <strong>{{ item.title }}</strong> <small>{{ item.productId }}</small>
-            <div>{{ item.limitations.map(collectionIssueLabel).join('；') }}</div>
+            <div>{{ item.limitations.map(issueLabel).join('；') }}</div>
           </li>
         </ul>
       </details>
@@ -871,7 +869,8 @@ async function confirmUnlink() {
             }
           "
           @sources="(row) => run(() => openProduct(row, 'sources'))"
-          @backup="(id, bindingId) => run(() => backup(id, bindingId))"
+          @images="(row) => run(() => openProduct(row, 'organize'))"
+          @backup="(id) => run(() => backup(id))"
           :approving="approvingId"
           @approve="(row) => run(() => approveProduct(row))"
         />

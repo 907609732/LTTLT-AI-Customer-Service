@@ -56,13 +56,14 @@ it('紧凑卡片展示真实平台和在线状态，点击行与 AI 开关相互
   expect(wrapper.text()).not.toContain('在线')
 })
 
-it('店铺菜单显示四个操作入口及发送模式，点击操作发出对应事件', async () => {
+it('店铺菜单显示五个操作入口及发送模式，点击操作发出对应事件', async () => {
   const wrapper = fixture()
-  const events = ['setup', 'importKnowledge', 'backend', 'close'] as const
+  const events = ['onboarding', 'setup', 'importKnowledge', 'backend', 'close'] as const
   for (let index = 0; index < events.length; index++) {
     await showMenu(wrapper)
     const items = document.querySelectorAll<HTMLElement>('.el-dropdown-menu__item')
     expect(Array.from(items, (item) => item.textContent?.trim().replace(/^✓\s*/u, ''))).toEqual([
+      '新手引导',
       '基础设置',
       '知识库',
       '店铺后台',
@@ -209,16 +210,4 @@ it('点击更多操作打开同一个店铺菜单', async () => {
   expect(wrapper.emitted('setup')).toHaveLength(1)
   expect(wrapper.emitted('open')).toBeUndefined()
   expect(wrapper.emitted('toggleAi')).toBeUndefined()
-})
-
-it('未完成提示可继续本店引导，完成后消失', async () => {
-  const wrapper = fixture()
-  await wrapper.setProps({ onboardingPending: true })
-  const button = wrapper.get('button.store-onboarding')
-  expect(button.text()).toContain('新手引导未完成')
-  await button.trigger('click')
-  expect(wrapper.emitted('onboarding')).toHaveLength(1)
-  expect(wrapper.emitted('open')).toBeUndefined()
-  await wrapper.setProps({ onboardingPending: false })
-  expect(wrapper.find('button.store-onboarding').exists()).toBe(false)
 })

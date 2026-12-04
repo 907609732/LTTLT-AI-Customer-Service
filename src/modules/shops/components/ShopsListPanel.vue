@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import AppActionButton from '@/shared/ui/AppActionButton.vue'
 import { computed, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useRuntimeStore } from '@/shared/state/runtime'
@@ -108,7 +107,6 @@ function navigate(shop: LocalStore, panel: string) {
   void router.push({ path: '/shop/manage', query: { panel } })
 }
 function configureBasics(shop: LocalStore) {
-  if (runtime.onboardingSupported) return connect(shop, true, true)
   runtime.selectedStoreId = shop.id
   setup.open(shop.id)
 }
@@ -138,7 +136,7 @@ function changeDraft(shop: LocalStore, event: Event) {
   drafts[shop.id] = (event.target as HTMLInputElement).value
   saved.value = ''
 }
-async function connect(shop: LocalStore, continueGuide = false, basicSettings = false) {
+async function connect(shop: LocalStore, continueGuide = false) {
   const workspace = runtime.snapshot.workspaceId,
     firstOpen = !shop.runtime.open
   await task.run(async () => {
@@ -155,7 +153,7 @@ async function connect(shop: LocalStore, continueGuide = false, basicSettings = 
       workspace === runtime.snapshot.workspaceId &&
       runtime.selectedStoreId === shop.id
     )
-      basicSettings ? setup.openBasicSettings(shop.id) : setup.resumeOnboarding(shop.id)
+      setup.resumeOnboarding(shop.id)
     else if (firstOpen && shop.developerSimulation) setup.queueAfterLogin(shop.id)
   })
 }
@@ -189,11 +187,12 @@ const reception = [
         <p>登录店铺 → 管理商品知识 → 配置接待。支持商品知识维护和平台采集审核。</p>
       </div>
       <div class="page-head__acts">
-        <AppActionButton
+        <button
+          class="btn"
           :disabled="!runtime.available || task.pending.value"
           @click="adding = true"
         >
-          添加店铺</AppActionButton
+          添加店铺</button
         ><button
           class="btn btn--ghost"
           :disabled="runtime.loading || task.pending.value"
@@ -319,6 +318,16 @@ const reception = [
                 }}
                 · {{ shop.runtime.online ? '已连接' : '未连接' }}</small
               >
+              <button
+                v-if="setup.hasPendingOnboarding(shop.id)"
+                class="guide-link"
+                type="button"
+                :disabled="task.pending.value"
+                :aria-label="shop.storeName + '，继续新手引导'"
+                @click="connect(shop, true)"
+              >
+                继续新手引导 <span aria-hidden="true">›</span>
+              </button>
               <small
                 v-if="drafts[shop.id] !== undefined && drafts[shop.id]?.trim() !== shop.group"
                 >{{ savingStore === shop.id ? '保存中…' : '分组待保存，按 Enter 重试' }}</small
@@ -330,21 +339,7 @@ const reception = [
               >
             </div>
           </div>
-          <div v-if="setup.hasPendingOnboarding(shop.id)">
-            <AppActionButton
-              class="guide-link"
-              data-action="resume-onboarding"
-              tone="warning"
-              size="large"
-              stretch
-              :disabled="task.pending.value"
-              :aria-label="shop.storeName + '，新手引导未完成，继续引导'"
-              @click="connect(shop, true)"
-            >
-              新手引导未完成 · 继续引导 <span aria-hidden="true">›</span>
-            </AppActionButton>
-          </div>
-          <div v-else class="shop-card__col">
+          <div class="shop-card__col">
             <div class="shop-card__col-hd"><b>接待配置</b><em>按店设置接待</em></div>
             <div class="shop-card__acts">
               <button class="chip" data-action="basic-settings" @click="configureBasics(shop)">
@@ -841,5 +836,21 @@ const reception = [
   .shops-restored .list-pager {
     flex-wrap: wrap;
   }
+}
+.guide-link {
+  display: block;
+  width: fit-content;
+  margin-top: 4px;
+  padding: 3px 9px;
+  border: 1px solid #cbd8ff;
+  border-radius: 6px;
+  background: #eef3ff;
+  color: #284eb5;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.guide-link:hover {
+  background: #e1eaff;
 }
 </style>
