@@ -6,7 +6,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import { createKnowledgeRepository, restoreKnowledgeBackup } from '../electron/knowledge'
-import { inspectKnowledgeBackup, knowledgeBackupScope, exportScopedBackupFile, unpackScopedBackupFile } from '../electron/knowledge/backup'
+import {
+  inspectKnowledgeBackup,
+  knowledgeBackupScope,
+  exportScopedBackupFile,
+  unpackScopedBackupFile,
+} from '../electron/knowledge/backup'
 import {
   knowledgeDraftSchema,
   type KnowledgeEntry,

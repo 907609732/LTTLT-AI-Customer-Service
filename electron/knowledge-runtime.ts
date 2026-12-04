@@ -7,7 +7,9 @@ import { createKnowledgeRepository } from './knowledge/repository'
 import { createAnswerGroupDelivery } from './knowledge/answer-group-delivery'
 import { createKnowledgeProductProfileService } from './knowledge/product-profile'
 import {
-  inspectKnowledgeBackup, exportScopedBackupFile, unpackScopedBackupFile,
+  inspectKnowledgeBackup,
+  exportScopedBackupFile,
+  unpackScopedBackupFile,
   knowledgeBackupScope,
   knowledgeRestoreImpact,
 } from './knowledge/backup'
@@ -979,7 +981,9 @@ export function createKnowledgeRuntime(options: {
         const selected = await options.chooseRestore()
         active()
         if (!selected) return null
-        const directory = statSync(selected).isFile() ? unpackScopedBackupFile(selected, path.join(repo.directory, 'knowledge-backups')) : selected
+        const directory = statSync(selected).isFile()
+          ? unpackScopedBackupFile(selected, path.join(repo.directory, 'knowledge-backups'))
+          : selected
         const manifest = inspectKnowledgeBackup(directory)
         const storeScope = manifest.scope?.kind === 'store' ? manifest.scope : undefined
         const targetStoreId = storeScope?.storeId
@@ -1404,19 +1408,39 @@ export function createKnowledgeRuntime(options: {
           active()
           const staging = mkdtempSync(path.join(tmpdir(), 'lingtu-backup-'))
           try {
-            const backup = repo.createBackup(staging, request.canonicalId
-              ? { canonicalId: request.canonicalId }
-              : { storeId: request.storeId })
+            const backup = repo.createBackup(
+              staging,
+              request.canonicalId
+                ? { canonicalId: request.canonicalId }
+                : { storeId: request.storeId },
+            )
             const bindings = request.canonicalId ? repo.listBindings(request.canonicalId) : []
-            const binding = request.bindingId ? bindings.find(row => row.id === request.bindingId) : bindings[0]
+            const binding = request.bindingId
+              ? bindings.find((row) => row.id === request.bindingId)
+              : bindings[0]
             if (request.bindingId && !binding) throw Error('商品关联已变化，请刷新后重试')
             const shopId = binding?.storeId || request.storeId
-            const shopName = options.stores().find(shop => shop.id === shopId)?.storeName || shopId || '店铺'
-            const namePart = (value: string) => value.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').trim().slice(0, 90).replace(/[. ]+$/g, '') || '_'
-            const prefix = request.canonicalId ? namePart(binding?.productId || request.canonicalId) : '本店备份'
-            const file = exportScopedBackupFile(backup.directory, path.join(folder, `${prefix}-${namePart(shopName)}.lttlt`))
+            const shopName =
+              options.stores().find((shop) => shop.id === shopId)?.storeName || shopId || '店铺'
+            const namePart = (value: string) =>
+              Array.from(value, (ch) =>
+                ch.charCodeAt(0) < 32 || '<>:"/\\|?*'.includes(ch) ? '_' : ch,
+              )
+                .join('')
+                .trim()
+                .slice(0, 90)
+                .replace(/[. ]+$/g, '') || '_'
+            const prefix = request.canonicalId
+              ? namePart(binding?.productId || request.canonicalId)
+              : '本店备份'
+            const file = exportScopedBackupFile(
+              backup.directory,
+              path.join(folder, `${prefix}-${namePart(shopName)}.lttlt`),
+            )
             return { ...backup, directory: file }
-          } finally { rmSync(staging, { recursive: true, force: true }) }
+          } finally {
+            rmSync(staging, { recursive: true, force: true })
+          }
         }
         return repo.createBackup(
           path.join(repo.directory, 'knowledge-backups', randomUUID()),

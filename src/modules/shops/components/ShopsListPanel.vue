@@ -154,9 +154,10 @@ async function connect(shop: LocalStore, continueGuide = false, basicSettings = 
       router.currentRoute.value.path === '/' &&
       workspace === runtime.snapshot.workspaceId &&
       runtime.selectedStoreId === shop.id
-    )
-      basicSettings ? setup.openBasicSettings(shop.id) : setup.resumeOnboarding(shop.id)
-    else if (firstOpen && shop.developerSimulation) setup.queueAfterLogin(shop.id)
+    ) {
+      if (basicSettings) setup.openBasicSettings(shop.id)
+      else setup.resumeOnboarding(shop.id)
+    } else if (firstOpen && shop.developerSimulation) setup.queueAfterLogin(shop.id)
   })
 }
 function closeRemove(visible: boolean) {

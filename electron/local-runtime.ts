@@ -450,7 +450,8 @@ export function createLocalRuntime(options: {
       const file = selection.filePaths[0]
       if (selection.canceled || !file) return
       if (path.basename(file) === 'manifest.json') return path.dirname(file)
-      if (path.extname(file).toLowerCase() !== '.lttlt') throw Error('请选择灵兔备份文件或 manifest.json')
+      if (path.extname(file).toLowerCase() !== '.lttlt')
+        throw Error('请选择灵兔备份文件或 manifest.json')
       return file
     },
     changed: () => {

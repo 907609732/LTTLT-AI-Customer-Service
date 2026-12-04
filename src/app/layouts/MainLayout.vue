@@ -200,8 +200,10 @@ async function openOnboarding(shop: LocalStore, basicSettings = false) {
     route.path === '/' &&
     runtime.selectedStoreId === shop.id &&
     runtime.snapshot.workspaceId === workspace
-  )
-    basicSettings ? setup.openBasicSettings(shop.id) : setup.resumeOnboarding(shop.id)
+  ) {
+    if (basicSettings) setup.openBasicSettings(shop.id)
+    else setup.resumeOnboarding(shop.id)
+  }
 }
 async function closeShop(shop: LocalStore) {
   if (setup.storeId === shop.id) setup.dismiss()

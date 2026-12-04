@@ -26,9 +26,11 @@ it('只用本店成功的学习记录替换初次学习入口，并打开本店�
 })
 
 it('再次打开时从本店知识库恢复入库状态，保留继续设置入口', async () => {
-  api.query.mockImplementation(async ({ type }) => type === 'jobs'
-    ? { total: 0, items: [] }
-    : { total: 6, items: [{ binding: { storeId: 'a' } }] })
+  api.query.mockImplementation(async ({ type }) =>
+    type === 'jobs'
+      ? { total: 0, items: [] }
+      : { total: 6, items: [{ binding: { storeId: 'a' } }] },
+  )
   const view = mount(InitialProductLearning, {
     props: { storeId: 'a', workspaceId: 'w' },
     slots: { default: '开始读取', continue: '继续设置' },
@@ -42,9 +44,15 @@ it('再次打开时从本店知识库恢复入库状态，保留继续设置入�
 
 it('离开后返回优先显示本店运行任务，随任务刷新至完成', async () => {
   vi.useFakeTimers()
-  const running = { storeId: 'a', kind: 'learn', status: 'running', progress: { completed: 37, total: 55 } }
+  const running = {
+    storeId: 'a',
+    kind: 'learn',
+    status: 'running',
+    progress: { completed: 37, total: 55 },
+  }
   const done = { ...running, status: 'succeeded' }
-  api.query.mockResolvedValueOnce({ total: 2, items: [done, running] })
+  api.query
+    .mockResolvedValueOnce({ total: 2, items: [done, running] })
     .mockResolvedValueOnce({ total: 1, items: [done] })
   const view = mount(InitialProductLearning, {
     props: { storeId: 'a', workspaceId: 'w', catalogState: 'imported' },

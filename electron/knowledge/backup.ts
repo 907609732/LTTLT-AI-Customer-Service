@@ -1,6 +1,10 @@
 import {
   readFileSync,
-  openSync, closeSync, readSync, fstatSync, mkdtempSync,
+  openSync,
+  closeSync,
+  readSync,
+  fstatSync,
+  mkdtempSync,
   mkdirSync,
   existsSync,
   copyFileSync,
@@ -88,7 +92,7 @@ const backupSignature = Buffer.from('LTTLT001')
 const maxManifestBytes = 16 * 1024 * 1024
 
 function readExactly(fd: number, buffer: Buffer) {
-  for (let offset = 0; offset < buffer.length;) {
+  for (let offset = 0; offset < buffer.length; ) {
     const count = readSync(fd, buffer, offset, buffer.length - offset, null)
     if (!count) throw Error('备份文件不完整')
     offset += count
@@ -119,24 +123,35 @@ export function exportScopedBackupFile(directory: string, destination: string) {
       writeFileSync(fd, Buffer.concat([backupSignature, length, header]))
       for (const file of manifest.files) {
         const source = openSync(join(directory, file.path), 'r')
-        try { copyBytes(source, fd, file.size) } finally { closeSync(source) }
+        try {
+          copyBytes(source, fd, file.size)
+        } finally {
+          closeSync(source)
+        }
       }
-    } finally { closeSync(fd) }
+    } finally {
+      closeSync(fd)
+    }
     for (let copy = 1; ; copy++) {
-      const candidate = copy === 1 ? destination : destination.replace(/\.lttlt$/i, ` (${copy}).lttlt`)
+      const candidate =
+        copy === 1 ? destination : destination.replace(/\.lttlt$/i, ` (${copy}).lttlt`)
       try {
         closeSync(openSync(candidate, 'wx', 0o600))
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === 'EEXIST') continue
         throw error
       }
-      try { renameSync(partial, candidate) } catch (error) {
+      try {
+        renameSync(partial, candidate)
+      } catch (error) {
         rmSync(candidate, { force: true })
         throw error
       }
       return candidate
     }
-  } finally { rmSync(partial, { force: true }) }
+  } finally {
+    rmSync(partial, { force: true })
+  }
 }
 
 export function unpackScopedBackupFile(filename: string, parent: string) {
@@ -150,8 +165,10 @@ export function unpackScopedBackupFile(filename: string, parent: string) {
     const header = Buffer.alloc(length)
     readExactly(fd, header)
     const manifest = manifestSchema.parse(JSON.parse(header.toString('utf8')))
-    if (!manifest.scope ||
-        manifest.files.reduce((n, f) => n + f.size, 12 + length) !== fstatSync(fd).size)
+    if (
+      !manifest.scope ||
+      manifest.files.reduce((n, f) => n + f.size, 12 + length) !== fstatSync(fd).size
+    )
       throw Error('备份内容不完整')
     mkdirSync(parent, { recursive: true })
     const directory = mkdtempSync(join(parent, 'scoped-'))
@@ -159,7 +176,11 @@ export function unpackScopedBackupFile(filename: string, parent: string) {
       mkdirSync(join(directory, 'assets'))
       for (const file of manifest.files) {
         const output = openSync(join(directory, file.path), 'wx', 0o600)
-        try { copyBytes(fd, output, file.size) } finally { closeSync(output) }
+        try {
+          copyBytes(fd, output, file.size)
+        } finally {
+          closeSync(output)
+        }
       }
       writeFileSync(join(directory, 'manifest.json'), header)
       inspectKnowledgeBackup(directory)
@@ -168,7 +189,9 @@ export function unpackScopedBackupFile(filename: string, parent: string) {
       rmSync(directory, { recursive: true, force: true })
       throw error
     }
-  } finally { closeSync(fd) }
+  } finally {
+    closeSync(fd)
+  }
 }
 
 /** Main-process path API only. Restore callers stop jobs and dispose the repository first. */

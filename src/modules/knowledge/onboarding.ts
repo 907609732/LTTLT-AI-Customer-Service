@@ -161,11 +161,18 @@ export function useKnowledgeOnboarding(options: {
       if (lastPage.complete) {
         // 平台范围令牌仅在当前进程有效，客户端只记录已读数量。
         try {
-          localStorage.setItem('onboarding-catalog-count:' + JSON.stringify([options.workspaceId.value, store]), String(items.length))
-        } catch { /* 存储不可用时仍保留本次读取结果。 */ }
+          localStorage.setItem(
+            'onboarding-catalog-count:' + JSON.stringify([options.workspaceId.value, store]),
+            String(items.length),
+          )
+        } catch {
+          /* 存储不可用时仍保留本次读取结果。 */
+        }
       }
       canCollect.value = capabilities.collect
-      selected.value = canCollect.value ? items.filter((item) => !item.imported).map((item) => item.productId) : []
+      selected.value = canCollect.value
+        ? items.filter((item) => !item.imported).map((item) => item.productId)
+        : []
       notice.value = items.length
         ? `读取到 ${items.length} 件在售商品`
         : '没有可导入的在售商品，可稍后再做'

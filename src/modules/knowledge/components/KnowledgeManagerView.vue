@@ -700,12 +700,19 @@ async function confirmUnlink() {
       ><span class="spacer" />
       <div class="knowledge-tools" role="group" aria-label="知识库管理">
         <button :aria-current="view === 'review' ? 'page' : undefined" @click="showView('review')">
-          待审核 <small :class="{ outstanding: summary?.pending }">{{ summary?.pending ?? 0 }}</small>
+          待审核
+          <small :class="{ outstanding: summary?.pending }">{{ summary?.pending ?? 0 }}</small>
         </button>
         <button :aria-current="view === 'misses' ? 'page' : undefined" @click="showView('misses')">
-          待学问题 <small :class="{ outstanding: summary?.misses }">{{ summary?.misses ?? 0 }}</small>
+          待学问题
+          <small :class="{ outstanding: summary?.misses }">{{ summary?.misses ?? 0 }}</small>
         </button>
-        <button :aria-current="view === 'settings' ? 'page' : undefined" @click="showView('settings')">设置</button>
+        <button
+          :aria-current="view === 'settings' ? 'page' : undefined"
+          @click="showView('settings')"
+        >
+          设置
+        </button>
       </div>
     </nav>
     <p v-if="error" class="knowledge-alert error" role="alert">

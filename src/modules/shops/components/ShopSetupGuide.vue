@@ -401,10 +401,7 @@ const afterSales = [
       </button>
     </header>
     <div ref="guideBody" class="wizard-scroll" :class="{ 'finish-scroll': setup.step === 5 }">
-      <div
-        v-if="!setup.focusTopic && setup.onboardingPhase !== 'settings'"
-        class="wizard-step-row"
-      >
+      <div v-if="!setup.focusTopic && setup.onboardingPhase !== 'settings'" class="wizard-step-row">
         <ShopWizardSteps
           :steps="steps"
           :current="setup.step"

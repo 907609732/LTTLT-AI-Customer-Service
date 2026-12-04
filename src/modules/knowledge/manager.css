@@ -251,11 +251,26 @@
   color: #35456b;
   font-weight: 600;
 }
-.knowledge-tabs .knowledge-tools button:hover { background: #dde5fc; }
-.knowledge-tabs .knowledge-tools button[aria-current="page"] { color: #fff; background: #344fc7; }
-.knowledge-tabs .knowledge-tools button:focus-visible { outline: 2px solid #344fc7; outline-offset: 1px; }
-.knowledge-manager .knowledge-tools small { background: #e3e8f3; color: #455370; }
-.knowledge-manager .knowledge-tools small.outstanding { background: #ffebdc; color: #88330c; font-weight: 700; }
+.knowledge-tabs .knowledge-tools button:hover {
+  background: #dde5fc;
+}
+.knowledge-tabs .knowledge-tools button[aria-current='page'] {
+  color: #fff;
+  background: #344fc7;
+}
+.knowledge-tabs .knowledge-tools button:focus-visible {
+  outline: 2px solid #344fc7;
+  outline-offset: 1px;
+}
+.knowledge-manager .knowledge-tools small {
+  background: #e3e8f3;
+  color: #455370;
+}
+.knowledge-manager .knowledge-tools small.outstanding {
+  background: #ffebdc;
+  color: #88330c;
+  font-weight: 700;
+}
 .knowledge-manager .spacer {
   flex: 1;
 }

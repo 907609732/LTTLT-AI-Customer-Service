@@ -620,10 +620,18 @@ export const useShopSetupStore = defineStore('shop-setup', () => {
     visible.value = true
   }
   function onboardingStepDisabled(index: number) {
-    return !valid() || !onboardingPhase.value || pending.value || saving.value || loading.value ||
-      onboarding.busy.value || index < 0 || index > 8 ||
+    return (
+      !valid() ||
+      !onboardingPhase.value ||
+      pending.value ||
+      saving.value ||
+      loading.value ||
+      onboarding.busy.value ||
+      index < 0 ||
+      index > 8 ||
       (onboardingPhase.value === 'login' && index > 0) ||
       (index === 8 && onboardingPhase.value !== 'complete')
+    )
   }
   function selectOnboardingStep(index: number) {
     if (onboardingStepDisabled(index) || index === onboardingIndex.value) return
