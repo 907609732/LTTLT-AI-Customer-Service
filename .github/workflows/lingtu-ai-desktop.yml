@@ -26,9 +26,13 @@ jobs:
           HEAD_BRANCH: ${{ github.head_ref }}
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
         run: test "$HEAD_BRANCH" = trunk && test "$HEAD_REPO" = "$GITHUB_REPOSITORY"
-  windows:
+  scope:
+    outputs:
+      tier: ${{ steps.impact.outputs.tier }}
+      audio: ${{ steps.impact.outputs.audio }}
+      desktop: ${{ steps.impact.outputs.desktop }}
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 15
     defaults:
       run:
         shell: pwsh
@@ -52,41 +56,120 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node .github/desktop-ci.mjs select
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-scope
+          path: .local/artifacts/desktop-impact/plan.json
+          include-hidden-files: true
+          if-no-files-found: error
+          overwrite: true
+
+  vitest:
+    needs: scope
+    if: needs.scope.outputs.tier == 'full'
+    runs-on: windows-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - name: Run Vitest shard ${{ matrix.shard }}/3
+        env:
+          LINGTU_CI_VITEST_REPORT: .local/artifacts/desktop-impact/vitest-${{ matrix.shard }}.json
+        run: npm test -- --shard=${{ matrix.shard }}/3
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vitest-shard-${{ matrix.shard }}
+          path: .local/artifacts/desktop-impact/vitest-${{ matrix.shard }}.json
+          include-hidden-files: true
+          if-no-files-found: error
+          overwrite: true
+
+  windows:
+    needs: [scope, vitest]
+    if: ${{ !cancelled() }}
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - id: rules
+        name: Require the scope rules and selected tests to succeed
+        env:
+          SCOPE_RESULT: ${{ needs.scope.result }}
+          TIER: ${{ needs.scope.outputs.tier }}
+          VITEST_RESULT: ${{ needs.vitest.result }}
+        run: |
+          if ($env:SCOPE_RESULT -ne 'success') { throw 'Validation scope failed' }
+          if ($env:TIER -eq 'full' -and $env:VITEST_RESULT -eq 'success') { exit 0 }
+          if ($env:TIER -eq 'targeted' -and $env:VITEST_RESULT -eq 'skipped') { exit 0 }
+          throw "Unexpected Vitest result for ${env:TIER}: $env:VITEST_RESULT"
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - name: Install locked toolchain
+        run: npm ci
+      - uses: actions/download-artifact@v4
+        id: impact
+        with:
+          name: desktop-scope
+          path: .local/artifacts/desktop-impact
+      - uses: actions/download-artifact@v4
+        if: needs.scope.outputs.tier == 'full'
+        with:
+          pattern: vitest-shard-*
+          merge-multiple: true
+          path: .local/artifacts/desktop-impact
       - name: Verify source, contracts, regressions and build
         id: full
-        if: github.ref == 'refs/heads/main' || steps.impact.outputs.tier == 'full'
-        env:
-          LINGTU_CI_VITEST_REPORT: .local/artifacts/desktop-impact/vitest.json
-        run: npm run check
+        if: github.ref == 'refs/heads/main' || needs.scope.outputs.tier == 'full'
+        run: npm run check:source && npm run test:upstream && npm run build
       - name: Typecheck affected test build
         id: types
-        if: steps.impact.outputs.tier == 'targeted'
+        if: needs.scope.outputs.tier == 'targeted'
         run: npm run typecheck
       - name: Check changed files and run selected Vitest suites
         id: targeted
-        if: steps.impact.outputs.tier == 'targeted'
+        if: needs.scope.outputs.tier == 'targeted'
         run: node .github/desktop-ci.mjs targeted
       - name: Build affected test desktop
         id: build
-        if: steps.impact.outputs.tier == 'targeted'
+        if: needs.scope.outputs.tier == 'targeted'
         run: npm run build
       - name: Verify actual Electron desktop
         id: desktop
-        if: github.ref == 'refs/heads/main' || steps.impact.outputs.tier == 'full'
+        if: github.ref == 'refs/heads/main' || needs.scope.outputs.tier == 'full'
         env:
           LINGTU_DESKTOP_TIMEOUT_MS: '600000'
         run: npm run test:desktop
       - name: Verify assist window and preferences through Electron
         id: assist
-        if: steps.impact.outputs.desktop == 'true'
+        if: needs.scope.outputs.desktop == 'true'
         run: node scripts/verify-assist-integration.mjs
       - name: Verify alert playback and volume
         id: audio
-        if: steps.impact.outputs.audio == 'true'
+        if: needs.scope.outputs.audio == 'true'
         run: node scripts/verify-assist-audio.mjs
       - name: Verify knowledge manager and source learning
         id: knowledge
-        if: github.ref == 'refs/heads/main' || steps.impact.outputs.tier == 'full'
+        if: github.ref == 'refs/heads/main' || needs.scope.outputs.tier == 'full'
         run: |
           node scripts/verify-knowledge-manager.mjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -126,7 +209,7 @@ jobs:
             product = '灵兔 AI'; version = $version; platform = 'windows-x64'
             sourceRef = $env:GITHUB_REF
             channel = if ($env:GITHUB_REF -eq 'refs/heads/main') { 'stable' } else { 'test' }
-            validationTier = '${{ steps.impact.outputs.tier }}'
+            validationTier = '${{ needs.scope.outputs.tier }}'
             sourceCommit = $env:SOURCE_SHA; workflow = $env:BUILD_URL
             signed = $false; serverBundled = $false
           }

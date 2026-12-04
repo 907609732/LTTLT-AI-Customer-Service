@@ -133,12 +133,15 @@ async function main() {
       '| --- | --- |',
       ...Object.entries(steps).map(([name, value]) => '| ' + name + ' | ' + value.outcome + ' |'),
     ]
-    const resultFile = path.join(output, 'vitest.json')
-    if (fs.existsSync(resultFile)) {
+    const reports =
+      plan.tier === 'full' ? [1, 2, 3].map((i) => `vitest-${i}.json`) : ['vitest.json']
+    for (const report of reports) {
+      const resultFile = path.join(output, report)
+      if (!fs.existsSync(resultFile)) continue
       const suites = JSON.parse(fs.readFileSync(resultFile, 'utf8')).testResults
       rows.push(
         '',
-        'Vitest 文件与实际结果',
+        `Vitest 文件与实际结果（${report}）`,
         '',
         ...suites.map(
           (row) =>
@@ -151,7 +154,7 @@ async function main() {
       )
     }
     if (steps.full?.outcome && steps.full.outcome !== 'skipped')
-      rows.push('', '完整源码检查：npm run check（含全量 Vitest 和上游测试）')
+      rows.push('', '完整源码检查、三组 Vitest、上游测试与构建')
     if (steps.desktop?.outcome && steps.desktop.outcome !== 'skipped')
       rows.push('桌面回归：npm run test:desktop')
     if (steps.knowledge?.outcome && steps.knowledge.outcome !== 'skipped')
