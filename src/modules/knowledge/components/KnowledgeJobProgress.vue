@@ -6,6 +6,7 @@ import type {
   ProductOrganizeThinking,
 } from '@/shared/contracts/knowledge-pipeline'
 import { jobKindLabel, jobStatusLabel } from '../manager-labels'
+import LearningRateLimitWait from './LearningRateLimitWait.vue'
 import KnowledgeUncertainCall from './KnowledgeUncertainCall.vue'
 import { knowledgeCollectionDiagnosticsSchema } from '@/shared/contracts/knowledge-pipeline'
 import { productLearningProgressSchema } from '@/shared/contracts/product-knowledge'
@@ -311,6 +312,7 @@ function resolve(decision: 'retry' | 'skip') {
     >
       资料已处理完但没有有效候选，请重新点击本商品的“开始学习”预览后再试。
     </p>
+    <LearningRateLimitWait :job="job" />
     <div class="progress-heading" role="status">
       <span v-if="active" class="progress-spinner" aria-hidden="true" />
       <strong

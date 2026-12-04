@@ -66,8 +66,13 @@ async function changeZoom(event: Event) {
     })
   })
 }
+const inConfigurationCenter = computed(
+  () =>
+    route.matched.some((record) => record.name === 'shop-manage') ||
+    route.name === 'knowledge-manager',
+)
 const showShopSidebar = computed(
-  () => route.name !== 'shop-manage' && route.name !== 'shop-recharge',
+  () => !inConfigurationCenter.value && route.name !== 'shop-recharge',
 )
 const navigation = [
   { label: '店铺首页', path: '/', icon: IconHomeFilled },
@@ -187,6 +192,16 @@ async function openShop(shop: LocalStore) {
     runtime.platformStoreId = shop.id
     await runtime.presentStore(shop.id, platformViewVisible.value)
   })
+}
+async function openOnboarding(shop: LocalStore) {
+  const workspace = runtime.snapshot.workspaceId
+  await openShop(shop)
+  if (
+    route.path === '/' &&
+    runtime.selectedStoreId === shop.id &&
+    runtime.snapshot.workspaceId === workspace
+  )
+    setup.resumeOnboarding(shop.id)
 }
 async function closeShop(shop: LocalStore) {
   if (setup.storeId === shop.id) setup.dismiss()
@@ -309,7 +324,9 @@ async function navigate(path: string) {
         <button
           v-for="item in navigation"
           :key="item.path"
-          :class="{ active: route.path === item.path }"
+          :class="{
+            active: item.path === '/shop/manage' ? inConfigurationCenter : route.path === item.path,
+          }"
           @click="navigate(item.path)"
         >
           <el-icon class="nav-icon"><component :is="item.icon" /></el-icon
@@ -481,6 +498,7 @@ async function navigate(path: string) {
             @toggle-ai="setAi(shop)"
             @show-pause-reason="loginVisible = true"
             @send-mode="setSendMode(shop, $event)"
+            @onboarding="openOnboarding(shop)"
             @setup="setup.open(shop.id)"
             @import-knowledge="task.run(() => openKnowledgeManager(shop.id))"
             @settings="notifyUnavailable('店铺设置入口已预留，功能暂未接入')"

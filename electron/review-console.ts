@@ -1,3 +1,4 @@
+import type { ProductReplyRequestPreview } from '../src/shared/contracts/knowledge-client'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import type { BackendSnapshot } from '../src/shared/contracts/backend'
@@ -116,6 +117,11 @@ const json = (value: unknown, limit = 120000) => {
 export class ReviewConsole {
   private logs: LogEntry[] = []
   private traces: ModelTrace[] = []
+  private productReplyTraceIds = new Set<string>()
+  private productRequests: (ProductReplyRequestPreview & {
+    traceId: string
+  })[] = []
+  private nextProductRequest = 0
   private traceStarted = new Map<string, number>()
   private replies: ReplyReview[] = []
   private pending = new Map<string, Pending>()
@@ -141,6 +147,71 @@ export class ReviewConsole {
   snapshot() {
     return { logs: this.logs, traces: this.traces, replies: this.replies }
   }
+  captureProductReplyRequest(traceId: string, endpoint: string, body: string) {
+    if (this.closed || !this.productReplyTraceIds.has(traceId)) return
+    const trace = this.traces.find((row) => row.id === traceId)
+    if (!trace?.product?.productId) return
+    try {
+      const formatted = redact(
+        JSON.stringify(
+          JSON.parse(body),
+          (key, value: unknown) => {
+            if (
+              /^(authorization|api[_-]?key|access[_-]?token|refresh[_-]?token|cookie)$/i.test(key)
+            )
+              return '[凭证已隐藏]'
+            if (typeof value === 'string' && /^data:[^,]*;base64,/i.test(value))
+              return '[内嵌附件数据已隐藏]'
+            if (key === 'image_url' && typeof value === 'string')
+              return value.replace(/[?#].*$/, '')
+            if (
+              key === 'image_url' &&
+              value &&
+              typeof value === 'object' &&
+              'url' in value &&
+              typeof value.url === 'string' &&
+              /^https?:/i.test(value.url)
+            )
+              return { ...value, url: value.url.replace(/[?#].*$/, '') }
+            return value
+          },
+          2,
+        ),
+      )
+      const limit = 256000
+      this.productRequests.push({
+        id: ++this.nextProductRequest,
+        traceId,
+        at: Date.now(),
+        endpoint,
+        model: trace.model,
+        body: formatted.slice(0, limit),
+        truncated: formatted.length > limit,
+      })
+      this.productRequests = this.productRequests.slice(-40)
+    } catch {
+      // Preview must never interrupt an admitted model request.
+    }
+  }
+  productReplyRequests(storeId: string, productId: string): ProductReplyRequestPreview[] {
+    const ids = new Set(
+      this.traces
+        .filter((trace) => trace.storeId === storeId && trace.product?.productId === productId)
+        .map((trace) => trace.id),
+    )
+    return this.productRequests
+      .filter((request) => ids.has(request.traceId))
+      .slice(-12)
+      .reverse()
+      .map(({ traceId: _id, ...request }) => request)
+  }
+  private pruneProductReplyRequests() {
+    const retained = new Set(this.traces.map((row) => row.id))
+    this.productReplyTraceIds = new Set(
+      [...this.productReplyTraceIds].filter((id) => retained.has(id)),
+    )
+    this.productRequests = this.productRequests.filter((row) => retained.has(row.traceId))
+  }
   removeStore(storeId: string) {
     const traceIds = new Set(
       this.traces.filter((row) => row.storeId === storeId).map((row) => row.id),
@@ -148,6 +219,7 @@ export class ReviewConsole {
     for (const id of traceIds) this.traceStarted.delete(id)
     this.logs = this.logs.filter((row) => row.storeId !== storeId)
     this.traces = this.traces.filter((row) => row.storeId !== storeId)
+    this.pruneProductReplyRequests()
     this.replies = this.replies.filter((row) => row.storeId !== storeId)
     for (const [key, row] of this.pending) if (row.row.storeId === storeId) this.pending.delete(key)
     this.seen = new Set([...this.seen].filter((key) => !key.startsWith(`${storeId}:`)))
@@ -171,6 +243,7 @@ export class ReviewConsole {
       ...this.replies.map((row) => row.traceId),
     ])
     this.traces = this.traces.filter((row) => retained.has(row.id))
+    this.pruneProductReplyRequests()
     // Keep seen-message fingerprints: the next snapshot must not replay cleared archive history.
     this.changed()
     return {
@@ -375,6 +448,8 @@ export class ReviewConsole {
     if (event.type === 'started') {
       const id = randomUUID()
       const product = this.product(context)
+      if (context.purpose === 'reply' && uid && product?.productId)
+        this.productReplyTraceIds.add(id)
       this.traces.push({
         id,
         at: Date.now(),
@@ -392,6 +467,7 @@ export class ReviewConsole {
         purpose: 'reply',
       })
       this.traces = this.traces.slice(-40)
+      this.pruneProductReplyRequests()
       this.traceStarted.set(id, performance.now())
       this.messageDiagnostics.record(
         storeId,
@@ -450,6 +526,7 @@ export class ReviewConsole {
           : {}),
       })
       this.traces = this.traces.slice(-40)
+      this.pruneProductReplyRequests()
       this.traceStarted.set(id, performance.now())
       this.messageDiagnostics.record(
         storeId,
@@ -913,6 +990,8 @@ export class ReviewConsole {
     this.changed()
   }
   dispose() {
+    this.productRequests = []
+    this.productReplyTraceIds.clear()
     this.closed = true
     for (const item of this.pending.values())
       this.finish(item, 'expired', '本地服务已关闭，不会发送')

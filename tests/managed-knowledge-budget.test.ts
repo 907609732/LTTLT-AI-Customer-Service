@@ -31,6 +31,7 @@ const BASE_POLICY: ManagedContextPolicy = {
     vision_enabled: true,
     allowed_sources: ['pdd_detail_text', 'pdd_detail_image'],
     max_calls_per_product: 20,
+    max_concurrency: 1,
     max_output_tokens: 4096,
     requires_review: true,
     video_mode: 'disabled',

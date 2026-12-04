@@ -10,7 +10,7 @@ import {
   type ComposerImage,
 } from '@/shared/platform/image-input'
 import type { KnowledgeProductCard } from '@/shared/contracts/knowledge'
-import KnowledgeThumbnail from './KnowledgeThumbnail.vue'
+import ProductChoice from '@/shared/ui/ProductChoice.vue'
 const props = withDefaults(
   defineProps<{
     storeId: string
@@ -194,6 +194,19 @@ function clearConversation() {
   clearImages()
   history.value = []
 }
+function onQuestionEnter(event: KeyboardEvent) {
+  if (
+    event.shiftKey ||
+    event.ctrlKey ||
+    event.altKey ||
+    event.metaKey ||
+    event.isComposing ||
+    event.keyCode === 229
+  )
+    return
+  event.preventDefault()
+  if (!event.repeat && runtime.available && props.storeId && !productIssue.value) void send()
+}
 async function send() {
   if (pending.value || addingImages.value) return
   if (!props.storeId || productIssue.value) {
@@ -267,19 +280,17 @@ async function send() {
         <span class="training-product-label">训练商品</span>
         <div
           class="training-product-current"
+          :class="{ 'has-product': productId }"
           data-testid="training-product-current"
           :data-product-id="productId"
         >
-          <KnowledgeThumbnail
-            v-if="selectedThumbnail && loadAsset"
-            :asset-id="selectedThumbnail"
-            :load="loadAsset"
+          <ProductChoice
+            v-if="selectedProduct"
+            :title="productTitle(selectedProduct)"
+            :subtitle="'商品 ID ' + selectedProduct.binding.productId"
+            :asset-id="selectedThumbnail || undefined"
+            :load-asset="loadAsset"
           />
-          <span v-else-if="selectedProduct" class="training-product-no-image">暂无图片</span>
-          <span v-if="selectedProduct" class="training-product-copy">
-            <strong>{{ productTitle(selectedProduct) }}</strong>
-            <small>商品 ID {{ selectedProduct.binding.productId }}</small>
-          </span>
           <span v-else>{{ productId || '不指定商品' }}</span>
         </div>
         <el-button
@@ -334,19 +345,16 @@ async function send() {
           :aria-pressed="row.binding.productId === productId"
           @click="selectProduct(row.binding.productId)"
         >
-          <KnowledgeThumbnail
-            v-if="thumbnailId(row) && loadAsset"
-            :asset-id="thumbnailId(row)"
-            :load="loadAsset"
+          <ProductChoice
+            :title="productTitle(row)"
+            :subtitle="
+              ['商品 ID ' + row.binding.productId, productCode(row) && '编码 ' + productCode(row)]
+                .filter(Boolean)
+                .join(' · ')
+            "
+            :asset-id="thumbnailId(row) || undefined"
+            :load-asset="loadAsset"
           />
-          <span v-else class="training-product-no-image">暂无图片</span>
-          <span class="training-product-copy">
-            <strong>{{ productTitle(row) }}</strong>
-            <small>
-              商品 ID {{ row.binding.productId }}
-              <template v-if="productCode(row)"> · 编码 {{ productCode(row) }}</template>
-            </small>
-          </span>
           <span v-if="row.binding.productId === productId" class="training-product-picked"
             >已选</span
           >
@@ -379,7 +387,8 @@ async function send() {
             v-model="question"
             type="textarea"
             :rows="2"
-            placeholder="输入买家消息"
+            placeholder="输入买家消息，Enter 发送，Shift + Enter 换行"
+            @keydown.enter="onQuestionEnter"
             aria-label="模拟买家问题"
             maxlength="2000"
             :disabled="pending"
@@ -480,6 +489,11 @@ async function send() {
 .training-product-current {
   min-width: 0;
   max-width: min(520px, 100%);
+}
+.training-product-current:not(.has-product) {
+  color: var(--km-muted, #606e80);
+}
+.training-product-current.has-product {
   min-height: 36px;
   padding: 6px 12px;
   border: 1px solid var(--km-border, #dfe6ef);
@@ -489,13 +503,6 @@ async function send() {
 .training-product-current > span {
   overflow-wrap: anywhere;
 }
-.training-product-copy {
-  display: grid;
-  min-width: 0;
-  gap: 3px;
-  overflow-wrap: anywhere;
-}
-.training-product-copy small,
 .training-product-empty {
   color: var(--km-muted, #606e80);
 }
@@ -529,19 +536,6 @@ async function send() {
 }
 .training-product-option--general {
   min-height: 38px;
-}
-.training-product-no-image {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 54px;
-  height: 54px;
-  color: var(--km-muted, #606e80);
-  border: 1px solid var(--km-border, #dfe6ef);
-  border-radius: 6px;
-  background: #f7f8fa;
-  font-size: 12px;
 }
 .training-product-picked {
   flex: none;

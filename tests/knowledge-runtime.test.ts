@@ -1,3 +1,4 @@
+import { createRequire } from 'node:module'
 import { mkdtempSync, rmSync, existsSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -54,6 +55,83 @@ function fixture(
   }
 }
 describe('knowledge runtime boundary and exact request evidence', () => {
+  it('includes collected fields and saved product notes in the actual reply messages for that store only', async () => {
+    const { repository: repo, runtime } = fixture({
+      stores: () => ['s', 'other'].map((id) => ({ id, storeName: id, platform: 'sim-local' })),
+    })
+    const canonical = repo.saveCanonical({ title: '锁芯' })
+    const binding = repo.bindProduct({ canonicalId: canonical.id, storeId: 's', productId: 'p' })
+    repo.bindProduct({ canonicalId: canonical.id, storeId: 'other', productId: 'p' })
+    const detail = {
+      productId: 'p',
+      title: '锁芯',
+      merchantCode: '',
+      description: '原说明',
+      categoryPath: ['基础建材', '家用五金', '锁芯'],
+      attributes: [
+        { name: '锁芯等级', value: 'C级' },
+        { name: '材质', value: '铜' },
+        { name: '产地', value: '中国大陆' },
+        { name: '表面工艺', value: '拉丝' },
+      ],
+      images: [],
+      skus: [],
+      capturedAt: 1,
+      sourceUrl: 'https://example.com/product',
+    }
+    const raw = repo.saveSource({
+      storeId: 's',
+      bindingId: binding.id,
+      kind: 'platform',
+      label: '锁芯',
+      text: JSON.stringify(detail),
+    })
+    const profile = (await runtime.request({
+      workspaceId: 'workspace',
+      operation: 'product-profile',
+      storeId: 's',
+      bindingId: binding.id,
+    })) as { collectedFacts: string[] }
+    expect(profile.collectedFacts).toEqual([
+      '商品分类：基础建材 > 家用五金 > 锁芯',
+      '锁芯等级：C级',
+      '材质：铜',
+      '产地：中国大陆',
+      '表面工艺：拉丝',
+    ])
+    repo.saveSource({
+      storeId: 's',
+      bindingId: binding.id,
+      kind: 'manual',
+      label: '商品手工资料',
+      text: JSON.stringify({
+        version: 1,
+        copy: '适合室内使用',
+        notes: '',
+        price: '',
+        imageAssetIds: [],
+      }),
+    })
+    const thread = [{ from: 'buyer', content: '什么材质？' }]
+    const buildMessages = createRequire(import.meta.url)(
+      '../vendor/lingtu-runtime/desk-v1/src/main/ai-client.js',
+    ).buildMessages
+    async function prompt(storeId: string) {
+      const knowledge = await runtime.context({
+        thread,
+        reviewContext: { storeId, productId: 'p', purpose: 'reply' },
+      })
+      return JSON.stringify(
+        buildMessages({ thread, knowledge, completeKnowledge: true, systemPrompt: '客服' }),
+      )
+    }
+    const messages = await prompt('s')
+    for (const line of [...profile.collectedFacts, '适合室内使用']) expect(messages).toContain(line)
+    expect(messages).not.toContain('原说明')
+    expect(await prompt('other')).not.toContain('锁芯等级：C级')
+    repo.setMetadata('cleared-source:' + raw.id, '1')
+    expect(await prompt('s')).not.toContain('锁芯等级：C级')
+  })
   it('本机整件商品训练跳过输入预算计量并完整提交，宿主标记不进入模型请求', async () => {
     const { runtime } = fixture({
       stores: () => [{ id: 's', storeName: 'Shop', platform: 'sim-local' }],
@@ -726,6 +804,54 @@ describe('knowledge runtime boundary and exact request evidence', () => {
         reviewContext: { storeId: 's', uid: 'buyer', purpose: 'reply' },
       }),
     ).rejects.toThrow('知识迁移失败')
+  })
+  it('applies checked cross-store title pairs atomically and refuses a changed target', async () => {
+    const { repository, runtime } = fixture({
+      stores: () => ['s', 't'].map((id) => ({ id, storeName: id, platform: 'sim-local' })),
+    })
+    const rows = ['A', 'B'].map((title) => {
+      const from = repository.saveCanonical({ title })
+      const to = repository.saveCanonical({ title })
+      const root = repository.bindProduct({ canonicalId: from.id, storeId: 's', productId: title })
+      const sku = repository.bindProduct({
+        canonicalId: from.id,
+        storeId: 's',
+        productId: title,
+        skuId: 'sku',
+      })
+      const target = repository.bindProduct({ canonicalId: to.id, storeId: 't', productId: title })
+      return {
+        root,
+        sku,
+        pair: {
+          rootBindingId: root.id,
+          targetBindingId: target.id,
+          targetBindingRevision: target.revision,
+          canonicalId: to.id,
+          expectedCanonicalRevision: to.revision,
+          bindings: [root, sku].map((b) => ({ id: b.id, expectedRevision: b.revision })),
+        },
+      }
+    })
+    const request = {
+      workspaceId: 'workspace',
+      operation: 'associate-title-pairs' as const,
+      storeId: 's',
+      targetStoreId: 't',
+      pairs: rows.map((r) => r.pair),
+    }
+    await expect(
+      runtime.request({
+        ...request,
+        pairs: [rows[0]!.pair, { ...rows[1]!.pair, targetBindingRevision: 99 }],
+      }),
+    ).rejects.toThrow()
+    expect(repository.getBinding(rows[0]!.root.id)).toEqual(rows[0]!.root)
+    await runtime.request(request)
+    for (const { root, sku, pair } of rows) {
+      expect(repository.getBinding(root.id)?.canonicalId).toBe(pair.canonicalId)
+      expect(repository.getBinding(sku.id)?.canonicalId).toBe(pair.canonicalId)
+    }
   })
   it('reassociates a complete physical product family atomically while preserving store/SKU facts', async () => {
     const { repository, runtime } = fixture()

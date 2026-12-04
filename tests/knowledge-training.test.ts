@@ -125,24 +125,37 @@ beforeEach(async () => {
   )
   catalogs.b = [productCard('b', 'B1', 'B店商品')]
   fake.query.mockReset()
-  fake.query.mockImplementation(async (input: { type: string; page?: Record<string, unknown> }) => {
-    if (input.type === 'summary')
-      return {
-        revision: 1,
-        products: 125,
-        entries: 0,
-        generalEntries: 0,
-        pending: 0,
-        jobs: 0,
-        misses: 0,
-        readOnly: false,
-        migration: { status: 'complete', error: '' },
+  fake.query.mockImplementation(
+    async (input: { type: string; canonicalId?: string; page?: Record<string, unknown> }) => {
+      if (input.type === 'summary')
+        return {
+          revision: 1,
+          products: 125,
+          entries: 0,
+          generalEntries: 0,
+          pending: 0,
+          jobs: 0,
+          misses: 0,
+          readOnly: false,
+          migration: { status: 'complete', error: '' },
+        }
+      if (input.type === 'jobs') return page([])
+      if (input.type === 'settings') return { dynamicTtlMinutes: 60, dailyCheckTime: '09:00' }
+      if (input.type === 'products') return listProducts(input)
+      if (input.type === 'detail') {
+        const card = Object.values(catalogs)
+          .flat()
+          .find((row) => row.canonical.id === input.canonicalId)
+        return {
+          canonical: card?.canonical,
+          bindings: card ? [card.binding] : [],
+          entries: [],
+          sources: [],
+        }
       }
-    if (input.type === 'jobs') return page([])
-    if (input.type === 'settings') return { dynamicTtlMinutes: 60, dailyCheckTime: '09:00' }
-    if (input.type === 'products') return listProducts(input)
-    return page([])
-  })
+      return page([])
+    },
+  )
   fake.pipeline.mockResolvedValue({
     catalog: true,
     collect: false,
@@ -300,6 +313,7 @@ describe('knowledge AI training tab', () => {
         manualSourceId: null,
         manualSourceRevision: null,
         images: [],
+        knowledgePoints: [],
         knowledge: { approved: 0, drafts: 0 },
         platformPrice: { prices: [], capturedAt: null, expiresAt: null, expired: false },
         sources: { count: 0, kinds: [] },
@@ -309,15 +323,17 @@ describe('knowledge AI training tab', () => {
         await wrapper.get('[data-testid="product-edit"]').trigger('click')
         await flushPromises()
         const profile = wrapper.get('.knowledge-product-profile')
-        const trial = profile.findAll('button').find((button) => button.text() === '试问')!
-        const title = profile.get('[aria-label="商品标题"]')
-        await title.setValue('未保存的标题')
-        await trial.trigger('click')
+        const trainingButton = profile
+          .findAll('button')
+          .find((button) => button.text() === 'AI训练场')!
+        const copy = profile.get('[aria-label="AI上下文"]')
+        await copy.setValue('未保存的商品说明')
+        await trainingButton.trigger('click')
         await flushPromises()
         expect(profile.text()).toContain('请先保存或取消商品资料修改')
         expect(trainingTab(wrapper).classes()).not.toContain('active')
-        await title.setValue(card.binding.title)
-        await trial.trigger('click')
+        await copy.setValue('')
+        await trainingButton.trigger('click')
       } else {
         await wrapper
           .findAll('.knowledge-card-actions button')
@@ -544,8 +560,20 @@ describe('shop training panel isolation', () => {
         productId: 'P1',
       },
     })
-    await wrapper.get('[aria-label="模拟买家问题"]').setValue('旧商品问题')
-    await wrapper.get('form.runtime-form').trigger('submit')
+    const question = wrapper.get('[aria-label="模拟买家问题"]')
+    await question.setValue('旧商品问题')
+    for (const options of [{ shiftKey: true }, { isComposing: true }, { keyCode: 229 }]) {
+      const event = new KeyboardEvent('keydown', {
+        key: 'Enter',
+        bubbles: true,
+        cancelable: true,
+        ...options,
+      })
+      question.element.dispatchEvent(event)
+      expect(event.defaultPrevented).toBe(false)
+    }
+    expect(backend.execute).not.toHaveBeenCalled()
+    await question.trigger('keydown', { key: 'Enter' })
     await flushPromises()
     expect(backend.execute).toHaveBeenCalledTimes(1)
     await wrapper.setProps({ productId: 'P2' })

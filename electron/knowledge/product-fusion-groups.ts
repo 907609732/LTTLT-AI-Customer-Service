@@ -10,12 +10,7 @@ import {
   productBatchSkuIds,
   productRetainedUnknownInputs,
 } from '../../src/shared/knowledge/product-scope'
-import {
-  IMAGE_PREPROCESSING_VERSION,
-  IMAGE_UNDERSTANDING_PROMPT_VERSION,
-  imageUnderstandingCacheKey,
-  imageUnderstandingContextFingerprint,
-} from './image-understanding'
+import { validImageProtocol } from './image-understanding'
 import {
   ProductFusionWireError,
   createProductFusionAliases,
@@ -101,15 +96,7 @@ function createGroups(inputs: ProductInputFact[], options: ProductFusionGroupsOp
       resultCounts.get(row.id) !== 1 ||
       row.status !== 'complete' ||
       row.finishReason !== 'stop' ||
-      row.promptVersion !== IMAGE_UNDERSTANDING_PROMPT_VERSION ||
-      row.preprocessingVersion !== IMAGE_PREPROCESSING_VERSION ||
-      row.contextFingerprint !== imageUnderstandingContextFingerprint(row.viewMode ?? 'single') ||
-      row.cacheKey !==
-        imageUnderstandingCacheKey({
-          contentHash: row.contentHash,
-          modelFingerprint: row.modelFingerprint,
-          contextFingerprint: row.contextFingerprint,
-        })
+      !validImageProtocol(row)
     )
       continue
     validPixels.add(stableProductKnowledge([row.id, row.contentHash]))

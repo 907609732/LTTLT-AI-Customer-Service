@@ -56,6 +56,10 @@ export interface KnowledgeVersion {
   updatedAt: number
 }
 export interface KnowledgeEntry {
+  /** Current-store product associations supplied by the review list only. */
+  reviewProducts?: (Pick<ProductBinding, 'id' | 'title' | 'productId' | 'skuId'> & {
+    thumbnailAssetId?: string
+  })[]
   id: string
   revision: number
   status: 'draft' | 'approved' | 'withdrawn' | 'stale'
@@ -66,6 +70,8 @@ export function isShopPolicyEntry(entry: KnowledgeEntry) {
   return entry.draft.origin === 'setup' || entry.approved?.origin === 'setup'
 }
 export interface CanonicalProduct {
+  /** List projection, resolved from a current platform image. */
+  thumbnailAssetId?: string
   id: string
   title: string
   code: string
@@ -213,6 +219,7 @@ export interface KnowledgePage<T> {
   revision: number
 }
 export interface KnowledgeProductCard {
+  sharedAcrossStores?: boolean
   /** Store-local title from the dedicated manual source; binding/canonical stay unchanged. */
   displayTitle?: string
   /** List-only bounded projection; full copy stays in the dedicated editor read. */
@@ -224,6 +231,7 @@ export interface KnowledgeProductCard {
   productSummary?: {
     skuCount: number
     price?: string
+    priceMax?: string
     priceExpired?: boolean
     specifications: string[]
     capturedAt: number | null

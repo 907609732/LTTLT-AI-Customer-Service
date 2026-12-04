@@ -1,11 +1,7 @@
 import { z } from 'zod'
 import { knowledgePipelineInputSchema } from './knowledge-pipeline'
 import { productPackageRequestSchema } from './product-knowledge'
-import {
-  knowledgeProductImageDiscardSchema,
-  knowledgeProductImageStageSchema,
-  knowledgeProductProfileSaveSchema,
-} from './knowledge-product-profile'
+import { knowledgeProductProfileSaveSchema } from './knowledge-product-profile'
 import {
   knowledgeCommandSchema,
   knowledgeQuerySchema,
@@ -24,6 +20,15 @@ import {
   type KnowledgeCommand,
   type KnowledgeQuery,
 } from './knowledge'
+
+export interface ProductReplyRequestPreview {
+  id: number
+  at: number
+  endpoint: string
+  model: string
+  body: string
+  truncated: boolean
+}
 
 export interface LibraryAsset {
   id: string
@@ -85,6 +90,11 @@ export const knowledgeReassociateSchema = z
   })
   .strict()
 export type KnowledgeReassociateInput = z.input<typeof knowledgeReassociateSchema>
+const titlePairSchema = knowledgeReassociateSchema.extend({
+  targetBindingId: z.string().min(1).max(200),
+  targetBindingRevision: z.number().int().positive(),
+})
+export type TitlePairInput = z.input<typeof titlePairSchema>
 export const knowledgeClearScopeSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('store'), storeId: z.string().min(1).max(200) }).strict(),
   z.object({ kind: z.literal('account') }).strict(),
@@ -128,6 +138,13 @@ export const knowledgeRequestSchema = z
     z
       .object({
         workspaceId: z.string().min(1),
+        operation: z.literal('product-reply-requests'),
+        bindingId: z.string().min(1).max(200),
+      })
+      .strict(),
+    z
+      .object({
+        workspaceId: z.string().min(1),
         operation: z.literal('entry-history'),
         entryId: z.string().min(1).max(200),
       })
@@ -160,6 +177,15 @@ export const knowledgeRequestSchema = z
         workspaceId: z.string().min(1),
         operation: z.literal('restore'),
         token: z.string().min(1).max(200),
+      })
+      .strict(),
+    z
+      .object({
+        workspaceId: z.string().min(1),
+        operation: z.literal('associate-title-pairs'),
+        storeId: z.string().min(1),
+        targetStoreId: z.string().min(1),
+        pairs: z.array(titlePairSchema).min(1),
       })
       .strict(),
     z
@@ -243,20 +269,6 @@ export const knowledgeRequestSchema = z
         operation: z.literal('product-profile'),
         storeId: z.string().trim().min(1).max(200),
         bindingId: z.string().trim().min(1).max(200),
-      })
-      .strict(),
-    z
-      .object({
-        workspaceId: z.string().min(1),
-        operation: z.literal('product-image-stage'),
-        ...knowledgeProductImageStageSchema.shape,
-      })
-      .strict(),
-    z
-      .object({
-        workspaceId: z.string().min(1),
-        operation: z.literal('product-image-discard'),
-        ...knowledgeProductImageDiscardSchema.shape,
       })
       .strict(),
     z

@@ -20,6 +20,7 @@ const emit = defineEmits<{
   toggleAi: []
   showPauseReason: []
   sendMode: [mode: 'review' | 'auto']
+  onboarding: []
   setup: []
   importKnowledge: []
   settings: []
@@ -59,6 +60,7 @@ const error = computed(
     '',
 )
 type MenuCommand =
+  | 'onboarding'
   | 'setup'
   | 'importKnowledge'
   | 'settings'
@@ -67,6 +69,7 @@ type MenuCommand =
   | 'review'
   | 'auto'
 const menu = [
+  { command: 'onboarding', label: '新手引导', icon: IconSetting },
   { command: 'setup', label: '基础设置', icon: IconSetting },
   { command: 'importKnowledge', label: '知识库', icon: IconDocument },
   { command: 'backend', label: '店铺后台', icon: IconMonitor },
@@ -81,6 +84,9 @@ function openShop() {
 function command(value: MenuCommand) {
   if (props.busy) return
   switch (value) {
+    case 'onboarding':
+      emit('onboarding')
+      break
     case 'setup':
       emit('setup')
       break

@@ -31,6 +31,7 @@ const policy = {
     vision_enabled: true,
     allowed_sources: ['pdd_detail_text', 'pdd_detail_image'],
     max_calls_per_product: 20,
+    max_concurrency: 2,
     max_output_tokens: 4096,
     requires_review: true,
     video_mode: 'disabled',
@@ -220,7 +221,17 @@ describe('托管上下文策略安全投影', () => {
 
   it('严格拒绝隐藏提示词、未知字段和畸形策略', () => {
     expect(managedContextPolicySchema.safeParse(policy).success).toBe(true)
+    const { max_concurrency, ...oldLearning } = policy.learning
+    expect(
+      managedContextPolicySchema.parse({ ...policy, learning: oldLearning }).learning
+        .max_concurrency,
+    ).toBe(1)
+    expect(managedContextPolicySchema.parse(policy).learning.max_concurrency).toBe(max_concurrency)
     const invalid = [
+      ...[0, 5, 1.5, '2', null].map((v) => ({
+        ...policy,
+        learning: { ...policy.learning, max_concurrency: v },
+      })),
       {
         ...policy,
         runtime_context: { ...policy.runtime_context, system_prompt: 'hidden prompt' },
@@ -361,7 +372,12 @@ describe('托管上下文策略安全投影', () => {
         learningSource: 'pdd_detail_text',
         withImages: false,
       }),
-    ).resolves.toEqual({ policyVersion: 3, maxTokens: 4096, maxCallsPerProduct: 20 })
+    ).resolves.toEqual({
+      policyVersion: 3,
+      maxTokens: 4096,
+      maxCallsPerProduct: 20,
+      maxConcurrency: 2,
+    })
     expect(configCalls()).toBe(1)
     await controller.learningPolicy({ learningSource: 'pdd_detail_text', withImages: false })
     expect(configCalls()).toBe(2)

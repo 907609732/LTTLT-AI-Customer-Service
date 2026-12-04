@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ProductChoice from '@/shared/ui/ProductChoice.vue'
 import { computed, inject, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { ElMessageBox, type TableInstance } from 'element-plus'
 import { useRouter } from 'vue-router'
@@ -635,7 +636,14 @@ watch(
           min-width="170"
           show-overflow-tooltip
         />
-        <el-table-column prop="title" label="商品名称" min-width="280" show-overflow-tooltip />
+        <el-table-column prop="title" label="商品名称" min-width="280">
+          <template #default="{ row }">
+            <ProductChoice
+              :title="row.title || row.productId"
+              :image-url="row.platformDetail?.images[0]"
+            />
+          </template>
+        </el-table-column>
         <el-table-column label="平台商家编码" width="150">
           <template #default="{ row }">
             <span :data-platform-code="row.id">{{

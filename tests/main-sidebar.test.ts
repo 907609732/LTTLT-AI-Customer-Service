@@ -5,6 +5,7 @@ import { createMemoryHistory, createRouter, onBeforeRouteLeave } from 'vue-route
 import { h, ref } from 'vue'
 import ElementPlus from 'element-plus'
 import MainLayout from '../src/app/layouts/MainLayout.vue'
+import ShopManageView from '../src/app/layouts/ShopManageView.vue'
 import ContactQrDialog from '../src/shared/ui/ContactQrDialog.vue'
 import { routes } from '../src/app/router'
 import StoreSidebarCard from '../src/modules/shops/components/StoreSidebarCard.vue'
@@ -22,7 +23,7 @@ afterEach(() => {
   for (const wrapper of wrappers.splice(0)) wrapper.unmount()
   document.body.innerHTML = ''
 })
-async function fixture() {
+async function fixture(realConfiguration = false) {
   const blockLeaving = ref(false)
   const pinia = createPinia()
   setActivePinia(pinia)
@@ -62,18 +63,21 @@ async function fixture() {
           {
             path: 'shop/manage',
             name: 'shop-manage',
-            component: listenerProbe,
+            component: realConfiguration ? ShopManageView : listenerProbe,
+            children: [
+              {
+                path: '/knowledge',
+                name: 'knowledge-manager',
+                component: {
+                  setup() {
+                    onBeforeRouteLeave(() => !blockLeaving.value)
+                    return () => h('div', '知识库编辑器')
+                  },
+                },
+              },
+            ],
           },
           { path: 'settings', component: { template: '<div />' } },
-          {
-            path: 'knowledge',
-            component: {
-              setup() {
-                onBeforeRouteLeave(() => !blockLeaving.value)
-                return () => h('div', '知识库编辑器')
-              },
-            },
-          },
         ],
       },
     ],
@@ -127,8 +131,13 @@ it('试用次数用完时显示暂停原因，点击店铺开关直接打开处�
   expect(card.text()).not.toContain('AI 已暂停')
 })
 it('知识库阻止离开时不执行开店，也不让原生页面覆盖未保存草稿', async () => {
-  const { wrapper, router, blockLeaving, run, present } = await fixture()
+  const { wrapper, router, blockLeaving, run, present } = await fixture(true)
   await router.push('/knowledge')
+  await flushPromises()
+  expect(wrapper.get('[aria-label="功能导航"]').isVisible()).toBe(true)
+  expect(wrapper.get('.store-sidebar').isVisible()).toBe(false)
+  expect(wrapper.get('.top-navigation button.active').text()).toBe('配置中心')
+  expect(wrapper.get('.sider__nav button.is-on').text()).toBe('知识库')
   blockLeaving.value = true
   run.mockClear()
   await wrapper.findComponent(StoreSidebarCard).vm.$emit('open')
