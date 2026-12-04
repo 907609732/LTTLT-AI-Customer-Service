@@ -1427,7 +1427,18 @@ async function confirmUnlink() {
         />
         <p v-else class="knowledge-empty">选择条目进行编辑与来源对照，或手写新的问答。</p>
       </div>
-      <div v-else-if="detailTab === 'sources'" class="knowledge-sources">
+      <div
+        v-else-if="detailTab === 'sources'"
+        :key="
+          JSON.stringify([
+            runtime.snapshot.workspaceId,
+            storeId,
+            detailBinding?.id,
+            trainingSession,
+          ])
+        "
+        class="knowledge-sources"
+      >
         <div class="source-actions">
           <button :disabled="busy || !capabilities?.import" @click="run(chooseSources)">
             导入本商品资料
