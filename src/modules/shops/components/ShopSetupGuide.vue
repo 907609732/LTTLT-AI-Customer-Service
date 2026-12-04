@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import InitialProductLearning from './InitialProductLearning.vue'
+import AppActionButton from '@/shared/ui/AppActionButton.vue'
+import ShopWizardSteps from './ShopWizardSteps.vue'
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { ChatDotRound, Suitcase, Lightning, Sunny } from '@element-plus/icons-vue'
 import { defaultReplyPacing } from '@/shared/contracts/backend'
@@ -361,12 +364,11 @@ const afterSales = [
 ] as const
 </script>
 <template>
-  <el-button
+  <AppActionButton
     v-if="setup.returnAvailable && !setup.visible && !setup.onboardingPhase"
     class="shop-setup-resume"
-    type="primary"
     @click="setup.resume()"
-    >继续基础设置</el-button
+    >继续基础设置</AppActionButton
   >
   <component
     :is="setup.focusTopic ? 'dialog' : 'main'"
@@ -374,13 +376,14 @@ const afterSales = [
     @cancel.prevent="!navigationBusy && setup.dismiss()"
     v-if="
       setup.visible &&
+      !setup.viewingOnboardingJob &&
       (!setup.onboardingPhase || setup.onboardingPhase === 'settings') &&
       (onSetupRoute || receptionBusy)
     "
     class="shop-setup-page"
     :class="{
       'policy-dialog': !!setup.focusTopic,
-      'new-store-settings': setup.onboardingPhase === 'settings' && setup.step > 0,
+      'new-store-settings': setup.onboardingPhase === 'settings',
     }"
     :role="setup.focusTopic ? 'dialog' : 'region'"
     :aria-label="setup.focusTopic ? '编辑问答组' : '店铺信息助手'"
@@ -399,25 +402,20 @@ const afterSales = [
     </header>
     <div ref="guideBody" class="wizard-scroll" :class="{ 'finish-scroll': setup.step === 5 }">
       <div
-        v-if="!setup.focusTopic && (setup.onboardingPhase !== 'settings' || setup.step === 0)"
+        v-if="!setup.focusTopic && setup.onboardingPhase !== 'settings'"
         class="wizard-step-row"
       >
-        <nav class="wizard-steps" aria-label="店铺设置步骤">
-          <button
-            v-for="(label, index) in steps"
-            :key="label"
-            type="button"
-            class="wizard-step"
-            :disabled="setup.loading || navigationBusy || (index === 5 && !setup.saved)"
-            :title="index === 5 && !setup.saved ? '保存成功后查看完成设置' : `进入${label}`"
-            :class="{ active: setup.step === index, passed: setup.step > index }"
-            :aria-current="setup.step === index ? 'step' : undefined"
-            @click="goToStep(index)"
-          >
-            <span class="step-circle">{{ setup.step > index ? '✓' : index + 1 }}</span
-            ><span>{{ label }}</span>
-          </button>
-        </nav>
+        <ShopWizardSteps
+          :steps="steps"
+          :current="setup.step"
+          label="店铺设置步骤"
+          :disabled="(index) => setup.loading || navigationBusy || (index === 5 && !setup.saved)"
+          :step-title="
+            (index, label) =>
+              index === 5 && !setup.saved ? '保存成功后查看完成设置' : `进入${label}`
+          "
+          @select="goToStep"
+        />
         <button
           type="button"
           class="wizard-dismiss"
@@ -489,17 +487,22 @@ const afterSales = [
             />
           </div>
           <template v-if="setup.step === 0">
-            <div class="intro-count">
+            <InitialProductLearning
+              v-if="setup.onboardingPhase !== 'settings'"
+              :store-id="setup.storeId"
+              :workspace-id="runtime.snapshot.workspaceId"
+            />
+            <div v-if="setup.onboardingPhase !== 'settings'" class="intro-count">
               <strong data-product-count>{{ productCount }}</strong
               ><span>本店已采集商品</span>
             </div>
             <div class="intro-actions">
-              <el-button type="primary" data-start :disabled="setup.loading" @click="setup.step = 1"
-                >开始设置</el-button
+              <AppActionButton data-start :disabled="setup.loading" @click="setup.step = 1"
+                >开始配置</AppActionButton
               ><el-button
-                v-if="setup.reuseSources.length"
                 data-reuse-open
-                :disabled="setup.loading || setup.saving"
+                :title="setup.reuseSources.length ? undefined : '暂无可复用的其他店铺'"
+                :disabled="setup.loading || setup.saving || !setup.reuseSources.length"
                 @click="setup.openReuse()"
                 >复用其他店铺配置</el-button
               ><el-button @click="setup.dismiss()">稍后再说</el-button>
@@ -507,6 +510,11 @@ const afterSales = [
             <h1>{{ setup.shop?.storeName }}，完善您的店铺信息</h1>
           </template>
           <template v-else-if="setup.step === 1">
+            <el-button
+              v-if="setup.onboardingPhase === 'settings' && setup.reuseSources.length"
+              @click="setup.openReuse()"
+              >复用其他店铺配置</el-button
+            >
             <h2>客服回复风格</h2>
             <div class="style-columns">
               <div class="style-options" role="group" aria-label="客服风格">
@@ -965,13 +973,13 @@ const afterSales = [
               </div>
               <footer v-if="setup.onboardingPhase" class="finish-actions">
                 <el-button :disabled="setup.saving" @click="editAgain">返回修改</el-button>
-                <el-button type="primary" :loading="setup.saving" @click="setup.completeOnboarding"
-                  >确认并保存</el-button
+                <AppActionButton :loading="setup.saving" @click="setup.completeOnboarding"
+                  >确认并保存</AppActionButton
                 >
               </footer>
               <footer v-else class="finish-actions">
                 <el-button @click="editAgain">重新修改</el-button
-                ><el-button type="primary" @click="setup.finish()">完成并返回</el-button>
+                ><AppActionButton @click="setup.finish()">完成并返回</AppActionButton>
                 <el-button @click="configure('knowledge')">继续知识库配置</el-button>
               </footer>
             </div>
@@ -1020,8 +1028,7 @@ const afterSales = [
         >
         <footer v-if="setup.focusTopic" class="wizard-footer policy-actions">
           <el-button :disabled="navigationBusy" @click="setup.dismiss()">取消</el-button
-          ><el-button
-            type="primary"
+          ><AppActionButton
             :loading="setup.saving"
             :disabled="
               navigationBusy ||
@@ -1031,11 +1038,19 @@ const afterSales = [
               !!setup.faq.error
             "
             @click="setup.saveFocusedTopic()"
-            >确认保存</el-button
+            >确认保存</AppActionButton
           >
         </footer>
         <footer v-else-if="setup.step > 0 && setup.step < 5" class="wizard-footer">
-          <el-button data-back :disabled="navigationBusy" @click="setup.step--">上一步</el-button
+          <el-button
+            data-back
+            :disabled="navigationBusy"
+            @click="
+              setup.onboardingPhase === 'settings' && setup.step === 1
+                ? (setup.onboardingPhase = 'import')
+                : setup.step--
+            "
+            >上一步</el-button
           ><span>{{
             setup.step === 3
               ? setup.receptionDeferred
@@ -1043,21 +1058,19 @@ const afterSales = [
                 : '关键词与欢迎设置会自动保存'
               : '政策尚未保存'
           }}</span
-          ><el-button
+          ><AppActionButton
             v-if="setup.step < 4"
-            type="primary"
             data-next
             :disabled="setup.loading || navigationBusy"
             @click="next"
-            >下一步</el-button
-          ><el-button
+            >下一步</AppActionButton
+          ><AppActionButton
             v-else
-            type="primary"
             data-save
             :loading="navigationBusy"
             :disabled="setup.loading"
             @click="save"
-            >{{ setup.onboardingPhase ? '下一步，确认信息' : '保存并完成' }}</el-button
+            >{{ setup.onboardingPhase ? '下一步，确认信息' : '保存并完成' }}</AppActionButton
           >
         </footer>
       </section>
@@ -1155,12 +1168,13 @@ const afterSales = [
         <el-button data-reuse-cancel :disabled="setup.reuse.loading" @click="setup.closeReuse()"
           >取消</el-button
         >
-        <el-button
-          type="primary"
+        <AppActionButton
           data-reuse-apply
           :disabled="setup.reuse.loading || !setup.reusePreview"
           @click="applyReuse"
-          >{{ setup.onboardingPhase === 'import' ? '填入本店草稿' : '填入并继续设置' }}</el-button
+          >{{
+            setup.onboardingPhase === 'import' ? '填入本店草稿' : '填入并继续设置'
+          }}</AppActionButton
         >
       </footer>
     </div>
@@ -1188,6 +1202,10 @@ const afterSales = [
   display: flex;
   flex-direction: column;
 }
+.wizard-step-row .wizard-steps {
+  max-width: 840px;
+  margin: 0 auto 30px;
+}
 .wizard-step-row {
   position: relative;
   padding-inline: 36px;
@@ -1209,75 +1227,10 @@ const afterSales = [
 .wizard-dismiss:enabled:hover {
   background: #eff3f9;
 }
-.wizard-step.active .step-circle {
-  color: white;
-  border-color: #3665ef;
-  background: #3665ef;
-}
 .wizard-scroll {
   flex: 1;
   overflow: auto;
   padding: 16px 24px 48px;
-}
-.wizard-steps {
-  display: flex;
-  max-width: 840px;
-  margin: 0 auto 30px;
-}
-.wizard-step {
-  border: 0;
-  padding: 0;
-  background: transparent;
-  font-family: inherit;
-  cursor: pointer;
-  position: relative;
-  flex: 1;
-  display: flex;
-  align-items: center;
-  flex-direction: column;
-  gap: 8px;
-  color: #a0a8b5;
-  font-size: 14px;
-}
-.wizard-step:enabled:hover {
-  color: #2468ff;
-}
-.wizard-step:focus-visible {
-  outline: 2px solid #2468ff;
-  outline-offset: 5px;
-  border-radius: 4px;
-}
-.wizard-step:disabled {
-  cursor: default;
-}
-.wizard-step:not(:last-child)::after {
-  content: '';
-  position: absolute;
-  height: 1px;
-  left: calc(50% + 11px);
-  right: calc(-50% + 11px);
-  top: 10px;
-  background: #aab2be;
-}
-.wizard-step.passed::after {
-  background: #63c83d;
-}
-.step-circle {
-  border: 1px solid currentColor;
-  border-radius: 50%;
-  background: #fff;
-  width: 20px;
-  height: 20px;
-  display: grid;
-  place-items: center;
-  font-size: 12px;
-}
-.wizard-step.active {
-  color: #172231;
-  font-weight: 600;
-}
-.wizard-step.passed {
-  color: #62c43a;
 }
 .wizard-card {
   box-sizing: border-box;
@@ -1709,7 +1662,7 @@ const afterSales = [
 .shop-setup-page .wizard-scroll.finish-scroll {
   padding: 12px clamp(12px, 2cqw, 28px) 16px;
 }
-.finish-scroll .wizard-steps {
+.finish-scroll .wizard-step-row .wizard-steps {
   margin-bottom: 14px;
 }
 .shop-setup-page .finish-scroll .finish-card {
@@ -1810,11 +1763,7 @@ const afterSales = [
   z-index: 1800;
   box-shadow: 0 4px 16px #3377ff30;
 }
-.shop-setup-page :deep(.el-button--primary) {
-  background: #2d70ff;
-  border-color: #2d70ff;
-}
-.shop-setup-page :deep(.el-button) {
+.shop-setup-page :deep(.el-button:not(.app-action-button)) {
   min-height: 36px;
   border-radius: 3px;
 }
@@ -1983,11 +1932,8 @@ const afterSales = [
     padding: 26px clamp(32px, 4cqw, 88px) 56px;
     font-size: 16px;
   }
-  .shop-setup-page:not(.new-store-settings) :is(.wizard-steps, .wizard-card) {
+  .shop-setup-page:not(.new-store-settings) :is(.wizard-step-row .wizard-steps, .wizard-card) {
     max-width: clamp(960px, 66cqw, 1360px);
-  }
-  .shop-setup-page:not(.new-store-settings) .wizard-step {
-    font-size: 16px;
   }
   .shop-setup-page:not(.new-store-settings) .wizard-card {
     padding: 32px clamp(28px, 4cqw, 68px);
@@ -2019,12 +1965,8 @@ const afterSales = [
   .wizard-scroll {
     padding: 16px 12px 32px;
   }
-  .wizard-steps {
+  .wizard-step-row .wizard-steps {
     margin-bottom: 24px;
-  }
-  .wizard-step {
-    font-size: 11px;
-    gap: 7px;
   }
   .style-columns {
     grid-template-columns: 1fr;
@@ -2046,7 +1988,7 @@ const afterSales = [
     grid-column: auto;
     grid-row: auto;
   }
-  .finish-scroll .wizard-steps {
+  .finish-scroll .wizard-step-row .wizard-steps {
     margin-bottom: 10px;
   }
   .shop-setup-page .finish-scroll .finish-card {

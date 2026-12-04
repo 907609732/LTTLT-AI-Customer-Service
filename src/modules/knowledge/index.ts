@@ -19,6 +19,7 @@ export type {
 export { default as KnowledgeManagerView } from './components/KnowledgeManagerView.vue'
 export { openKnowledgeManager, createKnowledgeClient } from './manager-service'
 export { useKnowledgeOnboarding } from './onboarding'
+export { collectionIssueLabel } from './collection-issue'
 
 export { default as MediaLibrary } from './components/MediaLibrary.vue'
 

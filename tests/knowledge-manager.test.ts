@@ -341,9 +341,11 @@ it('商品卡保留资料编辑与训练场，知识点窗口没有独立商品�
     })
     fake.productPackage.mockReset().mockRejectedValue(new Error('隔离测试尚未训练该商品'))
   })
-  // 商品卡保留 main 的独立资料编辑和试问训练场，新增入口只打开整理界面。
+  // 整理入口统一在商品编辑工作区。
   expect(wrapper.find('[data-testid="product-edit"]').exists()).toBe(true)
   expect(wrapper.get('[data-testid="product-training"]').text()).toBe('AI训练场')
+  await wrapper.get('[data-testid="product-edit"]').trigger('click')
+  await flushPromises()
   const organize = wrapper.findAll('button').find((button) => button.text() === '整理知识库')!
   await organize.trigger('click')
   await flushPromises()
@@ -2113,7 +2115,7 @@ it('shows backup instead of export and keeps import and restore scoped to the cu
   )
   toolbar.vm.$emit('backup')
   await flushPromises()
-  expect(fake.backup).toHaveBeenLastCalledWith(undefined, 'a')
+  expect(fake.backup).toHaveBeenLastCalledWith(undefined, 'a', undefined)
   fake.restorePreview.mockResolvedValue(undefined)
   toolbar.vm.$emit('restore')
   await flushPromises()
@@ -2145,7 +2147,7 @@ it('backs up the entire current shop even with a product detail open', async () 
     entries: [],
   } as unknown as NonNullable<ReturnType<typeof useKnowledgeManager>['detail']['value']>
   await manager!.backupStore()
-  expect(fake.backup).toHaveBeenLastCalledWith(undefined, 'a')
+  expect(fake.backup).toHaveBeenLastCalledWith(undefined, 'a', undefined)
   wrapper.unmount()
 })
 it('renders the compact product row with title, id and source on one line, summary and bounded images', async () => {
@@ -2557,7 +2559,7 @@ it('offers visible training, review, backup, raw materials and edit actions on p
     })
     expect(
       wrapper.findAll('.knowledge-card-actions button').map((button) => button.text()),
-    ).toEqual(['编辑', '更多', '同款备份', 'AI训练场', '整理知识库'])
+    ).toEqual(['编辑', '更多', '同款备份', 'AI训练场'])
     expect(wrapper.get('.card-more').attributes('popovertarget')).toBe(
       wrapper.get('[popover="auto"]').attributes('id'),
     )
@@ -2565,22 +2567,12 @@ it('offers visible training, review, backup, raw materials and edit actions on p
     expect(wrapper.find('[data-testid="knowledge-card-approve"]').exists()).toBe(false)
     await wrapper
       .findAll('.knowledge-card-actions button')
-      .find((b) => b.text() === '整理知识库')!
-      .trigger('click')
-    expect(wrapper.emitted('images')).toEqual([[card]])
-    expect(
-      wrapper
-        .findAll('.knowledge-card-actions button')
-        .find((b) => b.text() === '整理知识库')!
-        .classes(),
-    ).toContain('primary')
-    await wrapper
-      .findAll('.knowledge-card-actions button')
       .find((b) => b.text() === '同款备份')!
       .trigger('click')
-    expect(wrapper.emitted('backup')).toEqual([[card.canonical.id]])
+    expect(wrapper.emitted('backup')).toEqual([[card.canonical.id, card.binding.id]])
     await wrapper.setProps({ products: [{ ...card, drafts: 3 }] })
     const approve = wrapper.find('[data-testid="knowledge-card-approve"]')
+    expect(approve.element.previousElementSibling?.textContent?.trim()).toBe('编辑')
     expect(approve.text()).toBe('通过审核')
     expect(approve.classes()).toContain('primary')
     await approve.trigger('click')

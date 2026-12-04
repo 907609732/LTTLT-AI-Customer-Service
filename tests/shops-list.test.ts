@@ -16,6 +16,7 @@ vi.mock('../src/modules/knowledge/manager-service', () => ({
 }))
 
 async function fixture(attachTo?: HTMLElement) {
+  localStorage.clear()
   setActivePinia(createPinia())
   const runtime = useRuntimeStore()
   runtime.available = true
@@ -84,6 +85,21 @@ it('店铺基础设置从引导首页选择手动设置或复用，不触发保�
   expect(setup.visible).toBe(true)
   expect(run).not.toHaveBeenCalled()
   expect(runtime.snapshot.stores[1]!.aiEnabled).toBe(false)
+  wrapper.unmount()
+})
+it('已登录店铺从基础设置直接进入八步向导的商品学习页', async () => {
+  const { wrapper, runtime } = await fixture()
+  runtime.onboardingSupported = true
+  vi.spyOn(runtime, 'run').mockResolvedValue({ status: 'ok', message: '', data: {} })
+  const setup = useShopSetupStore()
+  await wrapper.get('[data-store="s0"] [data-action="basic-settings"]').trigger('click')
+  await flushPromises()
+  expect(setup.onboardingPhase).toBe('import')
+  expect(setup.onboardingIndex).toBe(1)
+  setup.startOnboardingSettings()
+  expect(setup.step).toBe(1)
+  expect(setup.onboardingIndex).toBe(2)
+  setup.onboardingPhase = 'complete'
   wrapper.unmount()
 })
 it('分组保存失败显示错误，不伪造保存成功', async () => {
@@ -284,5 +300,36 @@ it('同名店铺按 ID 保存备注，可用原名搜索、取消编辑和清空
   await row.get('.note-form').trigger('submit')
   await flushPromises()
   expect(row.get('strong').text()).toBe('店铺0')
+  wrapper.unmount()
+})
+
+it('只替换未完成店铺的接待配置按钮，并从入口继续该店引导', async () => {
+  const { wrapper, runtime, router } = await fixture()
+  const setup = useShopSetupStore()
+  vi.spyOn(runtime, 'run').mockResolvedValue({ status: 'ok', message: '', data: {} })
+  runtime.onboardingSupported = true
+  runtime.snapshot.stores[0]!.storeName = ''
+  runtime.snapshot.stores[0]!.runtime = { open: false, online: false, authenticated: false }
+  await flushPromises()
+  const pending = wrapper.get('[data-store="s0"]')
+  const other = wrapper.get('[data-store="s1"]')
+  expect(pending.findAll('[data-action="resume-onboarding"]')).toHaveLength(1)
+  expect(pending.find('[data-panel="transfer"]').exists()).toBe(false)
+  expect(pending.find('[data-action="basic-settings"]').exists()).toBe(false)
+  expect(pending.find('[data-panel="goods"]').exists()).toBe(true)
+  expect(other.find('[data-action="basic-settings"]').exists()).toBe(true)
+  const resume = pending.get('button.guide-link')
+  expect(resume.text()).toContain('新手引导未完成')
+  expect(resume.classes()).toContain('is-stretched')
+  expect(resume.attributes('data-tone')).toBe('warning')
+  await resume.trigger('click')
+  await flushPromises()
+  expect(router.currentRoute.value.path).toBe('/')
+  expect(setup.storeId).toBe('s0')
+  expect(setup.returnAvailable).toBe(false)
+  setup.onboardingPhase = 'complete'
+  await flushPromises()
+  expect(pending.find('button.guide-link').exists()).toBe(false)
+  expect(pending.find('[data-action="basic-settings"]').exists()).toBe(true)
   wrapper.unmount()
 })

@@ -94,6 +94,88 @@ it('账号变化即使共用同一工作区也清除新店任务与草稿租约'
   expect(setup.storeId).toBe('shop-a')
   expect(setup.onboardingPhase).toBe('login')
 })
+it('软件账号变化并重新打开后，继续到本店原设置步骤，不恢复旧账号的学习任务', () => {
+  const { runtime, setup } = fixture()
+  setup.queueAfterLogin('shop-a')
+  setup.onboardingPhase = 'settings'
+  setup.step = 3
+  setup.onboarding.jobId = 'old-collect'
+  setup.onboarding.submissionUnknown = true
+  setup.dismiss()
+  runtime.snapshot.managed.session.account = {
+    userId: 2,
+    displayName: 'B',
+    trial: { limit: 0, used: 0, reserved: 0, remaining: 0, expiresAt: 0 },
+  }
+  expect(setup.hasPendingOnboarding('shop-a')).toBe(true)
+  setup.resumeOnboarding('shop-a')
+  expect(setup.onboardingPhase).toBe('settings')
+  expect(setup.step).toBe(3)
+  expect(setup.onboarding.jobId).toBe('')
+  expect(setup.onboarding.submissionUnknown).toBe(false)
+})
+
+it('旧记录里已有导入进度时，软件账号下重建的登录记录不会覆盖该进度', () => {
+  const { runtime, setup } = fixture()
+  const { active } = runtime.snapshot.managed
+  const legacyKey = (account: number | null) =>
+    'shop-onboarding:' +
+    JSON.stringify([runtime.snapshot.workspaceId, active.mode, active.apiOrigin, account, 'shop-a'])
+  localStorage.setItem(
+    legacyKey(null).replace('workspace-a', 'previous-launch'),
+    JSON.stringify({ phase: 'import', jobId: 'old-collect' }),
+  )
+  runtime.snapshot.managed.session.account = {
+    userId: 2,
+    displayName: 'B',
+    trial: { limit: 0, used: 0, reserved: 0, remaining: 0, expiresAt: 0 },
+  }
+  localStorage.setItem(legacyKey(2), JSON.stringify({ phase: 'login' }))
+  expect(setup.hasPendingOnboarding('shop-a')).toBe(true)
+  setup.resumeOnboarding('shop-a')
+  expect(setup.onboardingPhase).toBe('import')
+  expect(setup.onboarding.jobId).toBe('')
+  runtime.snapshot.managed.session.account = null
+  const refresh = vi.spyOn(setup.onboarding, 'refreshJob').mockResolvedValue()
+  setup.resumeOnboarding('shop-a')
+  expect(setup.onboarding.jobId).toBe('old-collect')
+  expect(refresh).toHaveBeenCalledOnce()
+  setup.onboardingPhase = 'complete'
+  setup.finish()
+  expect(setup.hasPendingOnboarding('shop-a')).toBe(false)
+})
+it('客户端重开可恢复尚未登录、确认信息和完成状态', () => {
+  const { setup } = fixture()
+  setup.queueAfterLogin('shop-a')
+  function reopen(workspaceId: string) {
+    setActivePinia(createPinia())
+    const next = fixture()
+    next.runtime.snapshot.workspaceId = workspaceId
+    return next.setup
+  }
+  const afterLoginRestart = reopen('new-runtime-a')
+  expect(afterLoginRestart.hasPendingOnboarding('shop-a')).toBe(true)
+  afterLoginRestart.resumeOnboarding('shop-a')
+  expect(afterLoginRestart.onboardingPhase).toBe('login')
+  afterLoginRestart.onboardingPhase = 'settings'
+  afterLoginRestart.step = 5
+  const afterSettingsRestart = reopen('new-runtime-b')
+  afterSettingsRestart.resumeOnboarding('shop-a')
+  expect(afterSettingsRestart.onboardingPhase).toBe('settings')
+  expect(afterSettingsRestart.step).toBe(5)
+  expect(afterSettingsRestart.onboardingIndex).toBe(7)
+  afterSettingsRestart.onboardingPhase = 'complete'
+  expect(reopen('new-runtime-c').hasPendingOnboarding('shop-a')).toBe(false)
+})
+
+it('没有旧记录的待识别店铺仍从登录开始，并显示继续入口', () => {
+  const { runtime, setup } = fixture()
+  runtime.snapshot.stores[0]!.storeName = ''
+  expect(setup.hasPendingOnboarding('shop-a')).toBe(true)
+  setup.resumeOnboarding('shop-a')
+  expect(setup.onboardingPhase).toBe('login')
+})
+
 it('点击我已登录仍未认证时不得进入导入，切店后的登录结果不得推进旧流程', async () => {
   const { runtime, setup } = fixture()
   const run = vi.spyOn(runtime, 'run').mockResolvedValue({ status: 'ok', message: '', data: {} })
