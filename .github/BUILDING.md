@@ -19,7 +19,7 @@
 
 1. `npm ci` 安装锁定依赖，并检查构建范围规则。
 2. 选择验证范围。合入 `main` 的 PR 与 `main` 构建执行全量验证；其他构建从同仓的成功测试构建选取可核验的基线，根据文件差异选择验证范围。缺少可靠基线、遇到未知路径、文件删除或重命名时，执行全量验证。文件与测试的映射见 [desktop-impact.mjs](desktop-impact.mjs)。
-3. 全量验证执行 `npm run check`、真实 Electron 桌面验收、知识库管理与资料学习、辅助窗口及声音专项。定向验证检查相关文件的格式和 lint、项目类型、依赖边界、选定测试和源码构建，按变更运行相应桌面专项。
+3. 全量 Vitest 使用三台 Windows runner，分别执行 `--shard=1/3`、`2/3`、`3/3`。各分片单独保存 JSON 报告，全部通过后继续源码检查、上游测试、构建、真实 Electron 桌面验收、知识库管理与资料学习、辅助窗口及声音专项。定向验证检查相关文件的格式和 lint、项目类型、依赖边界、选定测试和源码构建，按变更运行相应桌面专项。
 4. 检查私有依赖，并确认选定范围的必需步骤全部通过后，使用 `electron-builder --config config/electron-builder.json --win nsis zip --x64 --publish never` 构建 NSIS 安装程序和 ZIP。
 5. 使用 `npm run test:packaged` 启动成品，核对实际版本、构建通道和归档内容。
 6. 从 `package.json` 读取版本，生成 `RELEASE-MANIFEST.json` 与 `SHA256SUMS.txt`。清单记录源码提交、源码分支、构建通道、验证范围和运行地址；校验值覆盖安装程序、ZIP 和清单。

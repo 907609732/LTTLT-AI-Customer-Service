@@ -52,6 +52,14 @@ export function verifyGate(plan, steps, release) {
     if (steps[id]?.outcome !== 'success') throw Error('缺少成功验证：' + id)
 }
 
+export function validateShards(plan, sha, planResult, result) {
+  if (planResult !== 'success') throw Error('验证范围选择未成功')
+  if (plan.current !== sha || !['full', 'targeted'].includes(plan.tier))
+    throw Error('验证计划与当前提交或档位不符')
+  if (result !== (plan.tier === 'full' ? 'success' : 'skipped'))
+    throw Error('Vitest 分片状态与验证档位不符：' + result)
+}
+
 async function main() {
   if (process.argv[2] === 'select') {
     const current = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
@@ -68,12 +76,23 @@ async function main() {
       }
     }
     const report = { ...plan, current, baseline: baseline.sha, baselineReason: baseline.reason }
+    fs.appendFileSync(process.env.GITHUB_OUTPUT, 'plan=' + JSON.stringify(report) + '\n')
+    fs.appendFileSync(process.env.GITHUB_OUTPUT, 'tier=' + plan.tier + '\n')
+    console.log(report)
+  } else if (process.argv[2] === 'restore') {
+    const report = JSON.parse(process.env.VALIDATION_PLAN)
+    validateShards(
+      report,
+      process.env.GITHUB_SHA,
+      process.env.PLAN_RESULT,
+      process.env.VITEST_RESULT,
+    )
     fs.mkdirSync(output, { recursive: true })
     fs.writeFileSync(planFile, JSON.stringify(report, null, 2))
     console.log(report)
     fs.appendFileSync(
       process.env.GITHUB_OUTPUT,
-      ['tier', 'audio', 'desktop'].map((name) => name + '=' + plan[name]).join('\n') + '\n',
+      ['tier', 'audio', 'desktop'].map((name) => name + '=' + report[name]).join('\n') + '\n',
     )
   } else if (process.argv[2] === 'targeted') {
     const plan = JSON.parse(fs.readFileSync(planFile, 'utf8'))
@@ -151,7 +170,7 @@ async function main() {
       )
     }
     if (steps.full?.outcome && steps.full.outcome !== 'skipped')
-      rows.push('', '完整源码检查：npm run check（含全量 Vitest 和上游测试）')
+      rows.push('', '完整源码检查：三份 Vitest 分片均已通过，源码检查和上游测试结果见上表')
     if (steps.desktop?.outcome && steps.desktop.outcome !== 'skipped')
       rows.push('桌面回归：npm run test:desktop')
     if (steps.knowledge?.outcome && steps.knowledge.outcome !== 'skipped')

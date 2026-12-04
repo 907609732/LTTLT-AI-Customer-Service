@@ -26,7 +26,66 @@ jobs:
           HEAD_BRANCH: ${{ github.head_ref }}
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
         run: test "$HEAD_BRANCH" = trunk && test "$HEAD_REPO" = "$GITHUB_REPOSITORY"
+  plan:
+    runs-on: windows-latest
+    outputs:
+      tier: ${{ steps.impact.outputs.tier }}
+      plan: ${{ steps.impact.outputs.plan }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - name: Install locked toolchain
+        run: npm ci
+      - name: Select validation scope
+        id: impact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/desktop-ci.mjs select
+  vitest:
+    name: Vitest ${{ matrix.shard }}/3
+    needs: plan
+    if: needs.plan.outputs.tier == 'full'
+    runs-on: windows-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - name: Run Vitest shard
+        env:
+          LINGTU_CI_VITEST_REPORT: .local/artifacts/desktop-impact/vitest-${{ matrix.shard }}.json
+        run: npm test -- --shard=${{ matrix.shard }}/3
+      - name: Save shard report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vitest-${{ github.run_id }}-${{ matrix.shard }}
+          path: .local/artifacts/desktop-impact/vitest-${{ matrix.shard }}.json
+          include-hidden-files: true
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 30
   windows:
+    needs: [plan, vitest]
+    # A skipped matrix is expected only for targeted validation. Keep the required job
+    # active on upstream failure so a missing shard cannot produce a green check.
+    if: ${{ !cancelled() }}
     runs-on: windows-latest
     timeout-minutes: 60
     defaults:
@@ -47,17 +106,17 @@ jobs:
       - name: Test desktop validation rules
         id: rules
         run: node --test .github/desktop-baseline.test.mjs .github/desktop-impact.test.mjs .github/desktop-ci.test.mjs
-      - name: Select validation scope
+      - name: Restore verified validation scope
         id: impact
         env:
-          GH_TOKEN: ${{ github.token }}
-        run: node .github/desktop-ci.mjs select
+          VALIDATION_PLAN: ${{ needs.plan.outputs.plan }}
+          PLAN_RESULT: ${{ needs.plan.result }}
+          VITEST_RESULT: ${{ needs.vitest.result }}
+        run: node .github/desktop-ci.mjs restore
       - name: Verify source, contracts, regressions and build
         id: full
         if: github.ref == 'refs/heads/main' || steps.impact.outputs.tier == 'full'
-        env:
-          LINGTU_CI_VITEST_REPORT: .local/artifacts/desktop-impact/vitest.json
-        run: npm run check
+        run: npm run check:source && npm run test:upstream && npm run build
       - name: Typecheck affected test build
         id: types
         if: steps.impact.outputs.tier == 'targeted'
