@@ -624,15 +624,17 @@ app
           { x: 300, y: 72, width: contentWidth - 300, height: contentHeight - 72 },
           '退出引导后登录页应恢复普通布局',
         )
-        assert.equal(
-          await win.webContents.executeJavaScript(
-            `document.querySelector('.shop-setup-resume')?.textContent.includes('继续店铺引导') === true`,
-          ),
-          true,
-          '退出引导后应保留继续店铺引导入口',
+        const more = JSON.stringify(`[data-store="${storeId}"] .store-more`)
+        await win.webContents.executeJavaScript(`document.querySelector(${more}).click()`)
+        await waitFor(
+          () =>
+            win.webContents.executeJavaScript(
+              `Boolean(Array.from(document.querySelectorAll('.el-dropdown__popper[aria-hidden="false"] [role="menuitem"]')).find(item => item.textContent.trim() === '新手引导'))`,
+            ),
+          '退出引导后店铺菜单应保留新手引导入口',
         )
         await win.webContents.executeJavaScript(
-          `document.querySelector('.shop-setup-resume').click()`,
+          `Array.from(document.querySelectorAll('.el-dropdown__popper[aria-hidden="false"] [role="menuitem"]')).find(item => item.textContent.trim() === '新手引导').click()`,
         )
         await waitFor(() => view.getBounds().y === 216, '继续引导后八步布局未恢复')
       } finally {

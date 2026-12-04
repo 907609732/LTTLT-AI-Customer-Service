@@ -66,7 +66,9 @@ export const useRuntimeStore = defineStore('local-runtime', () => {
         workspaceId: snapshot.value.workspaceId,
       })
     } finally {
-      await refresh()
+      // Opening a policy editor only reads profiles. Publishing another identical snapshot
+      // would invalidate the knowledge list underneath the dialog.
+      if (command.action !== 'list-model-profiles') await refresh()
     }
   }
   async function presentStore(

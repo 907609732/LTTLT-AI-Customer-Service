@@ -1,11 +1,13 @@
 // @vitest-environment node
-import { mkdtempSync, rmSync } from 'node:fs'
+import { randomFillSync } from 'node:crypto'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createCanvas } from '@napi-rs/canvas'
 import { afterEach, expect, it, vi } from 'vitest'
 import { createKnowledgeRepository } from '../electron/knowledge'
 import { createKnowledgeLearner } from '../electron/knowledge/learning'
+import { productLearningJobView } from '../electron/knowledge/product-learning-view'
 import { createKnowledgeImageOcr } from '../electron/knowledge/image-ocr'
 import { createKnowledgeSourcePipeline } from '../electron/knowledge/source-pipeline'
 import type { KnowledgeLearningSource, KnowledgeModelPort } from '../electron/knowledge-runtime'
@@ -15,13 +17,10 @@ import {
 } from '../electron/managed-learning'
 import type { KnowledgeSourceInput } from '../src/shared/contracts/knowledge'
 
-const cleanup: (() => void)[] = []
-afterEach(() =>
-  cleanup
-    .splice(0)
-    .reverse()
-    .forEach((f) => f()),
-)
+const cleanup: (() => void | Promise<void>)[] = []
+afterEach(async () => {
+  for (const dispose of cleanup.splice(0).reverse()) await dispose()
+})
 
 type Complete = KnowledgeModelPort['complete']
 type Policy = (input: {
@@ -36,7 +35,9 @@ function fixture(
     platform?: string
     complete?: Complete
     policy?: Policy
-    image?: { width: number; height: number }
+    minimumIntervalMs?: number
+    imageFile?: string
+    image?: { width: number; height: number; noise?: boolean }
   } = {},
 ) {
   const directory = mkdtempSync(join(tmpdir(), 'managed-knowledge-learning-'))
@@ -49,12 +50,26 @@ function fixture(
     storeId: 's',
     productId: 'p1',
   })
-  const asset = options.image
-    ? repo.addAsset(createCanvas(options.image.width, options.image.height).toBuffer('image/png'), {
-        name: 'detail.png',
-        mimeType: 'image/png',
-      })
-    : undefined
+  const canvas = options.image && createCanvas(options.image.width, options.image.height)
+  if (canvas) {
+    const ctx = canvas.getContext('2d')
+    if (options.image?.noise) {
+      const pixels = ctx.createImageData(canvas.width, canvas.height)
+      randomFillSync(pixels.data)
+      ctx.putImageData(pixels, 0, 0)
+    }
+    for (let y = 0; y < canvas.height; y += 1400) {
+      ctx.fillStyle = `rgb(${y / 1400}, 0, 0)`
+      ctx.fillRect(0, y, canvas.width, 1)
+    }
+  }
+  const bytes = options.imageFile ? readFileSync(options.imageFile) : canvas?.toBuffer('image/png')
+  const asset =
+    bytes &&
+    repo.addAsset(bytes, {
+      name: options.imageFile ? 'detail.jpg' : 'detail.png',
+      mimeType: options.imageFile ? 'image/jpeg' : 'image/png',
+    })
   const source = repo.saveSource({
     storeId: 's',
     bindingId: binding.id,
@@ -76,7 +91,7 @@ function fixture(
     complete: baseComplete,
     vision: () => ({ supported: true, maxImages: 4, reason: '' }),
     identity: () => 'managed-test',
-    minimumIntervalMs: () => 0,
+    minimumIntervalMs: () => options.minimumIntervalMs ?? 0,
   }
   const policy = vi.fn<Policy>(
     options.policy ??
@@ -179,6 +194,12 @@ it('derives typed text metadata and accepts normal plus empty candidates', async
 it('uses pdd_detail_image only for collector-owned image material and submits before the paid call', async () => {
   const sequence: string[] = []
   const f = fixture({
+    policy: async () => ({
+      policyVersion: 7,
+      maxTokens: 2048,
+      maxCallsPerProduct: 20,
+      maxConcurrency: 2,
+    }),
     source: {
       kind: 'platform',
       label: '平台图片资料',
@@ -191,6 +212,7 @@ it('uses pdd_detail_image only for collector-owned image material and submits be
       expect(input.isCurrent?.()).toBe(true)
       sequence.push('base')
       expect(input).toMatchObject({
+        managedLearningConcurrency: 2,
         purpose: 'learning',
         policyVersion: 7,
         learningSource: 'pdd_detail_image',
@@ -203,13 +225,16 @@ it('uses pdd_detail_image only for collector-owned image material and submits be
     sourceId: f.source.id,
     withImages: true,
   })
-  expect(approved.maxTokens).toBe(2048)
+  expect(approved).toMatchObject({ maxTokens: 2048, maxConcurrency: 2 })
   await f.port.complete({
     messages: [{ role: 'user', content: '识别图片' }],
     learning: {
       sourceId: f.source.id,
       withImages: true,
-      beforeSubmit: () => sequence.push('submitted'),
+      beforeSubmit: (approval) => {
+        expect(approval.maxConcurrency).toBe(approved.maxConcurrency)
+        sequence.push('submitted')
+      },
     },
   })
   expect(sequence).toEqual(['submitted', 'base'])
@@ -347,6 +372,140 @@ it('estimates and submits only genuine detail text and images when catalog and d
     'pdd_detail_image',
   ])
   await expect(f.learner.estimate('s', [f.binding.id], [catalog.id])).rejects.toThrow(/托管.*详情/)
+})
+
+it('spaces concurrent managed jobs from the actual submit checkpoint after a queue delay', async () => {
+  vi.useFakeTimers()
+  try {
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const starts: number[] = []
+    const f = fixture({
+      minimumIntervalMs: 1000,
+      complete: async ({ isCurrent }) => {
+        await gate
+        expect(isCurrent?.()).toBe(true)
+        starts.push(Date.now())
+        return '{"candidates":[]}'
+      },
+    })
+    const settings = f.repo.getSettings()
+    vi.spyOn(f.repo, 'getSettings').mockReturnValue({
+      ...settings,
+      learningDefaults: { ...settings.learningDefaults!, maxConcurrency: 2 },
+    })
+    for (let i = 0; i < 2; i++) {
+      const estimate = await f.learner.estimate('s', [f.binding.id], [f.source.id])
+      await f.learner.start('s', [f.binding.id], [f.source.id], estimate.estimateId)
+    }
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(f.baseComplete).toHaveBeenCalledTimes(1)
+    release()
+    await vi.advanceTimersByTimeAsync(999)
+    expect(starts).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(101)
+    expect(starts).toHaveLength(2)
+    expect(starts[1]! - starts[0]!).toBeGreaterThanOrEqual(1000)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it.runIf(process.env.LINGTU_LEARNING_ACCEPTANCE_IMAGE)(
+  'estimates and submits the supplied detail image in one ordered request',
+  async () => {
+    const file = process.env.LINGTU_LEARNING_ACCEPTANCE_IMAGE!
+    const f = fixture({ imageFile: file })
+    const ids = [f.source.id]
+    const estimate = await f.learner.estimate('s', [f.binding.id], ids)
+    expect(estimate.images).toBe(1)
+    expect(estimate.message).toContain('预计1次模型调用')
+    const { jobId } = await f.learner.start('s', [f.binding.id], ids, estimate.estimateId)
+    expect(await settled(f.repo, jobId)).toMatchObject({
+      status: 'succeeded',
+      progress: { completed: 1, total: 1 },
+    })
+    expect(f.baseComplete).toHaveBeenCalledTimes(1)
+    const messages = f.baseComplete.mock.calls[0]![0].messages
+    const content = messages[1]!.content
+    if (!Array.isArray(content)) throw Error('missing pixels')
+    const sizes = content.flatMap((part) => {
+      if (part.type !== 'image_url') return []
+      const png = Buffer.from(part.image_url.url.split(',')[1]!, 'base64')
+      return [[png.readUInt32BE(16), png.readUInt32BE(20)]]
+    })
+    expect(sizes).toHaveLength(2)
+    expect(sizes[0]![1]).toBeGreaterThanOrEqual(595)
+    expect(sizes[0]![1]).toBeLessThanOrEqual(650)
+    expect(sizes[0]![0]).toBe(750)
+    expect(sizes[1]).toEqual([750, 1500 - sizes[0]![1]!])
+    expect(Buffer.from(f.repo.readAsset(f.source.assetIds[0]!))).toEqual(readFileSync(file))
+    console.info('样例请求体（消息字节）', Buffer.byteLength(JSON.stringify(messages)))
+  },
+)
+
+it('splits a dense long image before the grouped request would exceed the gateway limit', async () => {
+  const f = fixture({ image: { width: 220, height: 2800, noise: true } })
+  const estimate = await f.learner.estimate('s', [f.binding.id], [f.source.id])
+  expect(estimate.message).toContain('预计2次模型调用')
+  const { jobId } = await f.learner.start('s', [f.binding.id], [f.source.id], estimate.estimateId)
+  expect((await settled(f.repo, jobId)).status).toBe('succeeded')
+  const sizes = f.baseComplete.mock.calls.map(([input]) =>
+    Buffer.byteLength(JSON.stringify(input.messages)),
+  )
+  expect(sizes).toHaveLength(2)
+  expect(sizes.every((size) => size < 2 * 1024 * 1024)).toBe(true)
+  expect(sizes[0]! + sizes[1]!).toBeGreaterThan(2 * 1024 * 1024)
+})
+
+it('groups consecutive tiles of a managed detail image and validates each evidence position', async () => {
+  const f = fixture({
+    image: { width: 20, height: 5700 },
+    complete: async ({ messages, isCurrent }) => {
+      expect(isCurrent?.()).toBe(true)
+      const content = messages[1]!.content
+      if (typeof content === 'string' || content[0]?.type !== 'text') throw Error('missing images')
+      const { images, sourceId } = JSON.parse(content[0].text)
+      const candidates = images.map(
+        (image: { imageAssetId: string; locator: { tile: number } }) => ({
+          sourceId,
+          field: 'fact',
+          question: `第${image.locator.tile}片`,
+          answer: '清晰',
+          evidence: {
+            kind: 'image-text',
+            imageAssetId: image.imageAssetId,
+            locator: image.locator,
+            quote: '清晰',
+          },
+        }),
+      )
+      candidates.push({
+        ...candidates[0],
+        question: '错误位置',
+        evidence: {
+          ...candidates[0].evidence,
+          locator: images[1]?.locator ?? { image: 1, tile: 99 },
+        },
+      })
+      return JSON.stringify({ candidates })
+    },
+  })
+  const estimate = await f.learner.estimate('s', [f.binding.id], [f.source.id])
+  expect(estimate.message).toContain('预计2次模型调用')
+  const { jobId } = await f.learner.start('s', [f.binding.id], [f.source.id], estimate.estimateId)
+  const job = await settled(f.repo, jobId)
+  expect(job).toMatchObject({ status: 'succeeded', progress: { completed: 2, total: 2 } })
+  expect(
+    f.baseComplete.mock.calls.map(([call]) => {
+      const content = call.messages[1]!.content
+      return Array.isArray(content) && content.filter((part) => part.type === 'image_url').length
+    }),
+  ).toEqual([4, 1])
+  expect(job.checkpoint.entryIds).toHaveLength(5)
+  expect(job.checkpoint.rejected).toBe(2)
 })
 
 it.each([
@@ -707,9 +866,9 @@ it('counts root and SKU bindings of the same product together against the cap', 
   expect(f.baseComplete).not.toHaveBeenCalled()
 })
 
-it('counts every image tile against the product cap before creating a job', async () => {
+it('counts each grouped image request against the product cap before creating a job', async () => {
   const f = fixture({
-    image: { width: 1500, height: 10 },
+    image: { width: 20, height: 5700 },
     policy: async () => ({
       policyVersion: 7,
       maxTokens: 2048,
@@ -815,3 +974,406 @@ it('does not accept a new adapter for an old estimate or direct source metadata'
   ).rejects.toThrow(/预检生成/)
   expect(f.baseComplete).toHaveBeenCalledTimes(1)
 })
+
+function unbilledRateLimit(retryAfterMs?: number) {
+  return Object.assign(Error('学习限流'), {
+    code: 'learning_rate_limited_unbilled',
+    knowledgeLearningNotCharged: true,
+    retryAfterMs,
+  })
+}
+
+it('keeps completed material and retries the same unbilled request only after its deadline', async () => {
+  const f = fixture()
+  let earliest = 0
+  const sent: string[] = []
+  f.baseComplete.mockImplementation(async (input) => {
+    expect(input.isCurrent?.()).toBe(true)
+    sent.push(JSON.stringify(input.messages))
+    if (sent.length === 2) {
+      earliest = Date.now() + 170
+      throw unbilledRateLimit(170)
+    }
+    if (sent.length === 3) expect(Date.now()).toBeGreaterThanOrEqual(earliest)
+    return '{"candidates":[]}'
+  })
+  const extra = f.repo.saveSource({
+    storeId: 's',
+    bindingId: f.binding.id,
+    kind: 'platform',
+    label: '平台静态资料',
+    text: '另一段资料',
+    locator: f.source.locator,
+  })
+  const sources = [f.source.id, extra.id]
+  const estimate = await f.learner.estimate('s', [f.binding.id], sources)
+  const { jobId } = await f.learner.start('s', [f.binding.id], sources, estimate.estimateId)
+  await vi.waitFor(
+    () =>
+      expect(f.repo.getJob(jobId)).toMatchObject({
+        status: 'running',
+        progress: { completed: 1, total: 2 },
+        checkpoint: { state: 'ready', index: 1, rateLimitRetryAt: expect.any(Number) },
+      }),
+    { interval: 5 },
+  )
+  expect(f.baseComplete).toHaveBeenCalledTimes(2)
+  expect(await settled(f.repo, jobId)).toMatchObject({
+    status: 'succeeded',
+    progress: { completed: 2, total: 2 },
+  })
+  expect(sent).toHaveLength(3)
+  expect(sent[1]).toBe(sent[2])
+  expect(sent[0]).not.toBe(sent[1])
+  expect(f.repo.getJob(jobId)!.checkpoint).not.toHaveProperty('rateLimitRetryAt')
+})
+
+it.each(['pause', 'cancel'] as const)(
+  'honors %s while waiting on a known unbilled rate deadline',
+  async (action) => {
+    const f = fixture()
+    f.baseComplete.mockImplementationOnce(async (input) => {
+      expect(input.isCurrent?.()).toBe(true)
+      throw unbilledRateLimit(300)
+    })
+    const estimate = await f.learner.estimate('s', [f.binding.id], [f.source.id])
+    const { jobId } = await f.learner.start('s', [f.binding.id], [f.source.id], estimate.estimateId)
+    await vi.waitFor(
+      () => expect(f.repo.getJob(jobId)!.checkpoint.rateLimitRetryAt).toEqual(expect.any(Number)),
+      { interval: 5 },
+    )
+    f.learner[action]('s', jobId)
+    expect(f.repo.getJob(jobId)).toMatchObject({
+      status: action === 'pause' ? 'paused' : 'cancelled',
+      checkpoint: { state: 'ready', index: 0 },
+    })
+    await new Promise((resolve) => setTimeout(resolve, 350))
+    expect(f.baseComplete).toHaveBeenCalledTimes(1)
+    if (action === 'pause') {
+      await f.learner.resume('s', jobId)
+      expect((await settled(f.repo, jobId)).status).toBe('succeeded')
+      expect(f.baseComplete).toHaveBeenCalledTimes(2)
+    }
+  },
+)
+
+it('preserves the absolute retry time across shutdown and early manual resume', async () => {
+  const f = fixture()
+  let sentAt = 0
+  f.baseComplete.mockImplementationOnce(async (input) => {
+    expect(input.isCurrent?.()).toBe(true)
+    throw unbilledRateLimit(500)
+  })
+  f.baseComplete.mockImplementationOnce(async (input) => {
+    expect(input.isCurrent?.()).toBe(true)
+    sentAt = Date.now()
+    return '{"candidates":[]}'
+  })
+  const estimate = await f.learner.estimate('s', [f.binding.id], [f.source.id])
+  const { jobId } = await f.learner.start('s', [f.binding.id], [f.source.id], estimate.estimateId)
+  await vi.waitFor(
+    () => expect(f.repo.getJob(jobId)!.checkpoint.rateLimitRetryAt).toEqual(expect.any(Number)),
+    { interval: 5 },
+  )
+  const retryAt = Number(f.repo.getJob(jobId)!.checkpoint.rateLimitRetryAt)
+  f.learner.dispose()
+  expect(f.repo.getJob(jobId)).toMatchObject({
+    status: 'paused',
+    checkpoint: { state: 'ready', rateLimitRetryAt: retryAt },
+  })
+  const restored = createKnowledgeLearner({
+    repository: f.repo,
+    getStore: () => ({ platform: 'pdd-web' }),
+    assertActive() {},
+    changed() {},
+    model: f.port,
+  })
+  cleanup.push(() => restored.dispose())
+  await restored.resume('s', jobId)
+  expect(await settled(f.repo, jobId)).toMatchObject({
+    status: 'succeeded',
+    progress: { completed: 1, total: 1 },
+  })
+  expect(sentAt).toBeGreaterThanOrEqual(retryAt)
+  expect(f.baseComplete).toHaveBeenCalledTimes(2)
+})
+
+it.each([undefined, -7, Infinity])(
+  'pauses a trusted unbilled limit with invalid or missing delay %s for manual resume',
+  async (delay) => {
+    const f = fixture()
+    f.baseComplete.mockImplementationOnce(async (input) => {
+      expect(input.isCurrent?.()).toBe(true)
+      throw unbilledRateLimit(delay)
+    })
+    const estimate = await f.learner.estimate('s', [f.binding.id], [f.source.id])
+    const { jobId } = await f.learner.start('s', [f.binding.id], [f.source.id], estimate.estimateId)
+    expect(await settled(f.repo, jobId)).toMatchObject({
+      status: 'paused',
+      checkpoint: { state: 'ready', index: 0 },
+    })
+    expect(f.repo.getJob(jobId)!.checkpoint).not.toHaveProperty('rateLimitRetryAt')
+    await f.learner.resume('s', jobId)
+    expect((await settled(f.repo, jobId)).status).toBe('succeeded')
+    expect(f.baseComplete).toHaveBeenCalledTimes(2)
+  },
+)
+
+it.each(['pause', 'cancel'] as const)(
+  'keeps %s effective when a trusted 429 arrives just after stopping',
+  async (action) => {
+    const f = fixture()
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    f.baseComplete.mockImplementationOnce(async (input) => {
+      expect(input.isCurrent?.()).toBe(true)
+      await gate
+      throw unbilledRateLimit(20)
+    })
+    const estimate = await f.learner.estimate('s', [f.binding.id], [f.source.id])
+    const { jobId } = await f.learner.start('s', [f.binding.id], [f.source.id], estimate.estimateId)
+    await vi.waitFor(() => expect(f.repo.getJob(jobId)!.checkpoint.state).toBe('submitted'), {
+      interval: 5,
+    })
+    f.learner[action]('s', jobId)
+    release()
+    await f.learner.quiesceStore('s')
+    expect(f.repo.getJob(jobId)).toMatchObject({
+      status: action === 'pause' ? 'paused' : 'cancelled',
+      checkpoint: { state: 'ready', index: 0 },
+    })
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(f.baseComplete).toHaveBeenCalledTimes(1)
+  },
+)
+
+it.each(['rate_limited', 'learning_rate_limited_unbilled'])(
+  'keeps %s without explicit non-billing evidence uncertain after submit',
+  async (code) => {
+    const f = fixture()
+    f.baseComplete.mockImplementationOnce(async (input) => {
+      expect(input.isCurrent?.()).toBe(true)
+      throw Object.assign(Error('429'), {
+        code,
+        name: 'ManagedSessionError',
+        status: 429,
+        retryAfterMs: 1,
+      })
+    })
+    const estimate = await f.learner.estimate('s', [f.binding.id], [f.source.id])
+    const { jobId } = await f.learner.start('s', [f.binding.id], [f.source.id], estimate.estimateId)
+    expect(await settled(f.repo, jobId)).toMatchObject({
+      status: 'needs-confirmation',
+      checkpoint: { state: 'submitted' },
+    })
+    await expect(f.learner.resume('s', jobId)).rejects.toThrow('结果不确定')
+    expect(f.baseComplete).toHaveBeenCalledTimes(1)
+  },
+)
+
+const concurrentWait = { timeout: 8_000, interval: 20 }
+
+function controlledLearning(slots?: number) {
+  const sent: string[] = []
+  const releases = new Map<string, { answer(response?: string): void; fail(error: Error): void }>()
+  let peak = 0
+  const f = fixture({
+    policy: async () => ({
+      policyVersion: 7,
+      maxCallsPerProduct: 20,
+      maxTokens: 2048,
+      ...(slots ? { maxConcurrency: slots } : {}),
+    }),
+    complete: async (input) => {
+      expect(input.isCurrent?.()).toBe(true)
+      const content = input.messages[1]!.content
+      if (!Array.isArray(content) || content[0]?.type !== 'text') throw Error('missing source')
+      const id = JSON.parse(content[0].text).sourceId as string
+      sent.push(id)
+      return new Promise<string>((resolve, reject) => {
+        releases.set(id, {
+          answer(response = '{"candidates":[]}') {
+            releases.delete(id)
+            resolve(response)
+          },
+          fail(error) {
+            releases.delete(id)
+            reject(error)
+          },
+        })
+        peak = Math.max(peak, releases.size)
+      })
+    },
+  })
+  cleanup.push(async () => {
+    f.learner.dispose()
+    for (const held of releases.values()) held.answer()
+    await f.learner.quiesceStore('s')
+  })
+  const sources = [f.source.id]
+  for (let i = 1; i < 5; i++)
+    sources.push(
+      f.repo.saveSource({
+        storeId: 's',
+        bindingId: f.binding.id,
+        kind: 'platform',
+        label: '平台静态资料',
+        text: '独立资料' + i,
+        locator: f.source.locator,
+      }).id,
+    )
+  const start = async (count: number) => {
+    const selected = sources.slice(0, count)
+    const e = await f.learner.estimate('s', [f.binding.id], selected)
+    const { jobId } = await f.learner.start('s', [f.binding.id], selected, e.estimateId)
+    return jobId
+  }
+  return { ...f, sent, releases, peak: () => peak, sources, start }
+}
+
+it.each([1, 2, 4])(
+  'uses the admitted %i simultaneous requests and checkpoints out-of-order responses',
+  async (slots) => {
+    const f = controlledLearning(slots === 1 ? undefined : slots)
+    const id = await f.start(5)
+    await vi.waitFor(() => expect(f.sent).toHaveLength(slots), concurrentWait)
+    expect(f.peak()).toBe(slots)
+    // Let the other paid reads finish ahead of the first; all are durable and no draft cursor jumps.
+    for (const source of f.sent.slice(1)) f.releases.get(source)!.answer()
+    if (slots > 1)
+      await vi.waitFor(() => {
+        expect(f.repo.getJob(id)!.checkpoint.ahead).toMatchObject({ 1: { state: 'received' } })
+        expect(f.repo.getJob(id)!.progress.completed).toBe(0)
+      })
+    f.releases.get(f.sent[0]!)!.answer()
+    await vi.waitFor(() => {
+      for (const held of f.releases.values()) held.answer()
+      expect(f.repo.getJob(id)?.status).toBe('succeeded')
+    }, concurrentWait)
+    expect(f.sent).toEqual(f.sources)
+    expect(f.peak()).toBe(slots)
+    expect(f.repo.getJob(id)!.progress).toEqual({ completed: 5, total: 5 })
+  },
+  15000,
+)
+
+it('restores an already received second response after disconnection on the first, without replaying it', async () => {
+  const f = controlledLearning(2)
+  const id = await f.start(2)
+  await vi.waitFor(() => expect(f.sent).toHaveLength(2), concurrentWait)
+  f.releases.get(f.sent[1]!)!.answer()
+  await vi.waitFor(() =>
+    expect(f.repo.getJob(id)!.checkpoint.ahead).toMatchObject({ 1: { state: 'received' } }),
+  )
+  const stored = f.repo.getJob(id)!
+  const view = productLearningJobView(f.repo, stored)
+  expect(view.checkpoint).not.toHaveProperty('ahead')
+  expect(stored.checkpoint).toHaveProperty('ahead')
+  f.releases.get(f.sent[0]!)!.fail(Error('uncertain after send'))
+  await vi.waitFor(() => expect(f.repo.getJob(id)!.status).toBe('needs-confirmation'))
+  await expect(f.learner.resume('s', id)).rejects.toThrow('结果不确定')
+  await f.learner.resolveUncertain('s', id, 'skip')
+  await vi.waitFor(() =>
+    expect(f.repo.getJob(id)).toMatchObject({
+      status: 'succeeded',
+      progress: { completed: 2, total: 2 },
+      checkpoint: { skipped: 1 },
+    }),
+  )
+  expect(f.sent).toHaveLength(2)
+}, 15000)
+
+it('requires a separate decision for each unknown call after restart, even when both were in flight', async () => {
+  const f = controlledLearning(2)
+  const id = await f.start(2)
+  await vi.waitFor(() => expect(f.sent).toHaveLength(2), concurrentWait)
+  f.learner.dispose()
+  for (const call of f.releases.values()) call.answer()
+  await f.learner.quiesceStore('s')
+  const restored = createKnowledgeLearner({
+    repository: f.repo,
+    getStore: () => ({ platform: 'pdd-web' }),
+    assertActive() {},
+    changed() {},
+    model: f.port,
+  })
+  cleanup.push(() => restored.dispose())
+  await restored.resolveUncertain('s', id, 'skip')
+  expect(f.repo.getJob(id)).toMatchObject({
+    status: 'needs-confirmation',
+    progress: { completed: 1, total: 2 },
+    checkpoint: { index: 1, state: 'submitted' },
+  })
+  await expect(restored.resume('s', id)).rejects.toThrow('结果不确定')
+  await restored.resolveUncertain('s', id, 'skip')
+  await vi.waitFor(() =>
+    expect(f.repo.getJob(id)).toMatchObject({ status: 'succeeded', checkpoint: { skipped: 2 } }),
+  )
+  expect(f.sent).toHaveLength(2)
+}, 15000)
+
+it('keeps a second item rate deadline independent and does not replay the successful first item', async () => {
+  const f = controlledLearning(2)
+  const id = await f.start(2)
+  await vi.waitFor(() => expect(f.sent).toHaveLength(2), concurrentWait)
+  const earliest = Date.now() + 300
+  f.releases.get(f.sent[1]!)!.fail(unbilledRateLimit(300))
+  await vi.waitFor(() =>
+    expect(f.repo.getJob(id)!.checkpoint.ahead).toMatchObject({
+      1: { state: 'ready', rateLimitRetryAt: expect.any(Number) },
+    }),
+  )
+  f.releases.get(f.sent[0]!)!.answer()
+  await vi.waitFor(() => expect(f.sent).toHaveLength(3), concurrentWait)
+  expect(Date.now()).toBeGreaterThanOrEqual(earliest)
+  expect(f.sent).toEqual([f.sources[0], f.sources[1], f.sources[1]])
+  f.releases.get(f.sent[2]!)!.answer()
+  expect((await settled(f.repo, id)).status).toBe('succeeded')
+}, 15000)
+
+it('honors a live policy decrease before the second paid call', async () => {
+  const f = controlledLearning(2)
+  f.policy.mockImplementation(async () => ({
+    policyVersion: 7,
+    maxCallsPerProduct: 20,
+    maxTokens: 2048,
+    maxConcurrency: f.sent.length ? 1 : 2,
+  }))
+  const id = await f.start(2)
+  await vi.waitFor(() => expect(f.sent).toHaveLength(1), concurrentWait)
+  await new Promise((resolve) => setTimeout(resolve, 160))
+  expect(f.sent).toHaveLength(1)
+  f.releases.get(f.sent[0]!)!.answer()
+  await vi.waitFor(() => expect(f.sent).toHaveLength(2), concurrentWait)
+  f.releases.get(f.sent[1]!)!.answer()
+  expect((await settled(f.repo, id)).status).toBe('succeeded')
+  expect(f.peak()).toBe(1)
+}, 15000)
+
+it.each(['pause', 'cancel'] as const)(
+  'keeps %s effective with two in-flight responses',
+  async (action) => {
+    const f = controlledLearning(2)
+    const id = await f.start(3)
+    await vi.waitFor(() => expect(f.sent).toHaveLength(2), concurrentWait)
+    f.learner[action]('s', id)
+    f.releases.get(f.sent[1]!)!.answer()
+    f.releases.get(f.sent[0]!)!.fail(unbilledRateLimit(10))
+    await f.learner.quiesceStore('s')
+    expect(f.sent).toHaveLength(2)
+    const job = f.repo.getJob(id)!
+    expect(job.status).toBe(action === 'pause' ? 'paused' : 'cancelled')
+    if (action === 'pause') {
+      expect(job.checkpoint.ahead).toMatchObject({ 1: { state: 'received' } })
+      await f.learner.resume('s', id)
+      await vi.waitFor(() => {
+        for (const held of f.releases.values()) held.answer()
+        expect(f.repo.getJob(id)?.status).toBe('succeeded')
+      }, concurrentWait)
+      expect(f.sent.filter((source) => source === f.sources[1])).toHaveLength(1)
+    }
+  },
+  15000,
+)

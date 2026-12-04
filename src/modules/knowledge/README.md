@@ -2,13 +2,13 @@
 
 2026-12-01 商品卡的「整理知识库」调用图片说明与整件快速训练，商品详情的「商品训练」调用带预算估算和独立校验的综合学习。两个入口在同一内嵌页面，经既有 knowledge IPC 访问不同训练动作，在人工审核时共用正式版本。详情进度分开显示候选、已通过的批次、模型检查次数与人工审核状态。范围、三库和恢复规则见 [KNOWLEDGE_LIBRARY.md](../../../docs/KNOWLEDGE_LIBRARY.md)。
 
-2026-11-19 商品资料编辑弹窗：商品行把标题/编号/来源收在同一行，下面只展示分页投影的短文案、最多6张缩略图、文案字数和知识条数。点击缩略图可在本商品已加载的图片间切换。「关联其他店铺」进入同款预览，确认后才修改关联。编辑和更多操作位于卡片右上方。点击“编辑”进入白色居中弹窗（≤980px、`max-height:min(88vh,900px)`），顶部显示图/标题/来源/关闭，正文独立滚动，底部固定取消/保存；左260px图集支持切换和本地加图，右侧编辑当前店铺根商品标题、只读商品ID、手工价格、平台采集价/有效期和备注，全宽文案显示字数，并保留“知识点/增加一个知识点”进入原问答编辑器，也可从弹窗直达原始资料、试问、共享与 SKU。`product-profile-controller.ts` 只持有该弹窗表单和暂存图；`manager-controller.ts` 仍是店铺/账号租约、路由离开、草稿/审核和刷新生命周期的唯一所有者。按钮使用 `data-testid="product-edit"`/`product-knowledge`，窄屏通过 760px media query 单列。
+2026-11-19 商品资料编辑弹窗。商品行把标题、编号和来源收在同一行，下方展示分页摘要、最多6张平台缩略图、补充说明字数和知识条数。点击“编辑”进入居中工作区，可切换“商品资料”“知识问答”“原始资料 / 来源版本”等页签；“AI训练场”入口预选当前商品。商品资料可编辑补充说明，商品标题、ID 和平台采集价为只读；窄屏下图集和资料单列显示。
 
-读取使用 `product-profile` 窄操作：本店展示标题优先取专用手工来源 JSON，回退平台静态/目录标题和共享标题；文案优先已存手工来源，否则平台静态/目录描述；空手工文案保持空，不回落旧平台文案。平台价只投影同店同商品当前根/SKU 的 `kind='platform'` 动态快照中带价格的未清除记录，并按所展示价格的最早采集时间判断过期。列表 SQL 只取最多200字摘要、完整文案字数、展示标题和最多6个图片资产ID，不把来源正文或逐行详情传给渲染层；展示标题参与搜索。保存使用 `product-profile-save`，一次事务提交专用手工来源中的标题、手工价、备注、文案和新增图；binding/canonical 原值不改，binding revision 仅用于身份与并发核对。共享名称/编码仍走原工作区入口。
+商品资料经 `product-profile` 读取。展示标题依次取当前店铺绑定、平台标题和共享标题；补充说明优先读已存手工来源，空值保持为空，否则使用平台描述。平台价格来自当前商品和 SKU 的未清除采集快照，卡片显示可用价格区间及历史价标记。列表只取分页摘要、说明字数、展示标题和少量图片资产 ID。
 
-图片使用主进程原生选择器，渲染层不接触路径：PNG/JPEG/GIF/WebP按字节签名和既有 `@napi-rs/canvas` 解码验证（含像素尺寸/总量上限），单图≤10MB、单次≤8张、合计≤50MB，每件商品最多保存8张手工图片。成功选图只进入带工作区/店铺/根 binding/双 revision 租约的内存 staging（最多16项、2分钟TTL、单次使用不透明 token），不写业务DB；取消/切店/关闭丢弃，保存成功才由 `KnowledgeRepository.addAsset/saveSource` 与手工资料同事务提交。若事务失败，仅回收这次新建且此前不存在的 content-addressed 附件文件，不删除已有或共享 digest；staged token 在 COMMIT 后才能消费。首次和并发保存都核对 binding revision、手工来源 ID/revision，冲突保留表单和合法暂存；平台快照、身份和原审核条目不被覆写。
+图集仅使用本店当前商品的平台图片。资产按平台图集、目录和其他平台来源顺序去重，详情最多16张，排除已移除或已清除的来源。既有手工附件仍由原手工来源和备份保留。
 
-手工资料固定使用现有 `sources/source_versions/assets` 机制、`kind='manual'`、标签 `商品手工资料` 和 `lingtu-product-profile-v1` JSON（`src/shared/contracts/knowledge-product-profile.ts`），标题只是其中可选字段，兼容旧来源；因此无需DB迁移，并进入原件/同款/单店备份恢复闭包。详情图集按手工、平台、其他已登记图片的顺序合并且限制为16张，尊重 removed/cleared-source。该来源不参与 `resolve` 接待，也不作为学习素材：商品学习/OCR入口过滤它，运行时 pipeline 对传入该来源直接拒绝。保存失败、重复提交、迟到选图、两店相同商品ID（含同款共享canonical）隔离见 `tests/knowledge-product-profile.test.ts`、`tests/knowledge-product-editor.test.ts` 与 `tests/knowledge-manager.test.ts`；真实主窗口桌面/窄屏入口为 `LINGTU_DESKTOP_CHECKS=business:knowledge-product-editor node scripts/run-desktop.mjs`。
+`product-profile-save` 复用 `sources/source_versions/assets` 和 `lingtu-product-profile-v1`，核对根商品绑定及手工来源版本后保存补充说明，并保留历史手工字段及附件引用。接待按当前店铺匹配的根商品读取平台分类、属性与补充说明，已审核问答优先。商品学习与 OCR 过滤这类手工来源。验证见 `tests/knowledge-product-profile.test.ts`、`tests/knowledge-product-editor.test.ts` 与 `tests/knowledge-manager.test.ts`；Electron 入口为 `LINGTU_DESKTOP_CHECKS=business:knowledge-product-editor node scripts/run-desktop.mjs`。
 
 商品复选框始终可用；有选择后才显示全选本页、全选当前筛选（含跨页）、全不选及学习选中商品。批量学习固定使用点击时当前店铺、当前筛选内的精确选中集合，仍经过资料预估与明确确认；商品行的“开始学习”独立限定为该商品，不合并列表勾选范围。列表/筛选/选择/账号/店铺变化后丢弃未完成的批量预览。
 

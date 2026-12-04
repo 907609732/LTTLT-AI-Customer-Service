@@ -14,23 +14,23 @@
 
 ## 构建
 
-云端配置位于.github/workflows/lingtu-ai-desktop.yml，从仓库根执行，支持手动、Pull Request与main推送。执行Windows检查、桌面测试、NSIS/ZIP构建及成品启动；当前main基线已通过，链接见HANDOFF.md。以下命令供实际打包时复现，日常仍遵守AGENTS的增量验证规则。
+云端配置位于.github/workflows/lingtu-ai-desktop.yml，从仓库根执行，支持手动、Pull Request及推送 `trunk` 或 `main`。验证范围和成品检查见 [构建工作流说明](../.github/BUILDING.md)，实际结果以对应提交的构建记录为准。以下命令供实际打包时复现，日常仍遵守AGENTS的增量验证规则。
 
-Windows + Node/npm，先 npm ci，然后 npm run check、npm run test:desktop。执行 npm run dist:win 生成 release 下的 Windows x64 NSIS 安装程序与 ZIP；npm run pack:win 仅生成解压目录。桌面打包配置位于 config/electron-builder.json，npm 脚本与云端构建显式传入该文件；electron-builder 固定版本并保存锁文件，Electron按锁文件固定为43.8.9。
+Windows + Node/npm，先 npm ci，然后 npm run check、npm run test:desktop。执行 `npm run dist:win` 在 `.local/release/` 生成 Windows x64 NSIS 安装程序与 ZIP；npm run pack:win 仅生成解压目录。桌面打包配置位于 config/electron-builder.json，npm 脚本与云端构建显式传入该文件；electron-builder 固定版本并保存锁文件，Electron按锁文件固定为43.8.9。
 
-ZIP 解压后运行 LingtuAI.exe；NSIS 为当前用户安装，可选择目录并创建快捷方式。安装包无代码签名，没有自动更新与发布服务器配置，不得宣称已签名或自动升级。卸载不删除原用户数据。显示名称为灵兔AI电商客服，npm 名称为 lingtu-ai；main 在单实例锁前显式保留原 yunduo-ui-restored 数据目录，显式 --user-data-dir 仍优先。安装 appId 保留旧值以兼容已有安装，品牌与兼容标识见 BRANDING.md。
+ZIP 解压后运行 LingtuAI.exe；NSIS 为当前用户安装，可选择目录并创建快捷方式。安装包无代码签名，没有自动更新与发布服务器配置，不得宣称已签名或自动升级。交互卸载默认保留本机数据，也可勾选删除默认的 `%APPDATA%\yunduo-ui-restored` 数据目录。安装升级与静默卸载保留数据；显式指定的 `--user-data-dir` 和云端数据不由卸载器清理。显示名称为灵兔AI电商客服，npm 名称为 lingtu-ai；main 在单实例锁前显式保留原 yunduo-ui-restored 数据目录，显式 --user-data-dir 仍优先。安装 appId 保留旧值以兼容已有安装，品牌与兼容标识见 BRANDING.md。
 
 ## 打包边界
 
 使用显式文件白名单，仅收录 Vue 产物、main/preload、所需固定运行时、生产依赖和来源许可。当前许可白名单必须包含根 `LICENSE`、`NOTICE`、`docs/legal/LICENSE_SCOPE.md`、`docs/legal/LICENSING.md`、`docs/legal/COMMERCIAL_LICENSE.md`、`docs/legal/THIRD_PARTY_NOTICES.md`、`vendor/xianyu-bridge/LICENSE`、`vendor/xianyu-bridge/PROVENANCE.md`，以及 `vendor/lingtu-runtime/` 的 `LICENSE*`、`LICENSING.md`、来源记录和第三方声明。`server/` 不随桌面安装包分发，其 AGPL 材料不得被根 Apache-2.0 文案替代。
 
-禁止把 `server/`、`.upstream`、`server/runtime`、开发/测试脚本、smoke、源码映射、测试截图、真实聊天、管理员密码、数据库、主密钥、本机配置或浏览器资料打进安装包。`server/runtime` 和 `release` 都被 Git 忽略；前者永久保持本机私有。数据隔离不替代任何许可证要求的源码或安装材料义务。
+禁止把 `server/`、`.upstream`、`server/runtime`、开发/测试脚本、smoke、源码映射、测试截图、真实聊天、管理员密码、数据库、主密钥、本机配置或浏览器资料打进安装包。`server/runtime` 和 `.local/release/` 都被 Git 忽略；前者永久保持本机私有。数据隔离不替代任何许可证要求的源码或安装材料义务。
 
 打包后必须检查 app.asar/extraResources 的实际成员，确认上述 Apache 与 AGPL 许可材料、第三方声明和闲鱼本地许可存在；同时确认未带入私有运行数据。发布前使用真实解包后的程序、隔离 user-data-dir 验证窗口、preload、业务快照、话术和默认 AI 关闭。只看到 EXE 生成不能视为安装包验收；本文件的清单也不等于已完成法律合规认证。
 
 ## 推送与下载
 
-当前工作流只读 contents，没有发布步骤或写入令牌。构建成功后，在对应 GitHub Actions 运行页的 Artifacts 下载 lingtu-ai-windows-<提交号>，其中包含 EXE、ZIP、RELEASE-MANIFEST.json 和 SHA256SUMS.txt；lingtu-ai-verification-<提交号> 保存桌面与打包后验收证据，保留 30 天。版本从 package.json 读取，清单记录本次源码提交与构建地址。可用 Get-FileHash -Algorithm SHA256 核对下载包。
+桌面构建工作流仅使用 `contents: read` 和 `actions: read`，构建产物保存在 Actions。构建成功后，在对应 GitHub Actions 运行页的 Artifacts 下载 lingtu-ai-windows-<提交号>，其中包含 EXE、ZIP、RELEASE-MANIFEST.json 和 SHA256SUMS.txt；lingtu-ai-verification-<提交号> 保存桌面与打包后验收证据，保留 30 天。版本从 package.json 读取，清单记录本次源码提交与构建地址。可用 Get-FileHash -Algorithm SHA256 核对下载包。
 
 用户已明确授权本轮 Git 提交、分支推送和 main 合并，目标及替换范围见 HANDOFF.md；未授权发布 Release。未来需要公开或长期下载时，另行确认发布方式；不要把 EXE/ZIP 放进源码 Git，也不要自动发布到旧项目或覆盖 latest 更新渠道。没有生产部署、真实模型调用或买家发送授权的打包验证不得做这些动作。
 

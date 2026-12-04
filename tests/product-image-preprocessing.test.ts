@@ -5,6 +5,11 @@ import { createCanvas, loadImage } from '@napi-rs/canvas'
 import { expect, it } from 'vitest'
 import { imageParts, parseKnowledgeFile } from '../electron/knowledge/sources'
 import {
+  IMAGE_REGION_BATCH_PROMPT,
+  parseImageRegions,
+  imageResponseRegions,
+  readImageResponseArchive,
+  LEGACY_IMAGE_PREPROCESSING_VERSION,
   IMAGE_PREPROCESSING_VERSION,
   IMAGE_UNDERSTANDING_PROMPT,
   IMAGE_UNDERSTANDING_PROMPT_VERSION,
@@ -134,16 +139,36 @@ it('原始PNG磁盘与入参字节不变，送模只使用放大后的规范PNG�
   expect(hash(readFileSync(path))).toBe(originalHash)
 })
 
+it('批量区域按原图绝对编号核验，复看只更新指定区域，原多图响应可回溯', () => {
+  const output = (region: number) => ({ region, facts: [], unknowns: [`区域${region}`] })
+  expect(() => parseImageRegions({ regions: [output(1), output(1)] }, 1, 2)).toThrow()
+  expect(() => parseImageRegions({ regions: [output(1), output(3)] }, 1, 2)).toThrow()
+  expect(() => parseImageRegions({ facts: [], unknowns: [] }, 1, 2)).toThrow()
+  expect(() => parseImageRegions({ regions: [output(1), output(2)] }, 1, 3)).toThrow()
+  const batch = JSON.stringify({ regions: [output(1), output(2)] })
+  const archive = readImageResponseArchive(
+    JSON.stringify({
+      responses: [batch],
+      revisits: [{ region: 2, response: JSON.stringify({ facts: [], unknowns: ['复看后'] }) }],
+    }),
+  )
+  expect(imageResponseRegions(archive, 2, JSON.parse).map((row) => row.unknowns)).toEqual([
+    ['区域1'],
+    ['复看后'],
+  ])
+  expect(archive.responses).toEqual([batch])
+})
+
 it('新提示和预处理版本使旧像素key失效，保留原图哈希维度且不暗示品牌答案', () => {
   expect(IMAGE_UNDERSTANDING_PROMPT_VERSION).toBe('product-image-v3')
-  expect(IMAGE_PREPROCESSING_VERSION).toBe('png-tiles-1400-upscale-angles-v3')
+  expect(IMAGE_PREPROCESSING_VERSION).toBe('png-1400-smart-strips-v4')
   const input = { contentHash: 'fixture-original-hash', modelFingerprint: 'mock-vision' }
   const key = imageUnderstandingCacheKey(input)
   expect(key).toBe(
     hash(
       JSON.stringify([
         IMAGE_UNDERSTANDING_PROMPT_VERSION,
-        hash(IMAGE_UNDERSTANDING_PROMPT),
+        hash(JSON.stringify([IMAGE_UNDERSTANDING_PROMPT, IMAGE_REGION_BATCH_PROMPT])),
         IMAGE_PREPROCESSING_VERSION,
         input.contentHash,
         input.modelFingerprint,
@@ -151,6 +176,13 @@ it('新提示和预处理版本使旧像素key失效，保留原图哈希维度�
       ]),
     ),
   )
+  // 已付费旧计划仍须能识别升级前 v3 的精确缓存键。
+  const legacyKey = imageUnderstandingCacheKey({
+    ...input,
+    preprocessingVersion: LEGACY_IMAGE_PREPROCESSING_VERSION,
+  })
+  expect(legacyKey).toBe('37fe887ab1efd66426e868ab13aaa86a2ded3364ceb052c1c3566abd28466f8c')
+  expect(key).not.toBe(legacyKey)
   // 该固定旧值由升级前v1源码提示及相同原图/model tuple计算，不读取或改写历史缓存行。
   expect(key).not.toBe('7bb26d90c1e0f51877bf08e4e7326fa8d0adb30bf495e8387b99a62b8e0433b6')
   expect(imageUnderstandingCacheKey({ ...input, contentHash: 'changed-original-hash' })).not.toBe(

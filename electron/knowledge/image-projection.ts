@@ -1,7 +1,7 @@
-import { z } from 'zod'
 import type { ImageLearningResult } from '../../src/shared/contracts/product-knowledge'
 import {
-  imageUnderstandingOutputSchema,
+  readImageResponseArchive,
+  imageResponseRegions,
   type ImageUnderstandingOutput,
 } from './image-understanding'
 
@@ -23,9 +23,11 @@ function returnedFactText(fact: ImageUnderstandingOutput['facts'][number]) {
 /** 只有严格原响应与缓存正文/顺序完全对应时，才允许恢复区域归属；旧坏数据不猜配。 */
 function verifiedRegions(result: ImageLearningResult): ImageUnderstandingOutput[] | null {
   try {
-    const encoded = z.array(z.string()).min(1).max(500).parse(JSON.parse(result.rawResponse))
-    if (result.tileAssetIds && result.tileAssetIds.length !== encoded.length) return null
-    const regions = encoded.map((value) => imageUnderstandingOutputSchema.parse(JSON.parse(value)))
+    const regions = imageResponseRegions(
+      readImageResponseArchive(result.rawResponse),
+      result.tileAssetIds?.length,
+      JSON.parse,
+    )
     const rawFacts = regions.flatMap((region) => region.facts)
     if (
       rawFacts.length !== result.result.facts.length ||

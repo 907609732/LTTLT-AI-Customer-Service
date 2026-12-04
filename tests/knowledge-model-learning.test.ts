@@ -43,6 +43,51 @@ function setup(
   cleanup.push(() => learner.dispose())
   return { repo, b, learner }
 }
+it('combines the complete local PDD image description from each ordered request range', async () => {
+  const ranges: number[][] = []
+  const imagePath = 'images/long.png'
+  const { repo, b, learner } = setup(async ({ messages }) => {
+    const content = messages[1]!.content
+    if (!Array.isArray(content) || content[0]?.type !== 'text')
+      throw Error('missing image metadata')
+    const group = JSON.parse(content[0].text)
+    ranges.push([
+      group.tile,
+      group.endTile,
+      content.filter((part) => part.type === 'image_url').length,
+    ])
+    return JSON.stringify({
+      image_path: imagePath,
+      description: group.tile === 1 ? '上部' : '下部',
+    })
+  })
+  const png = createCanvas(30, 5800).toBuffer('image/png')
+  const asset = repo.addAsset(png, { name: 'long.png', mimeType: 'image/png' }, 's')
+  const source = repo.saveSource({
+    storeId: 's',
+    bindingId: b.id,
+    kind: 'platform',
+    label: '平台商品图片学习资料：detail:1:',
+    text: JSON.stringify({
+      productId: '1',
+      image: { image_path: imagePath, assetId: asset.id, download_status: 'saved' },
+    }),
+    assetIds: [asset.id],
+    locator: { image: 1, imageAssetId: asset.id },
+  })
+  const estimate = await learner.estimate('s', [b.id], [source.id])
+  expect(estimate.message).toContain('预计2次')
+  const { jobId } = await learner.start('s', [b.id], [source.id], estimate.estimateId)
+  await vi.waitFor(() => expect(repo.getJob(jobId)?.status).toBe('succeeded'), { timeout: 10000 })
+  expect(repo.getJob(jobId)?.progress).toEqual({ completed: 2, total: 2 })
+  expect(ranges).toEqual([
+    [1, 4, 4],
+    [5, 5, 1],
+  ])
+  expect(repo.listEntries({ storeId: 's' }).items.map((e) => e.draft.answer)).toEqual([
+    '上部\n下部',
+  ])
+})
 it('pins managed learning metadata and budgets, and rejects changed policy before a paid submission', async () => {
   let calls = 0
   let version = 2
@@ -122,9 +167,9 @@ it('uses the managed per-product budget and blocks overflow before creating a pa
 it('keeps completed steps after an explicit managed rate rejection and resumes under a wider budget', async () => {
   let maxCallsPerProduct = 20
   const rateLimit = (status: number | null) =>
-    Object.assign(Error('rate_limited'), {
-      name: 'ManagedSessionError',
-      code: 'rate_limited',
+    Object.assign(Error('learning_rate_limited_unbilled'), {
+      code: 'learning_rate_limited_unbilled',
+      knowledgeLearningNotCharged: true,
       status,
     })
   const complete = vi.fn<KnowledgeModelPort['complete']>(async () => '{"candidates":[]}')
@@ -476,7 +521,7 @@ it('retries only a received failed fragment, preserving its response and earlier
   let calls = 0
   const { repo, b, learner } = setup(async () => {
     calls++
-    return calls === 2 ? 'truncated' : '{"candidates":[]}'
+    return calls === 2 || calls === 3 ? 'truncated' : '{"candidates":[]}'
   })
   const ids = ['一', '二'].map(
     (text) =>
@@ -486,12 +531,14 @@ it('retries only a received failed fragment, preserving its response and earlier
     j = await learner.start('s', [b.id], ids, e.estimateId)
   const failed = await settled(repo, j.jobId)
   expect(failed.progress.completed).toBe(1)
+  expect(failed.error).toContain('自动重试后')
+  expect(calls).toBe(3)
   await learner.retryReceived('s', j.jobId)
   expect(
     JSON.parse(repo.getMetadata(`learning-rejected-response:${j.jobId}:1:${failed.revision}`)!),
   ).toEqual({ response: 'truncated', error: failed.error })
   expect((await settled(repo, j.jobId)).status).toBe('succeeded')
-  expect(calls).toBe(3)
+  expect(calls).toBe(4)
   await expect(learner.retryReceived('s', j.jobId)).rejects.toThrow()
   const foreign = repo.createJob({ kind: 'learn', storeId: 'other', payload: {} })
   await expect(learner.retryReceived('s', foreign.id)).rejects.toThrow('本店')

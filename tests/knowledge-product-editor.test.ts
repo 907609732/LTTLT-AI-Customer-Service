@@ -29,6 +29,7 @@ const profile: KnowledgeProductProfile = {
   manualSourceId: null,
   manualSourceRevision: null,
   images: [],
+  knowledgePoints: [],
   knowledge: { approved: 2, drafts: 1 },
   platformPrice: {
     prices: ['39.90'],
@@ -39,13 +40,18 @@ const profile: KnowledgeProductProfile = {
   sources: { count: 1, kinds: ['platform'] },
 }
 
-it('renders the dark product editor with empty manual price, separate expired platform price, counts and char count', async () => {
+it('renders the product editor with platform SKU prices, counts and char count', async () => {
   const wrapper = mount(KnowledgeProductProfileDialog, {
     props: {
-      profile,
-      staged: [],
+      profile: {
+        ...profile,
+        specifications: '已有规格',
+        platformPrice: {
+          ...profile.platformPrice,
+          rows: [{ skuId: 'sku-a', label: '型号 A', price: '39.90' }],
+        },
+      },
       saving: false,
-      staging: false,
       error: '',
       loadAsset: async () => 'data:image/png;base64,cG5n',
     },
@@ -53,96 +59,66 @@ it('renders the dark product editor with empty manual price, separate expired pl
   })
   await nextTick()
   await nextTick()
-  expect(wrapper.get('[role="dialog"]').classes()).toContain('knowledge-product-profile')
-  expect(wrapper.text()).toContain('本店标题')
+  expect(wrapper.get('section.knowledge-product-profile').attributes('aria-label')).toBe(
+    '编辑商品资料',
+  )
+  expect(wrapper.get<HTMLInputElement>('[aria-label="商品标题"]').element.value).toBe('本店标题')
   expect((wrapper.get('[aria-label="商品 ID"]').element as HTMLInputElement).value).toBe(
     'product-1',
   )
-  expect(wrapper.get('.knowledge-product-profile-header').text()).toContain('平台采集')
-  expect(wrapper.get('.knowledge-product-profile-header').text()).not.toContain('product-1')
-  expect(wrapper.find('.knowledge-product-profile-head-thumb').exists()).toBe(true)
-  expect(wrapper.get('.knowledge-product-profile-source').text()).toContain('平台采集')
-  expect(wrapper.get('[aria-label="商品标题"]').element).toBe(document.activeElement)
-  expect(wrapper.get('[data-testid="product-manual-price"]').attributes('placeholder')).toBe(
-    '未填写',
-  )
+  expect(wrapper.get('[aria-label="商品标题"]').attributes('readonly')).toBeDefined()
+  expect(wrapper.find('[aria-label="备注"]').exists()).toBe(false)
+  expect(wrapper.get('[aria-label="AI上下文"]').element).toBe(document.activeElement)
+  expect(wrapper.text()).not.toContain('手工价格')
+  expect(wrapper.text()).not.toContain('留空显示未填写')
+  expect(wrapper.find('[aria-label="尺码规格"]').exists()).toBe(false)
+  expect(wrapper.get('.platform-price-row').text()).toContain('型号 A')
+  await wrapper.get('[aria-label="AI上下文"]').setValue('新说明')
+  expect(wrapper.emitted('change')?.at(-1)?.[0]).toMatchObject({
+    title: '本店标题',
+    copy: '新说明',
+    specifications: '已有规格',
+  })
   expect(wrapper.text()).toContain('39.90')
   expect(wrapper.text()).toContain('已过期')
   expect(wrapper.text()).toContain('2 条已审核')
   expect(wrapper.text()).toContain('1 条草稿')
-  expect(wrapper.get('[data-testid="product-copy-count"]').text()).toContain('4 字')
+  expect(wrapper.get('[data-testid="product-copy-count"]').text()).toContain('3 字')
   expect(wrapper.find('.knowledge-product-profile-grid').exists()).toBe(true)
   expect(wrapper.get('footer').text()).toContain('取消')
   expect(wrapper.get('footer').text()).toContain('保存')
   wrapper.unmount()
 })
 
-it('keeps staged images removable and returns an opaque token, not a file path', async () => {
+it('shows platform thumbnails and switches the main picture without a local upload control', async () => {
+  const images = ['front', 'back'].map((name) => ({
+    name,
+    assetId: name,
+    mimeType: 'image/png',
+    size: 10,
+  }))
   const wrapper = mount(KnowledgeProductProfileDialog, {
     props: {
-      profile,
-      staged: [
-        {
-          token: 'opaque-token',
-          name: 'add.png',
-          mimeType: 'image/png',
-          size: 10,
-          preview: 'data:image/png;base64,cG5n',
-        },
-      ],
+      profile: { ...profile, images },
       saving: false,
-      staging: false,
       error: '',
-      loadAsset: async () => '',
+      loadAsset: async () => 'data:image/png;base64,cG5n',
     },
   })
-  await nextTick()
-  await nextTick()
-  expect(wrapper.findAll('img').some((image) => image.attributes('alt')?.includes('add.png'))).toBe(
-    true,
+  expect(wrapper.text()).not.toContain('从本地加图')
+  expect(wrapper.text()).toContain('图集 2 张')
+  await wrapper.get('[aria-label="查看图片 back"]').trigger('click')
+  expect(wrapper.get('.knowledge-product-profile-main-image img').attributes('alt')).toBe(
+    'back主图',
   )
-  expect(wrapper.text()).not.toContain('C:\\')
-  await wrapper.get('[data-testid="remove-staged-image"]').trigger('click')
-  expect(wrapper.emitted('remove-staged')?.[0]).toEqual(['opaque-token'])
-  await wrapper.get('[data-testid="add-product-images"]').trigger('click')
-  expect(wrapper.emitted('add-images')).toHaveLength(1)
   wrapper.unmount()
 })
 
-it('supports Escape and restores focus to the actual edit trigger after close', async () => {
-  const trigger = document.createElement('button')
-  trigger.textContent = '编辑'
-  document.body.append(trigger)
-  trigger.focus()
+it('opens the training ground and creates a knowledge point from product details', async () => {
   const wrapper = mount(KnowledgeProductProfileDialog, {
     props: {
       profile,
-      staged: [],
       saving: false,
-      staging: false,
-      error: '',
-      loadAsset: async () => '',
-      returnFocus: trigger,
-    },
-    attachTo: document.body,
-  })
-  await nextTick()
-  await nextTick()
-  expect(document.activeElement).not.toBe(trigger)
-  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
-  expect(wrapper.emitted('cancel')).toHaveLength(1)
-  wrapper.unmount()
-  expect(document.activeElement).toBe(trigger)
-  trigger.remove()
-})
-
-it('opens each existing knowledge panel and creates a knowledge point from inside the dialog', async () => {
-  const wrapper = mount(KnowledgeProductProfileDialog, {
-    props: {
-      profile,
-      staged: [],
-      saving: false,
-      staging: false,
       error: '',
       loadAsset: async () => '',
     },
@@ -152,54 +128,51 @@ it('opens each existing knowledge panel and creates a knowledge point from insid
     expect(button).toBeDefined()
     await button!.trigger('click')
   }
-  await click('知识点')
-  await click('原始资料')
-  await click('试问')
-  await click('共享与SKU')
+  expect(wrapper.get('[aria-label="商品知识点"]').text()).toContain('暂无知识点')
+  await click('AI训练场')
   await click('＋ 增加一个知识点')
-  expect(wrapper.emitted('open-panel')).toEqual([
-    ['qa'],
-    ['sources'],
-    ['trial'],
-    ['bindings'],
-    ['qa', true],
-  ])
+  expect(wrapper.emitted('open-panel')).toEqual([['trial'], ['qa', true]])
   wrapper.unmount()
 })
 
-it('locks close, switching, image choice and every field while the save is in progress', async () => {
+it('shows the question and answer below the copy and opens the selected point', async () => {
   const wrapper = mount(KnowledgeProductProfileDialog, {
     props: {
-      profile,
-      staged: [
-        {
-          token: 'opaque-token',
-          name: 'add.png',
-          mimeType: 'image/png',
-          size: 10,
-          preview: 'data:image/png;base64,cG5n',
-        },
-      ],
-      saving: true,
-      staging: false,
+      profile: {
+        ...profile,
+        knowledgePoints: [
+          { id: 'entry-a', question: '适用什么型号？', answer: 'A款', status: 'approved' },
+        ],
+      },
+      saving: false,
       error: '',
       loadAsset: async () => '',
     },
   })
-  for (const selector of [
-    '[aria-label="关闭商品编辑"]',
-    '[data-testid="add-product-images"]',
-    '[data-testid="remove-staged-image"]',
-    'footer button',
-    'footer button.primary',
-  ])
+  const card = wrapper.get('.product-knowledge-cards button')
+  expect(card.text()).toContain('适用什么型号？')
+  expect(card.text()).toContain('A款')
+  expect(
+    wrapper.get('[aria-label="AI上下文"]').element.compareDocumentPosition(card.element) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy()
+  await card.trigger('click')
+  expect(wrapper.emitted('open-panel')).toEqual([['qa', false, 'entry-a']])
+  wrapper.unmount()
+})
+
+it('locks close, switching and every field while the save is in progress', async () => {
+  const wrapper = mount(KnowledgeProductProfileDialog, {
+    props: {
+      profile,
+      saving: true,
+      error: '',
+      loadAsset: async () => '',
+    },
+  })
+  for (const selector of ['footer button', 'footer button.primary'])
     expect(wrapper.get(selector).attributes('disabled')).toBeDefined()
-  for (const selector of [
-    '[aria-label="商品标题"]',
-    '[data-testid="product-manual-price"]',
-    '[aria-label="备注"]',
-    '[aria-label="商品文案"]',
-  ])
+  for (const selector of ['[aria-label="AI上下文"]'])
     expect(wrapper.get(selector).attributes('disabled')).toBeDefined()
   for (const button of wrapper.findAll('.knowledge-product-profile-panels button'))
     expect(button.attributes('disabled')).toBeDefined()
@@ -221,9 +194,6 @@ it('keeps a committed save successful and closes the form even when the follow-u
   }
   const client = {
     productProfile: vi.fn(async () => profile),
-    stageProductImages: vi.fn(async () => []),
-    discardProductImages: vi.fn(async () => ({ discarded: 0 })),
-    discardStagedProductImages: vi.fn(async () => ({ discarded: 0 })),
     saveProductProfile: vi.fn(async () => savedProfile),
   } as unknown as ReturnType<typeof createKnowledgeClient>
   const refresh = vi.fn(async () => {
@@ -236,14 +206,7 @@ it('keeps a committed save successful and closes the form even when the follow-u
     notice,
     error: pageError,
   })
-  await controller.open({
-    canonical: profile.canonical,
-    binding: profile.binding,
-    sources: 0,
-    approved: 0,
-    drafts: 0,
-    sourceSummary: { count: 0, kinds: [], thumbnailAssetId: null },
-  })
+  await controller.open(profile.binding.id)
   controller.updateForm({
     title: '已保存标题',
     manualPrice: '18.00',
@@ -262,17 +225,15 @@ it('shows a real save error and does not pretend success while preserving editab
   const wrapper = mount(KnowledgeProductProfileDialog, {
     props: {
       profile,
-      staged: [],
       saving: false,
-      staging: false,
       error: '商品资料已变化，请刷新后重试',
       loadAsset: async () => '',
     },
   })
   expect(wrapper.get('[role="alert"]').text()).toContain('商品资料已变化')
-  await wrapper.get('[aria-label="商品标题"]').setValue('保留的标题')
-  expect((wrapper.get('[aria-label="商品标题"]').element as HTMLInputElement).value).toBe(
-    '保留的标题',
+  await wrapper.get('[aria-label="AI上下文"]').setValue('保留的说明')
+  expect(wrapper.get<HTMLTextAreaElement>('[aria-label="AI上下文"]').element.value).toBe(
+    '保留的说明',
   )
   wrapper.unmount()
 })

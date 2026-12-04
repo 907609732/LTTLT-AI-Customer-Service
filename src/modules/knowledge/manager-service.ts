@@ -25,11 +25,9 @@ import type {
   KnowledgePipelineResults,
 } from '@/shared/contracts/knowledge-pipeline'
 import type {
-  KnowledgeProductImageStageInput,
   KnowledgeProductProfile,
   KnowledgeProductProfileSave,
   KnowledgeProductProfileSaveInput,
-  KnowledgeStagedProductImage,
 } from '@/shared/contracts/knowledge-product-profile'
 export async function openKnowledgeManager(
   storeId: string,
@@ -100,6 +98,19 @@ export function createKnowledgeClient(workspaceId: string) {
     }) {
       return request({ workspaceId, operation: 'delete-family', ...input })
     },
+    associateTitlePairs(
+      storeId: string,
+      targetStoreId: string,
+      pairs: import('@/shared/contracts/knowledge-client').TitlePairInput[],
+    ) {
+      return request({
+        workspaceId,
+        operation: 'associate-title-pairs',
+        storeId,
+        targetStoreId,
+        pairs,
+      })
+    },
     reassociate(input: import('@/shared/contracts/knowledge-client').KnowledgeReassociateInput) {
       return request({ workspaceId, operation: 'reassociate-product', input }) as Promise<{
         bindings: import('@/shared/contracts/knowledge').ProductBinding[]
@@ -143,6 +154,11 @@ export function createKnowledgeClient(workspaceId: string) {
           },
         },
       }) as Promise<KnowledgeEntry & { affectedBindings: unknown[] }>
+    },
+    productReplyRequests(bindingId: string) {
+      return request({ workspaceId, operation: 'product-reply-requests', bindingId }) as Promise<
+        import('@/shared/contracts/knowledge-client').ProductReplyRequestPreview[]
+      >
     },
     trial(input: KnowledgeResolveInput) {
       return request({ workspaceId, operation: 'trial', input }) as Promise<KnowledgeTrial>
@@ -217,20 +233,6 @@ export function createKnowledgeClient(workspaceId: string) {
         storeId,
         bindingId,
       }) as Promise<KnowledgeProductProfile>
-    },
-    stageProductImages(input: KnowledgeProductImageStageInput) {
-      return request({
-        workspaceId,
-        operation: 'product-image-stage',
-        ...input,
-      }) as Promise<KnowledgeStagedProductImage[]>
-    },
-    discardProductImages(tokens: string[]) {
-      return request({
-        workspaceId,
-        operation: 'product-image-discard',
-        tokens,
-      }) as Promise<{ discarded: number }>
     },
     saveProductProfile(input: KnowledgeProductProfileSaveInput) {
       return request({

@@ -32,6 +32,7 @@ import {
   type KnowledgeVersion,
   type KnowledgeEntry,
   type KnowledgeSourceInput,
+  type KnowledgeSourceRef,
   type KnowledgeSource,
   type KnowledgeAsset,
   type KnowledgePublishInput,
@@ -630,6 +631,31 @@ export class KnowledgeRepository {
   getSource(id: string) {
     return this.row<KnowledgeSource>('sources', id)
   }
+  learningCallsByProduct(storeId: string, sourceIds: string[]) {
+    return this.db
+      .prepare(
+        `
+      WITH requested AS (SELECT value AS id, COUNT(*) AS n FROM json_each(?) GROUP BY value)
+      SELECT b.product_id AS productId, SUM(r.n) AS count
+      FROM requested r JOIN sources s ON s.id=r.id JOIN bindings b ON b.id=s.binding_id
+      WHERE b.store_id=? AND b.active=1 GROUP BY b.product_id
+    `,
+      )
+      .all(JSON.stringify(sourceIds), storeId) as { productId: string; count: number }[]
+  }
+  sourceRevisionsMatch(refs: readonly KnowledgeSourceRef[]) {
+    if (!refs.length) return true
+    // Use the partitioned sources view so this also sees rows moved to the archive.
+    // Bind one JSON array to keep even large plans below SQLite's parameter limit.
+    const rows = this.db
+      .prepare(
+        `SELECT id, json_extract(body, '$.revision') AS revision FROM sources
+       WHERE id IN (SELECT value FROM json_each(?))`,
+      )
+      .all(JSON.stringify(refs.map((ref) => ref.sourceId))) as { id: string; revision: number }[]
+    const revisions = new Map(rows.map((row) => [row.id, row.revision]))
+    return refs.every((ref) => revisions.get(ref.sourceId) === ref.revision)
+  }
   listSources(filter: { storeId?: string; bindingId?: string } = {}) {
     const rows = this.db
       .prepare(
@@ -642,6 +668,22 @@ export class KnowledgeRepository {
         filter.bindingId ?? '',
       ) as { body: string }[]
     return rows.map((row) => JSON.parse(row.body) as KnowledgeSource)
+  }
+  productContextSources(bindingId: string) {
+    return this.db
+      .prepare(
+        `
+      SELECT body FROM sources WHERE binding_id=?
+      AND (json_extract(body,'$.label') IN (?,?,?) OR
+           (json_extract(body,'$.kind')='platform' AND CASE WHEN json_valid(json_extract(body,'$.text'))
+             THEN json_extract(json_extract(body,'$.text'),'$.sourceUrl') IS NOT NULL ELSE 0 END))
+      AND COALESCE(json_extract(body,'$.removed'),0)=0
+      AND NOT EXISTS (SELECT 1 FROM metadata WHERE key='cleared-source:'||sources.id AND value='1')
+      ORDER BY rowid
+    `,
+      )
+      .all(bindingId, KNOWLEDGE_PRODUCT_PROFILE_SOURCE_LABEL, '平台静态资料', '平台目录快照')
+      .map((row) => JSON.parse((row as { body: string }).body) as KnowledgeSource)
   }
   sourceVersions(id: string) {
     return this.db
@@ -1104,6 +1146,26 @@ export class KnowledgeRepository {
       revision: this.revision,
     }
   }
+  productKnowledgePoints(binding: ProductBinding) {
+    return this.db
+      .prepare(
+        `
+      SELECT id, json_extract(body,'$.draft.question') AS question,
+        json_extract(body,'$.draft.answer') AS answer, json_extract(body,'$.status') AS status
+      FROM entries WHERE json_extract(body,'$.draft.scope.canonicalId') = ?
+        OR json_extract(body,'$.draft.scope.bindingId') IN (
+          SELECT id FROM bindings WHERE store_id = ? AND product_id = ? AND active = 1
+        )
+      ORDER BY json_extract(body,'$.draft.updatedAt') DESC, id
+    `,
+      )
+      .all(binding.canonicalId, binding.storeId, binding.productId) as Array<{
+      id: string
+      question: string
+      answer: string
+      status: KnowledgeEntry['status']
+    }>
+  }
   productKnowledgeCounts(binding: ProductBinding) {
     const count = (part: 'draft' | 'approved') =>
       (
@@ -1167,7 +1229,7 @@ export class KnowledgeRepository {
           : Math.min(previous, parsed.data.capturedAt),
       )
     }
-    const prices = [...priceTimes.keys()].slice(0, 8)
+    const prices = [...priceTimes.keys()].slice(0, includeSpecifications ? 8 : undefined)
     const capturedAt = prices.length
       ? Math.min(...prices.map((price) => priceTimes.get(price)!))
       : null
@@ -1332,6 +1394,12 @@ export class KnowledgeRepository {
       )
       .get(binding.storeId, binding.productId) as { at: number | null }
     const platformPrice = this.productPlatformPrice(binding)
+    const numericPrices = platformPrice.prices
+      .map((text) => ({ text, value: /^\d+(?:\.\d+)?$/.test(text) ? Number(text) : NaN }))
+      .filter((price) => Number.isFinite(price.value))
+      .sort((a, b) => a.value - b.value)
+    const minimum = numericPrices[0]
+    const maximum = numericPrices.at(-1)
     const capturedAt = capture.at,
       expiresAt =
         capturedAt === null ? null : capturedAt + this.getSettings().dynamicTtlMinutes * 60000
@@ -1343,7 +1411,10 @@ export class KnowledgeRepository {
       expired: expiresAt !== null && expiresAt <= this.now(),
       ...(platformPrice.prices.length
         ? {
-            price: platformPrice.prices[0] + (platformPrice.prices.length > 1 ? ' 等' : ''),
+            price: minimum?.text ?? platformPrice.prices[0],
+            ...(minimum && maximum && minimum.value < maximum.value
+              ? { priceMax: maximum.text }
+              : {}),
             priceExpired: platformPrice.expired,
           }
         : {}),
@@ -1353,9 +1424,7 @@ export class KnowledgeRepository {
   listProducts(input: KnowledgePageInput & { storeId: string }) {
     const page = knowledgePageSchema.parse(input)
     const search = page.search?.toLowerCase() ?? ''
-    const visibleManual = `s2.binding_id=b.id AND json_extract(s2.body,'$.kind')='manual' AND COALESCE(json_extract(s2.body,'$.removed'),0)=0 AND json_extract(s2.body,'$.label')='${KNOWLEDGE_PRODUCT_PROFILE_SOURCE_LABEL}' AND NOT EXISTS(SELECT 1 FROM metadata m WHERE m.key='cleared-source:'||s2.id AND m.value='1')`
-    const manualTitle = `COALESCE((SELECT CASE WHEN json_valid(json_extract(s2.body,'$.text')) THEN json_extract(json_extract(s2.body,'$.text'),'$.title') END FROM sources s2 WHERE ${visibleManual} LIMIT 1),'')`
-    const where = `b.store_id=? AND b.active=1 AND b.sku_id='' AND (?='' OR instr(lower(json_extract(c.body,'$.title')||' '||json_extract(c.body,'$.code')||' '||b.product_id||' '||json_extract(b.body,'$.title')||' '||${manualTitle}),?)>0)`
+    const where = `b.store_id=? AND b.active=1 AND b.sku_id='' AND (?='' OR instr(lower(json_extract(c.body,'$.title')||' '||json_extract(c.body,'$.code')||' '||b.product_id||' '||json_extract(b.body,'$.title')),?)>0)`
     const total = (
       this.db
         .prepare(
@@ -1365,9 +1434,14 @@ export class KnowledgeRepository {
     ).count
     const bindings = this.db
       .prepare(
-        `SELECT b.body FROM bindings b JOIN canonical c ON c.id=b.canonical_id WHERE ${where} ORDER BY b.rowid LIMIT ? OFFSET ?`,
+        `SELECT b.body, EXISTS(SELECT 1 FROM bindings peer WHERE peer.canonical_id=b.canonical_id
+          AND peer.store_id<>b.store_id AND peer.active=1 AND peer.sku_id='') AS shared
+          FROM bindings b JOIN canonical c ON c.id=b.canonical_id WHERE ${where} ORDER BY b.rowid LIMIT ? OFFSET ?`,
       )
-      .all(input.storeId, search, search, page.limit, page.offset) as { body: string }[]
+      .all(input.storeId, search, search, page.limit, page.offset) as {
+      body: string
+      shared: number
+    }[]
     const entries = this.rows<KnowledgeEntry>('entries')
     const bindingIds = bindings.map((row) => (JSON.parse(row.body) as ProductBinding).id)
     const placeholders = bindingIds.map(() => '?').join(',')
@@ -1388,9 +1462,7 @@ export class KnowledgeRepository {
                        GROUP BY a.id ORDER BY MIN(ref.key) LIMIT 6
                      )) AS images,
                     substr(${sourceCopy},1,200) AS copyPreview,
-                    length(${sourceCopy}) AS copyLength,
-                    CASE WHEN json_valid(json_extract(s.body,'$.text'))
-                      THEN substr(json_extract(json_extract(s.body,'$.text'),'$.title'),1,500) END AS manualTitle
+                    length(${sourceCopy}) AS copyLength
              FROM sources s
              WHERE s.binding_id IN (${placeholders}) AND COALESCE(json_extract(s.body,'$.removed'),0)=0
                AND NOT EXISTS(SELECT 1 FROM metadata m WHERE m.key='cleared-source:'||s.id AND m.value='1')
@@ -1403,7 +1475,6 @@ export class KnowledgeRepository {
           images: string
           copyPreview: string | null
           copyLength: number | null
-          manualTitle: string | null
         }[])
       : []
     const sourcesByBinding = new Map<string, typeof sourceRows>()
@@ -1428,9 +1499,9 @@ export class KnowledgeRepository {
       const summary = copySource?.copyPreview?.replace(/\s+/g, ' ').trim()
       const platformImages = sources.find((source) => source.label === '平台图片资料')
       const visibleImages = new Set<string>()
-      for (const source of [manual, platformImages, catalogSource, ...sources]) {
+      for (const source of [platformImages, catalogSource, ...sources]) {
         if (visibleImages.size >= 6) break
-        if (!source) continue
+        if (source?.kind !== 'platform') continue
         for (const id of JSON.parse(source.images) as string[]) {
           visibleImages.add(id)
           if (visibleImages.size >= 6) break
@@ -1444,7 +1515,8 @@ export class KnowledgeRepository {
         .prepare(
           `SELECT s.id,s.body,json_extract(s.body,'$.kind') AS kind,json_extract(s.body,'$.assetIds[0]') AS assetId
            FROM sources s JOIN bindings b ON b.id=s.binding_id
-           WHERE b.store_id=? AND b.product_id=? AND b.active=1 AND json_extract(s.body,'$.label') LIKE '平台商品图片学习资料：%' AND COALESCE(json_extract(s.body,'$.removed'),0)=0
+           WHERE b.store_id=? AND b.product_id=? AND b.active=1 AND json_extract(s.body,'$.kind')='platform'
+             AND json_extract(s.body,'$.label') LIKE '平台商品图片学习资料：%' AND COALESCE(json_extract(s.body,'$.removed'),0)=0
              AND NOT EXISTS(SELECT 1 FROM metadata m WHERE m.key='cleared-source:'||s.id AND m.value='1')`,
         )
         .all(binding.storeId, binding.productId) as {
@@ -1522,7 +1594,7 @@ export class KnowledgeRepository {
       return {
         canonical,
         binding,
-        displayTitle: manual?.manualTitle || binding.title || canonical.title,
+        displayTitle: binding.title || canonical.title,
         summary: summary || '',
         copyLength: copySource?.copyLength ?? 0,
         imageAssetIds,
@@ -1530,6 +1602,7 @@ export class KnowledgeRepository {
         sources: sources.length,
         approved: knowledge.approved,
         drafts: knowledge.drafts,
+        sharedAcrossStores: Boolean(row.shared),
         sourceSummary: {
           count: sources.length,
           kinds: [...new Set(sources.map((source) => source.kind))],
@@ -1551,10 +1624,34 @@ export class KnowledgeRepository {
         .get(search, search) as { count: number }
     ).count
     const rows = this.db
-      .prepare(`SELECT body FROM canonical WHERE ${where} ORDER BY rowid LIMIT ? OFFSET ?`)
-      .all(search, search, page.limit, page.offset) as { body: string }[]
+      .prepare(
+        `SELECT c.body,
+        (SELECT a.id FROM bindings b
+          JOIN sources s ON s.binding_id=b.id
+          JOIN json_each(s.body,'$.assetIds') ref
+          JOIN assets a ON a.id=ref.value
+          WHERE b.canonical_id=c.id AND b.active=1
+            AND json_extract(s.body,'$.kind')='platform'
+            AND COALESCE(json_extract(s.body,'$.removed'),0)=0
+            AND NOT EXISTS(SELECT 1 FROM metadata m WHERE m.key='cleared-source:'||s.id AND m.value='1')
+            AND json_extract(a.body,'$.mimeType') IN ('image/png','image/jpeg','image/gif','image/webp')
+            AND json_extract(a.body,'$.size') BETWEEN 1 AND 20000000
+          ORDER BY (b.sku_id='') DESC,
+            CASE json_extract(s.body,'$.label')
+              WHEN '平台图片资料' THEN 0 WHEN '平台目录快照' THEN 1 ELSE 2 END,
+            b.rowid,s.rowid,ref.key LIMIT 1
+        ) AS thumbnailAssetId
+        FROM (SELECT id,body FROM canonical WHERE ${where} ORDER BY rowid LIMIT ? OFFSET ?) c`,
+      )
+      .all(search, search, page.limit, page.offset) as {
+      body: string
+      thumbnailAssetId: string | null
+    }[]
     return {
-      items: rows.map((row) => JSON.parse(row.body) as CanonicalProduct),
+      items: rows.map(({ body, thumbnailAssetId }) => ({
+        ...(JSON.parse(body) as CanonicalProduct),
+        ...(thumbnailAssetId ? { thumbnailAssetId } : {}),
+      })),
       total,
       revision: this.revision,
     }
@@ -1562,7 +1659,7 @@ export class KnowledgeRepository {
   listEntries(input: KnowledgePageInput & { status?: KnowledgeEntry['status'] } = {}) {
     const { status, ...page } = input
     const bindings = this.listBindings()
-    return this.page(
+    const result = this.page(
       this.rows<KnowledgeEntry>('entries').filter(
         (entry) =>
           (!status || entry.status === status) &&
@@ -1573,6 +1670,50 @@ export class KnowledgeRepository {
       ),
       page,
     )
+    if (status === 'draft' && page.storeId) {
+      const localBindings = bindings.filter((binding) => binding.storeId === page.storeId)
+      const picture = this.db.prepare(`SELECT a.id FROM bindings b
+        JOIN sources s ON s.binding_id=b.id JOIN json_each(s.body,'$.assetIds') ref JOIN assets a ON a.id=ref.value
+        WHERE b.store_id=? AND b.product_id=? AND b.active=1 AND (b.id=? OR json_extract(b.body,'$.skuId')='')
+          AND COALESCE(json_extract(s.body,'$.removed'),0)=0
+          AND NOT EXISTS(SELECT 1 FROM metadata m WHERE m.key='cleared-source:'||s.id AND m.value='1')
+          AND json_extract(a.body,'$.mimeType') IN ('image/png','image/jpeg','image/gif','image/webp')
+          AND json_extract(a.body,'$.size') BETWEEN 1 AND 20000000
+        ORDER BY (b.id=?) DESC, CASE json_extract(s.body,'$.label') WHEN ? THEN 0 WHEN '平台图片资料' THEN 1 WHEN '平台目录快照' THEN 2 ELSE 3 END, s.rowid, ref.key LIMIT 1`)
+      const thumbnails = new Map<string, string | undefined>()
+      function thumbnail(productId: string, bindingId: string) {
+        if (!thumbnails.has(bindingId)) {
+          const row = picture.get(
+            page.storeId!,
+            productId,
+            bindingId,
+            bindingId,
+            KNOWLEDGE_PRODUCT_PROFILE_SOURCE_LABEL,
+          ) as { id: string } | undefined
+          thumbnails.set(bindingId, row?.id)
+        }
+        return thumbnails.get(bindingId)
+      }
+      result.items = result.items.map((entry) => {
+        const scope = entry.draft.scope
+        if (scope.kind !== 'canonical' && scope.kind !== 'binding') return entry
+        const reviewProducts = localBindings
+          .filter((binding) =>
+            scope.kind === 'canonical'
+              ? binding.canonicalId === scope.canonicalId
+              : binding.id === scope.bindingId,
+          )
+          .map(({ id, title, productId, skuId, canonicalId }) => ({
+            id,
+            thumbnailAssetId: thumbnail(productId, id),
+            title: title || this.getCanonical(canonicalId)?.title || '',
+            productId,
+            skuId,
+          }))
+        return { ...entry, reviewProducts }
+      })
+    }
+    return result
   }
   private scopeIncludesStore(
     scope: KnowledgeVersion['scope'],

@@ -17,6 +17,8 @@ import { createProductCatalog } from './product-catalog'
 import { applyStoreZoom } from './store-zoom'
 import { merchantWebEntries, isMerchantWebPlatform } from '../src/shared/contracts/merchant-web'
 import { createStoreBackendOpener } from './store-backend'
+import { readPddMonitorMessages } from './pdd-monitor-messages'
+import { monitorRobotMessagesSchema } from '../src/shared/contracts/backend'
 import { createReplyMonitorWindow } from './reply-monitor-window'
 import {
   createDeveloperDebugController,
@@ -44,7 +46,6 @@ import {
   resolveReceptionKeywordSafety,
 } from './reception-keyword-settings'
 import path from 'node:path'
-import { readFile, stat } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import {
   app,
@@ -300,7 +301,10 @@ export function createLocalRuntime(options: {
       scheduleReporting()
       if (!closed) for (const listener of listeners) listener({ type: 'managed:changed' })
     },
-    submitted: (traceId) => review.trace({ type: 'submitted', traceId }),
+    submitted: (traceId, endpoint, body) => {
+      review.trace({ type: 'submitted', traceId })
+      review.captureProductReplyRequest(traceId, endpoint, body)
+    },
     transport: options.managedTransport,
   })
   managedIdentity = () => {
@@ -429,34 +433,13 @@ export function createLocalRuntime(options: {
     stores: () => read().stores,
     modelMode: () => managed.active.mode,
     packageReceptionEnabled: productReceptionEnabled,
+    productReplyRequests: (storeId, productId) => review.productReplyRequests(storeId, productId),
     chooseRestore: async () => {
       const selection = await dialog.showOpenDialog({
         title: '选择知识库备份目录（含manifest.json）',
         properties: ['openDirectory'],
       })
       return selection.canceled ? undefined : selection.filePaths[0]
-    },
-    // Native paths and bytes stay in the main process. The renderer only receives
-    // validated previews plus opaque, short-lived staging tokens.
-    chooseProductImages: async () => {
-      const selection = await dialog.showOpenDialog({
-        title: '选择商品图片',
-        properties: ['openFile', 'multiSelections'],
-        filters: [{ name: '商品图片', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp'] }],
-      })
-      if (selection.canceled) return []
-      if (selection.filePaths.length > 8) throw Error('一次最多选择8张商品图片')
-      const files: { name: string; bytes: Uint8Array }[] = []
-      let total = 0
-      for (const file of selection.filePaths) {
-        const info = await stat(file)
-        if (!info.isFile() || info.size > 10 * 1024 * 1024)
-          throw Error('单张商品图片需为10MB以内的普通文件')
-        total += info.size
-        if (total > 50 * 1024 * 1024) throw Error('一次选择的商品图片合计不能超过50MB')
-        files.push({ name: path.basename(file), bytes: await readFile(file) })
-      }
-      return files
     },
     changed: () => {
       if (!closed) for (const listener of listeners) listener({ type: 'knowledge:changed' })
@@ -1091,8 +1074,7 @@ export function createLocalRuntime(options: {
               (trace) =>
                 trace.purpose === 'reply' && !trace.completedAt && !trace.error && !trace.reply,
             ),
-        // Keep bulk learning below the managed service's standard five-per-minute ceiling.
-        minimumIntervalMs: () => (managed.active.mode === 'managed' ? 13000 : 0),
+        minimumIntervalMs: () => (managed.active.mode === 'managed' ? 1000 : 0),
         identity: () =>
           JSON.stringify(
             managed.active.mode === 'managed'
@@ -2104,6 +2086,38 @@ export function createLocalRuntime(options: {
           status: 'ok',
           message: `已清除 ${cleared.logs} 条日志、${cleared.traces} 条调试记录及 ${cleared.replies} 条历史确认；待确认、发送中和运行中的请求已保留。`,
           data: cleared,
+        }
+      }
+      if (command.action === 'read-monitor-robot-messages') {
+        assertActive()
+        const { storeId, conversationId } = command
+        const current = read()
+        if (
+          !storeId ||
+          !conversationId ||
+          !managed.canAccessWorkspace() ||
+          !current.stores.some((s) => s.id === storeId && s.platform === 'pdd-web') ||
+          !current.conversations.some((c) => c.storeId === storeId && c.uid === conversationId)
+        )
+          throw Error('会话不可用')
+        const wc = vendorManager?.webContentsOf?.(storeId)
+        const rows =
+          wc && !wc.isDestroyed() && wc.getURL().startsWith('https://mms.pinduoduo.com/')
+            ? await wc.executeJavaScript(
+                '(' +
+                  readPddMonitorMessages.toString() +
+                  ')(' +
+                  JSON.stringify(conversationId) +
+                  ')',
+              )
+            : []
+        assertActive()
+        if (!managed.canAccessWorkspace() || wc !== vendorManager?.webContentsOf?.(storeId))
+          throw Error('店铺已切换')
+        return {
+          status: 'ok',
+          message: '',
+          data: { messages: monitorRobotMessagesSchema.parse(rows) },
         }
       }
       if (command.action === 'open-runtime-logs') {

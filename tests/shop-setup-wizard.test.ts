@@ -371,13 +371,13 @@ it('从知识库定位本店政策，逐条添加和移除相似问法', async (
   expect(document.activeElement).toBe(row.element)
   expect(wrapper.findAll('.field-section.targeted')).toHaveLength(1)
   expect(row.text()).not.toContain('更多问答设置')
-  const input = row.get<HTMLInputElement>('input[aria-label="能换货吗？的相似问法"]')
-  const add = row.get('button[aria-label="添加相似问法"]')
+  const input = wrapper.get<HTMLInputElement>('input[aria-label="能换货吗？的相似问法"]')
+  const add = wrapper.get('button[aria-label="添加相似问法"]')
   expect(add.attributes('disabled')).toBeDefined()
 
-  await row.get('button[aria-label="移除问法：怎么换货"]').trigger('click')
-  expect(row.find('button[aria-label="移除问法：怎么换货"]').exists()).toBe(false)
-  expect(row.find('button[aria-label="移除问法：不合适能换吗"]').exists()).toBe(true)
+  await wrapper.get('button[aria-label="移除问法：怎么换货"]').trigger('click')
+  expect(wrapper.find('button[aria-label="移除问法：怎么换货"]').exists()).toBe(false)
+  expect(wrapper.find('button[aria-label="移除问法：不合适能换吗"]').exists()).toBe(true)
 
   await input.setValue('  不合适能换吗  ')
   expect(add.attributes('disabled')).toBeDefined()
@@ -389,7 +389,7 @@ it('从知识库定位本店政策，逐条添加和移除相似问法', async (
   expect(setup.faq.rows.exchange!.draft.keywords).toBe('不合适能换吗')
   await input.trigger('keydown', { key: 'Enter' })
   expect(input.element.value).toBe('')
-  expect(row.find('button[aria-label="移除问法：能换个尺寸吗"]').exists()).toBe(true)
+  expect(wrapper.find('button[aria-label="移除问法：能换个尺寸吗"]').exists()).toBe(true)
 
   await input.setValue('买错规格怎么办')
   await add.trigger('click')
@@ -397,7 +397,38 @@ it('从知识库定位本店政策，逐条添加和移除相似问法', async (
     ...fields,
     keywords: '不合适能换吗\n能换个尺寸吗\n买错规格怎么办',
   })
-  expect(wrapper.text()).toContain('保存本项并返回知识库')
+  expect(wrapper.get('[role=dialog]').text()).toContain('确认保存')
+  expect(wrapper.find('[data-policy-topic=return]').exists()).toBe(false)
+})
+it('物流问法在引导内可折叠，在知识库政策弹窗只显示一个编辑入口', async () => {
+  const { wrapper, setup, router } = await fixture()
+  const fields = {
+    question: '从哪里发货？',
+    keywords: '哪里寄出',
+    category: '物流',
+    matchEnabled: true,
+    answerImageIds: [],
+  }
+  const keywordInput = 'input[aria-label="从哪里发货？的相似问法"]'
+  setup.step = 2
+  setup.faq.rows.origin = { baseline: { ...fields }, draft: { ...fields } }
+  await flushPromises()
+  const row = wrapper.get('[data-policy-topic="origin"]')
+  expect(row.find(keywordInput).exists()).toBe(false)
+  await row.get('.faq-toggle').trigger('click')
+  expect(row.find(keywordInput).exists()).toBe(true)
+
+  setup.dismiss()
+  await router.push('/knowledge')
+  setup.open('shop-a', { keepKnowledgeOpen: true, topic: 'origin' })
+  setup.faq.rows.origin = { baseline: { ...fields }, draft: { ...fields } }
+  setup.faq.loaded = true
+  setup.loaded = true
+  await flushPromises()
+  const dialog = wrapper.get('[role="dialog"]')
+  expect(dialog.get('.faq-fields-label').text()).toBe('相似问法')
+  expect(dialog.findAll(keywordInput)).toHaveLength(1)
+  expect(dialog.find('[data-policy-topic="origin"] .faq-toggle').exists()).toBe(false)
 })
 it('按参考图展示整页六步引导和真实商品数量，不伪造学习进度', async () => {
   const { wrapper, runtime } = await fixture()

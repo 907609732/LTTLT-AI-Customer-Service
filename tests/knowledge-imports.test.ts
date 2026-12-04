@@ -198,6 +198,7 @@ it('does not demote an existing shared image asset when registering identical or
 import { readFileSync } from 'node:fs'
 import { createCanvas } from '@napi-rs/canvas'
 import { createKnowledgeLearner } from '../electron/knowledge/learning'
+import { imageParts } from '../electron/knowledge/sources'
 import type { KnowledgeAsset } from '../src/shared/contracts/knowledge'
 function chart(color: string, width = 12) {
   const canvas = createCanvas(width, 12)
@@ -220,7 +221,25 @@ it('revises changed image pixels at the same logical position and invalidates re
       'succeeded',
     )
   }
-  await ingest(chart('red', 1412))
+  // Simulate the two sources produced by the historical fixed-width importer.
+  const red = chart('red', 1412)
+  const [registered] = importer.registerFiles('s', [{ name: 'chart.png', bytes: red }], b.id)
+  const original = repo.getSource(registered!)!.locator.assetId!
+  for (const tile of await imageParts(red, { image: 1 })) {
+    const visual = repo.addAsset(tile.image!.bytes, { name: 'tile', mimeType: 'image/png' }, 's')
+    repo.saveSource({
+      storeId: 's',
+      bindingId: b.id,
+      kind: 'image',
+      label: 'chart.png',
+      text: tile.text,
+      locator: { ...tile.locator, assetId: original, imageAssetId: visual.id },
+      assetIds: [original, visual.id],
+    })
+  }
+  const repeat = await importer.preview('s', [registered!], [b.id])
+  expect(repeat.duplicates).toBe(2)
+  await waitImport(repo, importer.apply(repeat.previewId, 's').jobId)
   const parts = repo.listSources({ bindingId: b.id }).filter((s) => s.label === 'chart.png')
   expect(parts).toHaveLength(2)
   const drafts = parts.map((source) => {
@@ -264,6 +283,31 @@ it('revises changed image pixels at the same logical position and invalidates re
   expect(repo.listSources({ bindingId: b.id }).filter((s) => s.label === 'chart.png')).toHaveLength(
     2,
   )
+})
+it('learns a newly imported long image with a single grouped image call', async () => {
+  const { repo, importer } = setup()
+  const original = createCanvas(750, 1500).toBuffer('image/png')
+  const ids = importer.registerFiles('s', [{ name: 'detail.png', bytes: original }])
+  const preview = await importer.preview('s', ids, [])
+  expect(preview.parts).toBe(1)
+  expect((await waitImport(repo, importer.apply(preview.previewId, 's').jobId)).status).toBe(
+    'succeeded',
+  )
+  const visual = repo.listSources({ storeId: 's' }).find((source) => source.label === 'detail.png')!
+  expect(visual.kind).toBe('image')
+  expect(Buffer.from(repo.readAsset(visual.locator.assetId!)).equals(original)).toBe(true)
+  const learner = createKnowledgeLearner({
+    repository: repo,
+    assertActive() {},
+    changed() {},
+    model: {
+      vision: () => ({ supported: true, maxImages: 4, reason: '' }),
+      complete: async () => '{"candidates":[]}',
+    },
+  })
+  cleanup.push(() => learner.dispose())
+  const estimate = await learner.estimate('s', [], [visual.id])
+  expect(estimate.message).toContain('预计1次模型调用')
 })
 it('invalidates a removed DOCX embedded image while retaining original bytes and source history', async () => {
   const { repo, importer } = setup()

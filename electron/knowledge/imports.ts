@@ -16,7 +16,7 @@ import type {
   ProductBinding,
 } from '../../src/shared/contracts/knowledge'
 import type { KnowledgeImportPreview } from '../../src/shared/contracts/knowledge-pipeline'
-import { parseKnowledgeFile, type ParsedPart } from './sources'
+import { imageParts, parseKnowledgeFile, type ParsedPart } from './sources'
 export const ORIGINAL_LABEL = '原文件：'
 interface ImportItem {
   key: string
@@ -167,19 +167,43 @@ export function createKnowledgeImporter(options: {
       active(storeId)
       warnings.push(...parsed.warnings)
       encodings.push(`${source.label.slice(ORIGINAL_LABEL.length)}：${parsed.encoding}`)
+      // Reimporting identical bytes must preserve existing source IDs and reviewed citations.
+      // A target imported before whole-image storage can still own several source tiles.
+      const legacyImages = new Map<number, Set<string>>()
+      for (const previous of repo.listSources({ storeId })) {
+        const { image, tile, assetId } = previous.locator
+        const target = previous.bindingId ?? ''
+        if (
+          previous.label !== file.name ||
+          assetId !== original.id ||
+          !image ||
+          (tile ?? 0) < 2 ||
+          !targets.includes(target) ||
+          repo.getMetadata(`cleared-source:${previous.id}`) === '1'
+        )
+          continue
+        const legacyTargets = legacyImages.get(image) ?? new Set<string>()
+        legacyTargets.add(target)
+        legacyImages.set(image, legacyTargets)
+      }
+      const variants: { part: ParsedPart; legacy: boolean }[] = []
       for (const part of parsed.parts) {
+        variants.push({ part, legacy: false })
+        if (part.image && legacyImages.has(part.locator.image ?? 0)) {
+          const oldTiles = await imageParts(part.image.bytes, part.locator)
+          variants.push(...oldTiles.map((tile) => ({ part: tile, legacy: true })))
+        }
+      }
+      for (const { part, legacy } of variants) {
         const assetIds = [original.id]
-        if (part.image)
-          assetIds.push(
-            repo.addAsset(
-              part.image.bytes,
-              {
-                name: `${file.name}图像`,
-                mimeType: part.image.mimeType,
-              },
-              storeId,
-            ).id,
+        if (part.image) {
+          const visual = repo.addAsset(
+            part.image.bytes,
+            { name: `${file.name}图像`, mimeType: part.image.mimeType },
+            storeId,
           )
+          if (visual.id !== original.id) assetIds.push(visual.id)
+        }
         let targets: (ProductBinding | undefined)[] = part.product
           ? [undefined]
           : bindings.length
@@ -200,6 +224,8 @@ export function createKnowledgeImporter(options: {
             throw Error('意图JSON中有未映射到所选店铺/商品的编号，请先建立对应商品或修正导入文件')
         }
         for (const target of targets) {
+          if (Boolean(legacyImages.get(part.locator.image ?? 0)?.has(target?.id ?? '')) !== legacy)
+            continue
           const partKey = partIdentity(
             file.name,
             part.product?.productId ?? target?.id,
@@ -416,7 +442,7 @@ export function createKnowledgeImporter(options: {
               expectedRevision: previous?.revision,
               storeId: plan.storeId,
               bindingId: binding?.id,
-              kind: item.chat ? 'chat' : item.assetIds.length > 1 ? 'image' : 'document',
+              kind: item.chat ? 'chat' : item.locator.imageAssetId ? 'image' : 'document',
               label: item.label,
               text: item.text,
               locator: item.locator,

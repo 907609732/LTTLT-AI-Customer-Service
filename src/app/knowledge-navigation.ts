@@ -16,7 +16,7 @@ export function installKnowledgeNavigation(
       if (disposed || current !== ticket || input.workspaceId !== runtime.snapshot.workspaceId)
         return
       if (input.target === 'home' && router.currentRoute.value.name !== 'knowledge-manager') return
-      await router.push(input.target === 'library' ? '/knowledge' : '/')
+      await router.push(input.target === 'library' ? '/knowledge' : '/shop/manage')
     })().catch((cause: unknown) => {
       if (!disposed && current === ticket)
         report(cause instanceof Error ? cause.message : '无法打开知识库，请重试')

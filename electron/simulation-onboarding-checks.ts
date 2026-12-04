@@ -99,20 +99,18 @@ export async function simulationOnboardingChecks(options: {
           path.join(options.outputDir, `${platform}-read.png`),
           (await win.webContents.capturePage()).toPNG(),
         )
-        // Reload drops only this renderer lease; the same simulated shop starts at login again.
+        // Resume from the persisted checkpoint through the same menu that users open.
         await runtime.execute({ workspaceId, action: 'close-store', storeId: store.id, values: {} })
         await options.load('/')
-        await evaluate(`document.querySelector('[data-store="${store.id}"]').click()`)
+        const more = JSON.stringify(`[data-store="${store.id}"] .store-more`)
+        await wait(`Boolean(document.querySelector(${more}))`, '模拟店恢复入口')
+        await evaluate(`document.querySelector(${more}).click()`)
+        const onboardingItem = `Array.from(document.querySelectorAll('.el-dropdown__popper[aria-hidden="false"] [role="menuitem"]')).find(item => item.textContent.trim() === '新手引导')`
+        await wait(`Boolean(${onboardingItem})`, '店铺菜单中的新手引导')
+        await evaluate(`(${onboardingItem}).click()`)
         await wait(
-          `Boolean(document.querySelector('.login-confirm button:not(:disabled)'))`,
-          '重进模拟流程',
-        )
-        await clickText('我已登录')
-        await wait(`Boolean(document.querySelector('[data-onboarding-skip]'))`, '跳过入口')
-        await evaluate(`document.querySelector('[data-onboarding-skip]').click()`)
-        await wait(
-          `Boolean(document.querySelector('[aria-label="客服回复要求"]'))`,
-          '跳过进入客服设置',
+          `Boolean(document.querySelector('.new-store-header')) && document.body.innerText.includes('导入完成：3 项') && Array.from(document.querySelectorAll('button')).some(button => button.textContent.trim() === '开始学习')`,
+          '继续显示已导入的商品并等待手动学习',
         )
       }
       assert.equal(fileDialogs, 0)

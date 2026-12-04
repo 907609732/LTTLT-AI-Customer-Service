@@ -71,6 +71,7 @@ import {
 } from './product-pack'
 import { collectorMaterialLabels } from './collector-materials'
 import { imageParts } from './sources'
+import { MAX_LEARNING_IMAGES, LEARNING_BODY_BYTES, pngDataUrlBytes } from './learning-image-budget'
 import { projectImageUnderstanding } from './image-projection'
 import { productKnowledgeDiagnostics } from './product-diagnostics'
 import { buildProductEvidenceLinks, PRODUCT_EVIDENCE_LINKS_VERSION } from './product-evidence-links'
@@ -114,12 +115,18 @@ import {
 } from './product-literal-citations'
 import {
   IMAGE_PREPROCESSING_VERSION,
+  LEGACY_IMAGE_PREPROCESSING_VERSION,
+  imageRegionMessages,
+  parseImageRegions,
+  imageResponseRegions,
+  readImageResponseArchive,
   IMAGE_UNDERSTANDING_PROMPT_VERSION,
   imageUnderstandingCacheKey,
   imageUnderstandingContextFingerprint,
   imageUnderstandingMessages,
   imageUnderstandingOutputSchema,
   withKnowledgeLearningSlot,
+  learningSubmissionClock,
 } from './image-understanding'
 
 const FUSION_VERSION = 'product-fusion-v7-separated-unknown-inputs'
@@ -580,6 +587,8 @@ interface ImagePlan {
   contentHash: string
   cacheKey: string
   tileAssetIds: string[]
+  /** 新计划按实际请求冻结每批的结束区域（1起始）。旧计划每次请求一个区域。 */
+  tileBatchEnds?: number[]
   /** 同一区域的完整旋转视图；不改变原像素身份或商品/SKU归属。旧计划省略。 */
   viewMode?: 'single' | 'angles-0-90-270'
   contextFingerprint?: string
@@ -653,6 +662,7 @@ interface ImageProgress {
   imageIndex: number
   tileIndex: number
   responses: string[]
+  revisits?: { region: number; response: string }[]
   metadata: KnowledgeCompletionMetadata[]
 }
 interface ProductBatchResult {
@@ -1067,6 +1077,7 @@ export function createKnowledgeProductLearning(options: {
         : LEGACY_LEARNING_PROTOCOL_VERSION
   const repo = options.repository
   const workers = new Map<string, AbortController>()
+  const submissionClock = learningSubmissionClock(repo)
   const tokenEstimates = new Map<string, number>()
   // 随消息对象生命周期释放，只绑定本批真实ID映射的哈希；不常驻保存商品正文或全部知识。
   const fusionAliasContexts = new WeakMap<ModelMessages[number], string>()
@@ -1093,16 +1104,62 @@ export function createKnowledgeProductLearning(options: {
       overhead,
     )
   }
-  /** 估算、正常学习与复看共用完整视图组，防止界面预算与真正提交的图片不一致。 */
-  function imageMessages(image: ImagePlan, tileIndex: number): ModelMessages {
+  function planImageBatches(image: ImagePlan) {
+    const vision = options.model.vision()
+    if (!vision.supported || vision.maxImages < 1)
+      throw Error(vision.reason || '当前模型不支持图片输入')
+    const ends: number[] = []
+    const sizes = image.tileAssetIds.map((id) => {
+      const size = repo.row<{ size: number }>('assets', id)?.size
+      if (!size) throw Error('图片区域资产缺失，未提交模型')
+      return pngDataUrlBytes(size)
+    })
+    for (let start = 0; start < sizes.length; ) {
+      let end = start
+      let imageBytes = 0
+      for (
+        let i = start;
+        i < Math.min(sizes.length, start + MAX_LEARNING_IMAGES, start + vision.maxImages);
+        i++
+      ) {
+        imageBytes += sizes[i]!
+        const emptyUrls = Array<string>(i - start + 1).fill('')
+        const layout = imageRegionMessages(emptyUrls, start + 1, sizes.length)
+        if (
+          Buffer.byteLength(JSON.stringify(layout)) + imageBytes > LEARNING_BODY_BYTES ||
+          estimateLearningTokens(layout) > inputLimit()
+        )
+          break
+        end = i + 1
+      }
+      if (end === start)
+        throw Error(`原图第${start + 1}片超出模型请求体积或上下文限制，请检查图片后重新估算`)
+      ends.push(end)
+      start = end
+    }
+    return ends
+  }
+  /** 旧任务按确认时的旋转视图提交，新任务按冻结的原图连续区域提交。 */
+  function imageMessages(image: ImagePlan, tileIndex: number, count = 1): ModelMessages {
+    if (image.tileBatchEnds) {
+      const ids = image.tileAssetIds.slice(tileIndex, tileIndex + count)
+      if (ids.length !== count) throw Error('图片区域资产缺失，未提交模型')
+      return imageRegionMessages(
+        ids.map(
+          (id) => `data:image/png;base64,${Buffer.from(repo.readAsset(id)).toString('base64')}`,
+        ),
+        tileIndex + 1,
+        image.tileAssetIds.length,
+      )
+    }
     const assetId = image.tileAssetIds[tileIndex]
     if (!assetId) throw Error('图片区域资产缺失，未提交模型')
     const viewIds = image.tileViewAssetIds?.[tileIndex] ?? []
     const multiview = image.viewMode === 'angles-0-90-270'
     if ((multiview && viewIds.length !== 2) || (!multiview && viewIds.length !== 0))
       throw Error('完整图片视图与冻结学习计划不一致，未提交模型')
-    const count = multiview ? 3 : 1
-    if (!options.model.vision().supported || options.model.vision().maxImages < count)
+    const viewsPerRegion = multiview ? 3 : 1
+    if (!options.model.vision().supported || options.model.vision().maxImages < viewsPerRegion)
       throw Error('当前模型图片数量能力与已确认计划不一致，请重新估算，未减少视图或提交')
     const rotations = [90, -90] as const
     return imageUnderstandingMessages(
@@ -1127,13 +1184,8 @@ export function createKnowledgeProductLearning(options: {
       !cached.tileAssetIds?.length
     )
       return null
-    const tileViewAssetIds =
-      image.viewMode === 'angles-0-90-270'
-        ? cached.tileViewAssetIds
-        : cached.tileAssetIds.map(() => [] as string[])
-    if (!tileViewAssetIds || tileViewAssetIds.length !== cached.tileAssetIds.length) return null
     const signature = [137, 80, 78, 71, 13, 10, 26, 10]
-    for (const id of [...cached.tileAssetIds, ...tileViewAssetIds.flat()]) {
+    for (const id of cached.tileAssetIds) {
       const asset = repo.row<{ sha256: string; mimeType: string }>('assets', id)
       // 旧恢复映射ID不一定是内容地址；回退原生成流程，保证estimateId与既有算法一致。
       if (!asset || asset.mimeType !== 'image/png' || id !== asset.sha256) return null
@@ -1145,10 +1197,7 @@ export function createKnowledgeProductLearning(options: {
         throw error
       }
     }
-    return {
-      tileAssetIds: [...cached.tileAssetIds],
-      tileViewAssetIds: tileViewAssetIds.map((ids) => [...ids]),
-    }
+    return [...cached.tileAssetIds]
   }
   let closed = false
   const modelIdentity = () => options.model.identity?.() ?? 'configured'
@@ -2544,8 +2593,7 @@ export function createKnowledgeProductLearning(options: {
       const material = repo.imageTrainingMaterial(source.bindingId!, source.id)
       const asset = repo.row<{ sha256: string }>('assets', material.assetId)
       if (!asset) throw Error('图片资产不存在')
-      // 依据已核验能力选择实际视图数量，不能按模型名猜测或在提交时悄悄少发图片。
-      const viewMode = options.model.vision().maxImages >= 3 ? 'angles-0-90-270' : 'single'
+      const viewMode = 'single'
       const contextFingerprint = imageUnderstandingContextFingerprint(viewMode)
       const cacheKey = imageUnderstandingCacheKey({
         contentHash: asset.sha256,
@@ -2564,37 +2612,27 @@ export function createKnowledgeProductLearning(options: {
         contentHash: asset.sha256,
         cacheKey,
         tileAssetIds: existing?.tileAssetIds ?? [],
+        tileBatchEnds: existing?.tileBatchEnds ?? [],
         viewMode,
         contextFingerprint,
-        tileViewAssetIds: existing?.tileViewAssetIds ?? [],
       }
       if (!existing) {
         // 原资产仍核SHA；命中完整当前结果时只读核验派生PNG，不重复canvas渲染相同视图。
         const originalBytes = repo.readAsset(material.assetId)
         const reusedTiles = reusableImageTiles(image, modelIdentity())
         if (reusedTiles) {
-          image.tileAssetIds = reusedTiles.tileAssetIds
-          image.tileViewAssetIds = reusedTiles.tileViewAssetIds
+          image.tileAssetIds = reusedTiles
         } else {
           // 缺派生文件/旧结果缺字段时保留全区域重建；原理解缓存及已付费用均不改。
-          const parts = await imageParts(originalBytes, source.locator, {
-            upscaleSmallImages: true,
-            rotatedViews: viewMode === 'angles-0-90-270',
-          })
+          const parts = await imageParts(originalBytes, source.locator, { learning: true })
           root(input.storeId, input.bindingId)
           image.tileAssetIds = parts.map(
             (part) =>
               repo.addAsset(part.image!.bytes, { name: '商品图片理解分块', mimeType: 'image/png' })
                 .id,
           )
-          image.tileViewAssetIds = parts.map((part) =>
-            (part.imageViews ?? []).map(
-              (view) =>
-                repo.addAsset(view.bytes, { name: '商品图片完整旋转视图', mimeType: 'image/png' })
-                  .id,
-            ),
-          )
         }
+        image.tileBatchEnds = planImageBatches(image)
         images.push(image)
       }
       imageBindings.push(image)
@@ -2650,7 +2688,7 @@ export function createKnowledgeProductLearning(options: {
     const batches = Math.max(1, plan.batchInputIds.length)
     const imageCalls = images
       .filter((image) => input.force || !cachedImages.includes(image))
-      .reduce((count, image) => count + image.tileAssetIds.length, 0)
+      .reduce((count, image) => count + image.tileBatchEnds!.length, 0)
     const stageCalls = input.imagesOnly
       ? { fusion: 0, validation: 0 }
       : allImagesCached && projected.length
@@ -2730,11 +2768,19 @@ export function createKnowledgeProductLearning(options: {
           .reduce(
             (sum, image) =>
               sum +
-              image.tileAssetIds.reduce(
-                (partSum, _assetId, index) =>
-                  partSum + estimateLearningTokens(imageMessages(image, index)),
-                0,
-              ),
+              image.tileBatchEnds!.reduce((partSum, end, index, ends) => {
+                const start = ends[index - 1] ?? 0
+                return (
+                  partSum +
+                  estimateLearningTokens(
+                    imageRegionMessages(
+                      Array<string>(end - start).fill(''),
+                      start + 1,
+                      image.tileAssetIds.length,
+                    ),
+                  )
+                )
+              }, 0),
             0,
           ) + (projected.length ? estimateLearningTokens(fusionMessages(plan, projected)) : 0),
       expectedCalls,
@@ -3070,9 +3116,8 @@ export function createKnowledgeProductLearning(options: {
     image: ImagePlan,
     progress: ImageProgress,
   ): ImageLearningResult {
-    const outputs = progress.responses.map((response) =>
-      imageUnderstandingOutputSchema.parse(decodeJson(response)),
-    )
+    const archive = { responses: progress.responses, revisits: progress.revisits ?? [] }
+    const outputs = imageResponseRegions(archive, image.tileAssetIds.length, decodeJson)
     const metadata = progress.metadata
     if (
       metadata.some((meta) =>
@@ -3088,13 +3133,15 @@ export function createKnowledgeProductLearning(options: {
       contentHash: image.contentHash,
       assetId: image.assetId,
       promptVersion: IMAGE_UNDERSTANDING_PROMPT_VERSION,
-      preprocessingVersion: IMAGE_PREPROCESSING_VERSION,
+      preprocessingVersion: image.tileBatchEnds
+        ? IMAGE_PREPROCESSING_VERSION
+        : LEGACY_IMAGE_PREPROCESSING_VERSION,
       modelFingerprint: plan.model,
       contextFingerprint: image.contextFingerprint ?? '',
       ...(image.viewMode ? { viewMode: image.viewMode, tileAssetIds: image.tileAssetIds } : {}),
       ...(image.viewMode === 'angles-0-90-270' ? { tileViewAssetIds: image.tileViewAssetIds } : {}),
       status: metadata.every((meta) => meta.finishReason === 'stop') ? 'complete' : 'partial',
-      rawResponse: JSON.stringify(progress.responses),
+      rawResponse: JSON.stringify(archive.revisits.length ? archive : archive.responses),
       result: {
         facts: outputs.flatMap((output) =>
           output.facts.map((fact) => {
@@ -3229,6 +3276,14 @@ export function createKnowledgeProductLearning(options: {
           patch(jobId, cp)
         }
         const outputTokens = cp.outputTokenLimits[logicalKey] ?? initialOutputTokens
+        const batchedImageRequest =
+          (cp.stage === 'image' || cp.stage === 'revisit') &&
+          plan.images.some((image) => image.tileBatchEnds)
+        if (
+          batchedImageRequest &&
+          Buffer.byteLength(JSON.stringify(messages)) > LEARNING_BODY_BYTES
+        )
+          throw Error('图片请求体积超过上限，未提交模型')
         if (estimateLearningTokens(messages) > inputLimit(outputTokens))
           throw Error('完整学习输入及当前输出预算超过已核对窗口，未截断或提交')
         if (!plan.unlimitedCalls && cp.submittedCalls >= plan.maxCalls)
@@ -3237,10 +3292,27 @@ export function createKnowledgeProductLearning(options: {
         const response = await withKnowledgeLearningSlot({
           current: () => current() && repo.getJob(jobId)?.checkpoint.pauseRequested !== true,
           receptionBusy: options.model.receptionBusy,
+          canStart: () =>
+            !batchedImageRequest ||
+            (!submissionClock.pending && Date.now() >= submissionClock.nextAt),
           concurrency: repo.getSettings().learningDefaults?.maxConcurrency ?? 1,
           work: async () => {
             validate(plan)
             if (!current()) throw Error('商品学习已取消')
+            // 已收包恢复直接使用已付费原文；仅在真实提交前核对当前能力。
+            if (batchedImageRequest) {
+              const vision = options.model.vision()
+              const count = messages.reduce(
+                (sum, message) =>
+                  sum +
+                  (Array.isArray(message.content)
+                    ? message.content.filter((part) => part.type === 'image_url').length
+                    : 0),
+                0,
+              )
+              if (!vision.supported || count > Math.min(MAX_LEARNING_IMAGES, vision.maxImages))
+                throw Error('当前模型图片数量能力与已确认计划不一致，请重新估算，未提交')
+            }
             if (
               cp.stage === 'fusion' &&
               cp.manualRegeneration?.batchIndex === cp.batchIndex &&
@@ -3288,6 +3360,7 @@ export function createKnowledgeProductLearning(options: {
             let text: string
             const modelStartedAt = performance.now()
             try {
+              if (batchedImageRequest) submissionClock.nextAt = Date.now() + 1000
               text = await options.model.complete({
                 messages,
                 maxTokens: outputTokens,
@@ -3771,6 +3844,9 @@ export function createKnowledgeProductLearning(options: {
               contentHash: image.contentHash,
               modelFingerprint: plan.model,
               contextFingerprint: image.contextFingerprint,
+              preprocessingVersion: image.tileBatchEnds
+                ? IMAGE_PREPROCESSING_VERSION
+                : LEGACY_IMAGE_PREPROCESSING_VERSION,
             })
           ) {
             cp.requiresReestimate = true
@@ -3784,28 +3860,39 @@ export function createKnowledgeProductLearning(options: {
           }
           const cached = repo.productPacks.imageResults.get(image.cacheKey)
           if (!cached) throw Error('复看缺少完整图片理解结果')
-          const previous = z.array(z.string()).parse(JSON.parse(cached.rawResponse))
-          if (previous.length !== image.tileAssetIds.length)
-            throw Error('旧图片理解不能安全替换具体区域，请重新学习该图')
+          const archive = readImageResponseArchive(cached.rawResponse)
+          imageResponseRegions(archive, image.tileAssetIds.length, decodeJson)
           const { response } = await requestParsed(
             imageMessages(image, target.tileIndex - 1),
             (text) => imageUnderstandingOutputSchema.parse(decodeJson(text)),
           )
           const metadata = cp.responseMetadata ?? { finishReason: 'unknown' as const }
           consumed()
-          previous[target.tileIndex - 1] = response
-          const metas: KnowledgeCompletionMetadata[] = previous.map(() => ({
-            finishReason: cached.finishReason === 'stop' ? 'stop' : 'unknown',
-          }))
-          metas[target.tileIndex - 1] = metadata
+          if (image.tileBatchEnds) archive.revisits.push({ region: target.tileIndex, response })
+          else archive.responses[target.tileIndex - 1] = response
           repo.transaction(() => {
             validate(plan)
             repo.productPacks.imageResults.put(
               imageResult(plan, image, {
                 imageIndex: 0,
-                tileIndex: previous.length,
-                responses: previous,
-                metadata: metas,
+                tileIndex: image.tileAssetIds.length,
+                ...archive,
+                metadata: [
+                  {
+                    finishReason: cached.finishReason === 'stop' ? 'stop' : 'unknown',
+                    usage:
+                      cached.usage &&
+                      !cached.usage.estimated &&
+                      cached.usage.inputTokens !== undefined &&
+                      cached.usage.outputTokens !== undefined
+                        ? {
+                            inputTokens: cached.usage.inputTokens,
+                            outputTokens: cached.usage.outputTokens,
+                          }
+                        : undefined,
+                  },
+                  metadata,
+                ],
               }),
               { replace: true },
             )
@@ -3873,6 +3960,9 @@ export function createKnowledgeProductLearning(options: {
               contentHash: image.contentHash,
               modelFingerprint: plan.model,
               contextFingerprint: image.contextFingerprint,
+              preprocessingVersion: image.tileBatchEnds
+                ? IMAGE_PREPROCESSING_VERSION
+                : LEGACY_IMAGE_PREPROCESSING_VERSION,
             })
           ) {
             cp.requiresReestimate = true
@@ -3884,15 +3974,17 @@ export function createKnowledgeProductLearning(options: {
             )
             return
           }
+          const start = cp.image.tileIndex
+          const end = image.tileBatchEnds?.find((region) => region > start) ?? start + 1
           const { response } = await requestParsed(
-            imageMessages(image, cp.image.tileIndex),
-            (text) => imageUnderstandingOutputSchema.parse(decodeJson(text)),
+            imageMessages(image, start, end - start),
+            (text) => parseImageRegions(decodeJson(text), start + 1, end - start),
           )
           const metadata = cp.responseMetadata ?? { finishReason: 'unknown' as const }
           consumed()
           cp.image.responses.push(response)
           cp.image.metadata.push(metadata)
-          cp.image.tileIndex++
+          cp.image.tileIndex = end
           repo.transaction(() => {
             if (cp.image.tileIndex === image.tileAssetIds.length) {
               const result = imageResult(plan, image, cp.image)

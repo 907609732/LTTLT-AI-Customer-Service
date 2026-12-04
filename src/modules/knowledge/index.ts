@@ -25,3 +25,7 @@ export { default as MediaLibrary } from './components/MediaLibrary.vue'
 export { default as KnowledgeCatalogTable } from './components/KnowledgeCatalogTable.vue'
 export { createSetupFaqDrafts, type SetupFaqFields } from './setup-faq-drafts'
 export { default as SetupFaqFieldGroup } from './components/SetupFaqFields.vue'
+export { default as SetupAnswerImages } from './components/SetupAnswerImages.vue'
+
+export { default as LearningRateLimitWait } from './components/LearningRateLimitWait.vue'
+export { default as KnowledgeThumbnail } from './components/KnowledgeThumbnail.vue'

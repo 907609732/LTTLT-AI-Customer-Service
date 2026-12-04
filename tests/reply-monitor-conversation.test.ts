@@ -97,11 +97,28 @@ describe('回复监控会话投影', () => {
     const selected = selectReplyMonitor(snapshot)
     expect(selected.bubbles.map((row) => [row.side, row.label, row.text])).toEqual([
       ['buyer', '买家', '还有货吗'],
-      ['seller', '我方', '有货'],
+      ['seller', '我方 · 来源未确认', '有货'],
       ['system', '系统', '订单已更新'],
       ['system', '未识别来源', '平台提示'],
-      ['candidate', '候选 · 未发送', '候选回复'],
+      ['candidate', 'AI 候选 · 未发送', '候选回复'],
     ])
+  })
+
+  it('按发送证据区分人工和 AI，机器人以原生消息编号去重', () => {
+    const snapshot = fixture()
+    snapshot.review.replies = [reply()]
+    snapshot.conversations = [
+      conversation('shop-a', 'buyer', '买家甲', [
+        { from: 'seller', ts: 10, content: '对', replySource: 'human' },
+        { from: 'seller', ts: 11, content: '对', replySource: 'ai' },
+        { from: 'seller', ts: 12, content: '对', msgId: 'platform' },
+      ]),
+    ]
+    expect(
+      selectReplyMonitor(snapshot, [{ msgId: 'platform', content: '对', ts: 12 }]).bubbles.map(
+        (b) => b.label,
+      ),
+    ).toEqual(['本机人工发送', '灵兔 AI', '拼多多机器人', 'AI 候选 · 未发送'])
   })
 
   it('未发送候选、发送中、失败和平台已发送保持不同语义，真实回显不重复', () => {
@@ -122,20 +139,20 @@ describe('回复监控会话投影', () => {
       selectReplyMonitor(snapshot).bubbles.find((row) => row.side === 'candidate'),
     ).toMatchObject({
       side: 'candidate',
-      label: '候选 · 未发送',
+      label: 'AI 候选 · 未发送',
       status: 'pending',
     })
 
     snapshot.review.replies = [reply({ status: 'sending' })]
     expect(
       selectReplyMonitor(snapshot).bubbles.find((row) => row.side === 'candidate')?.label,
-    ).toBe('候选 · 等待回执')
+    ).toBe('AI 候选 · 等待回执')
 
     snapshot.review.replies = [reply({ status: 'failed' })]
     const failed = selectReplyMonitor(snapshot)
     expect(failed.bubbles.find((row) => row.side === 'candidate')).toMatchObject({
       side: 'candidate',
-      label: '候选 · 发送未确认',
+      label: 'AI 候选 · 发送未确认',
       status: 'failed',
     })
   })
