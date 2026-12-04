@@ -35,21 +35,33 @@ export async function resolveSuites(plan) {
   return [...suites].sort()
 }
 
-export function verifyGate(plan, steps, release) {
-  if (!['full', 'targeted'].includes(plan.tier) || (release && plan.tier !== 'full'))
+const slowSuite = 'tests/product-learning.test.ts'
+
+export function groupArgs(group) {
+  if (group === 'product-learning') return [slowSuite]
+  if (group === 'remaining-1' || group === 'remaining-2')
+    return ['--exclude', slowSuite, '--shard', group.slice(-1) + '/2']
+  throw Error('未知测试组：' + group)
+}
+
+export function verifyGate(jobs, release, promotion) {
+  const { tier, desktop, audio } = jobs.scope?.outputs ?? {}
+  if (!['full', 'targeted'].includes(tier) || ((release || promotion) && tier !== 'full'))
     throw Error('构建档位无效')
-  const required =
-    plan.tier === 'full'
-      ? ['full', 'desktop', 'knowledge', 'assist', 'audio']
-      : [
-          'types',
-          'targeted',
-          'build',
-          ...(plan.desktop ? ['assist'] : []),
-          ...(plan.audio ? ['audio'] : []),
-        ]
-  for (const id of ['rules', 'impact', 'private_deps', ...required])
-    if (steps[id]?.outcome !== 'success') throw Error('缺少成功验证：' + id)
+  if (![desktop, audio].every((flag) => ['true', 'false'].includes(flag)))
+    throw Error('缺少桌面验证范围')
+  if (tier === 'full' && (audio !== 'true' || desktop !== 'true')) throw Error('全量验证缺少专项')
+  const required = {
+    scope: true,
+    source: true,
+    vitest: tier === 'full',
+    desktop: tier === 'full' || desktop === 'true' || audio === 'true',
+    'stable-source': promotion,
+  }
+  for (const [id, needed] of Object.entries(required)) {
+    const result = jobs[id]?.result
+    if (result !== 'success' && (needed || result !== 'skipped')) throw Error('缺少成功验证：' + id)
+  }
 }
 
 async function main() {
@@ -75,6 +87,9 @@ async function main() {
       process.env.GITHUB_OUTPUT,
       ['tier', 'audio', 'desktop'].map((name) => name + '=' + plan[name]).join('\n') + '\n',
     )
+  } else if (process.argv[2] === 'group') {
+    fs.mkdirSync(output, { recursive: true })
+    run(['node_modules/vitest/vitest.mjs', 'run', ...groupArgs(process.env.TEST_GROUP)])
   } else if (process.argv[2] === 'targeted') {
     const plan = JSON.parse(fs.readFileSync(planFile, 'utf8'))
     if (plan.tier !== 'targeted' || !plan.tests.length) throw Error('缺少定向验证范围')
@@ -110,9 +125,9 @@ async function main() {
       throw Error('至少一个选定测试文件未实际通过测试')
   } else if (process.argv[2] === 'gate') {
     verifyGate(
-      JSON.parse(fs.readFileSync(planFile, 'utf8')),
-      JSON.parse(process.env.STEP_RESULTS),
+      JSON.parse(process.env.JOB_RESULTS),
       process.env.GITHUB_REF === 'refs/heads/main',
+      process.env.GITHUB_EVENT_NAME === 'pull_request' && process.env.GITHUB_BASE_REF === 'main',
     )
   } else if (process.argv[2] === 'summary') {
     const steps = JSON.parse(process.env.STEP_RESULTS)
@@ -131,34 +146,11 @@ async function main() {
       '',
       '| 验证 | 结果 |',
       '| --- | --- |',
+      ...Object.entries(JSON.parse(process.env.JOB_RESULTS)).map(
+        ([name, job]) => '| ' + name + ' | ' + job.result + ' |',
+      ),
       ...Object.entries(steps).map(([name, value]) => '| ' + name + ' | ' + value.outcome + ' |'),
     ]
-    const reports =
-      plan.tier === 'full' ? [1, 2, 3].map((i) => `vitest-${i}.json`) : ['vitest.json']
-    for (const report of reports) {
-      const resultFile = path.join(output, report)
-      if (!fs.existsSync(resultFile)) continue
-      const suites = JSON.parse(fs.readFileSync(resultFile, 'utf8')).testResults
-      rows.push(
-        '',
-        `Vitest 文件与实际结果（${report}）`,
-        '',
-        ...suites.map(
-          (row) =>
-            '- ' +
-            path.relative(process.cwd(), row.name).split(path.sep).join('/') +
-            ' (' +
-            row.status +
-            ')',
-        ),
-      )
-    }
-    if (steps.full?.outcome && steps.full.outcome !== 'skipped')
-      rows.push('', '完整源码检查、三组 Vitest、上游测试与构建')
-    if (steps.desktop?.outcome && steps.desktop.outcome !== 'skipped')
-      rows.push('桌面回归：npm run test:desktop')
-    if (steps.knowledge?.outcome && steps.knowledge.outcome !== 'skipped')
-      rows.push('知识库专项：verify-knowledge-manager.mjs、verify-knowledge-ingestion.mjs')
     rows.push('成品验收 npm run test:packaged：' + (steps.smoke?.outcome || '未执行'))
     fs.appendFileSync(
       process.env.GITHUB_STEP_SUMMARY,
