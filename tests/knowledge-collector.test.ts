@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { createKnowledgeRepository } from '../electron/knowledge'
 import { createKnowledgeCollector } from '../electron/knowledge/collector'
@@ -240,6 +240,7 @@ describe('collector material revisions', () => {
 
 function pipelineFixture(
   readImage?: import('../electron/knowledge/collector').KnowledgeCollectorOptions['readImage'],
+  images: string[] = [],
 ) {
   const f = fixture()
   let active = true
@@ -279,7 +280,7 @@ function pipelineFixture(
           .map((item) => ({
             ...item,
             ...(!input.catalogOnly
-              ? { platformDetail: detail({ productId: item.id, title: item.title }) }
+              ? { platformDetail: detail({ productId: item.id, title: item.title, images }) }
               : {}),
           })),
       }
@@ -438,6 +439,136 @@ describe('catalog-first durable collection', () => {
     expect(
       f.repository.listProducts({ storeId: 's' }).items[0]?.sourceSummary.thumbnailAssetId,
     ).toBeNull()
+  })
+  it('同一商品最多并行下载三张图片，按原图顺序入库', async () => {
+    const urls = Array.from(
+      { length: 7 },
+      (_, index) => `https://img.pddpic.com/photo-${index}.png`,
+    )
+    let active = 0
+    let peak = 0
+    const f = pipelineFixture(async ({ url }) => {
+      active++
+      peak = Math.max(peak, active)
+      const index = urls.indexOf(url)
+      await new Promise((resolve) => setTimeout(resolve, (3 - (index % 3)) * 8))
+      active--
+      return {
+        bytes: new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, index]),
+        mimeType: 'image/png',
+      }
+    }, urls)
+    const { jobId } = await f.coordinator.request({
+      action: 'start',
+      kind: 'collect',
+      storeId: 's',
+      catalog: await selection(f),
+    })
+    const completed = await settle(f, jobId)
+    expect(completed.status).toBe('succeeded')
+    expect(peak).toBe(3)
+    const source = f.repository
+      .listSources({ storeId: 's' })
+      .find((s) => s.label === '平台图片资料')!
+    expect(source.assetIds.map((id) => f.repository.readAsset(id).at(-1))).toEqual([
+      0, 1, 2, 3, 4, 5, 6,
+    ])
+  })
+
+  it('下载本件图片时提前读取下一件详情，下一件失败时仍保存本件', async () => {
+    let releaseImage!: () => void
+    const download = new Promise<void>((resolve) => {
+      releaseImage = resolve
+    })
+    const f = pipelineFixture(async () => {
+      await download
+      return {
+        bytes: new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0]),
+        mimeType: 'image/png',
+      }
+    }, ['https://img.pddpic.com/prefetch.png'])
+    const original = f.provider.collectProducts
+    const first = await original({
+      identity: await f.provider.identity(),
+      range: { maxPages: 5, maxRecords: 100, productStatus: 'on-sale' },
+      cursor: null,
+      signal: new AbortController().signal,
+      catalogOnly: true,
+    })
+    f.setPages([
+      {
+        ...first,
+        items: [...first.items, { ...first.items[0]!, id: '23456789', title: '第二件' }],
+        total: 2,
+      },
+    ])
+    const read = vi.spyOn(f.provider, 'collectProducts').mockImplementation(async (input) => {
+      if (!input.catalogOnly && input.productIds?.includes('23456789'))
+        throw Error('下一件详情暂时不可读')
+      return original(input)
+    })
+    const catalog = await selection(f)
+    const { jobId } = await f.coordinator.request({
+      action: 'start',
+      kind: 'collect',
+      storeId: 's',
+      catalog: { ...catalog, productIds: [], allMatching: true },
+    })
+    try {
+      await vi.waitFor(
+        () =>
+          expect(read).toHaveBeenCalledWith(
+            expect.objectContaining({
+              catalogOnly: false,
+              productIds: ['23456789'],
+            }),
+          ),
+        { timeout: 350 },
+      )
+      expect(f.repository.getJob(jobId)?.progress.completed).toBe(0)
+    } finally {
+      releaseImage()
+    }
+    const paused = await settle(f, jobId)
+    expect(paused.status).toBe('paused')
+    expect(paused.checkpoint.completedIds).toEqual(['12345678'])
+    read.mockClear()
+    read.mockImplementation(original)
+    await f.coordinator.request({ action: 'resume', storeId: 's', jobId })
+    expect((await settle(f, jobId)).progress).toEqual({ completed: 2, total: 2 })
+    expect(
+      read.mock.calls.filter(([input]) => !input.catalogOnly).map(([input]) => input.productIds),
+    ).toEqual([['23456789']])
+  })
+
+  it('取消图片并行下载时终止在途请求且不启动下一组', async () => {
+    const urls = Array.from(
+      { length: 5 },
+      (_, index) => `https://img.pddpic.com/cancel-${index}.png`,
+    )
+    const started: AbortSignal[] = []
+    const f = pipelineFixture(({ signal }) => {
+      started.push(signal)
+      return new Promise((_, reject) =>
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true }),
+      )
+    }, urls)
+    const { jobId } = await f.coordinator.request({
+      action: 'start',
+      kind: 'collect',
+      storeId: 's',
+      catalog: await selection(f),
+    })
+    try {
+      await vi.waitFor(() => expect(started).toHaveLength(3))
+    } finally {
+      await f.coordinator.request({ action: 'cancel', storeId: 's', jobId })
+    }
+    const cancelled = await settle(f, jobId)
+    expect(cancelled.status).toBe('cancelled')
+    expect(started).toHaveLength(3)
+    expect(started.every((signal) => signal.aborted)).toBe(true)
+    expect(f.repository.listSources({ storeId: 's' })).toHaveLength(0)
   })
   it('provides lazy cached thumbnails and merchant codes only for the verified catalog without creating collection jobs', async () => {
     let reads = 0

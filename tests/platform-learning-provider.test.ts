@@ -169,6 +169,19 @@ function fixture(native = false) {
 }
 
 describe('PDD learning provider real-page boundary', () => {
+  it('同一采集任务在首页连续读取详情时复用列表，另起任务重新读取', async () => {
+    const f = fixture()
+    const identity = await f.provider.identity('shop-1')
+    const signal = new AbortController().signal
+    const input = { identity, range, cursor: null, signal, productIds: ['12345678'] }
+    await f.provider.collectProducts(input)
+    await f.provider.collectProducts(input)
+    expect(f.readProductDetail).toHaveBeenCalledTimes(2)
+    expect(f.loaded).toHaveLength(1)
+    await f.provider.collectProducts({ ...input, signal: new AbortController().signal })
+    expect(f.loaded).toHaveLength(2)
+  })
+
   it('身份暂不可读只重试一次，明确登出不重试且从不伪造身份', async () => {
     const f = fixture()
     const read = vi.spyOn(f.adapter, 'readIdentity')
