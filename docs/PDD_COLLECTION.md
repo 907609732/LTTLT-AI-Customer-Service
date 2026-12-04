@@ -10,16 +10,15 @@
 
 如果任务只显示「商品采集未完成：…」，复制冒号后的原文，用编辑器的全局搜索定位。下表行号对应本文修订时的源码，后续代码移动时以错误原文为准。
 
-| 日志或界面上的提示 | 源码位置 | 核对什么 |
-| --- | --- | --- |
-| 商品页码尚未验证，无法恢复此游标 | [pdd-learning-provider.ts 第 1142 行](../electron/pdd-learning-provider.ts#L1142) | 恢复目标页与页面实际显示的页码是否一致。 |
-| 平台商品总数已变化，请重新建立采集范围 | [pdd-learning-provider.ts 第 1145 行](../electron/pdd-learning-provider.ts#L1145) | 已保存或复用的总数与当前页面总数是否一致。 |
-| 所选商品已不在已验证目录页 | [pdd-learning-provider.ts 第 1150 行](../electron/pdd-learning-provider.ts#L1150) | 目标商品是否仍在已核对的目录页。 |
-| 平台详情商品编号不一致 | [pdd-learning-provider.ts 第 1167 行](../electron/pdd-learning-provider.ts#L1167) | 详情返回的商品编号与列表条目的编号。 |
-| 图片读取失败，或提示图片来源未确认 | [collector.ts 第 569 行](../electron/knowledge/collector.ts#L569)、[pdd-learning-provider.ts 第 1514 行](../electron/pdd-learning-provider.ts#L1514) | 从图片下载失败记录读取原始错误。若提示来源未确认，检查图片 URL 是否来自本轮已核对的列表或详情，以及来源域是否受支持。 |
+| 日志或界面上的提示                     | 源码位置                                                                                                                                             | 核对什么                                                                                                              |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| 商品页码尚未验证，无法恢复此游标       | [pdd-learning-provider.ts 第 1142 行](../electron/pdd-learning-provider.ts#L1142)                                                                    | 恢复目标页与页面实际显示的页码是否一致。                                                                              |
+| 平台商品总数已变化，请重新建立采集范围 | [pdd-learning-provider.ts 第 1145 行](../electron/pdd-learning-provider.ts#L1145)                                                                    | 已保存或复用的总数与当前页面总数是否一致。                                                                            |
+| 所选商品已不在已验证目录页             | [pdd-learning-provider.ts 第 1150 行](../electron/pdd-learning-provider.ts#L1150)                                                                    | 目标商品是否仍在已核对的目录页。                                                                                      |
+| 平台详情商品编号不一致                 | [pdd-learning-provider.ts 第 1167 行](../electron/pdd-learning-provider.ts#L1167)                                                                    | 详情返回的商品编号与列表条目的编号。                                                                                  |
+| 图片读取失败，或提示图片来源未确认     | [collector.ts 第 569 行](../electron/knowledge/collector.ts#L569)、[pdd-learning-provider.ts 第 1514 行](../electron/pdd-learning-provider.ts#L1514) | 从图片下载失败记录读取原始错误。若提示来源未确认，检查图片 URL 是否来自本轮已核对的列表或详情，以及来源域是否受支持。 |
 
 「商品采集未完成」的包装位置在 [pdd-learning-provider.ts 第 1236 行](../electron/pdd-learning-provider.ts#L1236)，诊断记录写入任务的位置在 [collector.ts 第 402 行](../electron/knowledge/collector.ts#L402)。若用户提供的是平台数字错误码，先保留原始码和对应步骤，再搜索该码。文中提到的 54001 对应平台人工验证。
-
 
 ## 真实店铺的启动方式与人工验证
 
