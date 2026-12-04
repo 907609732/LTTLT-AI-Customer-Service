@@ -151,6 +151,13 @@ app
       }
       fs.writeFileSync(path.join(output, 'report-progress.json'), JSON.stringify(report, null, 2))
     }
+    const waitFor = async (condition: () => Promise<boolean> | boolean, message: string) => {
+      for (let attempt = 0; attempt < 400; attempt++) {
+        if (await condition()) return
+        await new Promise((resolve) => setTimeout(resolve, 50))
+      }
+      throw new Error(message)
+    }
     const ready = (contents = win.webContents) =>
       contents.executeJavaScript(
         // 遮挡窗口可能停止合成帧；内容就绪仍由下方 DOM 和错误断言验证。
@@ -270,7 +277,7 @@ app
         )
         for (let i = 0; i < 80; i++) {
           const started = await win.webContents.executeJavaScript(
-            `(() => { const start = document.querySelector('[data-start]:not([disabled])'); start?.click(); return Boolean(start) })()`,
+            `(() => { const start = Array.from(document.querySelectorAll('.wizard-step:enabled')).find(el => el.lastElementChild?.textContent === '客服风格'); start?.click(); return Boolean(start) })()`,
           )
           if (started) break
           await new Promise((resolve) => setTimeout(resolve, 50))
@@ -414,6 +421,13 @@ app
         `globalThis.__configHeader = document.querySelector('.workbench-titlebar'); document.querySelectorAll('.top-navigation button')[1].click()`,
       )
       await ready()
+      await waitFor(
+        () =>
+          win.webContents.executeJavaScript(
+            "Boolean(document.querySelector('.shop-manage .shell'))",
+          ),
+        '配置中心页面未挂载',
+      )
       assert.equal(
         await win.webContents.executeJavaScript(`(() => {
         const header = document.querySelector('.workbench-titlebar');
@@ -438,7 +452,10 @@ app
       await win.webContents.executeJavaScript(
         `document.querySelectorAll('.top-navigation button')[0].click()`,
       )
-      await ready()
+      await waitFor(
+        () => win.webContents.executeJavaScript("!document.querySelector('.shop-manage')"),
+        '配置中心页面未退出',
+      )
       assert.equal(
         await win.webContents.executeJavaScript(
           `document.querySelector('.workbench-titlebar') === globalThis.__configHeader && !document.querySelector('.shop-manage') && getComputedStyle(document.querySelector('.store-sidebar')).display !== 'none'`,
@@ -446,6 +463,13 @@ app
         true,
       )
       await load('/shop/manage?panel=shops')
+      await waitFor(
+        () =>
+          win.webContents.executeJavaScript(
+            "Boolean(document.querySelector('.shop-manage .sider'))",
+          ),
+        '配置中心侧栏未挂载',
+      )
       assert.equal(
         await win.webContents.executeJavaScript(
           `document.querySelectorAll('.workbench-titlebar').length === 1 && Boolean(document.querySelector('.shop-manage .sider'))`,
@@ -474,13 +498,6 @@ app
         win.webContents.executeJavaScript(
           'window.yunduoDesktop.backendSnapshot()',
         ) as Promise<BackendSnapshot>
-      const waitFor = async (condition: () => Promise<boolean> | boolean, message: string) => {
-        for (let attempt = 0; attempt < 400; attempt++) {
-          if (await condition()) return
-          await new Promise((resolve) => setTimeout(resolve, 50))
-        }
-        throw new Error(message)
-      }
       const execute = async (action: 'close-store' | 'remove-store') => {
         const s = await snapshot()
         await win.webContents.executeJavaScript(
@@ -538,12 +555,12 @@ app
           () => view.getBounds().width > 0 && view.getBounds().height > 0,
           '登录视图未铺排',
         )
-        // 新店八步引导在顶栏下方固定预留 144px 步骤条；登录页顶边因此是 216 而不是旧的 72。
+        // 新店九步引导在顶栏下方固定预留 144px 步骤条；登录页顶边因此是 216 而不是旧的 72。
         const [contentWidth, contentHeight] = win.getContentSize()
         assert.deepEqual(
           view.getBounds(),
           { x: 300, y: 216, width: contentWidth - 300, height: contentHeight - 216 },
-          '八步引导应为登录页让出步骤条高度',
+          '九步引导应为登录页让出步骤条高度',
         )
         assert.ok(view.webContents.getURL().startsWith('https://'), '平台入口地址未加载')
         assert.ok(
@@ -557,7 +574,7 @@ app
           const header = document.querySelector('.new-store-header');
           if (!header) return null;
           const rect = header.getBoundingClientRect();
-          const steps = Array.from(header.querySelectorAll('.new-store-steps li'));
+          const steps = Array.from(header.querySelectorAll('.new-store-steps .wizard-step'));
           return {
             rect: { x: Math.round(rect.x), y: Math.round(rect.y), width: Math.round(rect.width), height: Math.round(rect.height) },
             steps: steps.map((node) => node.textContent.replace(/[0-9✓—\\s]/g, '')),
@@ -576,7 +593,7 @@ app
           sidebarActive: boolean
           headerActive: boolean
         }
-        assert.ok(guide, '添加店铺后没有显示八步引导')
+        assert.ok(guide, '添加店铺后没有显示九步引导')
         assert.deepEqual(guide.rect, {
           x: 300,
           y: 72,
@@ -586,6 +603,7 @@ app
         assert.deepEqual(guide.steps, [
           '登录',
           '导入商品与学习',
+          '开始配置',
           '客服风格',
           '物流与发货',
           '接待设置',
@@ -595,7 +613,7 @@ app
         ])
         assert.equal(guide.current, 0, '登录应为当前步骤')
         assert.ok(guide.confirm.includes('请在下方完成平台登录'))
-        assert.equal(guide.setupPage, false, '八步引导期间不能显示旧基础设置页')
+        assert.equal(guide.setupPage, false, '九步引导期间不能显示旧基础设置页')
         assert.equal(guide.sidebarActive, true, '引导应保留左侧店铺栏')
         assert.equal(guide.headerActive, true, '引导应保留顶部导航')
         await ready(view.webContents)
@@ -629,14 +647,14 @@ app
         await waitFor(
           () =>
             win.webContents.executeJavaScript(
-              `Boolean(Array.from(document.querySelectorAll('.el-dropdown__popper[aria-hidden="false"] [role="menuitem"]')).find(item => item.textContent.trim() === '新手引导'))`,
+              `Boolean(Array.from(document.querySelectorAll('.el-dropdown__popper[aria-hidden="false"] [role="menuitem"]')).find(item => item.textContent.trim() === '基础设置'))`,
             ),
-          '退出引导后店铺菜单应保留新手引导入口',
+          '退出引导后店铺菜单应保留基础设置入口',
         )
         await win.webContents.executeJavaScript(
-          `Array.from(document.querySelectorAll('.el-dropdown__popper[aria-hidden="false"] [role="menuitem"]')).find(item => item.textContent.trim() === '新手引导').click()`,
+          `Array.from(document.querySelectorAll('.el-dropdown__popper[aria-hidden="false"] [role="menuitem"]')).find(item => item.textContent.trim() === '基础设置').click()`,
         )
-        await waitFor(() => view.getBounds().y === 216, '继续引导后八步布局未恢复')
+        await waitFor(() => view.getBounds().y === 216, '继续引导后九步布局未恢复')
       } finally {
         app.removeListener('session-created', onSession)
         if (!storeId)

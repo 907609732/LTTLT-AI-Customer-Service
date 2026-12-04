@@ -434,12 +434,25 @@ export function createLocalRuntime(options: {
     modelMode: () => managed.active.mode,
     packageReceptionEnabled: productReceptionEnabled,
     productReplyRequests: (storeId, productId) => review.productReplyRequests(storeId, productId),
-    chooseRestore: async () => {
+    chooseBackupDestination: async (kind) => {
       const selection = await dialog.showOpenDialog({
-        title: '选择知识库备份目录（含manifest.json）',
-        properties: ['openDirectory'],
+        title: `选择${kind}保存文件夹`,
+        properties: ['openDirectory', 'createDirectory'],
       })
       return selection.canceled ? undefined : selection.filePaths[0]
+    },
+    chooseRestore: async () => {
+      const selection = await dialog.showOpenDialog({
+        title: '选择灵兔备份文件或旧备份中的 manifest.json',
+        properties: ['openFile'],
+        filters: [{ name: '灵兔知识库备份', extensions: ['lttlt', 'json'] }],
+      })
+      const file = selection.filePaths[0]
+      if (selection.canceled || !file) return
+      if (path.basename(file) === 'manifest.json') return path.dirname(file)
+      if (path.extname(file).toLowerCase() !== '.lttlt')
+        throw Error('请选择灵兔备份文件或 manifest.json')
+      return file
     },
     changed: () => {
       if (!closed) for (const listener of listeners) listener({ type: 'knowledge:changed' })

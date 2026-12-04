@@ -193,15 +193,17 @@ async function openShop(shop: LocalStore) {
     await runtime.presentStore(shop.id, platformViewVisible.value)
   })
 }
-async function openOnboarding(shop: LocalStore) {
+async function openOnboarding(shop: LocalStore, basicSettings = false) {
   const workspace = runtime.snapshot.workspaceId
   await openShop(shop)
   if (
     route.path === '/' &&
     runtime.selectedStoreId === shop.id &&
     runtime.snapshot.workspaceId === workspace
-  )
-    setup.resumeOnboarding(shop.id)
+  ) {
+    if (basicSettings) setup.openBasicSettings(shop.id)
+    else setup.resumeOnboarding(shop.id)
+  }
 }
 async function closeShop(shop: LocalStore) {
   if (setup.storeId === shop.id) setup.dismiss()
@@ -491,6 +493,7 @@ async function navigate(path: string) {
             v-for="shop in shops"
             :key="shop.id"
             :shop="shop"
+            :onboarding-pending="setup.hasPendingOnboarding(shop.id)"
             :pause-reason="managedIssueMessage(runtime.snapshot.modelIssue)"
             :selected="runtime.platformStoreId === shop.id"
             :busy="task.pending.value"
@@ -499,7 +502,7 @@ async function navigate(path: string) {
             @show-pause-reason="loginVisible = true"
             @send-mode="setSendMode(shop, $event)"
             @onboarding="openOnboarding(shop)"
-            @setup="setup.open(shop.id)"
+            @setup="runtime.onboardingSupported ? openOnboarding(shop, true) : setup.open(shop.id)"
             @import-knowledge="task.run(() => openKnowledgeManager(shop.id))"
             @settings="notifyUnavailable('店铺设置入口已预留，功能暂未接入')"
             @backend="openBackend(shop)"

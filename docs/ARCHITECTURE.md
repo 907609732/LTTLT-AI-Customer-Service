@@ -72,7 +72,7 @@ E:\~1awucheng\Plastic SCM\AI电商客服软件\client 是当前工作区的独�
 | ------------------------- | ----------------------------------------------------- |
 | .github                   | 独立主项目的云端检查与 Windows 构建，只上传产物       |
 | config                    | TypeScript、ESLint、Prettier 与 electron-builder 配置 |
-| docs/legal                | AGPL、商业授权与第三方权利说明                        |
+| docs/legal                | 许可范围、商业授权与第三方权利说明                    |
 | electron                  | Electron 主进程、preload、业务运行时与平台接入        |
 | server                    | 独立托管 API、原生管理网页覆盖层与运维说明            |
 | vendor/lingtu-runtime     | 固定来源的客户端运行依赖与许可                        |

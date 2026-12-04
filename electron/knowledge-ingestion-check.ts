@@ -329,7 +329,22 @@ app
     const imported = repo.listSources().filter((s) => s.label === 'scan.pdf')
     assert(imported.length > 0)
     assert(imported.every((s) => repo.getBinding(s.bindingId!)?.productId === '1'))
-    await click('查看资料图片')
+    // Use the imported PDF's visible controls, including the collapsed source group.
+    await until(`(() => {
+      const row = [...document.querySelectorAll('.knowledge-sources article > details')].find(
+        item => item.querySelector(':scope > summary')?.textContent.includes('scan.pdf') &&
+          [...item.querySelectorAll('button')].some(button => button.textContent.trim() === '查看资料图片')
+      )
+      if (!row) return false
+      const group = row.closest('.knowledge-source-group')
+      for (const section of [group, row]) {
+        if (!section.open) section.querySelector(':scope > summary').click()
+      }
+      const button = [...row.querySelectorAll('button')].find(node => node.textContent.trim() === '查看资料图片')
+      if (button.disabled || !button.getClientRects().length) return false
+      button.click()
+      return true
+    })()`)
     await until(`Boolean(document.querySelector('[aria-label="来源图片预览"] img'))`)
     // Dismissing the import status re-renders the manager while the same image is open.
     const previewUrl = await evaluate<string>(

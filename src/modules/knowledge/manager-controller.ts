@@ -316,7 +316,8 @@ export function useKnowledgeManager() {
       deleteFamily: (input: Parameters<typeof service.deleteFamily>[0]) =>
         guard(service.deleteFamily(input)),
       pipeline: <T extends KnowledgePipelineInput>(input: T) => guard(service.pipeline(input)),
-      backup: (canonicalId?: string, shop?: string) => guard(service.backup(canonicalId, shop)),
+      backup: (canonicalId?: string, shop?: string, bindingId?: string) =>
+        guard(service.backup(canonicalId, shop, bindingId)),
       restorePreview: (shop?: string) => guard(service.restorePreview(shop)),
       clearPreview: (scope: Parameters<typeof service.clearPreview>[0]) =>
         guard(service.clearPreview(scope)),

@@ -11,7 +11,7 @@ client/
 ├─ src/                     Vue 页面、模块、共享契约、样式
 ├─ src/UI/                  图片、图标组件与前端静态资源
 ├─ electron/                主进程、preload、本地服务与平台适配
-├─ vendor/lingtu-runtime/   客户端实际依赖的固定运行时与 AGPL 许可
+├─ vendor/lingtu-runtime/   客户端实际依赖的固定运行时（2026-12-04 起 Apache-2.0，此前为 AGPL-3.0-only）
 ├─ vendor/xianyu-bridge/    闲鱼页面桥接维护副本、来源记录与本地 Apache 许可
 ├─ scripts/                 构建、边界检查与验收工具
 ├─ tests/                   客户端单元与交互测试
@@ -21,7 +21,7 @@ client/
 ├─ README.md                项目入口、启动命令与许可边界
 ├─ CONTRIBUTING.md          贡献来源与入库许可规则
 ├─ LICENSE                  Apache-2.0 标准条款（仅限范围矩阵列明的原创材料）
-├─ NOTICE                   混合许可、AGPL 组件来源与权利边界
+├─ NOTICE                   混合许可、许可变更记录与权利边界
 ├─ package.json             命令和依赖声明
 ├─ package-lock.json        固定依赖版本
 └─ 其余根配置               TypeScript 基础配置、Vite、入口页、Git 忽略规则

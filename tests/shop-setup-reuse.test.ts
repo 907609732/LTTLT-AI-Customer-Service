@@ -227,7 +227,7 @@ describe('复用其他店铺配置的四类选择', () => {
     draft.origins = ['浙江']
     expect(draftHasContent(draft)).toBe(true)
     const explicitFalse = createBlankSetupDraft()
-    explicitFalse.designatedCourier = false
+    explicitFalse.freightInsurance = false
     expect(draftHasContent(explicitFalse)).toBe(true)
   })
 })

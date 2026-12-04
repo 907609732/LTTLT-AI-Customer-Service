@@ -1,0 +1,174 @@
+.github	GitHub 自动构建与交付配置
+.github/actions	工作流复用的 GitHub Actions
+.github/workflows	自动检查与构建工作流
+.local	本机构建缓存、日志与临时产物
+config	类型检查、代码规范与打包配置
+docs	项目架构、开发约束、运维和交接文档
+docs/legal	开源许可与文件归属说明
+docs/parallel	并行开发与模块接口约定
+docs/product-import-rewrite	商品导入改版文档
+electron	Electron 主进程、预加载脚本及本地服务
+electron/agent	本机代理服务
+electron/developer-debug	源码版开发调试工具
+electron/knowledge	本地知识库服务
+electron/runtime	桌面运行时与平台适配
+electron/size-rules	尺码规则服务
+electron/xianyu	闲鱼平台桌面接入
+message-addons	电商平台消息加载项
+node_modules	npm 安装的项目依赖
+scripts	启动、构建、打包及检查脚本
+src	Vue 前端源码
+src/app	应用入口与页面装配
+src/modules	客服业务功能模块
+src/shared	共享类型、组件和平台接口
+src/styles	公共样式与界面主题
+src/UI	图标、图片和界面资源
+src/modules/account	账户与登录相关功能
+src/modules/auxiliary	辅助工具
+src/modules/billing	用量、余额及计费功能
+src/modules/knowledge	商品和客服知识库
+src/modules/quality	客服会话与回复质检
+src/modules/reception	客服接待及回复设置
+src/modules/settings	应用配置
+src/modules/shops	店铺接入与管理
+src/modules/simulation	客服接待模拟
+src/modules/sync	跨店同步模块说明
+src/modules/workbench	客服工作台
+tests	单元测试和交互测试
+tests/fixtures	测试样例与数据
+vendor	随项目维护的外部运行时和桥接代码
+vendor/lingtu-runtime	客户端使用的固定版本运行时
+vendor/xianyu-bridge	闲鱼页面桥接脚本与来源记录
+package.json	项目名称、版本、npm 命令与依赖声明
+package-lock.json	锁定 npm 依赖的实际解析版本
+AGENTS.md	AI 协作、开发、验收和交付规则
+vite.config.ts	Vite 开发服务器与前端构建配置
+tsconfig.json	前端与工具共用的 TypeScript 基础配置
+README.md	项目介绍、启动方法和文档入口
+README.en.md	英文项目说明
+CONTRIBUTING.md	贡献方式和代码许可规则
+LICENSE	项目开源许可正文
+NOTICE	版权归属、第三方组件和许可边界声明
+.gitignore	Git 忽略的缓存、产物和本地文件
+.gitattributes	Git 文件属性与换行规则
+index.html	Vite 前端 HTML 入口
+src/env.d.ts	前端环境与全局类型声明
+src/app/main.ts	Vue 应用启动入口
+src/app/App.vue	Vue 应用根组件
+electron/main.ts	Electron 主进程入口
+electron/preload.ts	桌面页面预加载脚本与受控 API 桥接
+electron/ipc.ts	桌面进程间通信接口
+config/electron-builder.json	Electron 安装包配置
+config/eslint.config.mjs	ESLint 代码检查规则
+config/prettier.json	Prettier 代码格式规则
+config/tsconfig.electron.json	Electron 主进程 TypeScript 配置
+config/tsconfig.tools.json	构建工具 TypeScript 配置
+config/private-deps.json	私有组件的声明与校验配置
+scripts/start-source.ps1	启动本机源码开发版
+scripts/start-source-live.ps1	启动前端开发服务器及本机桌面进程
+.github/workflows/lingtu-ai-desktop.yml	桌面客户端的 GitHub 构建工作流
+.github/workflows/lingtu-release-assets.yml	正式发布产物的 GitHub 工作流
+.github/BUILDING.md	构建与晋级流程
+.github/RELEASING.md	正式发布审批
+docs/AI_INTERFACE.md	AI 接口
+docs/AI_STATE_RESTORE.md	店铺 AI 状态恢复
+docs/ARCHITECTURE.md	客户端架构
+docs/ASSIST_BROWSER.md	辅助浏览器
+docs/ASSIST_CENTER.md	辅助中心
+docs/BRANDING.md	品牌与数据兼容
+docs/CONSTRAINTS.md	开发约束
+docs/CONTEXT_COMPRESSION.md	模型上下文压缩
+docs/DECISIONS.md	技术决策记录
+docs/DEVELOPER_DEBUG.md	源码版开发调试
+docs/DEVELOPMENT.md	本地开发指南
+docs/GENERIC_PHRASES.md	通用话术
+docs/HANDOFF.md	项目交接与待办
+docs/KNOWLEDGE_ACCEPTANCE.md	知识库验收
+docs/KNOWLEDGE_CARD_ACTIONS.md	知识卡片操作
+docs/KNOWLEDGE_DECISIONS.md	知识库设计决策
+docs/KNOWLEDGE_LIBRARY.md	知识库功能
+docs/KNOWLEDGE_STORAGE.md	知识库存储
+docs/LOCAL_INTEGRATION.md	本地运行与整合
+docs/LOCAL_MERGE_20261117.md	11 月 17 日本地整合记录
+docs/LOCAL_VISION_MODEL.md	本地视觉模型
+docs/MAIN_INTEGRATION_20261118.md	11 月 18 日主线整合记录
+docs/MANAGED_SERVICE.md	托管服务接入
+docs/MESSAGE_AI_STATUS.md	消息接待 AI 状态
+docs/OPERATIONS.md	运维指南
+docs/PACKAGING.md	打包指南
+docs/PDD_COLLECTION.md	拼多多商品采集
+docs/PLATFORM_PRODUCT_DETAILS.md	平台商品详情
+docs/PLATFORM_STATUS.md	平台接入状态
+docs/PRODUCT_KNOWLEDGE.md	商品知识库
+docs/PRODUCT_KNOWLEDGE_PACKAGES.md	商品知识包
+docs/PRODUCT_REPLY_TOOLS.md	商品回复工具
+docs/PROJECT_LAYOUT.md	项目目录与文件边界
+docs/RELEASE_V1.0.92.md	1.0.92 发布记录
+docs/REMAINING_FEATURES.md	待完成功能清单
+docs/REPLY_MONITOR.md	回复监控
+docs/RUNTIME_LOGS.md	运行日志
+docs/SHOP_SETUP_WIZARD.md	新店接入向导
+docs/SHOP_SIDEBAR_SETUP.md	店铺侧栏设置
+docs/SIDEBAR_UI_MERGE.md	侧栏界面合并
+docs/SIZE_RULES.md	尺码规则
+docs/VALIDATION.md	项目验收记录
+docs/VERSIONING.md	版本管理规则
+docs/WINDOWS_BUILD.md	Windows 构建排障
+docs/legal/COMMERCIAL_LICENSE.md	商业许可
+docs/legal/LICENSE_SCOPE.md	许可覆盖范围
+docs/legal/LICENSING.md	项目授权
+docs/legal/THIRD_PARTY_NOTICES.md	第三方许可声明
+docs/parallel/ADD_STORE_SIMPLIFICATION_20261119.md	简化添加店铺
+docs/parallel/ADMIN_ACCOUNT_QUOTA_BATCH_20261120.md	后台账号额度批量管理
+docs/parallel/BILLING_PLAN_VALUE_20261120.md	计费套餐价值展示
+docs/parallel/CONFIG_NAVIGATION_20261119.md	配置中心导航
+docs/parallel/DEVICE_REGISTRATION_REDIRECT.md	设备注册跳转
+docs/parallel/INTEGRATION.md	并行开发整合
+docs/parallel/KNOWLEDGE_BATCH_LEARNING_20261119.md	知识库批量学习
+docs/parallel/KNOWLEDGE_EMBEDDED_20261119.md	嵌入式知识库
+docs/parallel/KNOWLEDGE_INTEGRATION_EXPERIMENT_20261201.md	知识库整合实验
+docs/parallel/MANAGED_LEARNING_FIX_20261119.md	托管学习修复
+docs/parallel/MANAGED_LEARNING_LIVE_ACCEPTANCE_20261119.md	托管学习实测验收
+docs/parallel/MANAGED_MODEL_PAUSE_20261119.md	托管模型暂停
+docs/parallel/NEW_STORE_ONBOARDING_20261119.md	新店引导
+docs/parallel/ONBOARDING_INTEGRATION_20261119.md	新店引导整合
+docs/parallel/PACKAGE_1088_VALIDATION.md	1.0.88 安装包验收
+docs/parallel/PREMERGE_ACCEPTANCE.md	合并前验收
+docs/parallel/SIDEBAR_LIGHT_20261121.md	浅色侧栏
+docs/parallel/SIDEBAR_UPDATE_20261121.md	侧栏更新
+docs/parallel/SIM_READ_106_ACCEPTANCE.md	模拟读取 1.0.6 验收
+docs/parallel/SOURCE_LAUNCHER_20261119.md	源码启动入口
+docs/parallel/TEAM_PERMISSIONS.md	团队成员权限
+docs/parallel/TRAINING_CLONE_FIX_20261119.md	训练复制问题修复
+docs/parallel/UPDATE_CHECK_FIX_20261120.md	更新检测修复
+docs/parallel/UPDATE_PROMPT_20261119.md	软件更新提示
+docs/parallel/automation-premerge-acceptance.md	自动化合并前验收
+docs/parallel/billing-handoff.md	计费功能交接
+docs/parallel/custom-phrases-handoff.md	自定义话术交接
+docs/parallel/knowledge-handoff.md	知识库交接
+docs/parallel/knowledge-premerge-acceptance.md	知识库合并前验收
+docs/parallel/pdd-pages-handoff.md	拼多多页面交接
+docs/parallel/reception-scheduler-handoff.md	接待调度交接
+docs/parallel/reporting-handoff.md	报表功能交接
+docs/parallel/reporting-premerge-acceptance.md	报表合并前验收
+docs/parallel/store-sync-handoff.md	跨店同步交接
+docs/parallel/team-handoff.md	团队管理交接
+docs/product-import-rewrite/CONSTRAINTS.md	商品导入改版约束
+docs/product-import-rewrite/README.md	商品导入改版说明
+src/modules/account/README.md	账户模块说明
+src/modules/auxiliary/README.md	辅助工具模块说明
+src/modules/billing/README.md	计费模块说明
+src/modules/knowledge/README.md	知识库模块说明
+src/modules/quality/README.md	质检模块说明
+src/modules/reception/README.md	接待模块说明
+src/modules/settings/README.md	设置模块说明
+src/modules/shops/README.md	店铺模块说明
+src/modules/simulation/README.md	模拟接待模块说明
+src/modules/sync/README.md	跨店同步模块说明
+src/modules/workbench/README.md	工作台模块说明
+tests/fixtures/knowledge-ingestion/README.md	知识入库测试样例
+vendor/lingtu-runtime/LICENSING.md	灵兔运行时许可
+vendor/lingtu-runtime/PROVENANCE.md	灵兔运行时来源
+vendor/lingtu-runtime/THIRD_PARTY_NOTICES.md	灵兔运行时第三方声明
+vendor/lingtu-runtime/desk-v1/src/shared/adapter-contract.md	运行时平台适配接口约定
+vendor/xianyu-bridge/PROVENANCE.md	闲鱼桥接源码来源

@@ -48,8 +48,9 @@ export function useKnowledgeMaintenance(options: {
     restoreLease = undefined
   }
 
-  async function backup(canonicalId?: string) {
-    const result = await options.client().backup(canonicalId)
+  async function backup(canonicalId?: string, bindingId?: string) {
+    const result = await options.client().backup(canonicalId, undefined, bindingId)
+    if (!result) return
     options.notice.value = `${result.scope?.kind === 'store' ? `店铺「${options.currentStoreName() || result.scope.storeId}」备份` : result.scope?.kind === 'family' ? `同款全部店铺/SKU备份（${result.scope.storeIds.length}店，${result.scope.bindingIds.length}个绑定；含完整原件）` : '全库一致快照备份'}完成：${result.directory}`
   }
 
@@ -58,6 +59,7 @@ export function useKnowledgeMaintenance(options: {
       name = options.currentStoreName() || shop
     if (!shop) throw Error('请先选择店铺')
     const result = await options.client().backup(undefined, shop)
+    if (!result) return
     options.notice.value = `店铺「${name}」备份完成：${result.directory}`
   }
 

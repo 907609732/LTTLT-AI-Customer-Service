@@ -16,7 +16,7 @@ Manage stores, product knowledge, AI reply drafts and conversation records. Help
 
 </div>
 
-> **Mixed licensing:** Apache-2.0 applies only to the owner-controlled original code and documents listed in the [license scope matrix](docs/legal/LICENSE_SCOPE.md). The New API-derived server uses AGPL-3.0-or-later; the vendored runtime uses AGPL-3.0-only. Third-party assets retain their own rights. See [licensing details](docs/legal/LICENSING.md) before redistribution.
+> **Mixed licensing:** Apache-2.0 applies only to the owner-controlled original code and documents listed in the [license scope matrix](docs/legal/LICENSE_SCOPE.md). The New API-derived server uses AGPL-3.0-or-later; the vendored runtime (`vendor/lingtu-runtime/`) was relicensed by the copyright holder to Apache-2.0 on 2026-12-04 (earlier versions remain AGPL-3.0-only). Third-party assets retain their own rights. See [licensing details](docs/legal/LICENSING.md) before redistribution.
 
 ## Lingtu AI E-commerce Traceability Suite
 
@@ -76,4 +76,4 @@ Model keys are encrypted by the Electron main process. Relevant conversation/ima
 - [Runtime logs](docs/RUNTIME_LOGS.md) · [Architecture](docs/ARCHITECTURE.md) · [Versioning](docs/VERSIONING.md)
 - [License](LICENSE) · [Scope matrix](docs/legal/LICENSE_SCOPE.md) · [Third-party notices](docs/legal/THIRD_PARTY_NOTICES.md)
 
-Owner-controlled original code retains the commercial-use, modification and distribution rights granted by Apache-2.0. Bundled AGPL components retain their own source-disclosure and other obligations. This repository does not claim that the entire combined application can be distributed as closed source or that platform endorsement has been obtained.
+Owner-controlled original code retains the commercial-use, modification and distribution rights granted by Apache-2.0, and the vendored client runtime is now covered by the same license. The New API-derived managed server remains AGPL and keeps its own source-disclosure and other obligations. This repository does not claim that the managed server can be distributed as closed source or that platform endorsement has been obtained.

@@ -133,7 +133,7 @@ Windows 源码版在仓库根目录运行 `powershell.exe -NoLogo -NoProfile -Ex
 
 ## 开源许可
 
-项目原创代码和文档中的授权范围采用 [Apache-2.0](LICENSE)。客户端随附的 [灵兔运行时](vendor/lingtu-runtime/LICENSE) 采用 AGPL-3.0-only。
+项目原创代码和文档中的授权范围采用 [Apache-2.0](LICENSE)。客户端随附的 [灵兔运行时](vendor/lingtu-runtime/LICENSE) 自 2026-12-04 起同样采用 Apache-2.0（此前版本为 AGPL-3.0-only，变更记录见其 [许可说明](vendor/lingtu-runtime/LICENSING.md)）。
 
 [许可范围](docs/legal/LICENSE_SCOPE.md) · [第三方声明](docs/legal/THIRD_PARTY_NOTICES.md) · [企业合作](docs/legal/COMMERCIAL_LICENSE.md)
 

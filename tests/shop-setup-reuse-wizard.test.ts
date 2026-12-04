@@ -242,9 +242,9 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
-it('仅在其他店铺存在时显示复用入口，对话框默认四类全选', async () => {
+it('仅在其他店铺存在时启用复用入口，对话框默认四类全选', async () => {
   const single = await fixture({ withSource: false })
-  expect(single.wrapper.find('[data-reuse-open]').exists()).toBe(false)
+  expect(single.wrapper.get('[data-reuse-open]').attributes('disabled')).toBeDefined()
   single.wrapper.unmount()
   wrappers.splice(0)
 
@@ -276,7 +276,7 @@ it('店铺登录后尚未读取商品时，可以先退出导入引导', async (
     guide.unmount()
   }
 })
-it('学习成功后自动显示引导首页，复用入口只在首页出现', async () => {
+it('学习成功后进入开始配置，可复用其他店铺设置', async () => {
   const { setup, router, wrapper, run } = await fixture()
   setup.onboardingPhase = 'import'
   const onboarding = mount(ShopOnboardingGuide, { global: { plugins: [ElementPlus, router] } })
@@ -306,7 +306,7 @@ it('学习成功后自动显示引导首页，复用入口只在首页出现', a
     await flushPromises()
     expect(setup.onboardingPhase).toBe('settings')
     expect(setup.step).toBe(0)
-    expect(wrapper.find('[data-product-count]').exists()).toBe(true)
+    expect(wrapper.get('[data-start]').text()).toBe('开始配置')
     await wrapper.get('[data-reuse-open]').trigger('click')
     await setup.selectReuseSource('shop-b')
     setup.reuse.replaceConfirm = true

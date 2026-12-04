@@ -1,3 +1,19 @@
+## v1.0.216 固定运行时许可改为 Apache-2.0
+
+用户要求把 `vendor/lingtu-runtime/` 的 AGPL 许可改掉。该目录代码来自维护账号 907609732 名下的上游工程（PR #18，固定提交 `5b6293cc…`），权利人据此对自有原创代码重新选择发布许可为 Apache-2.0。
+
+完成范围：`vendor/lingtu-runtime/LICENSE` 换成与根 `LICENSE` 逐字节一致的 Apache-2.0 全文（SHA-256 `CFC7749B…`，11358 字节）；`LICENSING.md` 重写为 Apache-2.0 声明，含重新许可依据、Apache-2.0 义务、商业安排与旧版本 AGPL 效力；`PROVENANCE.md` 顶部新增 2026-12-04 变更节，并改写目录来源说明句；`THIRD_PARTY_NOTICES.md` 增加本目录许可状态并澄清 managed-server/New API 段落属上游历史目录；`package.json` 与 `desk-v1/package.json` 增加 `"license": "Apache-2.0"`；`source-files.json` 更新这 4 个文件的 sha256 与 localPatch，顶层补 `license` 字段。客户端侧同步：`NOTICE`、`docs/legal/LICENSE_SCOPE.md`、`docs/legal/LICENSING.md`、`docs/legal/THIRD_PARTY_NOTICES.md`、`docs/legal/COMMERCIAL_LICENSE.md`、`README.md`、`README.en.md`、`docs/PROJECT_LAYOUT.md`、`docs/PACKAGING.md`、`docs/ARCHITECTURE.md`、`AGENTS.md`、`scripts/package-smoke.ts` 的报告文案，`docs/DECISIONS.md` 记入取舍。
+
+验证：`npm run check:vendor` 通过（81 个文件，固定提交 5b6293c）；清单重算显示仅上述 4 项哈希变化，其余 77 项与记录一致；确认 `vendor/lingtu-runtime/LICENSE` 与 `client/LICENSE` 的 SHA-256 相同。代码字节未改，未运行上游测试与打包产物验收。
+
+未解决问题与边界：`desk-v1/**`、`electron/**`、`shared/**`、`tests/**` 未改动，因此没有业务回归证据更新；旧 AGPL 文本不再随目录保留，核对旧版本需回上游对应提交。New API 派生服务端（独立 managed-server）仍为 AGPL-3.0-or-later，不受本次变更影响；2026-12-04 之前的已发布版本继续按 AGPL-3.0-only 有效。
+
+下一项任务：下次打包时运行 `npm run test:packaged` 复核 ASAR 内的许可文本字节断言；若上游更新本目录，按固定提交重新比对并同步清单。验收条件：`check:vendor` 保持通过，`docs/legal/LICENSE_SCOPE.md` 与 `NOTICE` 表述一致，打包产物的 `vendor/lingtu-runtime/LICENSE` 与源文件逐字节相同。
+
+## v1.0.215 店铺引导与知识库（PR #71 待审）
+
+[PR #71](https://github.com/907609732/LTTLT-AI-Customer-Service/pull/71) 将基础设置接入统一店铺引导，恢复本店学习进度，并调整知识库的商品审核与备份入口。使用与验收时参见[设置步骤](SHOP_SETUP_WIZARD.md)、[侧栏与进度恢复](SHOP_SIDEBAR_SETUP.md)、[商品卡片](KNOWLEDGE_CARD_ACTIONS.md)和[备份文件](KNOWLEDGE_STORAGE.md)。
+
 ## 2026-12-04 v1.0.203 分支回退与文档复核
 
 凌晨整合内容保留在 `codex/shop-onboarding-knowledge-1204`。远端 `trunk` 已恢复到整合前 `526757c` 的内容；[回退 PR #68](https://github.com/907609732/LTTLT-AI-Customer-Service/pull/68) 将 `main` 恢复到 PR #66 合入前 `494637d` 的内容。发布审批 PR #67 已关闭，v1.0.203 的 Windows 安装包仍在 Release 草稿中，未公开。草稿对应[构建 47208045620](https://github.com/907609732/LTTLT-AI-Customer-Service/actions/runs/47208045620)的原源码提交 `c9ca007`。

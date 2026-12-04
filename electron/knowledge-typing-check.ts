@@ -47,7 +47,7 @@ export async function knowledgeTypingCheck(directory: string) {
   const adapter = configureDomTextAdapter(
     'pdd-web',
     new PddWebAdapter({ getWebContents: () => wc }),
-    1,
+    15, // 留出跨进程校验取消的时间，避免把整段输入完成后的取消当成逐字取消。
   ) as {
     ensure(): Promise<{ ok: boolean }>
     sendText(
@@ -136,7 +136,7 @@ export async function knowledgeTypingCheck(directory: string) {
           await win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html))
           assert((await adapter.ensure()).ok)
           if (phase === 'before-click') mutateBeforeReturn = mutate
-          const text = '售后依据变化时应停止输入和发送。'.repeat(15)
+          const text = '售后依据变化时应停止输入和发送。'.repeat(phase === 'typing' ? 15 : 2)
           const pending = adapter.sendText('buyer', text, {
             isCurrent: () => runtime.citationsCurrent('trace'),
           })

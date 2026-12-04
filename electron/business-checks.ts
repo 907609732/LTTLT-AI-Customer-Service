@@ -40,6 +40,18 @@ export async function businessChecks(options: {
     }
     throw new Error('等待界面状态超时：' + expression)
   }
+  async function selectSetupStep(label: string) {
+    const step = `Array.from(document.querySelectorAll('button.wizard-step:enabled')).find(button => button.lastElementChild?.textContent === ${JSON.stringify(label)})`
+    await wait(`Boolean(${step})`)
+    await win.webContents.executeJavaScript(`(${step}).click()`)
+  }
+  // These offline policy fixtures resume at configuration, without opening a real merchant session.
+  async function seedSettingsProgress(id: string) {
+    const key = 'shop-onboarding-progress:v2:' + JSON.stringify(id)
+    await win.webContents.executeJavaScript(
+      `localStorage.setItem(${JSON.stringify(key)}, JSON.stringify({ phase: 'settings', position: 0 }))`,
+    )
+  }
   const setInput = (label: string, value: string) =>
     win.webContents.executeJavaScript(
       `(() => {const input = document.querySelector(${JSON.stringify(`input[aria-label="${label}"]`)}) || document.querySelector(${JSON.stringify(`textarea[aria-label="${label}"]`)}); if(!input) throw Error('input missing'); input.value=${JSON.stringify(value)}; input.dispatchEvent(new Event('input',{bubbles:true}));})()`,
@@ -384,15 +396,14 @@ export async function businessChecks(options: {
           values: { platform: 'sim-local', storeName: '间隔验证店' },
         })
       }
+      await seedSettingsProgress((await snapshot()).stores[0]!.id)
       await load('/shop/manage?panel=shops')
-      await wait(`Boolean(document.querySelector('[data-action="basic-settings"]'))`)
+      await wait(`Boolean(document.querySelector('[data-action="resume-onboarding"]'))`)
       await win.webContents.executeJavaScript(
-        `document.querySelector('[data-action="basic-settings"]').click()`,
+        `document.querySelector('[data-action="resume-onboarding"]').click()`,
       )
       await wait(`Boolean(document.querySelector('button.wizard-step:not(:disabled)'))`)
-      await win.webContents.executeJavaScript(
-        `document.querySelectorAll('button.wizard-step')[1].click()`,
-      )
+      await selectSetupStep('客服风格')
       await wait(`Boolean(document.querySelector('.reply-pacing .el-select'))`)
       const footer = await win.webContents.executeJavaScript(
         `document.querySelector('.sidebar-footer').innerText`,
@@ -479,7 +490,9 @@ export async function businessChecks(options: {
         path.resolve('.local/artifacts/desktop/reply-pacing-settings.png'),
         (await win.webContents.capturePage()).toPNG(),
       )
-      await win.webContents.executeJavaScript(`document.querySelector('[data-dismiss]').click()`)
+      await win.webContents.executeJavaScript(
+        `document.querySelector('.new-store-title button').click()`,
+      )
     })
     await check('business:setup-reception-migration', '/', async () => {
       const previousStoreId = (await snapshot()).selection.storeId
@@ -499,12 +512,10 @@ export async function businessChecks(options: {
         const labels = await win.webContents.executeJavaScript(
           `Array.from(document.querySelectorAll('.wizard-step')).map(el => el.innerText)`,
         )
-        assert.equal(labels.length, 6)
-        assert.match(labels[2], /物流与发货政策/)
-        assert.match(labels[3], /接待设置/)
-        await win.webContents.executeJavaScript(
-          `document.querySelectorAll('.wizard-step')[2].click()`,
-        )
+        assert.equal(labels.length, 9)
+        assert.match(labels[4], /物流与发货/)
+        assert.match(labels[5], /接待设置/)
+        await selectSetupStep('物流与发货')
         await wait(`Boolean(document.querySelector('[aria-label="发货时效"]'))`)
         for (const label of ['发货地', '常用快递', '支持指定快递', '提供运费险', '其他发货说明'])
           assert.equal(
@@ -513,9 +524,7 @@ export async function businessChecks(options: {
             ),
             true,
           )
-        await win.webContents.executeJavaScript(
-          `document.querySelectorAll('.wizard-step')[3].click()`,
-        )
+        await selectSetupStep('接待设置')
         await wait(`Boolean(document.querySelector('textarea[aria-label="文字欢迎语"]'))`)
         assert.deepEqual(
           await win.webContents.executeJavaScript(
@@ -552,7 +561,9 @@ export async function businessChecks(options: {
           path.resolve('.local/artifacts/desktop/setup-reception-migration.png'),
           (await win.webContents.capturePage()).toPNG(),
         )
-        await win.webContents.executeJavaScript(`document.querySelector('[data-dismiss]').click()`)
+        await win.webContents.executeJavaScript(
+          `document.querySelector('.new-store-title button').click()`,
+        )
         await wait(`!document.querySelector('.shop-setup-page')`)
         await load('/shop/manage?panel=shops')
         assert.equal(
@@ -654,40 +665,37 @@ export async function businessChecks(options: {
 
         // 通过真实向导配置来源店：风格、物流并最终统一保存。
         log('source-welcome-saved')
+        await seedSettingsProgress(source)
         await load('/shop/manage?panel=shops')
         await wait(
-          `Boolean(document.querySelector(${JSON.stringify(`.shop-card[data-store="${source}"] [data-action="basic-settings"]`)}))`,
+          `Boolean(document.querySelector(${JSON.stringify(`.shop-card[data-store="${source}"] [data-action="resume-onboarding"]`)}))`,
         )
         await win.webContents.executeJavaScript(
-          `document.querySelector(${JSON.stringify(`.shop-card[data-store="${source}"] [data-action="basic-settings"]`)}).click()`,
+          `document.querySelector(${JSON.stringify(`.shop-card[data-store="${source}"] [data-action="resume-onboarding"]`)}).click()`,
         )
         log('source-wizard-open')
         await wait(`Boolean(document.querySelector('button.wizard-step:not(:disabled)'))`)
-        await win.webContents.executeJavaScript(
-          `document.querySelectorAll('.wizard-step')[1].click()`,
-        )
+        await selectSetupStep('客服风格')
         await wait(`Boolean(document.querySelector('[data-style="practical"]'))`)
         await win.webContents.executeJavaScript(
           `document.querySelector('[data-style="practical"]').click()`,
         )
-        await wait(`document.querySelectorAll('.wizard-step')[2]?.disabled === false`)
-        await win.webContents.executeJavaScript(
-          `document.querySelectorAll('.wizard-step')[2].click()`,
-        )
+
+        await selectSetupStep('物流与发货')
         await wait(`Boolean(document.querySelector('[aria-label="发货地"]'))`)
         await chooseSelect('发货地', '浙江')
         await chooseSelect('常用快递', '顺丰速运')
         await chooseRadio('支持指定快递', '否')
         await chooseRadio('发货时效', '24小时内')
         await chooseRadio('提供运费险', '否')
-        await win.webContents.executeJavaScript(
-          `document.querySelectorAll('.wizard-step')[4].click()`,
-        )
+        await selectSetupStep('售后政策')
         await wait(`Boolean(document.querySelector('[data-save]'))`)
         log('source-save-click')
         await win.webContents.executeJavaScript(`document.querySelector('[data-save]').click()`)
+        await wait(`Boolean(document.querySelector('.finish-actions button'))`)
+        await clickText('.finish-actions button', '确认并保存')
         await wait(`document.body.innerText.includes('设置完成')`)
-        await win.webContents.executeJavaScript(`document.querySelector('[data-dismiss]').click()`)
+        await clickText('.new-store-content button', '返回店铺首页')
         await wait(`!document.querySelector('.shop-setup-page')`)
         log('source-saved')
         const sourceBefore = await snapshot()
@@ -701,12 +709,13 @@ export async function businessChecks(options: {
 
         // 目标店打开复用弹窗，跨平台提醒、来源名称与四类默认全选。
         log('target-wizard-click')
+        await seedSettingsProgress(target)
         await load('/shop/manage?panel=shops')
         await wait(
-          `Boolean(document.querySelector(${JSON.stringify(`.shop-card[data-store="${target}"] [data-action="basic-settings"]`)}))`,
+          `Boolean(document.querySelector(${JSON.stringify(`.shop-card[data-store="${target}"] [data-action="resume-onboarding"]`)}))`,
         )
         await win.webContents.executeJavaScript(
-          `document.querySelector(${JSON.stringify(`.shop-card[data-store="${target}"] [data-action="basic-settings"]`)}).click()`,
+          `document.querySelector(${JSON.stringify(`.shop-card[data-store="${target}"] [data-action="resume-onboarding"]`)}).click()`,
         )
         await wait(`Boolean(document.querySelector('.shop-setup-page'))`)
         await wait(`Boolean(document.querySelector('[data-reuse-open]:not([disabled])'))`)
@@ -768,9 +777,7 @@ export async function businessChecks(options: {
           ),
           'true',
         )
-        await win.webContents.executeJavaScript(
-          `document.querySelectorAll('.wizard-step')[3].click()`,
-        )
+        await selectSetupStep('接待设置')
         await wait(`Boolean(document.querySelector('textarea[aria-label="文字欢迎语"]'))`)
         log('target-step3')
         assert.equal(
@@ -803,9 +810,7 @@ export async function businessChecks(options: {
         )
         await setInput('文字欢迎语', '复用后欢迎语')
         log('target-welcome-edited')
-        await win.webContents.executeJavaScript(
-          `document.querySelectorAll('.wizard-step')[4].click()`,
-        )
+        await selectSetupStep('售后政策')
         await wait(`Boolean(document.querySelector('[data-save]'))`)
         log('target-save-click')
         const previousWelcome = (await snapshot()).welcomeByStore[target]!
@@ -816,6 +821,8 @@ export async function businessChecks(options: {
         })
         await new Promise((resolve) => setTimeout(resolve, 200))
         await win.webContents.executeJavaScript(`document.querySelector('[data-save]').click()`)
+        await wait(`Boolean(document.querySelector('.finish-actions button'))`)
+        await clickText('.finish-actions button', '确认并保存')
         await wait(`Boolean(document.querySelector('[data-reuse-refresh-baseline]'))`)
         await win.webContents.executeJavaScript(
           `document.querySelector('[data-reuse-refresh-baseline]').click()`,
@@ -850,7 +857,12 @@ export async function businessChecks(options: {
         await win.webContents.executeJavaScript(
           `Array.from(document.querySelectorAll('.el-message-box__btns button')).at(-1).click()`,
         )
-        await wait(`document.body.innerText.includes('设置完成')`)
+        await wait(`document.body.innerText.includes('设置完成')`).catch(async (cause) => {
+          const detail = await win.webContents.executeJavaScript(
+            "document.querySelector('.shop-setup-page')?.innerText?.slice(-1200)",
+          )
+          throw new Error(`复用冲突重试未完成：${detail}`, { cause })
+        })
 
         const after = await snapshot()
         assert.equal(after.welcomeByStore[target]?.text, '复用后欢迎语')
@@ -882,18 +894,15 @@ export async function businessChecks(options: {
         assert.ok(targetPrompt.includes('浙江'))
         assert.ok(targetPrompt.includes('24小时内'))
         assert.ok(after.stores.every((store) => !store.aiEnabled))
-        const actionLabels = await win.webContents.executeJavaScript(
-          `(() => { const footer=document.querySelector('.finish-actions'); footer.scrollIntoView({block:'end',behavior:'instant'}); return Array.from(footer.querySelectorAll('button')).map(button=>button.textContent.trim()) })()`,
-        )
-        assert.deepEqual(actionLabels, ['重新修改', '完成并返回', '继续知识库配置'])
-        await new Promise((resolve) => setTimeout(resolve, 100))
-        fs.mkdirSync(path.resolve('.local/artifacts/desktop'), { recursive: true })
         fs.writeFileSync(
           path.resolve('.local/artifacts/desktop/shop-setup-reuse.png'),
           (await win.webContents.capturePage()).toPNG(),
         )
-        await clickText('.finish-actions button', '继续知识库配置')
-        await wait(`!document.querySelector('.shop-setup-page')`)
+        await clickText('.new-store-content button', '返回店铺首页')
+        const more = JSON.stringify(`[data-store="${target}"] .store-more`)
+        await wait(`Boolean(document.querySelector(${more}))`)
+        await win.webContents.executeJavaScript(`document.querySelector(${more}).click()`)
+        await clickText('.el-dropdown__popper[aria-hidden="false"] [role="menuitem"]', '知识库')
         const context = (await win.webContents.executeJavaScript(
           `window.yunduoDesktop.knowledge.context()`,
         )) as import('../src/shared/contracts/knowledge-client').KnowledgeWindowContext
@@ -1102,13 +1111,9 @@ export async function businessChecks(options: {
       try {
         await execute({ action: 'select-store', storeId })
         await load('/shop/manage?panel=shops')
-        await wait(`Boolean(document.querySelector('[data-action="basic-settings"]'))`)
+        await wait(`Boolean(document.querySelector('[data-panel="welcome"]'))`)
         await win.webContents.executeJavaScript(
-          `document.querySelector(${JSON.stringify(`.shop-card[data-store="${storeId}"] [data-action="basic-settings"]`)}).click()`,
-        )
-        await wait(`Boolean(document.querySelector('button.wizard-step:not(:disabled)'))`)
-        await win.webContents.executeJavaScript(
-          `document.querySelectorAll('.wizard-step')[3].click()`,
+          `document.querySelector(${JSON.stringify(`.shop-card[data-store="${storeId}"] [data-panel="welcome"]`)}).click()`,
         )
         await wait(
           `Boolean(document.querySelector('.welcome-toggle input[aria-label="启用本店新会话欢迎"]'))`,
@@ -1234,9 +1239,7 @@ export async function businessChecks(options: {
           path.resolve('.local/artifacts/desktop/welcome-timing-settings.png'),
           (await win.webContents.capturePage()).toPNG(),
         )
-        await win.webContents.executeJavaScript(
-          `document.querySelectorAll('.wizard-step')[4].click()`,
-        )
+        await selectSetupStep('售后政策')
         await wait(
           `Boolean(document.querySelector('.after-sales-form .conditional-field textarea'))`,
         )

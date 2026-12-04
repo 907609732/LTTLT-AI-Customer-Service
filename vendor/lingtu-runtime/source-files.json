@@ -1,6 +1,7 @@
 {
   "repository": "https://github.com/907609732/LTTLT-AI-Customer-Service",
   "commit": "5b6293cc9c75e6e25fdaa16d6187effb0a9d1a5e",
+  "license": "Apache-2.0",
   "files": [
     {
       "path": "desk-v1/src/adapters/doudian.js",
@@ -405,22 +406,26 @@
     {
       "path": "desk-v1/package.json",
       "upstreamGitBlob": "783683cbb9ae84d80f06d60ebf517fd293a5fa9d",
-      "sha256": "b6da53056663627d2757b5d347d54ba49fdcb7ad72e2e77ecd78dfe1e1d64595"
+      "sha256": "2d23360d3e7d7054bbda3d128627344cabe2610d2a4ba0e101723549651dc47b",
+      "localPatch": "2026-12-04: added \"license\": \"Apache-2.0\" metadata as part of the relicense. No code, dependency or entry-point change."
     },
     {
       "path": "LICENSE",
       "upstreamGitBlob": "0c97efd25b5974b974ed9a8a18207bc4f55bb338",
-      "sha256": "41c454984ccb03e15b90fecd4ac64405dddb1b61e8aaba7e6aadb6e54a34456e"
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "localPatch": "2026-12-04: the copyright holder relicensed this vendored runtime from AGPL-3.0-only to Apache-2.0. The AGPL text is replaced by a byte-identical copy of the repository root LICENSE (SHA-256 CFC7749B96F63BD31C3C42B5C471BF756814053E847C10F3EB003417BC523D30)."
     },
     {
       "path": "LICENSING.md",
       "upstreamGitBlob": "22d3f852c6a09edeb937dc940687008555e3f29f",
-      "sha256": "f16f895119a4026fb35fec0be81e25dcc2536dd698d8e045423ddee805e3ac27"
+      "sha256": "a047c46e56a2e61d3d8d4f6384a0e1d4554eae98f2c25adbb056bf0e56aec616",
+      "localPatch": "2026-12-04: rewritten for Apache-2.0 with the relicensing basis, Apache-2.0 obligations, commercial arrangement note and the continuing effect of prior AGPL-3.0-only versions. Previous text declared AGPL-3.0-only."
     },
     {
       "path": "THIRD_PARTY_NOTICES.md",
       "upstreamGitBlob": "73773f6aececdc0ed10e0718da42a8a3d6208ae3",
-      "sha256": "e70ddc15111393a2cd519d5c1cf9d6be5905033c4220d46fa4d155d5f3eca3aa"
+      "sha256": "7eb54fac21c5bc4f0346756b3b325c475e0afe1d1e7c36a92a6a7f397359b397",
+      "localPatch": "2026-12-04: added the current licensing status of this directory (Apache-2.0) and clarified that the managed-server/New API paragraphs describe an upstream directory outside this client tree and keep their own upstream license."
     },
     {
       "path": "desk-v1/src/preload/console-preload.cjs",

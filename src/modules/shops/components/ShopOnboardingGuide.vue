@@ -1,10 +1,14 @@
 <script setup lang="ts">
+import InitialProductLearning from './InitialProductLearning.vue'
+import AppActionButton from '@/shared/ui/AppActionButton.vue'
+import ShopWizardSteps from './ShopWizardSteps.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { ElMessageBox } from 'element-plus'
 import {
   LearningRateLimitWait,
   KnowledgeThumbnail,
   KnowledgeCatalogTable,
+  collectionIssueLabel,
 } from '@/modules/knowledge'
 import {
   knowledgeCollectionDiagnosticsSchema,
@@ -19,6 +23,7 @@ const setup = useShopSetupStore(),
 const steps = [
   '登录',
   '导入商品与学习',
+  '开始配置',
   '客服风格',
   '物流与发货',
   '接待设置',
@@ -103,10 +108,8 @@ const supportsCatalog = computed(
 const catalogStage = computed(
   () => supportsCatalog.value && !importing.value.jobId && !importing.value.submissionUnknown,
 )
-const readyToLearn = computed(() => {
-  const { imported, job } = importing.value
-  return imported && job?.status === 'succeeded' && job.kind !== 'learn'
-})
+const readyToLearn = computed(() => importing.value.canStartLearning && !setup.viewingOnboardingJob)
+const partialCollection = computed(() => importing.value.partialCollection)
 const readPercent = computed(() => {
   const progress = importing.value.readProgress
   if (!importing.value.busy) return null
@@ -174,17 +177,41 @@ onBeforeUnmount(() => {
 async function leave() {
   if (importing.value.busy || setup.pending || setup.saving) return
   if (importing.value.activeJob) {
+    const storeId = setup.storeId
+    const jobId = importing.value.jobId
     try {
-      await ElMessageBox.confirm('当前任务将继续在后台执行，可从知识库查看。', '退出引导', {
-        confirmButtonText: '后台执行并退出',
-        cancelButtonText: '留在引导',
-        customClass: 'onboarding-exit-box',
-      })
+      await ElMessageBox.confirm(
+        '当前任务将继续在后台执行。点击「继续引导」可回来查看进度。',
+        '退出引导',
+        {
+          confirmButtonText: '后台执行并退出',
+          cancelButtonText: '留在引导',
+          customClass: 'onboarding-exit-box',
+        },
+      )
     } catch {
       return
     }
+    if (setup.storeId === storeId && importing.value.jobId === jobId && showing.value)
+      setup.dismissOnboardingToBackground()
+    return
   }
   setup.dismiss()
+}
+async function skipLearning() {
+  const storeId = setup.storeId
+  await ElMessageBox.alert(
+    '商品资料已保留。之后可进入「配置中心 → 知识库 → 商品」，勾选要学习的商品，再点击「学习选中的商品」。',
+    '暂时跳过学习',
+    {
+      confirmButtonText: '继续设置',
+      showClose: false,
+      closeOnPressEscape: false,
+      customClass: 'onboarding-exit-box',
+    },
+  )
+  if (setup.storeId === storeId && showing.value && setup.onboardingPhase === 'import')
+    setup.startOnboardingSettings()
 }
 async function finish() {
   setup.finish()
@@ -193,11 +220,7 @@ async function finish() {
 }
 </script>
 <template>
-  <section
-    v-if="showing && !(setup.onboardingPhase === 'settings' && setup.step === 0)"
-    class="new-store-header"
-    aria-label="新店铺引导"
-  >
+  <section v-if="showing" class="new-store-header" aria-label="新店铺引导">
     <div class="new-store-title">
       <strong
         >{{ setup.shop?.storeName || '添加店铺' }}
@@ -206,335 +229,390 @@ async function finish() {
         稍后继续
       </button>
     </div>
-    <ol class="new-store-steps">
-      <li
-        v-for="(label, index) in steps"
-        :key="label"
-        :class="{ current: setup.onboardingIndex === index, done: setup.onboardingIndex > index }"
-        :aria-current="setup.onboardingIndex === index ? 'step' : undefined"
-      >
-        <span>{{
-          index === 1 && setup.onboardingImportNote.includes('稍后')
-            ? '—'
-            : setup.onboardingIndex > index
-              ? '✓'
-              : index + 1
-        }}</span
-        >{{ label }}
-      </li>
-    </ol>
+    <ShopWizardSteps
+      class="new-store-steps"
+      :steps="steps"
+      :current="setup.onboardingIndex"
+      :disabled="setup.onboardingStepDisabled"
+      @select="setup.selectOnboardingStep"
+      :deferred="setup.onboardingImportNote.includes('稍后') ? 1 : undefined"
+      label="新店铺设置步骤"
+    />
     <div v-if="setup.onboardingPhase === 'login'" class="login-confirm">
       <span>请在下方完成平台登录</span
-      ><el-button type="primary" :loading="setup.pending" @click="setup.confirmLogin"
-        >我已登录</el-button
+      ><AppActionButton highlight :loading="setup.pending" @click="setup.confirmLogin"
+        >我已登录</AppActionButton
       ><span v-if="setup.error" role="alert">{{ setup.error }}</span>
     </div>
   </section>
   <section
-    v-if="showing && setup.onboardingPhase === 'import'"
+    v-if="showing && (setup.onboardingPhase === 'import' || setup.viewingOnboardingJob)"
     class="new-store-content"
     aria-label="导入商品与学习"
   >
-    <h1 v-if="!catalogStage">导入商品与学习</h1>
-    <p v-if="simulationStore && setup.shop?.developerSimulation">
-      模拟验收店将读取本店固定的本机样例。
-    </p>
-    <p v-else-if="!simulationStore && !supportsCatalog">
-      此平台暂不支持自动导入，可选择资料文件或稍后导入。
-    </p>
-    <el-alert
-      v-if="importing.submissionUnknown"
-      title="任务提交结果未确认，请到知识库核对，勿重复提交。"
-      type="warning"
-      :closable="false"
-    />
-    <template v-if="!importing.jobId && !importing.submissionUnknown">
-      <div v-if="catalogStage && !importing.catalog" class="catalog-start">
-        <div class="catalog-scene">
-          <div
-            v-if="importing.busy && jobEchoTitles.length"
-            class="catalog-echoes"
-            aria-hidden="true"
-          >
-            <span
-              v-for="(_, slot) in jobEchoTitles.slice(0, 3)"
-              :key="slot"
-              class="catalog-echo product-echo"
-              @animationiteration="echoTurns[slot] = (echoTurns[slot] ?? 0) + 1"
-              >{{ jobEchoTitles[(slot + (echoTurns[slot] ?? 0) * 3) % jobEchoTitles.length] }}</span
-            >
-          </div>
-          <div
-            class="catalog-ring"
-            :class="{ spinning: importing.busy && readPercent === null }"
-            :role="importing.busy ? 'progressbar' : undefined"
-            aria-label="读取在售商品"
-            :aria-valuenow="readPercent ?? undefined"
-          >
-            <svg viewBox="0 0 100 100" aria-hidden="true">
-              <circle cx="50" cy="50" r="44" />
-              <circle
-                v-if="importing.busy"
-                class="arc"
-                cx="50"
-                cy="50"
-                r="44"
-                pathLength="100"
-                :stroke-dasharray="(readPercent ?? 24) + ' 100'"
-              />
-            </svg>
-            <span v-if="!importing.busy" class="catalog-prompt"
-              >点击下方按钮<br /><strong>开始读取</strong></span
-            >
-            <b v-else>{{
-              readPercent === null
-                ? importing.readProgress?.count
-                  ? importing.readProgress.count + ' 件'
-                  : '读取中'
-                : readPercent + '%'
-            }}</b>
-          </div>
-        </div>
-        <el-button
-          type="primary"
-          :disabled="importing.busy"
-          data-onboarding-start
-          @click="importing.loadCatalog"
-          >{{ importing.busy ? '正在读取…' : '读取在售商品' }}</el-button
-        >
-        <span v-if="importing.error" role="alert">{{ importing.error }}</span>
-      </div>
-      <el-button
-        v-if="!catalogStage && !importing.preview"
-        :disabled="importing.busy"
-        data-onboarding-start
-        @click="simulationStore ? importing.loadSimulation() : importing.chooseFiles()"
-        >{{ simulationStore ? '读取模拟样例' : '选择资料文件' }}</el-button
-      >
-      <div v-if="visibleCatalog" class="import-selection catalog-picker">
-        <h2>{{ viewOnlyCatalog ? '在售商品目录' : '选择在售商品' }}</h2>
-        <p>{{ setup.shop?.storeName }} · 已读取 {{ importing.catalog?.items.length }} 件</p>
-        <p v-if="!visibleCatalog.complete">商品范围尚未核全。</p>
-        <input
-          v-model="search"
-          type="search"
-          aria-label="搜索已读取商品"
-          placeholder="搜索商品名称、ID 或编码"
-        />
-        <KnowledgeCatalogTable
-          v-model:selected="importing.selected"
-          :catalog="visibleCatalog"
-          :view-only="viewOnlyCatalog"
-          :busy="importing.busy"
-          :load-thumbnail="importing.thumbnail"
-        />
-        <p v-if="!matches.length">{{ search ? '没有匹配的商品' : '本次未读取到商品' }}</p>
-        <div class="catalog-actions">
-          <span v-if="!viewOnlyCatalog">已选 {{ importing.selected.length }} 件</span>
-          <el-button :disabled="importing.busy" @click="importing.loadCatalog">重新读取</el-button>
-          <template v-if="pageCount > 1">
-            <el-button :disabled="page === 1" @click="page--">上一页</el-button>
-            <span>{{ page }} / {{ pageCount }}</span>
-            <el-button :disabled="page >= pageCount" @click="page++">下一页</el-button>
-          </template>
-          <el-button
-            v-if="!viewOnlyCatalog"
-            type="primary"
-            :disabled="!importing.selected.length || importing.busy"
-            @click="importing.startImport('collect')"
-            >确认导入商品</el-button
-          >
-        </div>
-      </div>
-      <div v-if="importing.preview" class="import-selection">
-        <p>
-          预览：{{ importing.preview.files }} 个文件，{{ importing.preview.parts }} 段资料，{{
-            importing.preview.duplicates
-          }}
-          段重复
-        </p>
-        <p v-for="warning in importing.preview.warnings" :key="warning">{{ warning }}</p>
-        <ul>
-          <li v-for="(row, index) in importing.preview.rows.slice(0, 20)" :key="index">
-            {{ row.label }} · {{ row.target }}：{{ row.text.slice(0, 160) }}
-          </li>
-        </ul>
-        <el-button
-          type="primary"
-          :disabled="importing.busy"
-          @click="importing.startImport('import')"
-          >确认导入资料</el-button
-        >
-      </div>
-    </template>
-    <div v-if="importing.jobId" class="import-progress" aria-live="polite">
-      <div class="job-overview">
-        <div class="catalog-scene job-scene">
-          <div
-            v-if="importing.activeJob && jobEchoTitles.length"
-            class="catalog-echoes"
-            aria-hidden="true"
-          >
-            <span
-              v-for="(_, slot) in jobEchoTitles.slice(0, 3)"
-              :key="slot"
-              class="catalog-echo product-echo"
-              @animationiteration="echoTurns[slot] = (echoTurns[slot] ?? 0) + 1"
-              >{{ jobEchoTitles[(slot + (echoTurns[slot] ?? 0) * 3) % jobEchoTitles.length] }}</span
-            >
-          </div>
-          <div
-            class="catalog-ring"
-            :class="{ spinning: importing.activeJob && importing.percent === null }"
-            role="progressbar"
-            :aria-label="importing.job?.kind === 'learn' ? '学习进度' : '导入进度'"
-            :aria-valuenow="importing.percent ?? undefined"
-          >
-            <svg viewBox="0 0 100 100" aria-hidden="true">
-              <circle cx="50" cy="50" r="44" />
-              <circle
-                v-if="importing.percent !== null || importing.activeJob"
-                class="arc"
-                cx="50"
-                cy="50"
-                r="44"
-                pathLength="100"
-                :stroke-dasharray="(importing.percent ?? 24) + ' 100'"
-              />
-            </svg>
-            <b>{{
-              importing.percent !== null
-                ? importing.percent + '%'
-                : importing.activeJob
-                  ? '处理中'
-                  : '已停止'
-            }}</b>
-          </div>
-        </div>
-        <div class="job-summary">
-          <h2>
-            {{
-              importing.job?.kind === 'learn' || (!importing.job && importing.imported)
-                ? '模型学习'
-                : '资料导入'
-            }}
-          </h2>
-          <p v-if="importing.job">
-            已处理 {{ importing.job.progress.completed }} /
-            {{ importing.job.progress.total ?? '总数待确认' }}
-          </p>
-          <LearningRateLimitWait :job="importing.job">
-            <el-button :disabled="importing.busy" @click="importing.pause()">暂停学习</el-button>
-            <el-button :disabled="importing.busy" @click="importing.cancel()">取消任务</el-button>
-          </LearningRateLimitWait>
-          <div
-            v-if="
-              importing.job?.kind === 'learn' &&
-              importing.job.status === 'paused' &&
-              importing.job.checkpoint.state === 'ready'
-            "
-          >
-            <p v-if="importing.job.error">{{ importing.job.error }}</p>
-            <el-button :disabled="importing.busy" @click="importing.resume()">继续学习</el-button>
-            <el-button :disabled="importing.busy" @click="importing.cancel()">取消任务</el-button>
-          </div>
-          <div v-if="learningMaterial" class="learning-material">
-            <p v-if="learningMaterial.product || learningMaterial.id">
-              正在学习 <strong>{{ learningMaterial.product }}</strong>
-              <small v-if="learningMaterial.id">商品 ID {{ learningMaterial.id }}</small>
-            </p>
-            <p>
-              {{ learningMaterial.image ? '图片资料' : '文字资料' }} · {{ learningMaterial.label }}
-            </p>
-            <p v-if="learningMaterial.excerpt" class="learning-note">
-              {{ learningMaterial.excerpt }}
-            </p>
-          </div>
-          <div v-if="readyToLearn">
-            <el-button
-              type="primary"
-              :loading="Boolean(importing.learningStatus)"
-              :disabled="importing.busy || importing.submissionUnknown"
-              @click="importing.startLearning"
-              >{{ importing.learningStatus || '开始学习' }}</el-button
-            >
-            <el-alert
-              v-if="importing.error"
-              :title="importing.error"
-              type="error"
-              :closable="false"
-            />
-            <p class="learning-note">学习会消耗模型调用额度，结果需审核后才能用于接待。</p>
-          </div>
-          <p v-if="collectionDetails?.id">
-            正在读取 <strong>{{ collectionDetails.title || collectionDetails.id }}</strong>
-            <span v-if="collectionDetails.title">（商品 ID {{ collectionDetails.id }}）</span>
-            <span v-if="collectionDetails.step"> · {{ collectionDetails.step }}</span>
-          </p>
-        </div>
-      </div>
-      <div v-if="collectionDetails" class="collection-details">
-        <div v-if="collectionDetails.rows.length" class="collection-results">
-          <article v-for="row in collectionDetails.rows" :key="row.productId">
-            <KnowledgeThumbnail
-              v-if="row.thumbnailAssetId"
-              :asset-id="row.thumbnailAssetId"
-              :load="importing.assetThumbnail"
-            />
-            <KnowledgeThumbnail
-              v-else-if="
-                importing.catalog?.items.some(
-                  (item) => item.productId === row.productId && item.hasThumbnail,
-                )
-              "
-              :asset-id="row.productId"
-              :load="importing.thumbnail"
-            />
-            <span v-else class="result-no-image">暂无图</span>
-            <div>
-              <strong>{{ row.title }}</strong> · 商品 ID {{ row.productId }}
-              <p>
-                {{
-                  { complete: '已读取详情', partial: '部分详情已读取', unavailable: '未取得详情' }[
-                    row.detail
-                  ]
-                }}
-                · SKU {{ row.skuCount ?? '数量未确认' }} · 已读价格 {{ row.skuPrices }} 项 ·
-                已读库存 {{ row.skuStocks }} 项 · 图片 {{ row.acquiredImages }} /
-                {{ row.expectedImages }} 张
-              </p>
-              <p v-for="(issue, index) in row.limitations" :key="index">{{ issue }}</p>
-            </div>
-          </article>
-        </div>
-      </div>
-    </div>
-    <p v-if="importing.notice && !catalogStage" role="status">{{ importing.notice }}</p>
-    <el-alert
-      v-if="!readyToLearn && importing.error && (!catalogStage || importing.catalog)"
-      :title="importing.error"
-      type="error"
-      :closable="false"
-    />
-    <footer
-      v-if="
-        !readyToLearn && (!catalogStage || importing.catalog || setup.shop?.platform === 'xianyu')
+    <InitialProductLearning
+      :catalog-state="
+        importing.catalog
+          ? importing.catalog.complete &&
+            importing.catalog.items.length &&
+            importing.catalog.items.every((item) => item.imported)
+            ? 'imported'
+            : 'pending'
+          : undefined
+      "
+      :store-id="setup.storeId"
+      :workspace-id="runtime.snapshot.workspaceId"
+      :show-task="
+        Boolean(
+          importing.jobId || importing.busy || importing.preview || importing.submissionUnknown,
+        )
       "
     >
-      <el-button
-        :disabled="importing.busy"
-        type="primary"
-        data-onboarding-skip
-        @click="setup.startOnboardingSettings(importing.activeJob)"
-        >{{
-          importing.activeJob
-            ? '后台执行并继续设置'
-            : importing.imported || (importing.catalog && viewOnlyCatalog)
-              ? '开始设置'
-              : '稍后导入，开始设置'
-        }}</el-button
+      <template #continue
+        ><el-button @click="setup.startOnboardingSettings()">继续设置</el-button></template
       >
-    </footer>
+      <h1 v-if="!catalogStage">导入商品与学习</h1>
+      <p v-if="simulationStore && setup.shop?.developerSimulation">
+        模拟验收店将读取本店固定的本机样例。
+      </p>
+      <p v-else-if="!simulationStore && !supportsCatalog">
+        此平台暂不支持自动导入，可选择资料文件或稍后导入。
+      </p>
+      <el-alert
+        v-if="importing.submissionUnknown"
+        title="任务提交结果未确认，请到知识库核对，勿重复提交。"
+        type="warning"
+        :closable="false"
+      />
+      <template v-if="!importing.jobId && !importing.submissionUnknown">
+        <div v-if="catalogStage && !importing.catalog" class="catalog-start">
+          <div class="catalog-scene">
+            <div
+              v-if="importing.busy && jobEchoTitles.length"
+              class="catalog-echoes"
+              aria-hidden="true"
+            >
+              <span
+                v-for="(_, slot) in jobEchoTitles.slice(0, 3)"
+                :key="slot"
+                class="catalog-echo product-echo"
+                @animationiteration="echoTurns[slot] = (echoTurns[slot] ?? 0) + 1"
+                >{{
+                  jobEchoTitles[(slot + (echoTurns[slot] ?? 0) * 3) % jobEchoTitles.length]
+                }}</span
+              >
+            </div>
+            <div
+              class="catalog-ring"
+              :class="{ spinning: importing.busy && readPercent === null }"
+              :role="importing.busy ? 'progressbar' : undefined"
+              aria-label="读取在售商品"
+              :aria-valuenow="readPercent ?? undefined"
+            >
+              <svg viewBox="0 0 100 100" aria-hidden="true">
+                <circle cx="50" cy="50" r="44" />
+                <circle
+                  v-if="importing.busy"
+                  class="arc"
+                  cx="50"
+                  cy="50"
+                  r="44"
+                  pathLength="100"
+                  :stroke-dasharray="(readPercent ?? 24) + ' 100'"
+                />
+              </svg>
+              <span v-if="!importing.busy" class="catalog-prompt"
+                >点击下方按钮<br /><strong>开始读取</strong></span
+              >
+              <b v-else>{{
+                readPercent === null
+                  ? importing.readProgress?.count
+                    ? importing.readProgress.count + ' 件'
+                    : '读取中'
+                  : readPercent + '%'
+              }}</b>
+            </div>
+          </div>
+          <AppActionButton
+            :disabled="importing.busy"
+            data-onboarding-start
+            @click="importing.loadCatalog"
+            >{{ importing.busy ? '正在读取…' : '读取在售商品' }}</AppActionButton
+          >
+          <span v-if="importing.error" role="alert">{{ importing.error }}</span>
+        </div>
+        <AppActionButton
+          v-if="!catalogStage && !importing.preview"
+          :disabled="importing.busy"
+          data-onboarding-start
+          @click="simulationStore ? importing.loadSimulation() : importing.chooseFiles()"
+          >{{ simulationStore ? '读取模拟样例' : '选择资料文件' }}</AppActionButton
+        >
+        <div v-if="visibleCatalog" class="import-selection catalog-picker">
+          <h2>{{ viewOnlyCatalog ? '在售商品目录' : '选择在售商品' }}</h2>
+          <p>{{ setup.shop?.storeName }} · 已读取 {{ importing.catalog?.items.length }} 件</p>
+          <p v-if="!visibleCatalog.complete">商品范围尚未核全。</p>
+          <input
+            v-model="search"
+            type="search"
+            aria-label="搜索已读取商品"
+            placeholder="搜索商品名称、ID 或编码"
+          />
+          <KnowledgeCatalogTable
+            v-model:selected="importing.selected"
+            :catalog="visibleCatalog"
+            :view-only="viewOnlyCatalog"
+            :busy="importing.busy"
+            :load-thumbnail="importing.thumbnail"
+          />
+          <p v-if="!matches.length">{{ search ? '没有匹配的商品' : '本次未读取到商品' }}</p>
+          <div class="catalog-actions">
+            <span v-if="!viewOnlyCatalog">已选 {{ importing.selected.length }} 件</span>
+            <el-button :disabled="importing.busy" @click="importing.loadCatalog"
+              >重新读取</el-button
+            >
+            <template v-if="pageCount > 1">
+              <el-button :disabled="page === 1" @click="page--">上一页</el-button>
+              <span>{{ page }} / {{ pageCount }}</span>
+              <el-button :disabled="page >= pageCount" @click="page++">下一页</el-button>
+            </template>
+            <AppActionButton
+              v-if="!viewOnlyCatalog"
+              :disabled="!importing.selected.length || importing.busy"
+              @click="importing.startImport('collect')"
+              >确认导入商品</AppActionButton
+            >
+          </div>
+        </div>
+        <div v-if="importing.preview" class="import-selection">
+          <p>
+            预览：{{ importing.preview.files }} 个文件，{{ importing.preview.parts }} 段资料，{{
+              importing.preview.duplicates
+            }}
+            段重复
+          </p>
+          <p v-for="warning in importing.preview.warnings" :key="warning">{{ warning }}</p>
+          <ul>
+            <li v-for="(row, index) in importing.preview.rows.slice(0, 20)" :key="index">
+              {{ row.label }} · {{ row.target }}：{{ row.text.slice(0, 160) }}
+            </li>
+          </ul>
+          <AppActionButton :disabled="importing.busy" @click="importing.startImport('import')"
+            >确认导入资料</AppActionButton
+          >
+        </div>
+      </template>
+      <div v-if="importing.jobId" class="import-progress" aria-live="polite">
+        <div class="job-overview">
+          <div class="catalog-scene job-scene">
+            <div
+              v-if="importing.activeJob && jobEchoTitles.length"
+              class="catalog-echoes"
+              aria-hidden="true"
+            >
+              <span
+                v-for="(_, slot) in jobEchoTitles.slice(0, 3)"
+                :key="slot"
+                class="catalog-echo product-echo"
+                @animationiteration="echoTurns[slot] = (echoTurns[slot] ?? 0) + 1"
+                >{{
+                  jobEchoTitles[(slot + (echoTurns[slot] ?? 0) * 3) % jobEchoTitles.length]
+                }}</span
+              >
+            </div>
+            <div
+              class="catalog-ring"
+              :class="{ spinning: importing.activeJob && importing.percent === null }"
+              role="progressbar"
+              :aria-label="importing.job?.kind === 'learn' ? '学习进度' : '导入进度'"
+              :aria-valuenow="importing.percent ?? undefined"
+            >
+              <svg viewBox="0 0 100 100" aria-hidden="true">
+                <circle cx="50" cy="50" r="44" />
+                <circle
+                  v-if="importing.percent !== null || importing.activeJob"
+                  class="arc"
+                  cx="50"
+                  cy="50"
+                  r="44"
+                  pathLength="100"
+                  :stroke-dasharray="(importing.percent ?? 24) + ' 100'"
+                />
+              </svg>
+              <b>{{
+                importing.percent !== null
+                  ? importing.percent + '%'
+                  : importing.activeJob
+                    ? '处理中'
+                    : '已停止'
+              }}</b>
+            </div>
+          </div>
+          <div class="job-summary">
+            <div class="job-summary-heading">
+              <div>
+                <h2>
+                  {{
+                    importing.job?.kind === 'learn' || (!importing.job && importing.imported)
+                      ? '模型学习'
+                      : '资料导入'
+                  }}
+                </h2>
+                <p v-if="importing.job">
+                  已处理 {{ importing.job.progress.completed }} /
+                  {{ importing.job.progress.total ?? '总数待确认' }}
+                </p>
+              </div>
+              <AppActionButton
+                v-if="setup.viewingOnboardingJob"
+                :disabled="importing.busy"
+                data-onboarding-skip
+                @click="setup.returnToOnboardingSettings()"
+                >继续设置</AppActionButton
+              >
+            </div>
+            <LearningRateLimitWait :job="importing.job">
+              <el-button :disabled="importing.busy" @click="importing.pause()">暂停学习</el-button>
+              <el-button :disabled="importing.busy" @click="importing.cancel()">取消任务</el-button>
+            </LearningRateLimitWait>
+            <div
+              v-if="
+                importing.job?.kind === 'learn' &&
+                importing.job.status === 'paused' &&
+                importing.job.checkpoint.state === 'ready'
+              "
+            >
+              <p v-if="importing.job.error">{{ importing.job.error }}</p>
+              <el-button :disabled="importing.busy" @click="importing.resume()">继续学习</el-button>
+              <el-button :disabled="importing.busy" @click="importing.cancel()">取消任务</el-button>
+            </div>
+            <div v-if="learningMaterial" class="learning-material">
+              <p v-if="learningMaterial.product || learningMaterial.id">
+                正在学习 <strong>{{ learningMaterial.product }}</strong>
+                <small v-if="learningMaterial.id">商品 ID {{ learningMaterial.id }}</small>
+              </p>
+              <p>
+                {{ learningMaterial.image ? '图片资料' : '文字资料' }} ·
+                {{ learningMaterial.label }}
+              </p>
+              <p v-if="learningMaterial.excerpt" class="learning-note">
+                {{ learningMaterial.excerpt }}
+              </p>
+            </div>
+            <el-alert
+              v-if="partialCollection"
+              :title="`${partialCollection.readyProductIds.size} 件可学习，${partialCollection.pendingCount} 件待核对`"
+              description="待核对的商品暂不参与本次学习，可在知识库查看已保存的资料或重新采集。"
+              type="warning"
+              :closable="false"
+            />
+            <div v-if="readyToLearn">
+              <AppActionButton
+                :loading="Boolean(importing.learningStatus)"
+                :disabled="importing.busy || importing.submissionUnknown"
+                @click="importing.startLearning"
+                >{{
+                  importing.learningStatus ||
+                  (partialCollection
+                    ? `开始学习 ${partialCollection.readyProductIds.size} 件商品`
+                    : '开始学习')
+                }}</AppActionButton
+              >
+              <el-button
+                :disabled="importing.busy || importing.submissionUnknown"
+                data-onboarding-skip-learning
+                @click="skipLearning"
+              >
+                暂时跳过
+              </el-button>
+              <el-alert
+                v-if="importing.error"
+                :title="importing.error"
+                type="error"
+                :closable="false"
+              />
+              <p class="learning-note">学习会消耗模型调用额度，结果需审核后才能用于接待。</p>
+            </div>
+            <p v-if="collectionDetails?.id">
+              正在读取 <strong>{{ collectionDetails.title || collectionDetails.id }}</strong>
+              <span v-if="collectionDetails.title">（商品 ID {{ collectionDetails.id }}）</span>
+              <span v-if="collectionDetails.step"> · {{ collectionDetails.step }}</span>
+            </p>
+          </div>
+        </div>
+        <div v-if="collectionDetails" class="collection-details">
+          <div v-if="collectionDetails.rows.length" class="collection-results">
+            <article v-for="row in collectionDetails.rows" :key="row.productId">
+              <KnowledgeThumbnail
+                v-if="row.thumbnailAssetId"
+                :asset-id="row.thumbnailAssetId"
+                :load="importing.assetThumbnail"
+              />
+              <KnowledgeThumbnail
+                v-else-if="
+                  importing.catalog?.items.some(
+                    (item) => item.productId === row.productId && item.hasThumbnail,
+                  )
+                "
+                :asset-id="row.productId"
+                :load="importing.thumbnail"
+              />
+              <span v-else class="result-no-image">暂无图</span>
+              <div>
+                <strong>{{ row.title }}</strong> · 商品 ID {{ row.productId }}
+                <p>
+                  {{
+                    {
+                      complete: '已读取详情',
+                      partial: '部分详情已读取',
+                      unavailable: '未取得详情',
+                    }[row.detail]
+                  }}
+                  · SKU {{ row.skuCount ?? '数量未确认' }} · 已读价格 {{ row.skuPrices }} 项 ·
+                  已读库存 {{ row.skuStocks }} 项 · 图片 {{ row.acquiredImages }} /
+                  {{ row.expectedImages }} 张
+                </p>
+                <p v-for="(issue, index) in row.limitations" :key="index">
+                  {{ collectionIssueLabel(issue) }}
+                </p>
+              </div>
+            </article>
+          </div>
+        </div>
+      </div>
+      <p v-if="importing.notice && !catalogStage" role="status">{{ importing.notice }}</p>
+      <el-alert
+        v-if="!readyToLearn && importing.error && (!catalogStage || importing.catalog)"
+        :title="importing.error"
+        type="error"
+        :closable="false"
+      />
+      <footer
+        v-if="
+          !setup.viewingOnboardingJob &&
+          !readyToLearn &&
+          (partialCollection ||
+            !catalogStage ||
+            importing.catalog ||
+            setup.shop?.platform === 'xianyu')
+        "
+      >
+        <AppActionButton
+          :disabled="importing.busy"
+          data-onboarding-skip
+          @click="setup.startOnboardingSettings(importing.activeJob)"
+          >{{
+            importing.activeJob
+              ? '后台执行并继续设置'
+              : partialCollection
+                ? '稍后处理，开始设置'
+                : importing.imported || (importing.catalog && viewOnlyCatalog)
+                  ? '开始设置'
+                  : '稍后导入，开始设置'
+          }}</AppActionButton
+        >
+      </footer>
+    </InitialProductLearning>
   </section>
   <section
     v-if="showing && setup.onboardingPhase === 'complete'"
@@ -543,9 +621,10 @@ async function finish() {
   >
     <h1>设置完成</h1>
     <p>本店客服设置已保存。</p>
-    <el-button type="primary" @click="finish">返回店铺首页</el-button>
+    <AppActionButton @click="finish">返回店铺首页</AppActionButton>
   </section>
 </template>
+<style scoped src="./catalog-ring.css"></style>
 <style scoped>
 .collection-details {
   overflow-wrap: anywhere;
@@ -594,6 +673,7 @@ async function finish() {
   border-bottom: 1px solid #dce5f4;
   z-index: 5000;
   overflow: hidden;
+  container: shop-guide / inline-size;
 }
 .new-store-title {
   display: flex;
@@ -608,49 +688,19 @@ async function finish() {
   cursor: pointer;
 }
 .new-store-steps {
-  display: flex;
-  gap: 10px;
-  list-style: none;
   padding: 6px 0;
-  margin: 0;
-  overflow-x: auto;
-  white-space: nowrap;
-}
-.new-store-steps li {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: #8291a8;
-  font-size: 12px;
-}
-.new-store-steps li span {
-  border-radius: 50%;
-  background: #eef2f7;
-  min-width: 23px;
-  height: 23px;
-  display: grid;
-  place-items: center;
-}
-.new-store-steps .current {
-  color: #2763eb;
-  font-weight: 600;
-}
-.new-store-steps .current span {
-  background: #2763eb;
-  color: white;
-}
-.new-store-steps .done {
-  color: #159c6b;
 }
 .login-confirm {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 4px 14px;
+  flex-wrap: wrap;
   font-size: 13px;
-  height: 44px;
+  min-height: 44px;
 }
 .login-confirm [role='alert'] {
+  flex: 1 1 180px;
+  min-width: 0;
   color: #c53636;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -808,6 +858,12 @@ async function finish() {
 .job-summary {
   overflow-wrap: anywhere;
 }
+.job-summary-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+}
 .job-summary p {
   margin: 8px 0;
   line-height: 1.6;
@@ -820,34 +876,6 @@ async function finish() {
     grid-template-columns: 1fr;
     gap: 8px;
   }
-}
-.catalog-ring {
-  width: clamp(160px, 18vw, 206px);
-  aspect-ratio: 1;
-  border-radius: 50%;
-  background: radial-gradient(circle, #fff 0%, #fff9 66%, transparent 68%);
-
-  display: grid;
-  place-items: center;
-  position: relative;
-  color: #253a62;
-  font-size: 30px;
-  font-variant-numeric: tabular-nums;
-}
-.catalog-ring svg {
-  position: absolute;
-  inset: 0;
-  transform: rotate(-90deg);
-}
-.catalog-ring circle {
-  fill: none;
-  stroke: #dfe6f4;
-  stroke-width: 3;
-}
-.catalog-ring .arc {
-  stroke: #486cf0;
-  stroke-linecap: round;
-  transition: stroke-dasharray 0.4s ease;
 }
 .spinning svg {
   animation: catalog-turn 1.15s linear infinite;

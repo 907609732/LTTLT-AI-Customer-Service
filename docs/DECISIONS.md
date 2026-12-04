@@ -1,5 +1,13 @@
 # 架构决策
 
+## 2026-12-04：固定客户端运行时由权利人重新许可为 Apache-2.0
+
+`vendor/lingtu-runtime/` 的代码来自维护账号 907609732 名下的上游工程（PR #18，固定提交 `5b6293cc9c75e6e25fdaa16d6187effb0a9d1a5e`），此前按 AGPL-3.0-only 发布。著作权人据此对该目录自有原创代码重新选择发布许可：`LICENSE` 换成与根 `LICENSE` 逐字节一致的 Apache-2.0 全文，`LICENSING.md` 重写为 Apache-2.0 声明，`package.json` 增加 `"license": "Apache-2.0"`，`PROVENANCE.md` 记录变更依据与历史效力。不采用“删声明留代码”的做法：许可文本必须被真正的 Apache-2.0 全文替换，并同步 `source-files.json` 的 sha256，`npm run check:vendor` 才能继续证明目录字节与清单一致。
+
+代码字节不改，`desk-v1/**`、`electron/**`、`shared/**`、`tests/**` 保持原样，本次只动许可文本与元数据，因此不涉及业务回归。第三方材料不在本次范围内：New API 派生服务端（独立 managed-server）继续 AGPL-3.0-or-later，npm 依赖、字体、测试夹具与平台素材继续按各自许可，`THIRD_PARTY_NOTICES.md` 中描述上游历史目录的段落保留并加注边界。
+
+历史效力保留：2026-12-04 之前的版本在该版本上继续按 AGPL-3.0-only 有效，此前合规取得的副本、修改权和分发权不撤回。桌面客户端自此不再因 `vendor/lingtu-runtime/` 承担 AGPL 第 13 条的网络交互源码义务；仍含 AGPL 的服务端不由该决定覆盖。
+
 ## 2026-12-01 知识库整合实验的发布与存储决定
 
 两个训练入口共用正式发布和检索，保留各自的输入、模型任务与审核草稿。按店清理和备份按 SQLite 三库整体执行，按剩余引用保留他店的证据。实验范围和验证见[知识库整合实验](parallel/KNOWLEDGE_INTEGRATION_EXPERIMENT_20261201.md)。

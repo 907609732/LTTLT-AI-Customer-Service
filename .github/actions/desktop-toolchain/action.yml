@@ -1,0 +1,28 @@
+name: Install desktop toolchain
+description: Use the locked Node dependencies for Windows CI
+inputs:
+  electron:
+    description: Prepare the locked Electron binary for desktop checks or packaging
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v7.2.0
+      with:
+        node-version: '24'
+        cache: npm
+        cache-dependency-path: package-lock.json
+    - shell: pwsh
+      run: npm ci
+    - name: Install and verify locked Electron runtime
+      if: inputs.electron == 'true'
+      shell: pwsh
+      run: |
+        node node_modules/electron/install.js
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        $exe = node -p "require('electron')"
+        if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Missing locked Electron executable' }
+        $dist = Split-Path -Parent $exe
+        $expected = node -p "require('electron/package.json').version"
+        if ((Get-Content -Raw (Join-Path $dist 'version')).Trim() -ne $expected) { throw 'Electron version mismatch' }
+        "CI_ELECTRON_DIST=$dist" >> $env:GITHUB_ENV
