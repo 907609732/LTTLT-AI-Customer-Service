@@ -1,3 +1,7 @@
+## v1.0.215 店铺引导与知识库（PR #71 待审）
+
+[PR #71](https://github.com/907609732/LTTLT-AI-Customer-Service/pull/71) 将基础设置接入统一店铺引导，恢复本店学习进度，并调整知识库的商品审核与备份入口。使用与验收时参见[设置步骤](SHOP_SETUP_WIZARD.md)、[侧栏与进度恢复](SHOP_SIDEBAR_SETUP.md)、[商品卡片](KNOWLEDGE_CARD_ACTIONS.md)和[备份文件](KNOWLEDGE_STORAGE.md)。
+
 ## 2026-12-04 v1.0.203 分支回退与文档复核
 
 凌晨整合内容保留在 `codex/shop-onboarding-knowledge-1204`。远端 `trunk` 已恢复到整合前 `526757c` 的内容；[回退 PR #68](https://github.com/907609732/LTTLT-AI-Customer-Service/pull/68) 将 `main` 恢复到 PR #66 合入前 `494637d` 的内容。发布审批 PR #67 已关闭，v1.0.203 的 Windows 安装包仍在 Release 草稿中，未公开。草稿对应[构建 47208045620](https://github.com/907609732/LTTLT-AI-Customer-Service/actions/runs/47208045620)的原源码提交 `c9ca007`。
