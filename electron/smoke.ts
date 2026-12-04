@@ -270,7 +270,7 @@ app
         )
         for (let i = 0; i < 80; i++) {
           const started = await win.webContents.executeJavaScript(
-            `(() => { const start = document.querySelector('[data-start]:not([disabled])'); start?.click(); return Boolean(start) })()`,
+            `(() => { const start = Array.from(document.querySelectorAll('.wizard-step:enabled')).find(el => el.lastElementChild?.textContent === '客服风格'); start?.click(); return Boolean(start) })()`,
           )
           if (started) break
           await new Promise((resolve) => setTimeout(resolve, 50))
@@ -538,12 +538,12 @@ app
           () => view.getBounds().width > 0 && view.getBounds().height > 0,
           '登录视图未铺排',
         )
-        // 新店八步引导在顶栏下方固定预留 144px 步骤条；登录页顶边因此是 216 而不是旧的 72。
+        // 新店九步引导在顶栏下方固定预留 144px 步骤条；登录页顶边因此是 216 而不是旧的 72。
         const [contentWidth, contentHeight] = win.getContentSize()
         assert.deepEqual(
           view.getBounds(),
           { x: 300, y: 216, width: contentWidth - 300, height: contentHeight - 216 },
-          '八步引导应为登录页让出步骤条高度',
+          '九步引导应为登录页让出步骤条高度',
         )
         assert.ok(view.webContents.getURL().startsWith('https://'), '平台入口地址未加载')
         assert.ok(
@@ -557,7 +557,7 @@ app
           const header = document.querySelector('.new-store-header');
           if (!header) return null;
           const rect = header.getBoundingClientRect();
-          const steps = Array.from(header.querySelectorAll('.new-store-steps li'));
+          const steps = Array.from(header.querySelectorAll('.new-store-steps .wizard-step'));
           return {
             rect: { x: Math.round(rect.x), y: Math.round(rect.y), width: Math.round(rect.width), height: Math.round(rect.height) },
             steps: steps.map((node) => node.textContent.replace(/[0-9✓—\\s]/g, '')),
@@ -576,7 +576,7 @@ app
           sidebarActive: boolean
           headerActive: boolean
         }
-        assert.ok(guide, '添加店铺后没有显示八步引导')
+        assert.ok(guide, '添加店铺后没有显示九步引导')
         assert.deepEqual(guide.rect, {
           x: 300,
           y: 72,
@@ -586,6 +586,7 @@ app
         assert.deepEqual(guide.steps, [
           '登录',
           '导入商品与学习',
+          '开始配置',
           '客服风格',
           '物流与发货',
           '接待设置',
@@ -595,7 +596,7 @@ app
         ])
         assert.equal(guide.current, 0, '登录应为当前步骤')
         assert.ok(guide.confirm.includes('请在下方完成平台登录'))
-        assert.equal(guide.setupPage, false, '八步引导期间不能显示旧基础设置页')
+        assert.equal(guide.setupPage, false, '九步引导期间不能显示旧基础设置页')
         assert.equal(guide.sidebarActive, true, '引导应保留左侧店铺栏')
         assert.equal(guide.headerActive, true, '引导应保留顶部导航')
         await ready(view.webContents)
@@ -629,14 +630,14 @@ app
         await waitFor(
           () =>
             win.webContents.executeJavaScript(
-              `Boolean(Array.from(document.querySelectorAll('.el-dropdown__popper[aria-hidden="false"] [role="menuitem"]')).find(item => item.textContent.trim() === '新手引导'))`,
+              `Boolean(Array.from(document.querySelectorAll('.el-dropdown__popper[aria-hidden="false"] [role="menuitem"]')).find(item => item.textContent.trim() === '基础设置'))`,
             ),
-          '退出引导后店铺菜单应保留新手引导入口',
+          '退出引导后店铺菜单应保留基础设置入口',
         )
         await win.webContents.executeJavaScript(
-          `Array.from(document.querySelectorAll('.el-dropdown__popper[aria-hidden="false"] [role="menuitem"]')).find(item => item.textContent.trim() === '新手引导').click()`,
+          `Array.from(document.querySelectorAll('.el-dropdown__popper[aria-hidden="false"] [role="menuitem"]')).find(item => item.textContent.trim() === '基础设置').click()`,
         )
-        await waitFor(() => view.getBounds().y === 216, '继续引导后八步布局未恢复')
+        await waitFor(() => view.getBounds().y === 216, '继续引导后九步布局未恢复')
       } finally {
         app.removeListener('session-created', onSession)
         if (!storeId)

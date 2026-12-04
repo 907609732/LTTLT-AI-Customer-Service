@@ -105,8 +105,8 @@ export async function simulationOnboardingChecks(options: {
         const more = JSON.stringify(`[data-store="${store.id}"] .store-more`)
         await wait(`Boolean(document.querySelector(${more}))`, '模拟店恢复入口')
         await evaluate(`document.querySelector(${more}).click()`)
-        const onboardingItem = `Array.from(document.querySelectorAll('.el-dropdown__popper[aria-hidden="false"] [role="menuitem"]')).find(item => item.textContent.trim() === '新手引导')`
-        await wait(`Boolean(${onboardingItem})`, '店铺菜单中的新手引导')
+        const onboardingItem = `Array.from(document.querySelectorAll('.el-dropdown__popper[aria-hidden="false"] [role="menuitem"]')).find(item => item.textContent.trim() === '基础设置')`
+        await wait(`Boolean(${onboardingItem})`, '店铺菜单中的基础设置')
         await evaluate(`(${onboardingItem}).click()`)
         await wait(
           `Boolean(document.querySelector('.new-store-header')) && document.body.innerText.includes('导入完成：3 项') && Array.from(document.querySelectorAll('button')).some(button => button.textContent.trim() === '开始学习')`,
