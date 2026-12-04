@@ -15,32 +15,16 @@
 
 `main` 收录通过检查和验收的批次。合并后以该次 `main` 构建验证稳定版，正式交付时再给对应提交打版本标签。构建完成不会自动公开发布。
 
-### 选择验证范围
+`lingtu-ai-desktop.yml` 使用 Windows 与 Node.js 24，执行以下步骤。
 
-Windows 工作流使用 Node.js 24、完整 Git 历史和 `npm ci`。选择前核对 checkout 的 HEAD 和本次运行 SHA。基线查询只读 GitHub Actions，取本仓同一测试分支在本次运行之前成功的 push 或手动桌面构建，核验 Windows 作业的打包、成品启动、清单及上传步骤和对应 SHA 的测试包。根据基线到当前提交的整棵文件树差异取并集。同仓普通 PR 核验来源后，可用源分支已验收的提交与实际检出的合并提交比较。缺少可验证产物、非祖先、未知路径、删除或重命名、依赖图不可用均走全量。合入 main 的晋级 PR 与 main 构建始终全量。
+1. `npm ci` 安装锁定依赖，并检查构建范围规则。
+2. 选择验证范围。合入 `main` 的 PR 与 `main` 构建执行全量验证；其他构建从同仓的成功测试构建选取可核验的基线，根据文件差异选择验证范围。缺少可靠基线、遇到未知路径、文件删除或重命名时，执行全量验证。文件与测试的映射见 [desktop-impact.mjs](desktop-impact.mjs)。
+3. 全量验证执行 `npm run check`、真实 Electron 桌面验收、知识库管理与资料学习、辅助窗口及声音专项。定向验证检查相关文件的格式和 lint、项目类型、依赖边界、选定测试和源码构建，按变更运行相应桌面专项。
+4. 检查私有依赖，并确认选定范围的必需步骤全部通过后，使用 `electron-builder --config config/electron-builder.json --win nsis zip --x64 --publish never` 构建 NSIS 安装程序和 ZIP。
+5. 使用 `npm run test:packaged` 启动成品，核对实际版本、构建通道和归档内容。
+6. 从 `package.json` 读取版本，生成 `RELEASE-MANIFEST.json` 与 `SHA256SUMS.txt`。清单记录源码提交、源码分支、构建通道、验证范围和运行地址；校验值覆盖安装程序、ZIP 和清单。
 
-显式文件与所属测试映射维护在 [.github/desktop-impact.mjs](desktop-impact.mjs)。每条快速规则须有实际通过的所属测试，用 Vitest 的 related 依赖图补充测试，并合并去重。独立外观资源在所属套件内解析，避免把导入整张路由表的页面测试计入。无可靠所属套件时执行全量。公共 IPC、迁移、构建与 CI 配置、选择规则，以及依赖或 Electron 升级均在全量范围内。只有 package.json 和锁文件同步修改项目自身版本、其余 JSON 内容语义相同时，才按版本变更处理。
-
-| 变更示例                               | 选择结果                                                                                       |
-| -------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| 仅替换辅助中心置顶图标                 | 辅助中心视图与模型测试                                                                         |
-| 音量、试听、保存提示                   | 对应视图、偏好及运行时测试，真实 Electron 窗口与声音专项                                       |
-| 基线后先改转人工队列或持久化，再换图标 | 合并会话、人工队列、持久化及辅助中心测试，运行 Electron 专项；涉及未映射的公共运行时代码时全量 |
-| 仅同步项目版本                         | 构建通道测试，成品验收核对实际版本                                                             |
-| 未知路径、缺基线、基线不在当前历史     | 全量                                                                                           |
-| main 正式版仅换图标                    | 全量                                                                                           |
-
-定向档检查变更文件支持的格式与 lint，检查依赖边界，运行项目类型检查、选定测试和源码构建。完整档保留 `npm run check`、`npm run test:desktop`、知识库管理与学习专项，并运行辅助中心及声音专项。
-
-### 打包与验收
-
-所有档位都要完成私有依赖检查。打包前复核该档位各步骤的成功结果，再用现有配置生成 Windows x64 NSIS 和 ZIP，并执行 `npm run test:packaged`。成品验收核对界面显示的通道和版本、归档内容以及程序启动。清单记录精确 checkout SHA、通道、验证档位和运行地址。校验值覆盖安装包、ZIP 和清单，通过后才上传。运行摘要和验证产物记录基线、当前 SHA、选择原因、实际验证与成品结果。
-
-本地复核选择、基线和打包门禁：
-
-```powershell
-node --test .github/desktop-baseline.test.mjs .github/desktop-impact.test.mjs .github/desktop-ci.test.mjs
-```
+基线选择、验证范围与打包门禁可用 `node --test .github/desktop-baseline.test.mjs .github/desktop-impact.test.mjs .github/desktop-ci.test.mjs` 复核。
 
 | 产物                              | 内容                                               |
 | --------------------------------- | -------------------------------------------------- |
@@ -58,7 +42,7 @@ node --test .github/desktop-baseline.test.mjs .github/desktop-impact.test.mjs .g
 - tag 格式、源码提交与 tag 指向一致。
 - 指定构建为 `main` 的 push 或手动桌面构建，运行成功且提交 SHA 一致。
 - 目标 Release 已存在且仍为草稿。
-- 发布附件清单必须标记 stable、full，并与受保护 main 的成功运行及标签指向同一提交；缺少档位的旧包需在确切提交上按新版流程重新构建。
+- 发布附件清单的通道为 `stable`、验证范围为 `full`，并对应受保护 `main` 的成功构建及同一提交的标签。缺少这些字段的旧包须重新构建。
 - 下载的附件集合、`RELEASE-MANIFEST.json` 版本/源码/构建地址与 tag、源码 SHA 一致。
 - `SHA256SUMS.txt` 中的每一项都与实际文件重新计算的 SHA-256 匹配。
 
