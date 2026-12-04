@@ -1,0 +1,1046 @@
+[
+  {
+    "path": ".github",
+    "badge": "构建",
+    "text": "GitHub 自动构建与交付配置",
+    "time": "2026-12-04 21:04:46"
+  },
+  {
+    "path": ".github/actions",
+    "badge": "动作",
+    "text": "工作流复用的 GitHub Actions",
+    "time": "2026-12-04 21:04:46"
+  },
+  {
+    "path": ".github/workflows",
+    "badge": "流程",
+    "text": "自动检查与构建工作流",
+    "time": "2026-12-04 21:04:46"
+  },
+  {
+    "path": ".local",
+    "badge": "产物",
+    "text": "本机构建缓存、日志与临时产物",
+    "time": "2026-12-04 21:04:46"
+  },
+  {
+    "path": "config",
+    "badge": "配置",
+    "text": "类型检查、代码规范与打包配置",
+    "time": "2026-12-04 21:04:46"
+  },
+  {
+    "path": "docs",
+    "badge": "文档",
+    "text": "项目架构、开发约束、运维和交接文档",
+    "time": "2026-12-04 21:04:46"
+  },
+  {
+    "path": "docs/legal",
+    "badge": "许可",
+    "text": "开源许可与文件归属说明",
+    "time": "2026-12-04 21:04:46"
+  },
+  {
+    "path": "docs/parallel",
+    "badge": "协作",
+    "text": "并行开发与模块接口约定",
+    "time": "2026-12-04 21:04:46"
+  },
+  {
+    "path": "docs/product-import-rewrite",
+    "badge": "导入",
+    "text": "商品导入改版文档",
+    "time": "2026-12-04 21:04:46"
+  },
+  {
+    "path": "electron",
+    "badge": "桌面",
+    "text": "Electron 主进程、预加载脚本及本地服务",
+    "time": "2026-12-04 21:04:46"
+  },
+  {
+    "path": "electron/agent",
+    "badge": "代理",
+    "text": "本机代理服务",
+    "time": "2026-12-04 21:04:46"
+  },
+  {
+    "path": "electron/developer-debug",
+    "badge": "调试",
+    "text": "源码版开发调试工具",
+    "time": "2026-12-04 21:04:46"
+  },
+  {
+    "path": "electron/knowledge",
+    "badge": "知识",
+    "text": "本地知识库服务",
+    "time": "2026-12-04 21:04:46"
+  },
+  {
+    "path": "electron/runtime",
+    "badge": "运行",
+    "text": "桌面运行时与平台适配",
+    "time": "2026-12-04 21:04:46"
+  },
+  {
+    "path": "electron/size-rules",
+    "badge": "尺码",
+    "text": "尺码规则服务",
+    "time": "2026-12-04 21:04:46"
+  },
+  {
+    "path": "electron/xianyu",
+    "badge": "闲鱼",
+    "text": "闲鱼平台桌面接入",
+    "time": "2026-12-04 21:04:46"
+  },
+  {
+    "path": "message-addons",
+    "badge": "加载",
+    "text": "电商平台消息加载项",
+    "time": "2026-12-04 21:04:46"
+  },
+  {
+    "path": "node_modules",
+    "badge": "依赖",
+    "text": "npm 安装的项目依赖",
+    "time": "2026-12-04 21:04:46"
+  },
+  {
+    "path": "scripts",
+    "badge": "脚本",
+    "text": "启动、构建、打包及检查脚本",
+    "time": "2026-12-04 21:04:46"
+  },
+  {
+    "path": "src",
+    "badge": "前端",
+    "text": "Vue 前端源码",
+    "time": "2026-12-04 21:04:46"
+  },
+  {
+    "path": "src/app",
+    "badge": "入口",
+    "text": "应用入口与页面装配",
+    "time": "2026-12-04 21:04:46"
+  },
+  {
+    "path": "src/modules",
+    "badge": "模块",
+    "text": "客服业务功能模块",
+    "time": "2026-12-04 21:04:46"
+  },
+  {
+    "path": "src/shared",
+    "badge": "共享",
+    "text": "共享类型、组件和平台接口",
+    "time": "2026-12-04 21:04:46"
+  },
+  {
+    "path": "src/styles",
+    "badge": "样式",
+    "text": "公共样式与界面主题",
+    "time": "2026-12-04 21:04:46"
+  },
+  {
+    "path": "src/UI",
+    "badge": "素材",
+    "text": "图标、图片和界面资源",
+    "time": "2026-12-04 21:04:46"
+  },
+  {
+    "path": "src/modules/account",
+    "badge": "账号",
+    "text": "账户与登录相关功能",
+    "time": "2026-12-04 21:04:46"
+  },
+  {
+    "path": "src/modules/auxiliary",
+    "badge": "辅助",
+    "text": "辅助工具",
+    "time": "2026-12-04 21:04:46"
+  },
+  {
+    "path": "src/modules/billing",
+    "badge": "计费",
+    "text": "用量、余额及计费功能",
+    "time": "2026-12-04 21:04:46"
+  },
+  {
+    "path": "src/modules/knowledge",
+    "badge": "知识",
+    "text": "商品和客服知识库",
+    "time": "2026-12-04 21:04:46"
+  },
+  {
+    "path": "src/modules/quality",
+    "badge": "质检",
+    "text": "客服会话与回复质检",
+    "time": "2026-12-04 21:04:46"
+  },
+  {
+    "path": "src/modules/reception",
+    "badge": "接待",
+    "text": "客服接待及回复设置",
+    "time": "2026-12-04 21:04:46"
+  },
+  {
+    "path": "src/modules/settings",
+    "badge": "设置",
+    "text": "应用配置",
+    "time": "2026-12-04 21:04:46"
+  },
+  {
+    "path": "src/modules/shops",
+    "badge": "店铺",
+    "text": "店铺接入与管理",
+    "time": "2026-12-04 21:04:46"
+  },
+  {
+    "path": "src/modules/simulation",
+    "badge": "模拟",
+    "text": "客服接待模拟",
+    "time": "2026-12-04 21:04:46"
+  },
+  {
+    "path": "src/modules/sync",
+    "badge": "同步",
+    "text": "跨店同步模块说明",
+    "time": "2026-12-04 21:04:46"
+  },
+  {
+    "path": "src/modules/workbench",
+    "badge": "工作",
+    "text": "客服工作台",
+    "time": "2026-12-04 21:04:46"
+  },
+  {
+    "path": "tests",
+    "badge": "测试",
+    "text": "单元测试和交互测试",
+    "time": "2026-12-04 21:04:46"
+  },
+  {
+    "path": "tests/fixtures",
+    "badge": "样例",
+    "text": "测试样例与数据",
+    "time": "2026-12-04 21:04:46"
+  },
+  {
+    "path": "vendor",
+    "badge": "外部",
+    "text": "随项目维护的外部运行时和桥接代码",
+    "time": "2026-12-04 21:04:46"
+  },
+  {
+    "path": "vendor/lingtu-runtime",
+    "badge": "运行",
+    "text": "客户端使用的固定版本运行时",
+    "time": "2026-12-04 21:04:46"
+  },
+  {
+    "path": "vendor/xianyu-bridge",
+    "badge": "桥接",
+    "text": "闲鱼页面桥接脚本与来源记录",
+    "time": "2026-12-04 21:04:46"
+  },
+  {
+    "path": "package.json",
+    "badge": "项目",
+    "text": "项目名称、版本、npm 命令与依赖声明",
+    "time": "2026-12-04 21:08:07"
+  },
+  {
+    "path": "package-lock.json",
+    "badge": "锁定",
+    "text": "锁定 npm 依赖的实际解析版本",
+    "time": "2026-12-04 21:08:07"
+  },
+  {
+    "path": "AGENTS.md",
+    "badge": "规则",
+    "text": "AI 协作、开发、验收和交付规则",
+    "time": "2026-12-04 21:08:07"
+  },
+  {
+    "path": "vite.config.ts",
+    "badge": "构建",
+    "text": "Vite 开发服务器与前端构建配置",
+    "time": "2026-12-04 21:08:07"
+  },
+  {
+    "path": "tsconfig.json",
+    "badge": "类型",
+    "text": "前端与工具共用的 TypeScript 基础配置",
+    "time": "2026-12-04 21:08:07"
+  },
+  {
+    "path": "README.md",
+    "badge": "说明",
+    "text": "项目介绍、启动方法和文档入口",
+    "time": "2026-12-04 21:08:07"
+  },
+  {
+    "path": "README.en.md",
+    "badge": "英文",
+    "text": "英文项目说明",
+    "time": "2026-12-04 21:08:07"
+  },
+  {
+    "path": "CONTRIBUTING.md",
+    "badge": "贡献",
+    "text": "贡献方式和代码许可规则",
+    "time": "2026-12-04 21:08:07"
+  },
+  {
+    "path": "LICENSE",
+    "badge": "许可",
+    "text": "项目开源许可正文",
+    "time": "2026-12-04 21:08:07"
+  },
+  {
+    "path": "NOTICE",
+    "badge": "声明",
+    "text": "版权归属、第三方组件和许可边界声明",
+    "time": "2026-12-04 21:08:07"
+  },
+  {
+    "path": ".gitignore",
+    "badge": "忽略",
+    "text": "Git 忽略的缓存、产物和本地文件",
+    "time": "2026-12-04 21:08:07"
+  },
+  {
+    "path": ".gitattributes",
+    "badge": "属性",
+    "text": "Git 文件属性与换行规则",
+    "time": "2026-12-04 21:08:07"
+  },
+  {
+    "path": "index.html",
+    "badge": "页面",
+    "text": "Vite 前端 HTML 入口",
+    "time": "2026-12-04 21:08:07"
+  },
+  {
+    "path": "src/env.d.ts",
+    "badge": "声明",
+    "text": "前端环境与全局类型声明",
+    "time": "2026-12-04 21:08:07"
+  },
+  {
+    "path": "src/app/main.ts",
+    "badge": "入口",
+    "text": "Vue 应用启动入口",
+    "time": "2026-12-04 21:08:07"
+  },
+  {
+    "path": "src/app/App.vue",
+    "badge": "根页",
+    "text": "Vue 应用根组件",
+    "time": "2026-12-04 21:08:07"
+  },
+  {
+    "path": "electron/main.ts",
+    "badge": "主程",
+    "text": "Electron 主进程入口",
+    "time": "2026-12-04 21:08:07"
+  },
+  {
+    "path": "electron/preload.ts",
+    "badge": "桥接",
+    "text": "桌面页面预加载脚本与受控 API 桥接",
+    "time": "2026-12-04 21:08:07"
+  },
+  {
+    "path": "electron/ipc.ts",
+    "badge": "通信",
+    "text": "桌面进程间通信接口",
+    "time": "2026-12-04 21:08:07"
+  },
+  {
+    "path": "config/electron-builder.json",
+    "badge": "打包",
+    "text": "Electron 安装包配置",
+    "time": "2026-12-04 21:08:07"
+  },
+  {
+    "path": "config/eslint.config.mjs",
+    "badge": "检查",
+    "text": "ESLint 代码检查规则",
+    "time": "2026-12-04 21:08:07"
+  },
+  {
+    "path": "config/prettier.json",
+    "badge": "格式",
+    "text": "Prettier 代码格式规则",
+    "time": "2026-12-04 21:08:07"
+  },
+  {
+    "path": "config/tsconfig.electron.json",
+    "badge": "类型",
+    "text": "Electron 主进程 TypeScript 配置",
+    "time": "2026-12-04 21:08:07"
+  },
+  {
+    "path": "config/tsconfig.tools.json",
+    "badge": "类型",
+    "text": "构建工具 TypeScript 配置",
+    "time": "2026-12-04 21:08:07"
+  },
+  {
+    "path": "config/private-deps.json",
+    "badge": "依赖",
+    "text": "私有组件的声明与校验配置",
+    "time": "2026-12-04 21:08:07"
+  },
+  {
+    "path": "scripts/start-source.ps1",
+    "badge": "启动",
+    "text": "启动本机源码开发版",
+    "time": "2026-12-04 21:08:07"
+  },
+  {
+    "path": "scripts/start-source-live.ps1",
+    "badge": "联调",
+    "text": "启动前端开发服务器及本机桌面进程",
+    "time": "2026-12-04 21:08:07"
+  },
+  {
+    "path": ".github/workflows/lingtu-ai-desktop.yml",
+    "badge": "构建",
+    "text": "桌面客户端的 GitHub 构建工作流",
+    "time": "2026-12-04 21:08:07"
+  },
+  {
+    "path": ".github/workflows/lingtu-release-assets.yml",
+    "badge": "发布",
+    "text": "正式发布产物的 GitHub 工作流",
+    "time": "2026-12-04 21:08:07"
+  },
+  {
+    "path": ".github/BUILDING.md",
+    "badge": "构建",
+    "text": "构建与晋级流程",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": ".github/RELEASING.md",
+    "badge": "正式",
+    "text": "正式发布审批",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/AI_INTERFACE.md",
+    "badge": "文档",
+    "text": "AI 接口",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/AI_STATE_RESTORE.md",
+    "badge": "店铺",
+    "text": "店铺 AI 状态恢复",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/ARCHITECTURE.md",
+    "badge": "客户",
+    "text": "客户端架构",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/ASSIST_BROWSER.md",
+    "badge": "辅助",
+    "text": "辅助浏览器",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/ASSIST_CENTER.md",
+    "badge": "辅助",
+    "text": "辅助中心",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/BRANDING.md",
+    "badge": "品牌",
+    "text": "品牌与数据兼容",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/CONSTRAINTS.md",
+    "badge": "开发",
+    "text": "开发约束",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/CONTEXT_COMPRESSION.md",
+    "badge": "模型",
+    "text": "模型上下文压缩",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/DECISIONS.md",
+    "badge": "技术",
+    "text": "技术决策记录",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/DEVELOPER_DEBUG.md",
+    "badge": "源码",
+    "text": "源码版开发调试",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/DEVELOPMENT.md",
+    "badge": "本地",
+    "text": "本地开发指南",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/GENERIC_PHRASES.md",
+    "badge": "通用",
+    "text": "通用话术",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/HANDOFF.md",
+    "badge": "项目",
+    "text": "项目交接与待办",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/KNOWLEDGE_ACCEPTANCE.md",
+    "badge": "知识",
+    "text": "知识库验收",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/KNOWLEDGE_CARD_ACTIONS.md",
+    "badge": "知识",
+    "text": "知识卡片操作",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/KNOWLEDGE_DECISIONS.md",
+    "badge": "知识",
+    "text": "知识库设计决策",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/KNOWLEDGE_LIBRARY.md",
+    "badge": "知识",
+    "text": "知识库功能",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/KNOWLEDGE_STORAGE.md",
+    "badge": "知识",
+    "text": "知识库存储",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/LOCAL_INTEGRATION.md",
+    "badge": "本地",
+    "text": "本地运行与整合",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/LOCAL_MERGE_20261117.md",
+    "badge": "文档",
+    "text": "11 月 17 日本地整合记录",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/LOCAL_VISION_MODEL.md",
+    "badge": "本地",
+    "text": "本地视觉模型",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/MAIN_INTEGRATION_20261118.md",
+    "badge": "文档",
+    "text": "11 月 18 日主线整合记录",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/MANAGED_SERVICE.md",
+    "badge": "托管",
+    "text": "托管服务接入",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/MESSAGE_AI_STATUS.md",
+    "badge": "消息",
+    "text": "消息接待 AI 状态",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/OPERATIONS.md",
+    "badge": "运维",
+    "text": "运维指南",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/PACKAGING.md",
+    "badge": "打包",
+    "text": "打包指南",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/PDD_COLLECTION.md",
+    "badge": "拼多",
+    "text": "拼多多商品采集",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/PLATFORM_PRODUCT_DETAILS.md",
+    "badge": "平台",
+    "text": "平台商品详情",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/PLATFORM_STATUS.md",
+    "badge": "平台",
+    "text": "平台接入状态",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/PRODUCT_KNOWLEDGE.md",
+    "badge": "商品",
+    "text": "商品知识库",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/PRODUCT_KNOWLEDGE_PACKAGES.md",
+    "badge": "商品",
+    "text": "商品知识包",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/PRODUCT_REPLY_TOOLS.md",
+    "badge": "商品",
+    "text": "商品回复工具",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/PROJECT_LAYOUT.md",
+    "badge": "项目",
+    "text": "项目目录与文件边界",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/RELEASE_V1.0.92.md",
+    "badge": "文档",
+    "text": "1.0.92 发布记录",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/REMAINING_FEATURES.md",
+    "badge": "待完",
+    "text": "待完成功能清单",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/REPLY_MONITOR.md",
+    "badge": "回复",
+    "text": "回复监控",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/RUNTIME_LOGS.md",
+    "badge": "运行",
+    "text": "运行日志",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/SHOP_SETUP_WIZARD.md",
+    "badge": "新店",
+    "text": "新店接入向导",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/SHOP_SIDEBAR_SETUP.md",
+    "badge": "店铺",
+    "text": "店铺侧栏设置",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/SIDEBAR_UI_MERGE.md",
+    "badge": "侧栏",
+    "text": "侧栏界面合并",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/SIZE_RULES.md",
+    "badge": "尺码",
+    "text": "尺码规则",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/VALIDATION.md",
+    "badge": "项目",
+    "text": "项目验收记录",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/VERSIONING.md",
+    "badge": "版本",
+    "text": "版本管理规则",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/WINDOWS_BUILD.md",
+    "badge": "文档",
+    "text": "Windows 构建排障",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/legal/COMMERCIAL_LICENSE.md",
+    "badge": "商业",
+    "text": "商业许可",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/legal/LICENSE_SCOPE.md",
+    "badge": "许可",
+    "text": "许可覆盖范围",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/legal/LICENSING.md",
+    "badge": "项目",
+    "text": "项目授权",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/legal/THIRD_PARTY_NOTICES.md",
+    "badge": "第三",
+    "text": "第三方许可声明",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/parallel/ADD_STORE_SIMPLIFICATION_20261119.md",
+    "badge": "简化",
+    "text": "简化添加店铺",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/parallel/ADMIN_ACCOUNT_QUOTA_BATCH_20261120.md",
+    "badge": "后台",
+    "text": "后台账号额度批量管理",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/parallel/BILLING_PLAN_VALUE_20261120.md",
+    "badge": "计费",
+    "text": "计费套餐价值展示",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/parallel/CONFIG_NAVIGATION_20261119.md",
+    "badge": "配置",
+    "text": "配置中心导航",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/parallel/DEVICE_REGISTRATION_REDIRECT.md",
+    "badge": "设备",
+    "text": "设备注册跳转",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/parallel/INTEGRATION.md",
+    "badge": "并行",
+    "text": "并行开发整合",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/parallel/KNOWLEDGE_BATCH_LEARNING_20261119.md",
+    "badge": "知识",
+    "text": "知识库批量学习",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/parallel/KNOWLEDGE_EMBEDDED_20261119.md",
+    "badge": "嵌入",
+    "text": "嵌入式知识库",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/parallel/KNOWLEDGE_INTEGRATION_EXPERIMENT_20261201.md",
+    "badge": "知识",
+    "text": "知识库整合实验",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/parallel/MANAGED_LEARNING_FIX_20261119.md",
+    "badge": "托管",
+    "text": "托管学习修复",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/parallel/MANAGED_LEARNING_LIVE_ACCEPTANCE_20261119.md",
+    "badge": "托管",
+    "text": "托管学习实测验收",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/parallel/MANAGED_MODEL_PAUSE_20261119.md",
+    "badge": "托管",
+    "text": "托管模型暂停",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/parallel/NEW_STORE_ONBOARDING_20261119.md",
+    "badge": "新店",
+    "text": "新店引导",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/parallel/ONBOARDING_INTEGRATION_20261119.md",
+    "badge": "新店",
+    "text": "新店引导整合",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/parallel/PACKAGE_1088_VALIDATION.md",
+    "badge": "文档",
+    "text": "1.0.88 安装包验收",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/parallel/PREMERGE_ACCEPTANCE.md",
+    "badge": "合并",
+    "text": "合并前验收",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/parallel/SIDEBAR_LIGHT_20261121.md",
+    "badge": "浅色",
+    "text": "浅色侧栏",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/parallel/SIDEBAR_UPDATE_20261121.md",
+    "badge": "侧栏",
+    "text": "侧栏更新",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/parallel/SIM_READ_106_ACCEPTANCE.md",
+    "badge": "模拟",
+    "text": "模拟读取 1.0.6 验收",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/parallel/SOURCE_LAUNCHER_20261119.md",
+    "badge": "源码",
+    "text": "源码启动入口",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/parallel/TEAM_PERMISSIONS.md",
+    "badge": "团队",
+    "text": "团队成员权限",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/parallel/TRAINING_CLONE_FIX_20261119.md",
+    "badge": "训练",
+    "text": "训练复制问题修复",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/parallel/UPDATE_CHECK_FIX_20261120.md",
+    "badge": "更新",
+    "text": "更新检测修复",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/parallel/UPDATE_PROMPT_20261119.md",
+    "badge": "软件",
+    "text": "软件更新提示",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/parallel/automation-premerge-acceptance.md",
+    "badge": "自动",
+    "text": "自动化合并前验收",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/parallel/billing-handoff.md",
+    "badge": "计费",
+    "text": "计费功能交接",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/parallel/custom-phrases-handoff.md",
+    "badge": "自定",
+    "text": "自定义话术交接",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/parallel/knowledge-handoff.md",
+    "badge": "知识",
+    "text": "知识库交接",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/parallel/knowledge-premerge-acceptance.md",
+    "badge": "知识",
+    "text": "知识库合并前验收",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/parallel/pdd-pages-handoff.md",
+    "badge": "拼多",
+    "text": "拼多多页面交接",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/parallel/reception-scheduler-handoff.md",
+    "badge": "接待",
+    "text": "接待调度交接",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/parallel/reporting-handoff.md",
+    "badge": "报表",
+    "text": "报表功能交接",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/parallel/reporting-premerge-acceptance.md",
+    "badge": "报表",
+    "text": "报表合并前验收",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/parallel/store-sync-handoff.md",
+    "badge": "跨店",
+    "text": "跨店同步交接",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/parallel/team-handoff.md",
+    "badge": "团队",
+    "text": "团队管理交接",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/product-import-rewrite/CONSTRAINTS.md",
+    "badge": "商品",
+    "text": "商品导入改版约束",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "docs/product-import-rewrite/README.md",
+    "badge": "商品",
+    "text": "商品导入改版说明",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "src/modules/account/README.md",
+    "badge": "账户",
+    "text": "账户模块说明",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "src/modules/auxiliary/README.md",
+    "badge": "辅助",
+    "text": "辅助工具模块说明",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "src/modules/billing/README.md",
+    "badge": "计费",
+    "text": "计费模块说明",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "src/modules/knowledge/README.md",
+    "badge": "知识",
+    "text": "知识库模块说明",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "src/modules/quality/README.md",
+    "badge": "质检",
+    "text": "质检模块说明",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "src/modules/reception/README.md",
+    "badge": "接待",
+    "text": "接待模块说明",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "src/modules/settings/README.md",
+    "badge": "设置",
+    "text": "设置模块说明",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "src/modules/shops/README.md",
+    "badge": "店铺",
+    "text": "店铺模块说明",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "src/modules/simulation/README.md",
+    "badge": "模拟",
+    "text": "模拟接待模块说明",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "src/modules/sync/README.md",
+    "badge": "跨店",
+    "text": "跨店同步模块说明",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "src/modules/workbench/README.md",
+    "badge": "工作",
+    "text": "工作台模块说明",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "tests/fixtures/knowledge-ingestion/README.md",
+    "badge": "知识",
+    "text": "知识入库测试样例",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "vendor/lingtu-runtime/LICENSING.md",
+    "badge": "灵兔",
+    "text": "灵兔运行时许可",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "vendor/lingtu-runtime/PROVENANCE.md",
+    "badge": "灵兔",
+    "text": "灵兔运行时来源",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "vendor/lingtu-runtime/THIRD_PARTY_NOTICES.md",
+    "badge": "灵兔",
+    "text": "灵兔运行时第三方声明",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "vendor/lingtu-runtime/desk-v1/src/shared/adapter-contract.md",
+    "badge": "运行",
+    "text": "运行时平台适配接口约定",
+    "time": "2026-12-04 21:17:14"
+  },
+  {
+    "path": "vendor/xianyu-bridge/PROVENANCE.md",
+    "badge": "闲鱼",
+    "text": "闲鱼桥接源码来源",
+    "time": "2026-12-04 21:17:14"
+  }
+]

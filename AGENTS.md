@@ -48,7 +48,7 @@ Windows本机构建环境：主目录曾因可执行文件继承Low完整性标�
 - 只有打包 Release 时才执行全量验证，包括 npm run check、npm run test:desktop，以及对应 Release 打包和产物验收。日常交接写明实际验证范围与结果，不把局部验证表述为全量通过。此规则优先于项目其他文档中日常开发必须全量验证的旧要求。
 - 交接必须记录实际完成范围、验证结果、未解决问题、下一项任务和验收条件。
 - 不运行历史还原生成器覆盖维护中的源码。不修改项目之外的原软件或工具。
-- vendor/lingtu-runtime 是固定提交的第三方源码例外；升级先核对 PROVENANCE 与哈希清单，运行 npm run check:vendor 和 npm run test:upstream。自有新代码仍必须使用 TypeScript。
+- vendor/lingtu-runtime 是固定提交的上游源码例外；升级先核对 PROVENANCE 与哈希清单，运行 npm run check:vendor 和 npm run test:upstream。该目录自 2026-12-04 起按 Apache-2.0 提供（此前版本为 AGPL-3.0-only），改许可文本或元数据须同步更新 source-files.json 的 sha256 与 PROVENANCE 记录。自有新代码仍必须使用 TypeScript。
 - 密钥由用户在桌面设置填写，只在主进程加密保存；自动验证仅使用临时数据与本机模拟模型。平台实店验收与自动测试分开记录。
 - AI 发送及日志相关变更先读 docs/RUNTIME_LOGS.md；本机 AI 回复必须逐条明确批准，禁止绕过统一确认门或恢复自动兜底发送。模型上下文调试只保留有界内存，不记请求头或密钥。
 - 模型上下文修改先读 docs/CONTEXT_COMPRESSION.md；16K 触发、目标 8K 按明确估算口径执行，禁止静默裁剪系统/受保护近期原文、混用不同店铺摘要或在压缩失败时发送原始超限请求。

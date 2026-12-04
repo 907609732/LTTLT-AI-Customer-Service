@@ -47,7 +47,7 @@ for (const required of [
 ]) {
   if (!members.includes(required)) throw new Error('Missing packaged file: ' + required)
 }
-// 混合许可交付必须保留各组件原文，不能只检查根Apache声明而漏掉AGPL运行时。
+// 混合许可交付必须保留各组件原文，不能只检查根 Apache 声明而漏掉运行时自身的许可文本（2026-12-04 起同为 Apache-2.0，但仍须与源字节一致）。
 for (const member of [
   'LICENSE',
   'NOTICE',
@@ -541,7 +541,7 @@ try {
     checks: [
       'ASAR required runtime/license',
       'No packaged GM/CMD bridge or tab in advanced logs',
-      'ASAR Apache/AGPL license texts and scope match source bytes',
+      'ASAR Apache-2.0 license texts and scope match source bytes',
       'ASAR private/development exclusion',
       'real packaged window/preload',
       'no developer bridge, source preload or node-pty in packaged application',
