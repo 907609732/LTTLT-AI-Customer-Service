@@ -1185,7 +1185,7 @@ app
     const originalPicker = dialog.showOpenDialog
     dialog.showOpenDialog = (async () => ({
       canceled: false,
-      filePaths: [backup.directory],
+      filePaths: [path.join(backup.directory, 'manifest.json')],
     })) as typeof dialog.showOpenDialog
     try {
       // Full restoration moved from the toolbar menu to Settings → advanced. Expand it
