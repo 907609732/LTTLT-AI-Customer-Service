@@ -424,6 +424,7 @@ it('only accepts a same-store archive for a store preview and rechecks revision,
     },
     changed() {},
     chooseRestore: async () => chosen,
+    chooseBackupDestination: async () => root,
     stores: () =>
       available.map((id) => ({ id, storeName: `Shop ${id.toUpperCase()}`, platform: 'sim-local' })),
   })
@@ -431,7 +432,13 @@ it('only accepts a same-store archive for a store preview and rechecks revision,
     const canonical = repo.saveCanonical({ title: 'preview' })
     repo.bindProduct({ canonicalId: canonical.id, storeId: 'a', productId: 'a' })
     repo.bindProduct({ canonicalId: canonical.id, storeId: 'b', productId: 'b' })
-    const store = repo.createBackup(join(root, 'store-backup'), { storeId: 'a' })
+    const store = await runtime.request({ workspaceId: 'w', operation: 'backup', storeId: 'a' }) as { directory: string }
+    expect(store.directory).toBe(join(root, '本店备份-Shop A.lttlt'))
+    const familyBinding = repo.listBindings(canonical.id).find(row => row.storeId === 'b')!
+    for (const name of ['b-Shop B.lttlt', 'b-Shop B (2).lttlt']) {
+      const exported = await runtime.request({ workspaceId: 'w', operation: 'backup', canonicalId: canonical.id, bindingId: familyBinding.id }) as { directory: string }
+      expect(exported.directory).toBe(join(root, name))
+    }
     chosen = store.directory
     const preview = (await runtime.request({
       workspaceId: 'w',
