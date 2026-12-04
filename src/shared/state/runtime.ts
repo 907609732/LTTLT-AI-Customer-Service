@@ -28,7 +28,12 @@ export const useRuntimeStore = defineStore('local-runtime', () => {
   const currentStore = computed(() =>
     snapshot.value.stores.find((s) => s.id === selectedStoreId.value),
   )
-  async function refresh(): Promise<void> {
+  let latestRefresh: Promise<void> = Promise.resolve()
+  function refresh(): Promise<void> {
+    latestRefresh = readSnapshot()
+    return latestRefresh
+  }
+  async function readSnapshot(): Promise<void> {
     if (!bridge) return
     const current = ++ticket
     loading.value = true
@@ -44,15 +49,18 @@ export const useRuntimeStore = defineStore('local-runtime', () => {
       if (current === ticket) loading.value = false
     }
   }
+  let waitingWrites = 0
+  function scheduleRefresh(): void {
+    if (timer) return
+    timer = setTimeout(() => {
+      timer = undefined
+      if (waitingWrites) scheduleRefresh()
+      else void refresh()
+    }, 80)
+  }
   function start(): void {
     if (!bridge || off) return
-    off = bridge.subscribe(() => {
-      if (!timer)
-        timer = setTimeout(() => {
-          timer = undefined
-          void refresh()
-        }, 80)
-    })
+    off = bridge.subscribe(scheduleRefresh)
     void refresh()
   }
   async function run(command: CommandInput) {
@@ -68,7 +76,16 @@ export const useRuntimeStore = defineStore('local-runtime', () => {
     } finally {
       // Opening a policy editor only reads profiles. Publishing another identical snapshot
       // would invalidate the knowledge list underneath the dialog.
-      if (command.action !== 'list-model-profiles') await refresh()
+      if (command.action !== 'list-model-profiles') {
+        await refresh()
+        // 保存调用方会立即回读；订阅刷新抢先时，等持有最新票号的快照落地。
+        waitingWrites++
+        try {
+          while (loading.value) await latestRefresh
+        } finally {
+          waitingWrites--
+        }
+      }
     }
   }
   async function presentStore(
@@ -80,6 +97,7 @@ export const useRuntimeStore = defineStore('local-runtime', () => {
   }
   function dispose(): void {
     ticket++
+    loading.value = false
     off?.()
     off = undefined
     clearTimeout(timer)

@@ -857,7 +857,12 @@ export async function businessChecks(options: {
         await win.webContents.executeJavaScript(
           `Array.from(document.querySelectorAll('.el-message-box__btns button')).at(-1).click()`,
         )
-        await wait(`document.body.innerText.includes('设置完成')`)
+        await wait(`document.body.innerText.includes('设置完成')`).catch(async (cause) => {
+          const detail = await win.webContents.executeJavaScript(
+            "document.querySelector('.shop-setup-page')?.innerText?.slice(-1200)",
+          )
+          throw new Error(`复用冲突重试未完成：${detail}`, { cause })
+        })
 
         const after = await snapshot()
         assert.equal(after.welcomeByStore[target]?.text, '复用后欢迎语')

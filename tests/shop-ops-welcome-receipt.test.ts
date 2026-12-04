@@ -77,6 +77,38 @@ beforeEach(async () => {
 })
 
 describe('ShopOpsPanel welcome save receipt', () => {
+  it('waits for the winning snapshot before returning a write to its caller', async () => {
+    const runtime = useRuntimeStore()
+    const started = deferred<void>()
+    const first = deferred<BackendSnapshot>()
+    const next = deferred<BackendSnapshot>()
+    bridge.snapshot
+      .mockImplementationOnce(() => {
+        started.resolve()
+        return first.promise
+      })
+      .mockReturnValueOnce(next.promise)
+    bridge.execute.mockResolvedValueOnce({ status: 'ok', message: '', data: {} })
+    const readBack = runtime
+      .run({ action: 'save-welcome', storeId: 'store-a', values: { text: '新欢迎语' } })
+      .then(() => runtime.snapshot.welcomeByStore['store-a']?.text)
+    await started.promise
+    const refresh = runtime.refresh()
+    first.resolve(structuredClone(snapshot))
+    await flushPromises()
+    const updated = structuredClone(snapshot)
+    updated.welcomeByStore['store-a'] = {
+      enabled: true,
+      text: '新欢迎语',
+      version: 1,
+      delayMinSeconds: 1,
+      delayMaxSeconds: 3,
+    }
+    next.resolve(updated)
+    await refresh
+    expect(await readBack).toBe('新欢迎语')
+  })
+
   it('keeps the saved text when the run refresh loses its ticket, then conflicts on a truly newer snapshot', async () => {
     vi.useFakeTimers()
     const wrapper = mountPanel()
