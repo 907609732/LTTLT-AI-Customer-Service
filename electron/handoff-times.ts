@@ -47,12 +47,6 @@ export class HandoffTimes {
     const thread = key(store, uid)
     return this.rows.find((r) => r.open && r.thread === thread)
   }
-  entryLookup() {
-    const times = new Map(
-      this.rows.flatMap((r) => (r.entered === null ? [] : [[r.thread, r.entered] as const])),
-    )
-    return (store: string, uid: string) => (times.size ? times.get(key(store, uid)) : undefined)
-  }
   accepted(store: string, uid: string) {
     return this.active(store, uid)?.accepted ?? null
   }

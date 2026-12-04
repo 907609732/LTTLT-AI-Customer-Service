@@ -375,87 +375,6 @@ describe('闲鱼适配器', () => {
     expect(next?.messages.map((message) => message.content)).toEqual(['有优惠吗'])
   })
 
-  it('两个买家同时切换并读取历史时各自拿到本人的消息', async () => {
-    const { bridge, adapter } = adapterFixture()
-    let current = '买家A'
-    bridge.handlers.set('activateChat', ({ target }) => {
-      current = String(target)
-      return { switched: true }
-    })
-    bridge.handlers.set('activeBuyer', () => ({ count: 1, nick: current }))
-    bridge.handlers.set('readChat', () => ({
-      buyerNick: current,
-      activeCount: 1,
-      messages: [{ body: current, side: 'left', ts: '14:51#1' }],
-    }))
-    const [a, b] = await Promise.all(
-      ['买家A', '买家B'].map((uid) => adapter.conversationHistory(uid)),
-    )
-    expect(a).toMatchObject({ ok: true, messages: [{ content: '买家A' }] })
-    expect(b).toMatchObject({ ok: true, messages: [{ content: '买家B' }] })
-  })
-
-  it('当前会话被退回重试时先接待另一位未读买家，再回到已消除红点的会话', async () => {
-    const { bridge, adapter } = adapterFixture()
-    let current = '买家A'
-    const unread = new Set(['买家B'])
-    bridge.handlers.set('pendingChats', () => ({ itemCount: 2, pending: [...unread] }))
-    bridge.handlers.set('activateChat', ({ target }) => {
-      current = String(target)
-      unread.delete(current)
-      return { switched: true }
-    })
-    bridge.handlers.set('activeBuyer', () => ({ count: 1, nick: current }))
-    bridge.handlers.set('readChat', () => ({
-      buyerNick: current,
-      activeCount: 1,
-      messages: [{ body: current, side: 'left', ts: '14:51#1' }],
-    }))
-    expect((await adapter.popPending())?.uid).toBe('买家A')
-    await adapter.release('买家A')
-    expect((await adapter.popPending())?.uid).toBe('买家B')
-    await adapter.discard('买家B')
-    expect(await adapter.popPending()).toMatchObject({
-      uid: '买家A',
-      messages: [{ content: '买家A' }],
-    })
-    await adapter.discard('买家A')
-    expect(await adapter.popPending()).toBeNull()
-  })
-
-  it('被退回的会话暂时离开列表或消息未加载，恢复后仍按顺序处理', async () => {
-    const { adapter, bridge } = adapterFixture()
-    let current = '甲'
-    let visible = false
-    let loaded = true
-    let unread: string[] = []
-    bridge.handlers.set('pendingChats', () => ({ itemCount: 3, pending: unread }))
-    bridge.handlers.set('activateChat', ({ target }) => {
-      if (target === '甲' && !visible) return { switched: false, reason: 'gone' }
-      current = String(target)
-      return { switched: true }
-    })
-    bridge.handlers.set('activeBuyer', () => ({ count: 1, nick: current }))
-    bridge.handlers.set('readChat', () => ({
-      buyerNick: current,
-      activeCount: 1,
-      messages:
-        current === '甲' && !loaded
-          ? undefined
-          : [{ side: current === '乙' ? 'right' : 'left', body: current, ts: '14:51#1' }],
-    }))
-    expect((await adapter.popPending())?.uid).toBe('甲')
-    await adapter.release('甲')
-    loaded = false
-    expect(await adapter.popPending()).toBeNull()
-    current = '乙'
-    expect(await adapter.popPending()).toBeNull()
-    visible = loaded = true
-    unread = ['丙']
-    expect((await adapter.popPending())?.uid).toBe('甲')
-    expect((await adapter.popPending())?.uid).toBe('丙')
-  })
-
   it('当前打开会话没有未读红点也交给 AI，并防止重复认领', async () => {
     const { bridge, adapter } = adapterFixture()
     bridge.handlers.set('pendingChats', () => ({ itemCount: 3, pending: [] }))
@@ -596,48 +515,6 @@ describe('闲鱼适配器', () => {
     expect(bridge.count('activateChat')).toBe(0)
     expect(bridge.count('write')).toBe(0)
     expect(bridge.count('commit')).toBe(0)
-  })
-
-  it('另一同名会话预览变化且无红点仍能接待，首次看到的历史预览不触发', async () => {
-    const { bridge, adapter } = adapterFixture()
-    const other = '同名#c:2'
-    let current = '同名#c:1'
-    let preview = '旧消息'
-    bridge.handlers.set('pendingChats', () => ({
-      itemCount: 2,
-      pending: [],
-      previews: [{ uid: other, preview }],
-    }))
-    bridge.handlers.set('activateChat', ({ target }) => {
-      current = String(target)
-      return { switched: true }
-    })
-    bridge.handlers.set('activeBuyer', () => ({ count: 1, nick: current }))
-    bridge.handlers.set('readChat', () => ({
-      buyerNick: current,
-      activeCount: 1,
-      messages:
-        current === other
-          ? [{ side: 'left', body: preview, ts: preview === '又一个问题' ? '14:52#2' : '14:51#1' }]
-          : [],
-    }))
-    expect(await adapter.popPending()).toBeNull()
-    preview = '新的问题'
-    await adapter.pendingSnapshot()
-    expect(await adapter.popPending()).toMatchObject({
-      uid: other,
-      username: '同名',
-      messages: [{ content: preview }],
-    })
-    expect(await adapter.sendText('同名', '原候选')).toMatchObject({ ok: false })
-    preview = '又一个问题'
-    await adapter.pendingSnapshot()
-    await adapter.discard(other)
-    current = '同名#c:1'
-    expect(await adapter.popPending()).toMatchObject({
-      uid: other,
-      messages: [{ content: preview }],
-    })
   })
 
   it('同名但会话 id 不同的买家不能冒充目标买家', async () => {

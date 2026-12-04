@@ -19,24 +19,3 @@ it('repairs only redundant closing braces while preserving every value and rejec
     candidates: [],
   })
 })
-
-it('recovers curly delimiters on source UUIDs without changing quotes in evidence or answers', () => {
-  const id = '08254628-7fcd-4cf0-9c43-d4b8a29c2b7f'
-  const curved = `“sourceId”:“${id}”`
-  const answer = `原文包含 "引号" 和 ${curved}`
-  const evidence = `资料写的是“保留原文”，并包含 ${curved}`
-  const valid = JSON.stringify({ answer, evidence, sourceId: id })
-  const raw = valid.replace(`"sourceId":"${id}"`, curved)
-  expect(parseKnowledgeModelOutput(raw)).toEqual({
-    value: { answer, evidence, sourceId: id },
-    repaired: valid,
-  })
-  expect(parseKnowledgeModelOutput(valid)).toEqual({ value: { answer, evidence, sourceId: id } })
-  for (const bad of [
-    `{“answer”:“这是引文”,${curved}}`,
-    `{"evidence":“错误引用”,${curved}}`,
-    '{“sourceId”:“不是来源 UUID”}',
-    `{${curved},}`,
-  ])
-    expect(() => parseKnowledgeModelOutput(bad)).toThrow()
-})

@@ -81,9 +81,7 @@ export function useKnowledgeManager() {
     allScope = ref(false)
   const detail = ref<KnowledgeDetail>(),
     detailBinding = ref<ProductBinding>(),
-    detailTab = ref<'profile' | 'qa' | 'sources' | 'package' | 'trial' | 'context' | 'organize'>(
-      'qa',
-    )
+    detailTab = ref<'qa' | 'sources' | 'package' | 'trial' | 'bindings'>('qa')
   let packageSaveGuard: (() => Promise<void>) | undefined
   function setPackageSaveGuard(guard?: () => Promise<void>) {
     packageSaveGuard = guard
@@ -184,6 +182,7 @@ export function useKnowledgeManager() {
   const stores = computed(() => runtime.snapshot.stores),
     currentStore = computed(() => stores.value.find((s) => s.id === storeId.value))
   const {
+    recommendations,
     deleteReview,
     removing,
     addingProduct,
@@ -191,15 +190,24 @@ export function useKnowledgeManager() {
     newProductId,
     canonicalId,
     canonicals,
+    mappingReview,
+    metadataTitle,
+    metadataCode,
+    mappingCanonical,
     loadCanonicals,
     previewDeleteFamily,
     confirmDeleteFamily,
+    saveProductMetadata,
     createProduct,
     removeBinding,
+    bindShared,
+    confirmShared,
   } = useKnowledgeProductFamily({
     client,
     storeId,
+    detail,
     detailBinding,
+    stores,
     saveDraft,
     closeEditor,
     refresh,
@@ -308,11 +316,11 @@ export function useKnowledgeManager() {
       command: (input: Parameters<typeof service.command>[0]) => guard(service.command(input)),
       saveDraft: (input: KnowledgeDraftInput) => guard(service.saveDraft(input)),
       publish: (input: KnowledgeVersion) => guard(service.publish(input)),
-      productReplyRequests: (bindingId: string) => guard(service.productReplyRequests(bindingId)),
       trial: (input: Parameters<typeof service.trial>[0]) => guard(service.trial(input)),
       asset: (id: string) => guard(service.asset(id)),
       sourceHistory: (id: string) => guard(service.sourceHistory(id)),
       entryHistory: (id: string) => guard(service.entryHistory(id)),
+      recommendations: (id: string) => guard(service.recommendations(id)),
       deleteFamily: (input: Parameters<typeof service.deleteFamily>[0]) =>
         guard(service.deleteFamily(input)),
       pipeline: <T extends KnowledgePipelineInput>(input: T) => guard(service.pipeline(input)),
@@ -320,14 +328,14 @@ export function useKnowledgeManager() {
       restorePreview: (shop?: string) => guard(service.restorePreview(shop)),
       clearPreview: (scope: Parameters<typeof service.clearPreview>[0]) =>
         guard(service.clearPreview(scope)),
-      associateTitlePairs: (...args: Parameters<typeof service.associateTitlePairs>) =>
-        guard(service.associateTitlePairs(...args)),
       reassociate: (input: Parameters<typeof service.reassociate>[0]) =>
         guard(service.reassociate(input)),
       productProfile: (storeId: string, bindingId: string) =>
         guard(service.productProfile(storeId, bindingId)),
       // The profile controller discards any tokens returned after its editor lease ends.
       // The main process validates the workspace and product on every staging request.
+      stageProductImages: service.stageProductImages,
+      discardProductImages: service.discardProductImages,
       saveProductProfile: (input: Parameters<typeof service.saveProductProfile>[0]) =>
         guard(service.saveProductProfile(input)),
       context: () => guard(Promise.resolve(service.context())),
@@ -436,7 +444,6 @@ export function useKnowledgeManager() {
     }
     return { ...first, items: [...items.values()] }
   }
-  let displayedGeneralPage = ''
   async function refresh() {
     if (!storeId.value || !workspace.value) return
     const id = ++ticket,
@@ -444,19 +451,12 @@ export function useKnowledgeManager() {
       s = storeId.value,
       service = client()
     clearTimeout(progressTimer)
-    const generalPage =
-      view.value === 'library' && tab.value === 'general'
-        ? JSON.stringify([w, s, search.value, page.value])
-        : ''
-    if (!generalPage) displayedGeneralPage = ''
-    loading.value =
-      !(generalPage && displayedGeneralPage === generalPage) &&
-      !(
-        view.value === 'library' &&
-        tab.value === 'products' &&
-        products.value.length &&
-        products.value.every((p) => p.binding.storeId === s)
-      )
+    loading.value = !(
+      view.value === 'library' &&
+      tab.value === 'products' &&
+      products.value.length &&
+      products.value.every((p) => p.binding.storeId === s)
+    )
     try {
       const [nextSummary, nextCapabilities, nextJobs] = await Promise.all([
         service.query({ type: 'summary', storeId: s }),
@@ -536,7 +536,6 @@ export function useKnowledgeManager() {
         )
         assertLease(w, s)
         if (id !== ticket) return
-        displayedGeneralPage = generalPage
         entries.value = result.items
         total.value = result.total
       }
@@ -684,11 +683,6 @@ export function useKnowledgeManager() {
   async function closeEditor() {
     // 包编辑与旧问答共用窗口关闭保护；保存失败不能隐藏仍有人工编辑的窗口。
     await packageSaveGuard?.()
-    if (productProfile.saving.value) throw Error('正在保存商品资料，请稍候')
-    if (productProfile.dirty.value && !(await productProfile.save())) {
-      detailTab.value = 'profile'
-      throw Error(productProfile.error.value || '商品资料尚未保存')
-    }
     maintenance.clearRestorePreview()
     do {
       await saveDraft()
@@ -697,6 +691,8 @@ export function useKnowledgeManager() {
     draft.value = undefined
     saved.value = undefined
     detail.value = undefined
+    recommendations.value = []
+    mappingCanonical.value = ''
     entryHistory.value = []
     detailBinding.value = undefined
     sources.value = []
@@ -783,7 +779,7 @@ export function useKnowledgeManager() {
   }
   async function openProduct(
     row: Pick<KnowledgeProductCard, 'canonical' | 'binding'>,
-    tab: typeof detailTab.value = 'profile',
+    tab: typeof detailTab.value = 'qa',
   ) {
     if (row.binding.storeId !== storeId.value) throw Error('商品不属于当前店铺，请刷新后重试')
     await closeEditor()
@@ -804,66 +800,48 @@ export function useKnowledgeManager() {
         : row.binding
     if (!targetBinding) throw Error('当前商品根关联已失效，请刷新后重试')
     detail.value = result
+    metadataTitle.value = result.canonical?.title || ''
+    metadataCode.value = result.canonical?.code || ''
     detailBinding.value = targetBinding
     sources.value = projectedSources(result)
     detailTab.value = tab
     question.value = ''
     trial.value = undefined
     trialSku.value = ''
-    if (tab === 'profile') await loadEditorProfile()
-  }
-  async function loadEditorProfile() {
-    const binding = detailBinding.value
-    if (
-      !binding ||
-      productProfile.loading.value ||
-      productProfile.profile.value?.binding.id === binding.id
-    )
-      return
-    await productProfile.open(binding.id)
+    if (tab === 'bindings') await loadCanonicals()
   }
   async function openProductProfile(row: KnowledgeProductCard, trigger?: HTMLElement) {
+    if (row.binding.storeId !== storeId.value)
+      throw Error('商品不属于当前知识库店铺，请刷新商品列表后重试')
+    productProfileFocus.value = trigger
     await run(async () => {
-      await openProduct(row)
-      productProfileFocus.value = trigger
+      await closeEditor()
+      await productProfile.open(row)
     })
   }
-  async function finishEditor() {
-    await closeEditor()
-    productProfileFocus.value?.focus({ preventScroll: true })
-  }
-  async function closeProductProfile() {
-    if (!(await productProfile.close())) return
-    await finishEditor()
-  }
-  async function saveProductProfile() {
-    if (!(await productProfile.save())) return false
-    await finishEditor()
-    return true
-  }
-  async function openProductPanel(
-    panel: KnowledgeProductProfilePanel,
-    create = false,
-    entryId?: string,
-  ) {
+  async function openProductPanel(panel: KnowledgeProductProfilePanel, create = false) {
     await run(async () => {
-      if (!detailBinding.value || productProfile.saving.value) return
-      if (panel === 'trial') {
-        if (productProfile.dirty.value) {
-          productProfile.setError('请先保存或取消商品资料修改，再进入 AI 训练场')
-          return
-        }
-        await openTraining(detailBinding.value)
+      const current = productProfile.profile.value
+      if (!current) return
+      if (productProfile.saving.value || productProfile.staging.value) {
+        productProfile.setError('正在保存商品资料，请稍候')
         return
       }
-      await packageSaveGuard?.()
-      await saveDraft()
-      detailTab.value = panel
-      if (entryId) {
-        const point = editableEntries.value.find((entry) => entry.id === entryId)
-        if (!point) throw Error('该知识点已变化，请重新打开商品')
-        editEntry(point)
-      } else if (create) await writeOne()
+      if (productProfile.dirty.value) {
+        productProfile.setError(
+          panel === 'trial'
+            ? '请先保存或取消商品资料修改，再进入 AI 训练场'
+            : '请先保存或取消商品资料修改，再进入知识点编辑',
+        )
+        return
+      }
+      await productProfile.close(false)
+      if (panel === 'trial') {
+        await openTraining(current.binding)
+        return
+      }
+      await openProduct(current, panel)
+      if (create) await writeOne()
     })
   }
   function editEntry(entry: KnowledgeEntry) {
@@ -1046,13 +1024,10 @@ export function useKnowledgeManager() {
     notice.value = `已发布 ${batchResults.value.filter((r) => r.status === 'approved').length} 条，跳过 ${batchResults.value.filter((r) => r.status === 'skipped').length} 条，失败 ${batchResults.value.filter((r) => r.status === 'failed').length} 条；请查看逐商品结果。`
     await refresh()
     if (detail.value && detailBinding.value)
-      await openProduct(
-        {
-          canonical: detail.value.canonical!,
-          binding: detailBinding.value,
-        },
-        'qa',
-      )
+      await openProduct({
+        canonical: detail.value.canonical!,
+        binding: detailBinding.value,
+      })
   }
   const pendingPage = (
     service: ReturnType<typeof client>,
@@ -1095,7 +1070,10 @@ export function useKnowledgeManager() {
             type: 'products',
             page: { storeId: scope.shop, search: scope.search, offset, limit },
           })
-        : service.general({ storeId: scope.shop, search: scope.search, offset, limit }, 'setup')
+        : service.general(
+            { storeId: scope.shop, search: scope.search, offset, limit },
+            'setup',
+          )
   }
   async function bulkReview() {
     const scope = listingScope(),
@@ -1291,6 +1269,10 @@ export function useKnowledgeManager() {
     await refresh()
   }
   const chooseSources = () => ingestion.choose()
+  const archiveChats = async () => {
+    ingestion.archiveOpen.value = true
+  }
+  const confirmArchive = () => ingestion.choose(true)
   const applyImport = ingestion.apply
   const contextStore = (context: KnowledgeWindowContext) =>
     context.storeId || stores.value[0]?.id || ''
@@ -1462,7 +1444,6 @@ export function useKnowledgeManager() {
         trialSku.value = ''
         products.value = []
         training.reset()
-        displayedGeneralPage = ''
         entries.value = []
         jobs.value = []
         misses.value = []
@@ -1484,8 +1465,13 @@ export function useKnowledgeManager() {
         newProductId.value = ''
         canonicalId.value = ''
         canonicals.value = []
+        metadataTitle.value = ''
+        metadataCode.value = ''
+        mappingCanonical.value = ''
+        mappingReview.value = undefined
         maintenance.reset()
         deleteReview.value = undefined
+        recommendations.value = []
         entryHistory.value = []
         resetCatalog()
         productProfile.reset()
@@ -1585,7 +1571,13 @@ export function useKnowledgeManager() {
     newProductId,
     canonicalId,
     canonicals,
+    mappingReview,
+    confirmShared,
+    metadataTitle,
+    metadataCode,
+    saveProductMetadata,
     loadCanonicals,
+    mappingCanonical,
     catalog,
     catalogIds,
     catalogAll,
@@ -1611,15 +1603,17 @@ export function useKnowledgeManager() {
     openProductProfile,
     productProfile: productProfile.profile,
     productProfileForm: productProfile.form,
+    productProfileStaged: productProfile.staged,
     productProfileLoading: productProfile.loading,
     productProfileSaving: productProfile.saving,
+    productProfileStaging: productProfile.staging,
     productProfileError: productProfile.error,
     productProfileFocus,
-    loadEditorProfile,
-    finishEditor,
-    closeProductProfile,
+    closeProductProfile: productProfile.close,
     updateProductProfileForm: productProfile.updateForm,
-    saveProductProfile,
+    addProductImages: productProfile.addImages,
+    removeStagedProductImage: productProfile.removeStaged,
+    saveProductProfile: productProfile.save,
     openProductPanel,
     openTraining,
     loadTrainingProducts,
@@ -1642,9 +1636,11 @@ export function useKnowledgeManager() {
     select,
     unlinkSelected,
     removeBinding,
+    bindShared,
     doTrial,
     backup,
     backupStore,
+    recommendations,
     entryHistory,
     loadEntryHistory,
     deleteReview,
@@ -1669,6 +1665,11 @@ export function useKnowledgeManager() {
     ocrPreview,
     startLearn,
     chooseSources,
+    archiveChats,
+    confirmArchive,
+    archiveOpen: ingestion.archiveOpen,
+    archiveFrom: ingestion.archiveFrom,
+    archiveTo: ingestion.archiveTo,
     learnStore,
     saveImageDescriptions,
     trainImageDescription,

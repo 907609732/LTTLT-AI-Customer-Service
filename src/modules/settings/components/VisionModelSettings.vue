@@ -264,8 +264,10 @@ onBeforeUnmount(() => {
   <section class="vision-model-settings" aria-label="图片识别模型">
     <header class="vision-head">
       <div>
-        <h3>知识库图片学习模型</h3>
-        <p>本机所有店铺共用。可为知识库中的商品图片单独选择模型。</p>
+        <h3>图片识别模型</h3>
+        <p>
+          图片知识学习可单独使用视觉模型；文字训练、接待回复和摘要继续使用原文字模型。托管模式始终使用托管路由。
+        </p>
       </div>
     </header>
 
@@ -286,11 +288,12 @@ onBeforeUnmount(() => {
     <p class="vision-status" data-vision-status>
       验证状态：<strong>{{ statusText }}</strong>
     </p>
-    <p v-if="loaded.status !== 'inherit' && loaded.reason" class="vision-reason">
-      {{ loaded.reason }}
+    <p class="vision-reason">{{ loaded.reason }}</p>
+    <p v-if="mode === 'inherit'" class="vision-hint">
+      继续使用原图片能力；独立图片配置不会改变文字模型。
     </p>
 
-    <div v-if="mode === 'custom'" class="vision-fields">
+    <div v-else class="vision-fields">
       <div class="vision-preset">
         <el-button
           size="small"
@@ -387,7 +390,9 @@ onBeforeUnmount(() => {
     <p v-if="connection" class="vision-connection" role="status">
       {{ connection }}；图片验证状态：{{ statusText }}
     </p>
-    <p class="vision-hint">保存后可测试连接，再验证模型能否识别图片。</p>
+    <p class="vision-hint">
+      保存、连接测试和图片验证都需要手动点击。连接成功只表示服务可访问，图片识别仍需单独验证。
+    </p>
     <p v-if="dirty" class="vision-hint">有未保存修改；请先保存再测试连接或验证图片。</p>
     <p v-if="error" class="vision-error" role="alert">{{ error }}</p>
     <p v-if="message" class="vision-message" role="status">{{ message }}</p>
@@ -397,13 +402,10 @@ onBeforeUnmount(() => {
 <style scoped>
 .vision-model-settings {
   border: 1px solid var(--el-border-color-light);
-  border-radius: 12px;
-  padding: 20px;
-  margin: 0;
+  border-radius: 8px;
+  padding: 14px 16px;
+  margin: 12px 0;
   background: var(--el-bg-color);
-}
-.vision-head {
-  margin-bottom: 12px;
 }
 .vision-head h3 {
   margin: 0 0 4px;

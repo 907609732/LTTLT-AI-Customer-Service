@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import { storeLabelKey } from '@/shared/platform/store-labels'
-import { inject, computed, onUnmounted, reactive, ref, watch } from 'vue'
+import { computed, onUnmounted, reactive, ref, watch } from 'vue'
 import { getSchedulerService, getSchedulerWorkspaceId } from '../services/scheduler'
 import { OperationApprovalPanel, useReceptionOperations } from '@/modules/reception'
 import type { ReceptionBridge } from '@/shared/contracts/platform-operations'
@@ -12,7 +11,6 @@ import {
   type SchedulerSnapshot,
   type SchedulerTask,
 } from '@/shared/contracts/scheduler'
-const storeLabel = inject(storeLabelKey, (_id: string, fallback: string) => fallback)
 const props = withDefaults(
   defineProps<{
     modelValue?: boolean
@@ -353,7 +351,7 @@ function resetStoreTarget() {
               :value="store.storeId"
               :disabled="Boolean(store.error) || !store.accountId"
             >
-              {{ storeLabel(store.storeId, store.storeName) }}
+              {{ store.storeName }}
             </option>
           </select></label
         ><label

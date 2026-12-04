@@ -10,17 +10,31 @@ export function useKnowledgeIngestion(options: {
   notice: Ref<string>
 }) {
   const preview = ref<KnowledgeImportPreview>(),
-    sourceIds = ref<string[]>([])
-  async function choose() {
+    sourceIds = ref<string[]>([]),
+    archiveOpen = ref(false),
+    archiveFrom = ref(new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10)),
+    archiveTo = ref(new Date().toISOString().slice(0, 10))
+  async function choose(archive = false) {
     const client = options.client(),
       storeId = options.storeId.value
-    const selected = await client.pipeline({
-      action: 'choose-sources',
-      storeId,
-      bindingId: options.binding.value?.id,
-    })
+    const selected = archive
+      ? await client.pipeline({
+          action: 'archive-chat',
+          storeId,
+          from: new Date(archiveFrom.value + 'T00:00:00').getTime(),
+          to: new Date(archiveTo.value + 'T23:59:59').getTime(),
+        })
+      : await client.pipeline({
+          action: 'choose-sources',
+          storeId,
+          bindingId: options.binding.value?.id,
+        })
     if (!selected.sourceIds.length) {
-      options.notice.value = '未选择可导入资料'
+      options.notice.value =
+        'range' in selected && typeof selected.range === 'string'
+          ? selected.range
+          : '未选择可导入资料'
+      archiveOpen.value = false
       return
     }
     sourceIds.value = selected.sourceIds
@@ -28,8 +42,11 @@ export function useKnowledgeIngestion(options: {
       action: 'preview-import',
       storeId,
       sourceIds: selected.sourceIds,
-      bindingIds: options.binding.value ? [options.binding.value.id] : [],
+      bindingIds: archive ? [] : options.binding.value ? [options.binding.value.id] : [],
     })
+    if ('range' in selected && typeof selected.range === 'string')
+      preview.value.warnings.push(selected.range)
+    archiveOpen.value = false
   }
   async function apply() {
     if (!preview.value) return
@@ -45,8 +62,9 @@ export function useKnowledgeIngestion(options: {
     await options.refresh()
   }
   function reset() {
+    archiveOpen.value = false
     preview.value = undefined
     sourceIds.value = []
   }
-  return { preview, choose, apply, reset }
+  return { preview, choose, apply, reset, archiveOpen, archiveFrom, archiveTo }
 }

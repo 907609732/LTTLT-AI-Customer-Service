@@ -263,59 +263,24 @@ it('仅在其他店铺存在时显示复用入口，对话框默认四类全选'
   expect(wrapper.find('[data-reuse-apply]').attributes('disabled')).toBeDefined()
 })
 
-it('店铺登录后尚未读取商品时，可以先退出导入引导', async () => {
-  const { setup, router } = await fixture()
-  setup.onboardingPhase = 'import'
-  const guide = mount(ShopOnboardingGuide, { global: { plugins: [ElementPlus, router] } })
-  try {
-    const later = guide.findAll('button').find((button) => button.text() === '稍后继续')
-    expect(later).toBeDefined()
-    await later!.trigger('click')
-    expect(setup.returnAvailable).toBe(true)
-  } finally {
-    guide.unmount()
-  }
-})
-it('学习成功后自动显示引导首页，复用入口只在首页出现', async () => {
+it('新店登录后可在导入阶段选择复用，取消保留当前阶段，确认后只填入本店草稿', async () => {
   const { setup, router, wrapper, run } = await fixture()
   setup.onboardingPhase = 'import'
   const onboarding = mount(ShopOnboardingGuide, { global: { plugins: [ElementPlus, router] } })
   try {
-    expect(onboarding.find('[data-reuse-open]').exists()).toBe(false)
-    const job: NonNullable<typeof setup.onboarding.job> = {
-      id: 'learn-1',
-      storeId: setup.storeId,
-      kind: 'learn',
-      status: 'running',
-      progress: { completed: 1, total: 1 },
-      revision: 1,
-      error: '',
-      checkpoint: {},
-      payload: {},
-      createdAt: 1,
-      updatedAt: 1,
-    }
-    setup.onboarding.jobId = job.id
-    setup.onboarding.job = { ...job, status: 'failed' }
-    await flushPromises()
+    await onboarding.get('[data-reuse-open]').trigger('click')
+    await wrapper.get('[data-reuse-cancel]').trigger('click')
     expect(setup.onboardingPhase).toBe('import')
-    setup.onboarding.job = { ...job, kind: 'import', status: 'succeeded' }
-    await flushPromises()
-    expect(setup.onboardingPhase).toBe('import')
-    setup.onboarding.job = { ...job, kind: 'learn', status: 'succeeded' }
-    await flushPromises()
-    expect(setup.onboardingPhase).toBe('settings')
-    expect(setup.step).toBe(0)
-    expect(wrapper.find('[data-product-count]').exists()).toBe(true)
-    await wrapper.get('[data-reuse-open]').trigger('click')
+    expect(setup.reuseApplied).toBeNull()
+    await onboarding.get('[data-reuse-open]').trigger('click')
     await setup.selectReuseSource('shop-b')
     setup.reuse.replaceConfirm = true
     run.mockClear()
     await wrapper.get('[data-reuse-apply]').trigger('click')
-    expect(setup.onboardingPhase).toBe('settings')
+    expect(setup.onboardingPhase).toBe('import')
     expect(setup.reuseSummary?.storeId).toBe('shop-b')
     expect(run).not.toHaveBeenCalled()
-    expect(wrapper.find('[data-reuse-open]').exists()).toBe(false)
+    setup.startOnboardingSettings()
     expect(setup.step).toBe(1)
     expect(setup.reuseApplied?.source.storeId).toBe('shop-b')
   } finally {

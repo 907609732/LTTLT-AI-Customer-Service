@@ -595,28 +595,3 @@ it('clears visible diagnostics without releasing a pending reply or replaying ar
   await console.decide({ id: reply.id, approve: false })
   expect(await result).toBe(false)
 })
-
-it('retains only submitted managed reply bodies for the exact store and product', () => {
-  const { console } = setup()
-  const reviewContext = { purpose: 'reply', storeId: 'shop', uid: 'buyer', productId: 'p1' }
-  const traceId = console.trace({ type: 'started', reviewContext })!
-  const training = console.trace({
-    type: 'started',
-    reviewContext: { ...reviewContext, purpose: 'training' },
-  })!
-  const body = JSON.stringify({
-    messages: [{ content: '商品规格' }, { image_url: { url: 'data:image/png;base64,AAAA' } }],
-    authorization: 'private',
-  })
-  expect(console.productReplyRequests('shop', 'p1')).toEqual([])
-  console.captureProductReplyRequest(training, '/api/client/chat/completions', body)
-  console.captureProductReplyRequest(traceId, '/api/client/chat/completions', body)
-  expect(console.productReplyRequests('other', 'p1')).toEqual([])
-  expect(console.productReplyRequests('shop', 'p2')).toEqual([])
-  const rows = console.productReplyRequests('shop', 'p1')
-  expect(rows).toHaveLength(1)
-  expect(rows[0]!.body).toContain('商品规格')
-  expect(rows[0]!.body).not.toMatch(/AAAA|private/)
-  console.removeStore('shop')
-  expect(console.productReplyRequests('shop', 'p1')).toEqual([])
-})

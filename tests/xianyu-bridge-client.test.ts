@@ -1,4 +1,3 @@
-import { createRequire } from 'node:module'
 import type { WebContents } from 'electron'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createXianyuPlatformAdapter } from '../electron/xianyu'
@@ -22,17 +21,12 @@ const logger: XianyuBridgeLogger = {
 const bridges: XianyuPageBridge[] = []
 
 it('keeps each replacement IM renderer active without focusing its hidden view', async () => {
-  const invoke = vi
-    .spyOn(XianyuPageBridge.prototype, 'invoke')
+  const invoke = vi.spyOn(XianyuPageBridge.prototype, 'invoke')
     .mockResolvedValue({ itemCount: 0, pending: [] })
-  const im = () =>
-    Object.assign(
-      fakeContents(async () => undefined),
-      {
-        setBackgroundThrottling: vi.fn(),
-        focus: vi.fn(),
-      },
-    )
+  const im = () => Object.assign(fakeContents(async () => undefined), {
+    setBackgroundThrottling: vi.fn(),
+    focus: vi.fn(),
+  })
   const first = im()
   const second = im()
   let current: WebContents = first
@@ -190,87 +184,5 @@ it('从闲鱼会话顶部的同站商品链接读取编号，忽略聊天历史�
     expect(readChatHeaderItemId()).toBe('1095688612817')
   } finally {
     document.body.replaceChildren()
-  }
-})
-it('闲鱼同名会话按商品区分，切换中旧聊天和旧昵称候选均不可发送', async () => {
-  const { JSDOM } = createRequire(import.meta.url)('jsdom')
-  const page = new JSDOM(
-    '<main class="chat-main--x"><div class="pane-nick">同名</div><div class="message-text--x">甲消息</div></main>',
-    { url: 'https://www.goofish.com/im', runScripts: 'outside-only' },
-  )
-  const doc = page.window.document as Document
-  const rows = ['甲', '乙'].map((name, i) => {
-    const row = doc.createElement('div')
-    row.className = i ? 'row' : 'row active'
-    row.innerHTML = `<img src="/avatar.jpg"><div class="nick">同名</div><div>${name}消息</div><img src="/goods${i}.jpg_80x80.jpg"><sup class="unread">1</sup>`
-    doc.body.append(row)
-    row.addEventListener('click', () => {
-      for (const other of rows) other.classList.toggle('active', other === row)
-    })
-    return row
-  })
-  const bridge = createBridge(async (code) => page.window.eval(code))
-  const args = {
-    conversationItem: '.row',
-    conversationNick: '.nick',
-    conversationActive: '.active',
-    paneNick: '.pane-nick',
-    buyerIdAttr: 'data-lingtu-thread',
-    unreadMarker: '.unread',
-  }
-  try {
-    const a = '同名#p:%2Fgoods0.jpg',
-      b = '同名#p:%2Fgoods1.jpg'
-    expect(await bridge.invoke('pendingChats', args)).toMatchObject({
-      pending: [a, b],
-      resolvedRows: 2,
-    })
-    expect(await bridge.invoke('activeBuyer', args)).toMatchObject({ nick: a })
-    expect(await bridge.invoke('activateChat', { ...args, target: b })).toMatchObject({
-      switched: true,
-    })
-    expect(await bridge.invoke('activeBuyer', args)).toMatchObject({ count: -2 })
-    await expect(bridge.invoke('write', { ...args, expectedBuyer: b })).rejects.toThrow()
-    rows[0]!.remove()
-    expect(await bridge.invoke('activeBuyer', args)).toMatchObject({ count: -2 })
-    doc.body.prepend(rows[0]!)
-    doc
-      .querySelector('main')!
-      .insertAdjacentHTML(
-        'afterbegin',
-        '<div><div class="container--x"><div class="left--x"><a href="/item?id=1"><img src="/goods0.jpg"></a></div></div></div>',
-      )
-    doc.querySelector('.message-text--x')!.textContent = '乙消息'
-    expect(await bridge.invoke('activeBuyer', args)).toMatchObject({ count: -2 })
-    doc.querySelector<HTMLImageElement>('main img')!.src = '/goods1.jpg'
-    expect(await bridge.invoke('activeBuyer', args)).toMatchObject({ nick: b })
-    doc.body.prepend(rows[1]!)
-    expect(await bridge.invoke('pendingChats', args)).toMatchObject({ pending: [b, a] })
-    await expect(bridge.invoke('activateChat', { ...args, target: '同名' })).rejects.toThrow()
-    rows[1]!.querySelectorAll('img')[1]!.src = '/goods0.jpg'
-    expect(await bridge.invoke('pendingChats', args)).toMatchObject({
-      pending: [],
-      resolvedRows: 0,
-    })
-    // Same product image and same sticker preview, but the platform assigns distinct session IDs.
-    rows.forEach((row, index) => {
-      Object.assign(row, {
-        __reactFiber$fixture: { memoizedProps: { sessionInfo: { cid: String(700000 + index) } } },
-      })
-      row.querySelector('.nick')!.nextElementSibling!.textContent = '[发财啦]'
-    })
-    const bubble = doc.querySelector('.message-text--x')!
-    bubble.classList.add('message-content--x')
-    const props = { message: { sessionId: '700000@goofish' } }
-    Object.assign(bubble, { __reactFiber$fixture: { memoizedProps: props } })
-    expect(await bridge.invoke('pendingChats', args)).toMatchObject({
-      pending: ['同名#c:700001', '同名#c:700000'],
-    })
-    expect(await bridge.invoke('activeBuyer', args)).toMatchObject({ count: -2 })
-    props.message.sessionId = '700001@goofish'
-    expect(await bridge.invoke('activeBuyer', args)).toMatchObject({ nick: '同名#c:700001' })
-  } finally {
-    bridge.dispose()
-    page.window.close()
   }
 })

@@ -1,4 +1,4 @@
-name: Prepare or publish an approved Windows release
+name: Upload verified Windows release assets
 on:
   workflow_dispatch:
     inputs:
@@ -14,23 +14,15 @@ on:
         description: Exact application source commit
         required: true
         type: string
-      publish:
-        description: Publish the draft using the two-person release approval on main
-        type: boolean
-        default: false
-      approval_pr:
-        description: Merged release approval PR number (required to publish)
-        type: string
 permissions:
   actions: read
   contents: write
-  pull-requests: read
 concurrency:
   group: release-assets-${{ inputs.tag }}
   cancel-in-progress: false
 jobs:
   upload:
-    if: github.ref == 'refs/heads/main' && github.ref_protected
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -39,21 +31,15 @@ jobs:
       TAG: ${{ inputs.tag }}
       SOURCE_RUN_ID: ${{ inputs.run_id }}
       SOURCE_SHA: ${{ inputs.source_sha }}
-      APPROVAL_PR: ${{ inputs.approval_pr }}
     steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Test release approval rules
-        run: node --test .github/verify-release-approval.test.mjs
       - name: Validate existing tag, successful source run and draft release
         shell: bash
         run: |
           set -euo pipefail
-          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           [[ "$SOURCE_RUN_ID" =~ ^[0-9]+$ ]]
           [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
           mkdir -p .local/artifacts/release-check
@@ -69,7 +55,6 @@ jobs:
           const build = JSON.parse(fs.readFileSync('.local/artifacts/release-check/build.json'));
           const draft = JSON.parse(fs.readFileSync('.local/artifacts/release-check/draft.json'));
           const tag = JSON.parse(fs.readFileSync('.local/artifacts/release-check/tag.json'));
-          if (build.head_branch !== 'main' || !['push', 'workflow_dispatch'].includes(build.event)) throw Error('Release artifacts must come from a stable main build');
           if (build.status !== 'completed' || build.path !== '.github/workflows/lingtu-ai-desktop.yml' || build.head_repository.full_name !== process.env.GH_REPO || build.conclusion !== 'success' || build.head_sha !== process.env.SOURCE_SHA || tag.object.sha !== process.env.SOURCE_SHA || draft.isDraft !== true || draft.tagName !== process.env.TAG) throw Error('Source/tag/draft validation failed');
           NODE
       - uses: actions/download-artifact@v4
@@ -89,7 +74,6 @@ jobs:
           const files = fs.readdirSync('.local/release').sort();
           if (JSON.stringify(files) !== JSON.stringify([...expected, 'SHA256SUMS.txt'].sort())) throw Error('Unexpected artifact file set');
           const manifest = JSON.parse(fs.readFileSync('.local/release/RELEASE-MANIFEST.json', 'utf8').replace(/^\uFEFF/, ''));
-          if (manifest.sourceRef !== 'refs/heads/main' || manifest.channel !== 'stable' || manifest.validationTier !== 'full') throw Error('Expected a main-channel build; rebuild older artifacts on main');
           if (manifest.version !== version || manifest.sourceCommit !== process.env.SOURCE_SHA || manifest.workflow !== `https://github.com/${process.env.GH_REPO}/actions/runs/${process.env.SOURCE_RUN_ID}`) throw Error('Manifest source mismatch');
           const lines = fs.readFileSync('.local/release/SHA256SUMS.txt', 'utf8').trim().split(/\r?\n/);
           if (lines.length !== expected.length) throw Error('Incomplete checksums');
@@ -102,15 +86,9 @@ jobs:
             if (actual !== match[1]) throw Error(`Checksum mismatch: ${match[2]}`);
           }
           NODE
-      - name: Check approved release contents before uploading
-        if: inputs.publish
-        run: node .github/verify-release-approval.mjs check
       - name: Upload only to the existing draft
         shell: bash
         run: |
           set -euo pipefail
           [[ $(gh release view "$TAG" --json isDraft --jq '.isDraft') == true ]]
           gh release upload "$TAG" .local/release/* --clobber
-      - name: Recheck approvals and publish the verified draft
-        if: inputs.publish
-        run: node .github/verify-release-approval.mjs publish

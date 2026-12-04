@@ -5,31 +5,13 @@ const props = withDefaults(
     assetId?: string
     src?: string
     alt: string
-    defer?: boolean
     loadAsset?: (id: string) => Promise<string>
   }>(),
   { assetId: '', src: '', loadAsset: undefined },
 )
 const image = ref(''),
   state = ref<'loading' | 'ready' | 'error' | 'empty'>('empty')
-const root = ref<HTMLElement>()
 let ticket = 0
-let observer: IntersectionObserver | undefined
-let visible = !props.defer
-function loadWhenVisible() {
-  if (visible || typeof IntersectionObserver === 'undefined' || !root.value) {
-    visible = true
-    void read()
-    return
-  }
-  observer = new IntersectionObserver((entries) => {
-    if (!entries.some((entry) => entry.isIntersecting)) return
-    visible = true
-    observer?.disconnect()
-    void read()
-  })
-  observer.observe(root.value)
-}
 async function read() {
   const current = ++ticket
   image.value = ''
@@ -56,21 +38,15 @@ function failed() {
   image.value = ''
   state.value = 'error'
 }
-onMounted(loadWhenVisible)
+onMounted(read)
 onBeforeUnmount(() => {
   ticket++
-  observer?.disconnect()
 })
-watch(
-  () => [props.assetId, props.src],
-  () => {
-    if (visible) void read()
-  },
-)
+watch(() => [props.assetId, props.src], read)
 </script>
 <template>
-  <span ref="root" class="knowledge-product-image">
-    <img v-if="image" loading="lazy" :src="image" :alt="alt" @error="failed" />
+  <span class="knowledge-product-image">
+    <img v-if="image" :src="image" :alt="alt" @error="failed" />
     <span v-else class="knowledge-product-image-state" :data-state="state">{{
       state === 'loading' ? '加载中' : state === 'error' ? '图片不可用' : '暂无图片'
     }}</span>

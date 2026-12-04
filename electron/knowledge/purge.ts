@@ -33,10 +33,8 @@ export interface KnowledgeStorePurgeResult {
   assetFiles: string[]
 }
 
-const versionAssetIds = (version: KnowledgeVersion) => [
-  ...(version.answerImageIds ?? []),
-  ...(version.modelEvidence?.imageAssetId ? [version.modelEvidence.imageAssetId] : []),
-]
+const versionAssetIds = (version: KnowledgeVersion) =>
+  [...(version.answerImageIds ?? []), ...(version.modelEvidence?.imageAssetId ? [version.modelEvidence.imageAssetId] : [])]
 
 const sourceAssetIds = (source: KnowledgeSource) =>
   [...source.assetIds, source.locator.assetId, source.locator.imageAssetId].filter(

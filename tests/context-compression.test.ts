@@ -29,25 +29,16 @@ function fixture(): CompressionInput {
   }
 }
 describe('16K → 8K 上下文压缩', () => {
-  it.each([false, true])(
-    '最后一条模型输入明确本轮问候，避免回答历史型号问题（压缩 %s）',
-    async (long) => {
-      const input = fixture()
-      input.reviewContext = { purpose: 'reply', buyerMessage: '你好', productId: '827465172495' }
-      input.thread = [
-        { from: 'buyer', content: 'm40可以用吗', ts: 1 },
-        { from: 'buyer', content: '你好', ts: 2 },
-      ]
-      input.messages = [{ role: 'user', content: 'm40可以用吗'.repeat(long ? 5000 : 1) }]
-      input.protectedMessages = [{ role: 'user', content: '商品规格：M40/M40Pro' }]
-      const result = await createContextCompressor(() => undefined)(input)
-      expect(result.compression.triggered).toBe(long)
-      expect(result.messages.at(-1)).toEqual({
-        role: 'user',
-        content: JSON.stringify({ 本轮买家消息: '你好' }),
-      })
-    },
-  )
+  it.each([false, true])('最后一条模型输入明确本轮问候，避免回答历史型号问题（压缩 %s）', async (long) => {
+    const input = fixture()
+    input.reviewContext = { purpose: 'reply', buyerMessage: '你好', productId: '827465172495' }
+    input.thread = [{ from: 'buyer', content: 'm40可以用吗', ts: 1 }, { from: 'buyer', content: '你好', ts: 2 }]
+    input.messages = [{ role: 'user', content: 'm40可以用吗'.repeat(long ? 5000 : 1) }]
+    input.protectedMessages = [{ role: 'user', content: '商品规格：M40/M40Pro' }]
+    const result = await createContextCompressor(() => undefined)(input)
+    expect(result.compression.triggered).toBe(long)
+    expect(result.messages.at(-1)).toEqual({ role: 'user', content: JSON.stringify({ 本轮买家消息: '你好' }) })
+  })
   it('大知识包和短历史在已核验容量内时无需额外摘要调用', async () => {
     const complete = vi.fn(async () => '不应调用')
     const output = await createContextCompressor(() => undefined)({

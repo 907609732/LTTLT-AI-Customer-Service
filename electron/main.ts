@@ -176,7 +176,7 @@ app
       disposeScheduler()
     })
     app.once('will-quit', disposeBusiness)
-    await runtime.start({ clearPreviousDailyLimit: true })
+    await runtime.start()
     const agentService = createAgentService({ version: app.getVersion(), runtime: () => runtime! })
     try {
       const agentGateway = await createAgentGateway({

@@ -125,12 +125,8 @@ export type PlatformProductDetail = z.infer<typeof platformProductDetailSchema>
 export function hasVerifiedOrderOptions(detail: PlatformProductDetail): boolean {
   if (detail.skuInventoryKnown === false) return false
   if (detail.detailStatus === 'complete' || detail.skuInventoryKnown === true) return true
-  return (
-    detail.collectionCoverage?.attributes?.status === 'unavailable' &&
+  return detail.collectionCoverage?.attributes?.status === 'unavailable' &&
     detail.detailNote.startsWith('0个SKU动态字段未完整核对；缺失值不补零；') &&
     detail.skus.length > 0 &&
-    detail.skus.every(
-      (sku) => !!sku.skuId && !!sku.price && sku.stock != null && sku.isOnSale != null,
-    )
-  )
+    detail.skus.every(sku => !!sku.skuId && !!sku.price && sku.stock != null && sku.isOnSale != null)
 }

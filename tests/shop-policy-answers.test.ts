@@ -184,19 +184,14 @@ it('does not let a legacy cross-store draft overwrite generated policy or get re
     const saved = repo.listEntries({ storeId: 'b', status: 'draft' }).items[0]!
     expect(saved.draft.answer).toBe('草稿')
     expect(saved.id).not.toBe(entry.id)
-    expect(repo.entryVersions(entry.id).some(({ version }) => version.origin === 'setup')).toBe(
-      true,
-    )
+    expect(repo.entryVersions(entry.id).some(({ version }) => version.origin === 'setup')).toBe(true)
     expect(syncShopPolicyAnswers(repo, 'b', null)).toBe(false)
     expect(
       repo.execute({
         type: 'save-draft',
         draft: {
-          id: saved.id,
-          expectedRevision: saved.revision,
-          scope: saved.draft.scope,
-          question: saved.draft.question,
-          answer: '新的手写答案',
+          id: saved.id, expectedRevision: saved.revision, scope: saved.draft.scope,
+          question: saved.draft.question, answer: '新的手写答案',
         },
       }),
     ).toMatchObject({ answer: '新的手写答案' })

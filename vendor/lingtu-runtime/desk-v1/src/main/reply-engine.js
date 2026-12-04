@@ -15,7 +15,6 @@
  */
 const { assertAdapterShape, assertResult } = require('../shared/adapter-contract');
 const { SelfSendLedger } = require('./self-send-ledger');
-const MANUAL_TAKEOVER_SHORT = new Set(require('../shared/manual-takeover-short-phrases.json'));
 
 const MAX_ATTEMPTS = 3;
 const FATAL_AI_ERROR = /^(ai_base_url_missing|ai_base_url_insecure|ai_api_key_missing|ai_http_4\d\d)/;
@@ -326,11 +325,7 @@ class StoreWorker {
   }
 
   #matchManualKeyword(text) {
-    const content = String(text ?? '');
-    const standalone = content.replace(/[\s\p{P}~～]+$/u, '').trimStart();
-    return (this.safety.manualReplyKeywords || []).find((word) =>
-      word && (MANUAL_TAKEOVER_SHORT.has(word) ? standalone === word : content.includes(word))
-    ) || null;
+    return matchKeyword(text, this.safety.manualReplyKeywords);
   }
 
   #suppressManual(uid, keyword, source) {

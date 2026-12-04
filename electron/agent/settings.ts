@@ -98,7 +98,7 @@ function readState(snapshot: BackendSnapshot, target: AgentConfigTarget): AgentC
       settings: { ...settings },
     }
   }
-  const raw = snapshot.visionByStore[target.storeId] ?? { enabled: true, version: 0 }
+  const raw = snapshot.visionByStore[target.storeId] ?? { enabled: false, version: 0 }
   const settings: VisionSettings = { enabled: raw.enabled }
   return {
     view: {

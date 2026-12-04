@@ -1,6 +1,5 @@
 <!-- TrainingCorrectModal：保留还原样式标记，业务能力由模块服务逐步接入。 -->
 <script setup lang="ts">
-import ProductChoice from '@/shared/ui/ProductChoice.vue'
 import { notifyUnavailable } from '@/shared/ui/feedback'
 import { ref, computed } from 'vue'
 import { createTrainingCorrectModalDemo } from '@/modules/knowledge/demo/TrainingCorrectModal'
@@ -339,9 +338,14 @@ const emit = defineEmits<{
                               ><input
                                 type="checkbox"
                                 @change="__stub('此操作')"
+                                data-v-4873d925="" /><span
+                                class="tc-goods__opt-name"
                                 data-v-4873d925=""
-                              />
-                              <ProductChoice :title="item.name" /> </label></template></template
+                                >{{ item?.name }}</span
+                              ><span
+                                class="tc-goods__opt-id"
+                                data-v-4873d925=""
+                              ></span></label></template></template
                         ><template v-else
                           ><div class="tc-help tc-goods__empty" data-v-4873d925="">
                             没有找到商品

@@ -5,7 +5,6 @@ import { createMemoryHistory, createRouter, onBeforeRouteLeave } from 'vue-route
 import { h, ref } from 'vue'
 import ElementPlus from 'element-plus'
 import MainLayout from '../src/app/layouts/MainLayout.vue'
-import ShopManageView from '../src/app/layouts/ShopManageView.vue'
 import ContactQrDialog from '../src/shared/ui/ContactQrDialog.vue'
 import { routes } from '../src/app/router'
 import StoreSidebarCard from '../src/modules/shops/components/StoreSidebarCard.vue'
@@ -23,7 +22,7 @@ afterEach(() => {
   for (const wrapper of wrappers.splice(0)) wrapper.unmount()
   document.body.innerHTML = ''
 })
-async function fixture(realConfiguration = false) {
+async function fixture() {
   const blockLeaving = ref(false)
   const pinia = createPinia()
   setActivePinia(pinia)
@@ -63,21 +62,18 @@ async function fixture(realConfiguration = false) {
           {
             path: 'shop/manage',
             name: 'shop-manage',
-            component: realConfiguration ? ShopManageView : listenerProbe,
-            children: [
-              {
-                path: '/knowledge',
-                name: 'knowledge-manager',
-                component: {
-                  setup() {
-                    onBeforeRouteLeave(() => !blockLeaving.value)
-                    return () => h('div', '知识库编辑器')
-                  },
-                },
-              },
-            ],
+            component: listenerProbe,
           },
           { path: 'settings', component: { template: '<div />' } },
+          {
+            path: 'knowledge',
+            component: {
+              setup() {
+                onBeforeRouteLeave(() => !blockLeaving.value)
+                return () => h('div', '知识库编辑器')
+              },
+            },
+          },
         ],
       },
     ],
@@ -102,42 +98,9 @@ async function fixture(realConfiguration = false) {
   await flushPromises()
   return { wrapper, runtime, run, present, router, blockLeaving, setup: useShopSetupStore() }
 }
-it('试用次数用完时显示暂停原因，点击店铺开关直接打开处理入口', async () => {
-  const { wrapper, runtime, run } = await fixture()
-  runtime.snapshot.modelIssue = {
-    code: 'daily_limit',
-    at: 1,
-    message: '今日服务试用上限已达到',
-    requiresReview: false,
-  }
-  await flushPromises()
-  expect(wrapper.text()).toContain('AI 接待已暂停')
-  expect(wrapper.text()).toContain('今日服务试用次数已达上限')
-  expect(wrapper.text()).toContain('请点击左下角「添加客服」')
-  const contact = wrapper.findAll('button').find((button) => button.text() === '联系客服')
-  expect(contact).toBeDefined()
-  await contact!.trigger('click')
-  expect(wrapper.getComponent({ name: 'ContactQrDialog' }).props('modelValue')).toBe(true)
-  expect(wrapper.getComponent({ name: 'LoginDialog' }).props('modelValue')).toBe(false)
-  wrapper.getComponent({ name: 'ContactQrDialog' }).vm.$emit('update:modelValue', false)
-  const card = wrapper.getComponent(StoreSidebarCard)
-  expect(card.text()).toContain('AI 已暂停 · 查看原因')
-  run.mockClear()
-  await card.get('[role="switch"]').trigger('click')
-  expect(wrapper.getComponent({ name: 'LoginDialog' }).props('modelValue')).toBe(true)
-  expect(run).not.toHaveBeenCalled()
-  runtime.snapshot.modelIssue = null
-  await flushPromises()
-  expect(card.text()).not.toContain('AI 已暂停')
-})
 it('知识库阻止离开时不执行开店，也不让原生页面覆盖未保存草稿', async () => {
-  const { wrapper, router, blockLeaving, run, present } = await fixture(true)
+  const { wrapper, router, blockLeaving, run, present } = await fixture()
   await router.push('/knowledge')
-  await flushPromises()
-  expect(wrapper.get('[aria-label="功能导航"]').isVisible()).toBe(true)
-  expect(wrapper.get('.store-sidebar').isVisible()).toBe(false)
-  expect(wrapper.get('.top-navigation button.active').text()).toBe('配置中心')
-  expect(wrapper.get('.sider__nav button.is-on').text()).toBe('知识库')
   blockLeaving.value = true
   run.mockClear()
   await wrapper.findComponent(StoreSidebarCard).vm.$emit('open')
@@ -188,10 +151,7 @@ it('等待充值页面加载时不会把原生店铺页闪回到关闭的算力�
   await wrapper.get('.top-compute-trigger').trigger('click')
   present.mockClear()
   try {
-    await wrapper
-      .findAll('.top-compute-cta')
-      .find((button) => button.text() === '去充值')!
-      .trigger('click')
+    await wrapper.findAll('.top-compute-cta').find((button) => button.text() === '去充值')!.trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.path).toBe('/')
     expect(present).not.toHaveBeenCalledWith('shop-a', true)

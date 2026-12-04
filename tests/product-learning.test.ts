@@ -3,8 +3,6 @@ import { mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync, readdirSy
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
-import { createCanvas } from '@napi-rs/canvas'
-import { LEARNING_BODY_BYTES } from '../electron/knowledge/learning-image-budget'
 import { afterEach, expect, it, vi } from 'vitest'
 import { createKnowledgeRepository } from '../electron/knowledge/repository'
 import { inspectKnowledgeBackup } from '../electron/knowledge/backup'
@@ -20,8 +18,8 @@ import {
   IMAGE_UNDERSTANDING_PROMPT,
   IMAGE_UNDERSTANDING_PROMPT_VERSION,
   IMAGE_PREPROCESSING_VERSION,
-  learningSubmissionClock,
   imageUnderstandingCacheKey,
+  imageUnderstandingContextFingerprint,
   imageUnderstandingOutputSchema,
 } from '../electron/knowledge/image-understanding'
 import type { KnowledgeModelPort } from '../electron/knowledge-runtime'
@@ -281,7 +279,7 @@ const normalComplete: KnowledgeModelPort['complete'] = async (input) => {
 }
 function setup(
   complete: KnowledgeModelPort['complete'] = normalComplete,
-  image: boolean | Buffer = true,
+  image = true,
   coverageGraph: boolean | 'scoped' = false,
 ) {
   const directory = mkdtempSync(join(tmpdir(), 'product-learning-'))
@@ -307,13 +305,10 @@ function setup(
       skus: [],
     }),
   })
-  const asset = repo.addAsset(
-    Buffer.isBuffer(image) ? image : readFileSync('tests/fixtures/knowledge-ingestion/image.png'),
-    {
-      name: 'image.png',
-      mimeType: 'image/png',
-    },
-  )
+  const asset = repo.addAsset(readFileSync('tests/fixtures/knowledge-ingestion/image.png'), {
+    name: 'image.png',
+    mimeType: 'image/png',
+  })
   const imageSource = image
     ? repo.saveSource({
         storeId: 's',
@@ -340,7 +335,7 @@ function setup(
     identity: () => 'local-model',
     modelMode: () => 'local' as const,
     receptionBusy: () => false,
-    // 既有夹具明确测试单图能力；批量图片能力与实际提交另有专项用例。
+    // 既有夹具明确测试单图能力；三视角能力与实际提交另有专项用例。
     vision: () => ({ supported: true, reason: '', maxImages: 1 }),
   }
   const learner = createKnowledgeProductLearning({
@@ -2731,7 +2726,6 @@ it('融合后校验结果未知，明确跳过再重估复用融合，不重复�
   ).toHaveLength(1)
 })
 
-// 三个学习任务共用真实 SQLite 与图像工作线程，宿主 Windows 的耗时可超过 30 秒。
 it('图片仅URL或位置变更不再视觉或融合，强制单图更新保留旧结果版本', async () => {
   const f = setup()
   const preview = await f.learner.estimate({
@@ -2778,7 +2772,7 @@ it('图片仅URL或位置变更不再视觉或融合，强制单图更新保留�
       ),
     )!
   expect(f.repo.productPacks.inputCurrent(oldInput, f.binding.id)).toBe(true)
-}, 60_000)
+}, 20_000)
 
 it('未知结束原因保存partial供核对，不把缺少完整性证据的结果当可复用', async () => {
   const f = setup(async (input) => {
@@ -5205,187 +5199,8 @@ it('原区域明确声明歧义的字样仅投影待核，缓存原事实保全�
   ).toBe(true)
 })
 
-function twoRegionFixture() {
-  const canvas = createCanvas(750, 1500)
-  const ctx = canvas.getContext('2d')
-  ctx.fillStyle = '#415d68'
-  ctx.fillRect(0, 0, 750, 610)
-  ctx.fillStyle = 'white'
-  ctx.fillRect(0, 610, 750, 20)
-  ctx.fillStyle = '#7f2627'
-  ctx.fillRect(0, 630, 750, 870)
-  return canvas.toBuffer('image/png')
-}
-
-const acceptanceImage = process.env.LINGTU_LEARNING_ACCEPTANCE_IMAGE
-it.each([
-  ['合成图', twoRegionFixture],
-  ...(acceptanceImage ? [['现场原图', () => readFileSync(acceptanceImage)] as const] : []),
-] as const)(
-  '750×1500 %s 的独立商品视觉学习按原图顺序合发两片，一次计费并分别保留区域事实',
-  async (label, read) => {
-    const original = read()
-    const wireResult = JSON.stringify({
-      regions: [
-        { region: 1, facts: [{ text: '上方资料', kind: 'visible' }], unknowns: [] },
-        { region: 2, facts: [{ text: '下方资料', kind: 'visible' }], unknowns: [] },
-      ],
-    })
-    const f = setup(async (input) => {
-      input.onCompletionMetadata?.({
-        finishReason: 'stop',
-        usage: { inputTokens: 3300, outputTokens: 80 },
-      })
-      return wireResult
-    }, original)
-    f.model.vision = () => ({ supported: true, reason: '', maxImages: 4 })
-    const preview = await f.learner.estimate({
-      storeId: 's',
-      bindingId: f.binding.id,
-      mode: 'quick',
-      imagesOnly: true,
-    })
-    expect(preview.stages.image).toBe(1)
-    const done = await settled(
-      f,
-      (await f.learner.start('s', f.binding.id, preview.estimateId)).jobId,
-    )
-    expect(done.status).toBe('succeeded')
-    expect(done.progress).toEqual({ completed: 1, total: 1 })
-    expect(f.model.complete).toHaveBeenCalledTimes(1)
-    const messages = f.model.complete.mock.calls[0]![0].messages
-    const content = messages[1]!.content
-    if (typeof content === 'string') throw Error('实际模型请求未携带图片')
-    const wireImages = content.filter((part) => part.type === 'image_url')
-    expect(wireImages).toHaveLength(2)
-    expect(preview.estimatedTokens).toBe(estimateContextTokens(messages))
-    const key = imageUnderstandingCacheKey({
-      contentHash: f.asset.sha256,
-      modelFingerprint: 'local-model',
-    })
-    const learned = f.repo.productPacks.imageResults.get(key)!
-    expect(learned).toMatchObject({
-      viewMode: 'single',
-      status: 'complete',
-      assetId: f.asset.id,
-      usage: { inputTokens: 3300, outputTokens: 80 },
-      rawResponse: JSON.stringify([wireResult]),
-    })
-    expect(learned.result.facts.map((fact) => fact.text)).toEqual(['上方资料', '下方资料'])
-    expect(Buffer.from(f.repo.readAsset(f.asset.id)).equals(original)).toBe(true)
-    expect(learned.tileAssetIds).toHaveLength(2)
-    for (const [i, id] of learned.tileAssetIds!.entries()) {
-      expect(
-        Buffer.from(wireImages[i]!.image_url.url.split(',')[1]!, 'base64').equals(
-          f.repo.readAsset(id),
-        ),
-      ).toBe(true)
-    }
-    if (label === '现场原图') {
-      const [top, bottom] = wireImages.map(({ image_url }) =>
-        Buffer.from(image_url.url.split(',')[1]!, 'base64'),
-      )
-      expect([top!.readUInt32BE(16), bottom!.readUInt32BE(16)]).toEqual([750, 750])
-      expect(Math.abs(top!.readUInt32BE(20) - 620)).toBeLessThanOrEqual(32)
-      expect(top!.readUInt32BE(20) + bottom!.readUInt32BE(20)).toBe(1500)
-    }
-    const repeated = await f.learner.estimate({
-      storeId: 's',
-      bindingId: f.binding.id,
-      mode: 'quick',
-      imagesOnly: true,
-    })
-    expect(repeated.expectedCalls).toBe(0)
-    expect(repeated.imagesReused).toBe(1)
-  },
-)
-
-it('五个区域按原顺序合发4+1，真实提交起点至少相隔一秒', async () => {
-  const started: number[] = []
-  const f = setup(async (input) => {
-    started.push(Date.now())
-    input.onCompletionMetadata?.({ finishReason: 'stop' })
-    const content = input.messages[1]!.content
-    if (typeof content === 'string' || content[0]?.type !== 'text') throw Error('缺少区域编号')
-    const metadata = JSON.parse(content[0].text)
-    return JSON.stringify(
-      Array.isArray(metadata.regions)
-        ? {
-            regions: metadata.regions.map((region: number) => ({
-              region,
-              facts: [],
-              unknowns: [],
-            })),
-          }
-        : { facts: [], unknowns: [] },
-    )
-  }, createCanvas(350, 6200).toBuffer('image/png'))
-  f.model.vision = () => ({ supported: true, reason: '', maxImages: 9 })
-  const preview = await f.learner.estimate({
-    storeId: 's',
-    bindingId: f.binding.id,
-    mode: 'quick',
-    imagesOnly: true,
-  })
-  expect(preview.expectedCalls).toBe(2)
-  expect(
-    (await settled(f, (await f.learner.start('s', f.binding.id, preview.estimateId)).jobId)).status,
-  ).toBe('succeeded')
-  expect(started).toHaveLength(2)
-  expect(started[1]! - started[0]!).toBeGreaterThanOrEqual(1000)
-  const metadata = f.model.complete.mock.calls.map(([input]) => {
-    const content = input.messages[1]!.content
-    if (typeof content === 'string' || content[0]?.type !== 'text') throw Error('缺少区域')
-    return [JSON.parse(content[0].text), content.length - 1]
-  })
-  expect(metadata).toEqual([
-    [{ regions: [1, 2, 3, 4], totalRegions: 5 }, 4],
-    [{ region: 5, regions: 5 }, 1],
-  ])
-})
-
-it('同库向导预检与商品视觉发送共用起点间隔，其他知识库不受影响', async () => {
-  const f = setup(normalComplete)
-  const clock = learningSubmissionClock(f.repo)
-  const other = learningSubmissionClock({})
-  clock.pending = 'onboarding'
-  const preview = await f.learner.estimate({
-    storeId: 's',
-    bindingId: f.binding.id,
-    mode: 'quick',
-    imagesOnly: true,
-  })
-  const { jobId } = await f.learner.start('s', f.binding.id, preview.estimateId)
-  await new Promise((resolve) => setTimeout(resolve, 150))
-  expect(f.model.complete).not.toHaveBeenCalled()
-  clock.nextAt = Date.now() + 200
-  delete clock.pending
-  let started = 0
-  f.model.complete.mockImplementationOnce(async (input) => {
-    started = Date.now()
-    return normalComplete(input)
-  })
-  const earliest = clock.nextAt
-  expect((await settled(f, jobId)).status).toBe('succeeded')
-  expect(started).toBeGreaterThanOrEqual(earliest)
-  expect(clock.nextAt).toBeGreaterThanOrEqual(earliest + 1000)
-  expect(other).toEqual({ nextAt: 0 })
-})
-
-it('图片数量可合发但PNG编码超过请求限制时，预估与提交都拆批', async () => {
-  const canvas = createCanvas(260, 2600)
-  const ctx = canvas.getContext('2d')
-  const pixels = ctx.createImageData(canvas.width, canvas.height)
-  let seed = 13
-  for (let i = 0; i < pixels.data.length; i += 4) {
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
-    pixels.data[i] = seed >>> 24
-    pixels.data[i + 1] = (seed >>> 16) & 255
-    pixels.data[i + 2] = (seed >>> 8) & 255
-    pixels.data[i + 3] = 255
-  }
-  ctx.putImageData(pixels, 0, 0)
-  const f = setup(normalComplete, canvas.toBuffer('image/png'))
+it('三视角按实际完整PNG估算与提交，仍是一图一次请求，并持久保留备份所需派生资产', async () => {
+  const f = setup()
   f.model.vision = () => ({ supported: true, reason: '', maxImages: 4 })
   const preview = await f.learner.estimate({
     storeId: 's',
@@ -5393,16 +5208,49 @@ it('图片数量可合发但PNG编码超过请求限制时，预估与提交都�
     mode: 'quick',
     imagesOnly: true,
   })
-  expect(preview.expectedCalls).toBe(2)
-  expect(
-    (await settled(f, (await f.learner.start('s', f.binding.id, preview.estimateId)).jobId)).status,
-  ).toBe('succeeded')
-  expect(f.model.complete).toHaveBeenCalledTimes(2)
-  const sizes = f.model.complete.mock.calls.map(([input]) =>
-    Buffer.byteLength(JSON.stringify(input.messages)),
+  expect(preview.expectedCalls).toBe(1)
+  const done = await settled(
+    f,
+    (await f.learner.start('s', f.binding.id, preview.estimateId)).jobId,
   )
-  expect(sizes.every((size) => size <= LEARNING_BODY_BYTES)).toBe(true)
-  expect(sizes[0]! + sizes[1]!).toBeGreaterThan(LEARNING_BODY_BYTES + 32768)
+  expect(done.status).toBe('succeeded')
+  expect(f.model.complete).toHaveBeenCalledTimes(1)
+  const messages = f.model.complete.mock.calls[0]![0].messages
+  const content = messages[1]!.content
+  if (typeof content === 'string') throw Error('实际模型请求未携带图片')
+  const wireImages = content.filter((part) => part.type === 'image_url')
+  expect(wireImages).toHaveLength(3)
+  expect(preview.estimatedTokens).toBe(estimateContextTokens(messages))
+  const learned = f.repo.productPacks.imageResults.get(
+    imageUnderstandingCacheKey({
+      contentHash: f.asset.sha256,
+      modelFingerprint: 'local-model',
+      contextFingerprint: imageUnderstandingContextFingerprint('angles-0-90-270'),
+    }),
+  )!
+  expect(learned).toMatchObject({
+    viewMode: 'angles-0-90-270',
+    status: 'complete',
+    assetId: f.asset.id,
+  })
+  expect(learned.tileAssetIds).toHaveLength(1)
+  expect(learned.tileViewAssetIds).toHaveLength(1)
+  expect(learned.tileViewAssetIds![0]).toHaveLength(2)
+  for (const [index, id] of [
+    learned.tileAssetIds![0]!,
+    ...learned.tileViewAssetIds![0]!,
+  ].entries()) {
+    const wire = Buffer.from(wireImages[index]!.image_url.url.split(',')[1]!, 'base64')
+    expect(wire).toEqual(Buffer.from(f.repo.readAsset(id)))
+  }
+  const repeated = await f.learner.estimate({
+    storeId: 's',
+    bindingId: f.binding.id,
+    mode: 'quick',
+    imagesOnly: true,
+  })
+  expect(repeated.expectedCalls).toBe(0)
+  expect(repeated.imagesReused).toBe(1)
 })
 
 it('已返回的图片独立conditions原文组入缓存正文，保原响应且已收包恢复不重复计费', async () => {
@@ -5440,8 +5288,6 @@ it('已返回的图片独立conditions原文组入缓存正文，保原响应且
     checkpoint: { state: 'received', response, submittedCalls: 1 },
   })
   failingPut.mockImplementation(originalPut)
-  // 已付费收包的恢复无需再次通过当前模型的图片能力。
-  f.model.vision = () => ({ supported: false, reason: '能力已变化', maxImages: 0 })
   f.learner.resume('s', created)
   expect((await settled(f, created)).status).toBe('succeeded')
   expect(f.model.complete).toHaveBeenCalledTimes(1)
@@ -5453,8 +5299,8 @@ it('已返回的图片独立conditions原文组入缓存正文，保原响应且
   expect(cached.result.facts[0]!.anchors).toContain('具备 NFC 功能')
 })
 
-it('已确认两片合发后模型能力减少，停止提交并要求重新估算', async () => {
-  const f = setup(normalComplete, createCanvas(750, 1500).toBuffer('image/png'))
+it('已确认三视角后模型能力减少，停止提交并保留冻结视图，不悄悄退成单图或复用另一模式', async () => {
+  const f = setup()
   f.model.vision = () => ({ supported: true, reason: '', maxImages: 3 })
   const preview = await f.learner.estimate({
     storeId: 's',
@@ -5476,7 +5322,7 @@ it('已确认两片合发后模型能力减少，停止提交并要求重新估�
     mode: 'quick',
     imagesOnly: true,
   })
-  expect(single.expectedCalls).toBe(2)
+  expect(single.expectedCalls).toBe(1)
   expect(single.estimateId).not.toBe(preview.estimateId)
 })
 
@@ -5563,7 +5409,7 @@ it('已完整处理待人工及已收包失败建议不锁死新学习，旧任�
   expect(f.repo.getJob(uncertain.id)?.checkpoint.state).toBe('submitted')
 }, 30000)
 
-it('当前完整原图缓存重复估算不再raster，plan与发送预算稳定且仅价格库存变更新增模型为零', async () => {
+it('当前完整三视图重复估算不再raster，plan与发送预算稳定且仅价格库存变更新增模型为零', async () => {
   const f = setup()
   f.model.vision = () => ({ supported: true, reason: '', maxImages: 4 })
   const raster = vi.spyOn(sourceParts, 'imageParts')
@@ -5636,7 +5482,7 @@ it('旧同key完整缓存缺派生字段时正常重建，重建后的estimateId
 })
 
 it('完整缓存派生PNG文件丢失时免费按原SHA重建，原cache及plan和estimateId均保持', async () => {
-  const f = setup(normalComplete, createCanvas(1600, 1400).toBuffer('image/png'))
+  const f = setup()
   const initial = await f.learner.estimate({ storeId: 's', bindingId: f.binding.id, mode: 'quick' })
   expect(
     (await settled(f, (await f.learner.start('s', f.binding.id, initial.estimateId)).jobId)).status,
@@ -5666,7 +5512,7 @@ it('完整缓存派生PNG文件丢失时免费按原SHA重建，原cache及plan�
 })
 
 it('派生PNG存在但hash损坏时估算拒绝，不覆盖原文件或重发模型', async () => {
-  const f = setup(normalComplete, createCanvas(1600, 1400).toBuffer('image/png'))
+  const f = setup()
   const initial = await f.learner.estimate({ storeId: 's', bindingId: f.binding.id, mode: 'quick' })
   expect(
     (await settled(f, (await f.learner.start('s', f.binding.id, initial.estimateId)).jobId)).status,

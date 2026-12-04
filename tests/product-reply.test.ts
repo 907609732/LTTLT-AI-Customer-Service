@@ -339,57 +339,47 @@ function bindStockVariants(f: ReturnType<typeof fixture>) {
   })
 }
 
-it.each([false, true])(
-  'answers an exact model from the selected product only when unique (duplicate=%s)',
-  async (duplicate) => {
-    const f = fixture()
-    const variants = [
-      '小米全自动 E10/E20/E30 锁芯',
-      duplicate ? 'E30 加长锁芯' : 'E300 加长锁芯',
-      '全自动/全自动Pro',
-    ]
-    f.repo.saveSource({
-      kind: 'platform',
-      storeId: 's',
-      bindingId: f.m4.binding.id,
-      label: '平台商品详情',
-      text: JSON.stringify({
-        ...pddSample.expected,
-        title: '小米门锁锁芯',
+it.each([false, true])('answers an exact model from the selected product only when unique (duplicate=%s)', async (duplicate) => {
+  const f = fixture()
+  const variants = ['小米全自动 E10/E20/E30 锁芯', duplicate ? 'E30 加长锁芯' : 'E300 加长锁芯', '全自动/全自动Pro']
+  f.repo.saveSource({
+    kind: 'platform',
+    storeId: 's',
+    bindingId: f.m4.binding.id,
+    label: '平台商品详情',
+    text: JSON.stringify({
+      ...pddSample.expected,
+      title: '小米门锁锁芯',
+      merchantCode: '',
+      images: [],
+      capturedAt: f.now(),
+      sourceUrl: 'https://example.com/item',
+      productId: 'p4',
+      detailStatus: 'complete',
+      skus: variants.map((value, index) => ({
+        skuId: String(index + 10),
         merchantCode: '',
-        images: [],
-        capturedAt: f.now(),
-        sourceUrl: 'https://example.com/item',
-        productId: 'p4',
-        detailStatus: 'complete',
-        skus: variants.map((value, index) => ({
-          skuId: String(index + 10),
-          merchantCode: '',
-          barcode: '',
-          price: '',
-          stock: null,
-          specs: [{ name: '型号', value }],
-        })),
-      }),
-    })
-    expect(await f.run('e30买哪个', 'reply', '客服规则', 'p4')).toMatchObject(
-      duplicate
-        ? { handoff: true }
-        : { reply: '亲，您这款是小米 E30，下单时选「小米全自动 E10/E20/E30 锁芯」就可以。' },
-    )
-    if (!duplicate) expect(f.knowledge.citationsCurrent('trace')).toBe(true)
-    expect((await f.run('小米全自动智能门锁', 'reply', '客服规则', 'p4'))?.reply).toContain(
-      '选「全自动/全自动Pro」',
-    )
-    expect(
-      (await f.run('小米全自动门锁买哪一款？', 'training', '客服规则', 'p4'))?.reply,
-    ).toContain('选「全自动/全自动Pro」')
-    expect((await f.run('小米全自动智能门锁', 'reply', '客服规则', ''))?.reply).toContain(
-      '商品链接',
-    )
-    expect(f.local).not.toHaveBeenCalled()
-  },
-)
+        barcode: '',
+        price: '',
+        stock: null,
+        specs: [{ name: '型号', value }],
+      })),
+    }),
+  })
+  expect(await f.run('e30买哪个', 'reply', '客服规则', 'p4')).toMatchObject(
+    duplicate
+      ? { handoff: true }
+      : { reply: '亲，您这款是小米 E30，下单时选「小米全自动 E10/E20/E30 锁芯」就可以。' },
+  )
+  if (!duplicate) expect(f.knowledge.citationsCurrent('trace')).toBe(true)
+  expect((await f.run('小米全自动智能门锁', 'reply', '客服规则', 'p4'))?.reply)
+    .toContain('选「全自动/全自动Pro」')
+  expect((await f.run('小米全自动门锁买哪一款？', 'training', '客服规则', 'p4'))?.reply)
+    .toContain('选「全自动/全自动Pro」')
+  expect((await f.run('小米全自动智能门锁', 'reply', '客服规则', ''))?.reply)
+    .toContain('商品链接')
+  expect(f.local).not.toHaveBeenCalled()
+})
 
 describe('reviewed product reply tools', () => {
   it.each([
@@ -514,34 +504,13 @@ describe('reviewed product reply tools', () => {
     f.disableManagedTools()
     const { binding } = f.add('s', 'bundle', '螺丝')
     f.repo.saveSource({
-      kind: 'platform',
-      storeId: 's',
-      bindingId: binding.id,
-      label: '螺丝',
-      text: JSON.stringify({
-        ...pddSample.expected,
-        productId: 'bundle',
-        title: '螺丝',
-        detailStatus: 'complete',
-        capturedAt: Date.now(),
-        sourceUrl: 'https://example.com/bundle',
-        merchantCode: '',
-        images: [],
-        skus: [
-          {
-            skuId: '1',
-            price: '2.00',
-            stock: 3,
-            merchantCode: '',
-            barcode: '',
-            specs: [{ name: '规格', value: '全部型号各一颗' }],
-          },
-        ],
-      }),
+      kind: 'platform', storeId: 's', bindingId: binding.id, label: '螺丝',
+      text: JSON.stringify({ ...pddSample.expected, productId: 'bundle', title: '螺丝',
+        detailStatus: 'complete', capturedAt: Date.now(), sourceUrl: 'https://example.com/bundle',
+        merchantCode: '', images: [], skus: [{ skuId: '1', price: '2.00', stock: 3, merchantCode: '', barcode: '',
+          specs: [{ name: '规格', value: '全部型号各一颗' }] }] }),
     })
-    expect(
-      await f.run('我需要所有型号各一颗，页面有这样的套装吗？', 'training', '规则', 'bundle'),
-    ).toBeUndefined()
+    expect(await f.run('我需要所有型号各一颗，页面有这样的套装吗？', 'training', '规则', 'bundle')).toBeUndefined()
     expect(await f.run('这个商品默认发几颗？', 'training', '规则', 'bundle')).toMatchObject({
       reply: '这项商品信息需要人工核实。',
     })

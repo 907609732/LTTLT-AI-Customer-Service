@@ -17,8 +17,6 @@ import { createProductCatalog } from './product-catalog'
 import { applyStoreZoom } from './store-zoom'
 import { merchantWebEntries, isMerchantWebPlatform } from '../src/shared/contracts/merchant-web'
 import { createStoreBackendOpener } from './store-backend'
-import { readPddMonitorMessages } from './pdd-monitor-messages'
-import { monitorRobotMessagesSchema } from '../src/shared/contracts/backend'
 import { createReplyMonitorWindow } from './reply-monitor-window'
 import {
   createDeveloperDebugController,
@@ -46,6 +44,7 @@ import {
   resolveReceptionKeywordSafety,
 } from './reception-keyword-settings'
 import path from 'node:path'
+import { readFile, stat } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import {
   app,
@@ -112,7 +111,6 @@ import { turnChangeSchema } from '../src/shared/contracts/qc-turns'
 import { QcTurnRepository } from './qc-turns'
 import { QcSignals } from './qc-signals'
 import { QcReviewed } from './qc-reviewed'
-import { HandoffAlerts } from './handoff-alerts'
 import { HandoffTimes } from './handoff-times'
 import { FirstResponses } from './first-responses'
 import { ReplySources } from './reply-sources'
@@ -301,10 +299,7 @@ export function createLocalRuntime(options: {
       scheduleReporting()
       if (!closed) for (const listener of listeners) listener({ type: 'managed:changed' })
     },
-    submitted: (traceId, endpoint, body) => {
-      review.trace({ type: 'submitted', traceId })
-      review.captureProductReplyRequest(traceId, endpoint, body)
-    },
+    submitted: (traceId) => review.trace({ type: 'submitted', traceId }),
     transport: options.managedTransport,
   })
   managedIdentity = () => {
@@ -433,13 +428,34 @@ export function createLocalRuntime(options: {
     stores: () => read().stores,
     modelMode: () => managed.active.mode,
     packageReceptionEnabled: productReceptionEnabled,
-    productReplyRequests: (storeId, productId) => review.productReplyRequests(storeId, productId),
     chooseRestore: async () => {
       const selection = await dialog.showOpenDialog({
         title: '选择知识库备份目录（含manifest.json）',
         properties: ['openDirectory'],
       })
       return selection.canceled ? undefined : selection.filePaths[0]
+    },
+    // Native paths and bytes stay in the main process. The renderer only receives
+    // validated previews plus opaque, short-lived staging tokens.
+    chooseProductImages: async () => {
+      const selection = await dialog.showOpenDialog({
+        title: '选择商品图片',
+        properties: ['openFile', 'multiSelections'],
+        filters: [{ name: '商品图片', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp'] }],
+      })
+      if (selection.canceled) return []
+      if (selection.filePaths.length > 8) throw Error('一次最多选择8张商品图片')
+      const files: { name: string; bytes: Uint8Array }[] = []
+      let total = 0
+      for (const file of selection.filePaths) {
+        const info = await stat(file)
+        if (!info.isFile() || info.size > 10 * 1024 * 1024)
+          throw Error('单张商品图片需为10MB以内的普通文件')
+        total += info.size
+        if (total > 50 * 1024 * 1024) throw Error('一次选择的商品图片合计不能超过50MB')
+        files.push({ name: path.basename(file), bytes: await readFile(file) })
+      }
+      return files
     },
     changed: () => {
       if (!closed) for (const listener of listeners) listener({ type: 'knowledge:changed' })
@@ -463,7 +479,6 @@ export function createLocalRuntime(options: {
     if (!managed.canAccessWorkspace() || managed.snapshot().restartRequired)
       knowledge.cancelCompletions()
   }
-  let updateStoreNote: ((id: string, note: string) => void) | undefined
   const sendModes = new StoreSendModes(dataDir)
   const sendAuthorizations = new SendModeAuthorizations((id) => sendModes.read(id))
   let developerDebug: DeveloperDebugController | undefined
@@ -520,7 +535,6 @@ export function createLocalRuntime(options: {
   }
   const qcReviewed = new QcReviewed(dataDir)
   const handoffTimes = new HandoffTimes(dataDir)
-  const handoffAlerts = new HandoffAlerts(dataDir)
   const firstResponses = new FirstResponses(dataDir)
   const replySources = new ReplySources(dataDir)
   const reporting = createReportingPipeline(dataDir)
@@ -816,7 +830,7 @@ export function createLocalRuntime(options: {
     if (closed) return []
     return read()
       .stores.filter((store) => store.platform === SIM_PLATFORM_ID)
-      .map((store) => ({ storeId: store.id, storeName: store.note?.trim() || store.storeName }))
+      .map((store) => ({ storeId: store.id, storeName: store.storeName }))
   }
   // 顾客模拟页只监听回环地址、只服务本机模拟店铺，地址里带本次运行的一次性口令。
   const simServer = createSimServer({
@@ -980,27 +994,9 @@ export function createLocalRuntime(options: {
           )
         }
         const registry = deps.registry as {
-          get(id: string): { id: string; platform: string; note?: string } | null
+          get(id: string): { id: string; platform: string } | null
           list(): { id: string; platform: string }[]
-          update(
-            id: string,
-            patch: { platform: string; aiEnabled: boolean } | { note: string },
-          ): unknown
-        }
-        updateStoreNote = (id, note) => {
-          const previous = registry.get(id)?.note || ''
-          if (previous === note) return
-          try {
-            registry.update(id, { note })
-          } catch (error) {
-            // The registry sets memory before its atomic file write. Restore the old value on failure.
-            try {
-              registry.update(id, { note: previous })
-            } catch {
-              /* memory is already restored */
-            }
-            throw error
-          }
+          update(id: string, patch: { platform: string; aiEnabled: boolean }): unknown
         }
         const legacy: Record<string, string> = {
           'doudian-client': 'doudian-web',
@@ -1058,8 +1054,7 @@ export function createLocalRuntime(options: {
     knowledgeContext: knowledge.context,
     resolveProductContext: knowledge.resolveProductContext,
     productReply: (input: Parameters<typeof productReply>[0]) =>
-      answerGroupReply(input, knowledge, (id) => providerStore(id)?.platform === 'pdd-web') ??
-      productReply(input),
+      answerGroupReply(input, knowledge, id => providerStore(id)?.platform === 'pdd-web') ?? productReply(input),
     onKnowledgeModel: (port: KnowledgeModelPort) => {
       const basePort: KnowledgeModelPort = {
         complete: createKnowledgeModelCompletion({
@@ -1074,7 +1069,8 @@ export function createLocalRuntime(options: {
               (trace) =>
                 trace.purpose === 'reply' && !trace.completedAt && !trace.error && !trace.reply,
             ),
-        minimumIntervalMs: () => (managed.active.mode === 'managed' ? 1000 : 0),
+        // Keep bulk learning below the managed service's standard five-per-minute ceiling.
+        minimumIntervalMs: () => (managed.active.mode === 'managed' ? 13000 : 0),
         identity: () =>
           JSON.stringify(
             managed.active.mode === 'managed'
@@ -1133,12 +1129,8 @@ export function createLocalRuntime(options: {
         : resolveReceptionKeywordSafety(safety, customKeywords, keywordSettings.snapshot()),
     prepareModelContext: (input: Parameters<typeof assistedContext>[0]) => {
       // 托管模式把摘要交给服务端免费内部接口；本机 Key 模式仍走当前模型完成器。
-      const prepared = withCurrentProductOptions(
-        knowledge.preparePackageContext(input),
-        (storeId, productId) =>
-          knowledgeRepository.replyBinding(storeId, productId, '')
-            ? platformProducts.get(storeId, productId)
-            : null,
+      const prepared = withCurrentProductOptions(knowledge.preparePackageContext(input), (storeId, productId) =>
+        knowledgeRepository.replyBinding(storeId, productId, '') ? platformProducts.get(storeId, productId) : null,
       )
       return managed.active.mode === 'managed'
         ? managedContext.prepare(sizeContext, prepared)
@@ -1219,21 +1211,6 @@ export function createLocalRuntime(options: {
       }
       try {
         handoffTimes.observe(event)
-        if (
-          backendRef.current &&
-          managed.canAccessWorkspace() &&
-          event &&
-          typeof event === 'object' &&
-          'uid' in event &&
-          ['reply:transfer', 'reply:needs-manual', 'reply:sent', 'message:in'].includes(
-            String(Reflect.get(event, 'type')),
-          )
-        ) {
-          const row = read().conversations.find(
-            (c) => c.uid === event.uid && c.storeId === Reflect.get(event, 'storeId'),
-          )
-          if (row) handoffAlerts.sync([row], event)
-        }
       } catch {
         console.warn('人工处理时效记录失败')
       }
@@ -1728,7 +1705,6 @@ export function createLocalRuntime(options: {
       replyPacing.removeStore(storeId)
       shopKeywords.remove(storeId)
       handoffTimes.removeStore(storeId)
-      handoffAlerts.removeStore(storeId)
       firstResponses.removeStore(storeId)
       replySources.removeStore(storeId)
       // PDD assist reuses the main store partition; non-PDD assist uses its own prefix.
@@ -1791,22 +1767,7 @@ export function createLocalRuntime(options: {
     () => host.close(),
   ])
   return {
-    start: async (
-      startOptions: { restoreAi?: boolean; clearPreviousDailyLimit?: boolean } = {},
-    ) => {
-      // Only a new desktop process may discard this cached refusal. Workspace rebuilds
-      // keep the current pause, and requests with unknown outcomes still require review.
-      if (startOptions.clearPreviousDailyLimit) {
-        const { modelIssue: issue } = snapshotSchema
-          .pick({ modelIssue: true })
-          .parse(localBackend.snapshot())
-        if (issue?.code === 'daily_limit') {
-          await localBackend.execute({
-            action: 'acknowledge-model-issue',
-            values: { confirmed: true, code: issue.code, at: issue.at },
-          })
-        }
-      }
+    start: async (startOptions: { restoreAi?: boolean } = {}) => {
       await managed.init()
       if (closed) return
       await resumeStorePurges(purgePorts)
@@ -1835,21 +1796,6 @@ export function createLocalRuntime(options: {
       if (managed.canAccessWorkspace() && backendRef.current) {
         try {
           handoffTimes.reconcile(current.conversations)
-          const lastTransfer = handoffTimes.entryLookup()
-          const qualityTimes = new Map(
-            current.quality
-              .filter((q) => q.events.length)
-              .map((q) => [JSON.stringify([q.storeId, q.uid]), q.events.at(-1)?.at ?? 0] as const),
-          )
-          handoffAlerts.sync(
-            current.conversations,
-            undefined,
-            (c) =>
-              Math.max(
-                lastTransfer(c.storeId, c.uid) ?? 0,
-                qualityTimes.get(JSON.stringify([c.storeId, c.uid])) ?? 0,
-              ) || undefined,
-          )
         } catch {
           console.warn('人工队列时效同步失败')
         }
@@ -1876,14 +1822,13 @@ export function createLocalRuntime(options: {
         })),
         handoffTimes: managed.canAccessWorkspace() ? handoffTimes.snapshot() : [],
         firstResponses: managed.canAccessWorkspace() ? firstResponses.snapshot() : [],
-        conversations: qcEvidence.attach(replySources.attach(current.conversations)).map((c) => ({
-          ...c,
-          handoffAlert: handoffAlerts.status(c),
-          handoffAcceptedAt:
+        conversations: qcEvidence
+          .attach(replySources.attach(current.conversations))
+          .map((c) =>
             c.status === 'handoff'
-              ? (handoffTimes.accepted(c.storeId, c.uid) ?? undefined)
-              : undefined,
-        })),
+              ? { ...c, handoffAcceptedAt: handoffTimes.accepted(c.storeId, c.uid) ?? undefined }
+              : c,
+          ),
         review: managed.canAccessWorkspace() ? review.snapshot() : emptyReview(),
         reporting: managed.canAccessWorkspace()
           ? reporting.snapshot(assist.collectorSnapshot())
@@ -2088,38 +2033,6 @@ export function createLocalRuntime(options: {
           data: cleared,
         }
       }
-      if (command.action === 'read-monitor-robot-messages') {
-        assertActive()
-        const { storeId, conversationId } = command
-        const current = read()
-        if (
-          !storeId ||
-          !conversationId ||
-          !managed.canAccessWorkspace() ||
-          !current.stores.some((s) => s.id === storeId && s.platform === 'pdd-web') ||
-          !current.conversations.some((c) => c.storeId === storeId && c.uid === conversationId)
-        )
-          throw Error('会话不可用')
-        const wc = vendorManager?.webContentsOf?.(storeId)
-        const rows =
-          wc && !wc.isDestroyed() && wc.getURL().startsWith('https://mms.pinduoduo.com/')
-            ? await wc.executeJavaScript(
-                '(' +
-                  readPddMonitorMessages.toString() +
-                  ')(' +
-                  JSON.stringify(conversationId) +
-                  ')',
-              )
-            : []
-        assertActive()
-        if (!managed.canAccessWorkspace() || wc !== vendorManager?.webContentsOf?.(storeId))
-          throw Error('店铺已切换')
-        return {
-          status: 'ok',
-          message: '',
-          data: { messages: monitorRobotMessagesSchema.parse(rows) },
-        }
-      }
       if (command.action === 'open-runtime-logs') {
         await openLogs()
         return { status: 'ok' as const, message: '日志窗口已打开', data: {} }
@@ -2127,26 +2040,6 @@ export function createLocalRuntime(options: {
       if (command.action === 'open-reply-monitor') {
         await replyMonitor.open()
         return { status: 'ok', message: '回复监控已打开', data: {} }
-      }
-      if (command.action === 'set-store-note') {
-        const id = command.storeId
-        if (
-          !managed.canAccessWorkspace() ||
-          !id ||
-          !read().stores.some((shop) => shop.id === id) ||
-          !updateStoreNote
-        )
-          throw new Error('店铺不可用，请刷新后重试')
-        const value = command.values.note
-        if (typeof value !== 'string' || value.trim().length > 200)
-          throw new Error('店铺备注最多 200 个字符')
-        updateStoreNote(id, value.trim())
-        notifyReview()
-        return {
-          status: 'ok',
-          message: value.trim() ? '店铺备注已保存' : '店铺备注已清除',
-          data: {},
-        }
       }
       if (command.action === 'set-store-send-mode') {
         const storeId = command.values.storeId
@@ -2299,10 +2192,8 @@ export function createLocalRuntime(options: {
         command.storeId &&
         command.conversationId &&
         result.status === 'ok'
-      ) {
+      )
         handoffTimes.resume(command.storeId, command.conversationId)
-        handoffAlerts.resume(command.storeId, command.conversationId)
-      }
       if (command.action === 'open-store' && command.storeId)
         developerDebug?.syncPopupPolicy(command.storeId)
       // 删除店铺时同步清空本机模拟数据，避免残留顾客被下一次同名店铺复用。

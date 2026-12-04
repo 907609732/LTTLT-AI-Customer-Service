@@ -101,7 +101,7 @@ export function createKnowledgeImageOcr(options: {
               continue
             images.add(id)
             if (images.size > 200) throw Error('单次识别最多200张图片，请按商品分批')
-            const tiles = await imageParts(repo.readAsset(id), source.locator, { learning: true })
+            const tiles = await imageParts(repo.readAsset(id), source.locator)
             check()
             for (const tile of tiles) {
               if (items.length >= 1000) throw Error('单次识别分块过多，请按商品分批')

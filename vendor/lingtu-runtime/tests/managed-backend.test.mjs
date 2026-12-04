@@ -31,34 +31,6 @@ test('a rejected training request does not suspend reception, with or without a 
   assert.equal((await backend.execute(command)).data.reply,'ok');
  }
 });
-test('an unbilled learning throttle keeps the account available for other requests',async t=>{
- const {ManagedSessionError}=require('../electron/managed-session.cjs');
- const limited=Object.assign(new ManagedSessionError('rate_limited',undefined,429),{code:'learning_rate_limited_unbilled',knowledgeLearningNotCharged:true,retryAfterMs:1800});
- let calls=0;
- const {backend}=await setup(t,{managedChat:async()=>{if(++calls===1)throw limited;return {choices:[{message:{content:'ok'}}]};}});
- const payload={messages:[{role:'user',content:'fixture'}],purpose:'learning',policyVersion:4,learningSource:'pdd_detail_text'};
- await assert.rejects(backend.engine.aiClient.complete(payload),err=>err===limited&&err.retryAfterMs===1800);
- assert.equal(backend.snapshot().modelIssue,null);
- assert.equal(await backend.engine.aiClient.complete(payload),'ok');
-});
-test('approved learning lanes overlap within their cap and never add concurrency to the chat wire',async t=>{
- const releases=[], entered=[];
- let active=0,peak=0;
- const {backend}=await setup(t,{managedChat:async payload=>{
-  active++;peak=Math.max(peak,active);entered.push(payload.client_request_id);
-  assert.equal(payload.managedLearningConcurrency,undefined);
-  await new Promise(resolve=>releases.push(resolve));
-  active--;return {choices:[{message:{content:'ok'}}]};
- }});
- const submit=()=>backend.engine.aiClient.complete({messages:[{role:'user',content:'fixture'}],purpose:'learning',policyVersion:4,learningSource:'pdd_detail_text',managedLearningConcurrency:2});
- const tasks=[submit(),submit(),submit()];
- await new Promise(resolve=>setImmediate(resolve));
- const first=entered.length;
- // Release even if the preceding behavior is still purely serial.
- while(entered.length<3||active){for(const release of releases.splice(0))release();await new Promise(resolve=>setImmediate(resolve));}
- assert.deepEqual(await Promise.all(tasks),['ok','ok','ok']);
- assert.equal(first,2);assert.equal(peak,2);
-});
 test('training with an unusable managed result retains the existing review protection',async t=>{
  let calls=0;const {backend}=await setup(t,{managedChat:async()=>{calls++;return {choices:[{message:{content:'{"reply":""}'}}]}}});
  const input={action:'start-training',values:{question:'你好',history:[]}};
@@ -221,7 +193,7 @@ test('welcome settings persist per store and actual workers append welcome once 
  queue.push({uid:'new',messages:[{from:'buyer',type:'text',content:'第二问',ts:Date.now()+1,msgId:'second'}]});await worker.tick();await worker.settle();assert.equal(sent[1],'托管回答');await assert.rejects(backend.execute({action:'save-welcome',storeId:'missing',values:{text:'x',enabled:true,version:0}}),/有效店铺/);
 });
 
-test('managed image reception defaults on for known stores and respects opt-out and server capability',async t=>{let captured;const {backend}=await setup(t,{managedCapabilities:()=>({vision:true,model:'qwen3-vl-plus',maxImages:4}),managedChat:async p=>{captured=p.messages;return {choices:[{message:{content:'{"reply":"这是图片中的门锁"}'}}]};}});await backend.execute({action:'add-store',values:{platform:'pdd-web',storeName:'识图店'}});const id=backend.snapshot().stores[0].id;assert.deepEqual(backend.snapshot().visionByStore[id],{enabled:true,version:0});const thread=[{from:'buyer',type:'image',content:'https://images.example.com/lock.png'}];await backend.engine.aiClient.reply({thread,reviewContext:{storeId:id}});assert.equal(captured[1].content.at(-1).image_url.url,'https://images.example.com/lock.png');await assert.rejects(backend.engine.aiClient.reply({thread,reviewContext:{storeId:'other'}}),{code:'vision_unavailable'});await backend.execute({action:'save-vision-settings',storeId:id,values:{enabled:false,version:0}});await assert.rejects(backend.engine.aiClient.reply({thread,reviewContext:{storeId:id}}),{code:'vision_unavailable'});const other=await setup(t);await other.backend.execute({action:'add-store',values:{platform:'pdd-web',storeName:'未支持店'}});await assert.rejects(other.backend.execute({action:'save-vision-settings',storeId:other.backend.snapshot().stores[0].id,values:{enabled:true,version:0}}),/识图|图片/);});
+test('managed image reception requires store opt-in and actual server capability',async t=>{let captured;const {backend}=await setup(t,{managedCapabilities:()=>({vision:true,model:'qwen3-vl-plus',maxImages:4}),managedChat:async p=>{captured=p.messages;return {choices:[{message:{content:'{"reply":"这是图片中的门锁"}'}}]};}});await backend.execute({action:'add-store',values:{platform:'pdd-web',storeName:'识图店'}});const id=backend.snapshot().stores[0].id;await backend.execute({action:'save-vision-settings',storeId:id,values:{enabled:true,version:0}});assert.equal(backend.snapshot().visionByStore[id].enabled,true);const thread=[{from:'buyer',type:'image',content:'https://images.example.com/lock.png'}];await backend.engine.aiClient.reply({thread,reviewContext:{storeId:id}});assert.equal(captured[1].content.at(-1).image_url.url,'https://images.example.com/lock.png');await assert.rejects(backend.engine.aiClient.reply({thread,reviewContext:{storeId:'other'}}),{code:'vision_unavailable'});const other=await setup(t);await other.backend.execute({action:'add-store',values:{platform:'pdd-web',storeName:'未支持店'}});await assert.rejects(other.backend.execute({action:'save-vision-settings',storeId:other.backend.snapshot().stores[0].id,values:{enabled:true,version:0}}),/识图|图片/);});
 
 test('training sends selected-store images through the same opted-in model without buyer delivery',async t=>{let messages;const {backend}=await setup(t,{managedCapabilities:()=>({vision:true,model:'qwen3-vl-plus',maxImages:4}),managedChat:async p=>{messages=p.messages;return {choices:[{message:{content:'{"reply":"识图测试结果"}'}}]};}});await backend.execute({action:'add-store',values:{platform:'pdd-web',storeName:'训练识图'}});const id=backend.snapshot().stores[0].id;await backend.execute({action:'save-vision-settings',storeId:id,values:{enabled:true,version:0}});const result=await backend.execute({action:'start-training',storeId:id,values:{question:'这是什么',history:[],images:['https://images.example.com/a.png']}});assert.equal(result.data.reply,'识图测试结果');assert.equal(messages[1].content.at(-1).type,'image_url');assert.equal(backend.snapshot().stores[0].aiEnabled,false);const png='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=';const pasted=await backend.execute({action:'start-training',storeId:id,values:{question:'这是什么',history:[],images:[png]}});assert.equal(pasted.data.reply,'识图测试结果');assert.deepEqual(messages[1].content.at(-1),{type:'image_url',image_url:{url:png}});await assert.rejects(backend.engine.aiClient.reply({thread:[{from:'buyer',type:'image',content:png}]}),{code:'vision_invalid_input'});await assert.rejects(backend.execute({action:'start-training',values:{question:'这是什么',history:[],images:['https://images.example.com/a.png']}}),/店铺/);});
 

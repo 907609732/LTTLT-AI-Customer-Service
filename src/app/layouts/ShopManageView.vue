@@ -4,7 +4,7 @@
   页面按注册面板导航，业务动作由领域模块服务处理。
 -->
 <script setup lang="ts">
-import { computed, ref, watch, type Component } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useShopSetupStore } from '@/modules/shops'
 import { openKnowledgeManager } from '@/modules/knowledge'
 import { useRuntimeStore } from '@/shared/state/runtime'
@@ -19,18 +19,15 @@ import {
   type PanelKey,
   type NavItem,
 } from '../navigation'
-import { Picture } from '@element-plus/icons-vue'
 import IconDataLine from '@/UI/icons/IconDataLine.vue'
 import IconShop from '@/UI/icons/IconShop.vue'
 import IconCopyDocument from '@/UI/icons/IconCopyDocument.vue'
 import IconChatDotRound from '@/UI/icons/IconChatDotRound.vue'
-const navIcons: Partial<Record<PanelKey, Component>> = {
+const navIcons: Partial<Record<PanelKey, typeof IconShop>> = {
   home: IconDataLine,
   shops: IconShop,
   media: IconCopyDocument,
-  knowledge: IconCopyDocument,
   qc: IconChatDotRound,
-  image: Picture,
 }
 const router = useRouter(),
   route = useRoute()
@@ -73,14 +70,10 @@ watch(
   () => route.query.panel,
   (panel) => {
     if (panel === 'training' || panel === 'sim') void openLegacyTraining()
-    if (panel === 'knowledge' && route.name !== 'knowledge-manager')
-      void router.replace({ name: 'knowledge-manager' })
   },
   { immediate: true },
 )
-const activeKey = computed(() =>
-  route.name === 'knowledge-manager' ? 'knowledge' : resolvePanelKey(route.query.panel),
-)
+const activeKey = computed(() => resolvePanelKey(route.query.panel))
 const expanded = ref<Partial<Record<PanelKey, boolean>>>({ shops: true, intent: true })
 const currentPanel = computed(() => panelRegistry[activeKey.value].component)
 const isNavOn = (key: PanelKey) =>
@@ -91,14 +84,9 @@ function toggle(key: PanelKey) {
   expanded.value[key] = !expanded.value[key]
 }
 function select(key: PanelKey) {
-  if (key === 'knowledge') {
-    void router.push({ name: 'knowledge-manager' })
-    return
-  }
   const { source: _source, ...rest } = route.query
   void _source
   void router.replace({
-    name: 'shop-manage',
     query: { ...rest, panel: key, ...(key === 'intent-chat' ? { source: 'chats' } : {}) },
   })
 }
@@ -202,8 +190,7 @@ async function openMonitor() {
             'dashboard-main': activeKey === 'home',
             'config-aligned-main':
               activeKey === 'shops' || activeKey === 'media' || activeKey === 'qc',
-            'analysis-main':
-              activeKey === 'home' || activeKey === 'qc' || activeKey === 'knowledge',
+            'analysis-main': activeKey === 'home' || activeKey === 'qc',
           }"
           class="main"
           data-v-105c9fec=""
@@ -220,9 +207,7 @@ async function openMonitor() {
             </button>
           </div>
           <div class="shop-main-panel-host is-active" data-v-105c9fec="">
-            <router-view v-if="activeKey === 'knowledge'" />
             <component
-              v-else
               :is="currentPanel"
               :key="activeKey"
               :view-key="activeKey"

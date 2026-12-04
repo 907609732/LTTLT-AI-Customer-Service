@@ -38,31 +38,6 @@ it('shows separate explicit retry and skip only while awaiting uncertain recover
 })
 import { flushPromises } from '@vue/test-utils'
 import KnowledgeDraftEditor from '../src/modules/knowledge/components/KnowledgeDraftEditor.vue'
-it('keeps save and review actions in the simplified product question editor', async () => {
-  const view = mount(KnowledgeDraftEditor, {
-    props: {
-      draft: {
-        scope: { kind: 'canonical', canonicalId: 'product' },
-        question: '材质？',
-        answer: '铜',
-        field: 'fact',
-      },
-      productEditor: true,
-      bindings: [],
-      stores: [],
-      hasCanonical: true,
-    },
-  })
-  expect(view.find('select').exists()).toBe(false)
-  expect(view.text()).not.toContain('放弃未保存编辑')
-  await view.get('[data-testid="draft-answer"]').setValue('黄铜')
-  expect(view.emitted('patch')).toEqual([[{ answer: '黄铜' }]])
-  await view.get('form').trigger('submit')
-  await view.get('.knowledge-editor-actions .primary').trigger('click')
-  expect(view.emitted('save')).toHaveLength(1)
-  expect(view.emitted('review')).toHaveLength(1)
-  view.unmount()
-})
 it('shows persisted diagram evidence and opens its exact image from the review editor', async () => {
   const loaded: string[] = []
   const view = mount(KnowledgeDraftEditor, {

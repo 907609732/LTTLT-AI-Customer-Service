@@ -57,9 +57,6 @@
   border-bottom: 1px solid #dfeaf7;
   background: linear-gradient(100deg, #f4fbffb3, #e6f2ff99);
 }
-.assist-window-titlebar {
-  -webkit-app-region: drag;
-}
 .assist-brand {
   display: flex;
   align-items: center;
@@ -99,6 +96,17 @@
   background: #d9eaff;
   color: #6c9ee5;
 }
+.assist-window-actions .assist-sound-button {
+  width: 25px;
+  height: 26px;
+  padding: 0;
+}
+.assist-sound-button img {
+  display: block;
+  width: 25px;
+  height: 26px;
+  pointer-events: none;
+}
 .assist-window-actions button:last-child {
   width: 20px;
 }
@@ -137,6 +145,14 @@
   margin: 0 10px 5px;
   color: #91a0b1;
   font-size: 10px;
+}
+.assist-inline-filter {
+  max-width: 120px;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: #6c8199;
+  font-size: 11px;
 }
 .assist-store-filter {
   display: flex;
@@ -636,6 +652,26 @@
   color: #bc6c55;
   background: #fff5ef;
 }
+.assist-sound-panel {
+  padding: 8px 10px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  background: #ffffffd9;
+  font-size: 10px;
+}
+.assist-sound-panel label {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.assist-sound-panel input[type='range'] {
+  width: 62px;
+}
+.assist-sound-panel button {
+  font-size: 10px;
+  padding: 3px;
+}
 .el-dialog.assist-modal {
   max-width: 420px;
   margin: auto;
@@ -688,31 +724,9 @@
   background: #fff;
   font: inherit;
 }
-.assist-settings .assist-volume {
-  flex-wrap: nowrap;
+.assist-settings input[type='range'] {
+  width: 130px;
 }
-.assist-volume input {
-  flex: 1;
-  min-width: 0;
-  cursor: pointer;
-}
-.assist-volume output {
-  min-width: 4ch;
-  text-align: right;
-}
-.assist-alert-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.assist-alert-row select {
-  flex: 1;
-  width: auto;
-}
-.assist-alert-row button {
-  margin-left: auto;
-}
-
 .assist-settings button {
   padding: 6px;
   border: 1px solid #dce9f7;
@@ -783,19 +797,4 @@
   .assist-composer {
     padding-top: 5px;
   }
-}
-.assist-row {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex-shrink: 0;
-}
-.assist-row .assist-conversation {
-  flex: 1;
-  min-width: 0;
-}
-.assist-resume {
-  white-space: nowrap;
-  color: #2469ba;
-  font-size: 11px;
 }

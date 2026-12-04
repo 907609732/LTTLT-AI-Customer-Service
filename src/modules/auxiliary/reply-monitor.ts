@@ -1,20 +1,4 @@
 import type { BackendSnapshot, Conversation, LocalStore } from '@/shared/contracts/backend'
-import { monitorRobotMessagesSchema, type MonitorRobotMessage } from '@/shared/contracts/backend'
-import { getBackendBridge } from '@/shared/platform/backend'
-export async function readMonitorRobotMessages(
-  workspaceId: string,
-  storeId: string,
-  conversationId: string,
-) {
-  const result = await getBackendBridge()?.execute({
-    action: 'read-monitor-robot-messages',
-    workspaceId,
-    storeId,
-    conversationId,
-    values: {},
-  })
-  return monitorRobotMessagesSchema.parse(result?.data.messages ?? [])
-}
 import type { LogEntry, ReplyReview } from '@/shared/contracts/review'
 
 export interface MonitorProduct {
@@ -115,10 +99,7 @@ function sellerEchoesCandidate(conversation: Conversation | undefined, reply: Re
  * 监控只读投影：会话严格按 storeId + uid 匹配；商品只来自本次候选的 trace 或同一买家
  * 最近一次生成，绝不把另一会话的推荐商品、模型正文或店铺目录补进来。
  */
-export function selectReplyMonitor(
-  snapshot: BackendSnapshot,
-  robots: readonly MonitorRobotMessage[] = [],
-): MonitorSelection {
+export function selectReplyMonitor(snapshot: BackendSnapshot): MonitorSelection {
   const reply = selectReply(snapshot)
   const latestLog = snapshot.review.logs.at(-1)
   const logsNewestFirst = [...snapshot.review.logs].reverse()
@@ -137,12 +118,10 @@ export function selectReplyMonitor(
   const fallbackStoreId = snapshot.selection.storeId || snapshot.stores[0]?.id || ''
   const store = snapshot.stores.find((row) => row.id === (storeId || fallbackStoreId))
   const bubbles: MonitorBubble[] = []
-  const robotIds = new Set(robots.map((row) => row.msgId))
   if (conversation)
     conversation.messages.forEach((message, index) => {
       const side =
         message.from === 'buyer' ? 'buyer' : message.from === 'seller' ? 'seller' : 'system'
-      if (side === 'seller' && message.msgId && robotIds.has(message.msgId)) return
       bubbles.push({
         key: `${storeId}:${uid}:${index}:${message.msgId || message.ts}`,
         side,
@@ -150,9 +129,7 @@ export function selectReplyMonitor(
           side === 'buyer'
             ? '买家'
             : side === 'seller'
-              ? { ai: '灵兔 AI', human: '本机人工发送', unknown: '我方 · 来源未确认' }[
-                  message.replySource ?? 'unknown'
-                ]
+              ? '我方'
               : message.from === 'system'
                 ? '系统'
                 : '未识别来源',
@@ -165,26 +142,15 @@ export function selectReplyMonitor(
     bubbles.push({
       key: `log:${log.id}`,
       side: log.kind === '买家消息' ? 'buyer' : 'seller',
-      label: log.kind === '买家消息' ? '买家' : '我方 · 来源未确认',
+      label: log.kind === '买家消息' ? '买家' : '我方',
       text: log.text,
       at: log.at,
     })
-  for (const robot of robots) {
-    const bubble: MonitorBubble = {
-      key: 'robot:' + robot.msgId,
-      side: 'seller',
-      label: '拼多多机器人',
-      text: robot.content,
-      at: robot.ts,
-    }
-    const later = bubbles.findIndex((row) => row.at > robot.ts)
-    bubbles.splice(later < 0 ? bubbles.length : later, 0, bubble)
-  }
   if (reply && candidateLabels[reply.status] && !sellerEchoesCandidate(conversation, reply)) {
     const candidate: MonitorBubble = {
       key: `candidate:${reply.id}`,
       side: 'candidate',
-      label: 'AI ' + candidateLabels[reply.status]!,
+      label: candidateLabels[reply.status]!,
       text: reply.text,
       at: reply.at,
       status: reply.status,

@@ -766,8 +766,7 @@ app
     if (process.argv.includes('--batch-learning-only')) {
       const modelCallsBefore = calls.length
       await until(`Boolean(document.querySelector('.knowledge-card > input[type="checkbox"]'))`)
-      const emptySelection =
-        "(document.querySelector('.knowledge-selection')?.getClientRects().length ?? 0) === 0"
+      const emptySelection = "(document.querySelector('.knowledge-selection')?.getClientRects().length ?? 0) === 0"
       assert(
         await evaluate(
           `!document.querySelector('[aria-label="返回工作台"], .knowledge-batch-toggle')`,
@@ -963,8 +962,13 @@ app
     }
 
     await click('设置')
-    await until(`Boolean(document.querySelector('.knowledge-settings input[type="number"]'))`)
-    assert.equal(repo.getSettings().dailyCheckEnabled, false)
+    await until(`Boolean(document.querySelector('.knowledge-settings input[type="checkbox"]'))`)
+    assert.equal(
+      await evaluate<boolean>(
+        `document.querySelector('.knowledge-settings input[type="checkbox"]').checked`,
+      ),
+      false,
+    )
     await input('.knowledge-settings input[type="number"][max="10080"]', '90')
     await evaluate(`document.querySelector('.knowledge-settings').requestSubmit()`)
     await until(`document.body.innerText.includes('知识库设置已保存')`)
@@ -989,11 +993,11 @@ app
     await manager.open({ workspaceId: w, storeId: a })
     await until(`document.querySelectorAll('.knowledge-card').length===8`)
     await until(`!document.querySelector('[data-testid="custom-tab"]')`)
-    const pendingTab = `[...document.querySelectorAll('.knowledge-tabs button')].find(button=>button.textContent.trim().startsWith('待审核'))`
-    const writeOne = `document.querySelector('[data-testid="write-one"]')`
-    await evaluate(`${pendingTab}.click()`)
-    await until(`${writeOne}&&!${writeOne}.disabled`)
-    await evaluate(`${writeOne}.click()`)
+    await evaluate(`[...document.querySelectorAll('.knowledge-tabs button')].find(button=>button.textContent.trim().startsWith('待审核')).click()`)
+    await until(
+      `document.querySelector('[data-testid="write-one"]')&&!document.querySelector('[data-testid="write-one"]').disabled`,
+    )
+    await evaluate(`document.querySelector('[data-testid="write-one"]').click()`)
     await until(`Boolean(document.querySelector('[data-testid="draft-question"]'))`)
     await input('[data-testid="draft-question"]', '隔离发货问题')
     await input('[data-testid="draft-answer"]', '仅限测试：48小时发货')
@@ -1002,28 +1006,13 @@ app
     assert(draft)
     assert.equal(draft.approved, null)
     checks.push('native editing autosaves SQLite draft without publication')
-    // A shop-wide answer can be applied explicitly from its editor. Use the pending
-    // list to review the autosaved draft through the full confirmation flow.
-    await evaluate(`${pendingTab}.click()`)
-    const reviewButton = `[...document.querySelectorAll('.knowledge-content .knowledge-card')].find(card=>card.querySelector('b')?.textContent==='隔离发货问题')?.querySelector('.knowledge-card-actions button.primary')`
-    await until(
-      `Boolean(${reviewButton})&&!document.querySelector('[aria-label="知识编辑与审核"]')`,
-    )
-    await evaluate(`${reviewButton}.click()`)
+    await click('审核并发布…')
     await until(`Boolean(document.querySelector('[aria-label="审核发布"]'))`)
-    const reviewText = await evaluate<string>(
-      `document.querySelector('[aria-label="审核发布"]').innerText`,
-    )
-    assert(reviewText.includes('隔离验收甲店') && reviewText.includes('隔离发货问题'))
-    assert.equal(repo.getEntry(draft.id)?.approved, null)
+    assert((await evaluate<string>('document.body.innerText')).includes('隔离验收甲店'))
     await screenshot('manager-review.png')
     await click('明确审核并发布所选条目')
     await until(`!document.querySelector('[aria-label="审核发布"]')`)
     assert.equal(repo.getEntry(draft.id)?.status, 'approved')
-    await evaluate(`document.querySelector('[aria-label="批量审核结果"] footer button').click()`)
-    await until(`${writeOne}&&!${writeOne}.disabled`)
-    await evaluate(`${writeOne}.click()`)
-    await until(`Boolean(document.querySelector('[aria-label="知识编辑与审核"]'))`)
     await click('试问')
     await input('.knowledge-trial>input', '隔离发货问题')
     await click('试问当前模型')

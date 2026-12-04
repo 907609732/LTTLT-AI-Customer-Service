@@ -276,7 +276,14 @@ export function freshBuyerMessages(messages: XianyuLocalMessage[]): XianyuLocalM
 }
 
 function sameBuyer(left: string, right: string): boolean {
-  return left === right
+  if (left === right) return true
+  const [leftBase, leftId] = left.split('#')
+  const [rightBase, rightId] = right.split('#')
+  if (leftBase !== rightBase) return false
+  // 两侧都带会话 id 时必须完整相等；只有一侧带 id 时（宿主只知道昵称）才按
+  // 昵称核对。同名不同 id 的两个买家不能被当成同一个人。
+  if (leftId && rightId) return false
+  return true
 }
 
 function parseConversation(value: unknown, uid: string, now: number): XianyuConversation | null {
@@ -313,10 +320,6 @@ export class XianyuAdapter {
   #authPollMs: number
   #authTimer: NodeJS.Timeout | undefined
   #authenticated: boolean | null = null
-  // 所有买家共享同一个平台聊天面板；选择、核对和读取期间不能插入另一次切换。
-  #paneTail: Promise<void> = Promise.resolve()
-  #previews = new Map<string, string>()
-  #waiting = new Map<string, number>()
   #claimed = new Set<string>()
   #claimedRows = new Map<string, XianyuLocalMessage[]>()
   #acked = new Map<string, Set<string>>()
@@ -445,15 +448,6 @@ export class XianyuAdapter {
     }
   }
 
-  #withPane<T>(operation: () => Promise<T>): Promise<T> {
-    const result = this.#paneTail.then(operation)
-    this.#paneTail = result.then(
-      () => undefined,
-      () => undefined,
-    )
-    return result
-  }
-
   async preparePending(): Promise<XianyuResult | XianyuFailure> {
     try {
       const pending = await this.#pendingChats()
@@ -466,10 +460,7 @@ export class XianyuAdapter {
   async pendingSnapshot(): Promise<XianyuResult | XianyuFailure> {
     try {
       const pending = await this.#pendingChats()
-      const uids = [...new Set([...pending.pending, ...this.#waiting.keys()])].filter(
-        (uid) => !this.#claimed.has(uid),
-      )
-      return ok({ count: uids.length, uids })
+      return ok({ count: pending.pending.length, uids: pending.pending })
     } catch (error) {
       return fail('hook_not_ready', `读取闲鱼待回复会话失败：${messageOf(error)}`)
     }
@@ -483,11 +474,8 @@ export class XianyuAdapter {
     productId: string
     goodsTitle: string
   } | null> {
-    return this.#withPane(() => this.#claimNext())
-  }
-
-  async #claimNext() {
     const pending = await this.#pendingChats()
+    const targets = [...pending.pending]
     // 当前打开的会话不会保留未读红点，但仍可能有买家新消息；先读当前会话，
     // 否则商家正在看的聊天永远不会交给 AI。
     let active: XianyuConversation | null = null
@@ -499,35 +487,24 @@ export class XianyuAdapter {
     const activeNick = active?.nick || ''
     if (
       activeNick &&
-      !BLOCKED_NICKS.includes(activeNick.split('#')[0]!) &&
-      !this.#claimed.has(activeNick)
+      !targets.some((target) => sameBuyer(target, activeNick)) &&
+      !BLOCKED_NICKS.includes(activeNick)
     )
-      this.#waiting.set(activeNick, this.#now())
-    for (const target of pending.pending) {
-      if (!this.#claimed.has(target)) this.#waiting.set(target, this.#now())
-    }
-    // 红点在打开会话后会消失。发现和退回的会话按顺序保留，每轮每项至多尝试一次。
-    for (const [target, lastSeen] of [...this.#waiting]) {
+      targets.unshift(activeNick)
+    for (const target of targets) {
       if (this.#claimed.has(target)) continue
       let conversation: XianyuConversation
       try {
-        if (target === activeNick && active) conversation = active
-        else {
-          active = null
-          conversation = await this.#readConversation(target, true)
-        }
+        conversation =
+          target === activeNick && active ? active : await this.#readConversation(target, true)
       } catch (error) {
         if (isTransportError(error)) throw error
-        this.#waiting.delete(target)
-        // 列表滚动或筛选会让可恢复的会话暂时离开 DOM。只保留近期目标。
-        if (this.#now() - lastSeen < 10 * 60_000) this.#waiting.set(target, lastSeen)
         this.#logger.debug(`闲鱼会话 ${target} 暂不可读：${messageOf(error)}`)
         continue
       }
       const fresh = freshBuyerMessages(conversation.messages).filter(
         (message) => !this.#acked.get(target)?.has(message.msgId),
       )
-      this.#waiting.delete(target)
       if (!fresh.length) continue
       this.#claimed.add(target)
       this.#claimedRows.set(target, fresh)
@@ -535,7 +512,7 @@ export class XianyuAdapter {
       return {
         uid: target,
         messages: fresh,
-        username: (conversation.nick || target).replace(/#[cip]:.*$/, ''),
+        username: conversation.nick || target,
         claimedAt: this.#now(),
         productId: conversation.productId,
         goodsTitle: conversation.productTitle,
@@ -551,7 +528,7 @@ export class XianyuAdapter {
     if (!uid) return fail('input_not_found', '缺少买家标识')
     const limit = Number(options.limit) > 0 ? Math.min(Number(options.limit), 100) : 20
     try {
-      const conversation = await this.#withPane(() => this.#readConversation(String(uid), true))
+      const conversation = await this.#readConversation(String(uid), true)
       this.#recordEvents(String(uid), conversation.nick || uid, conversation.messages)
       return ok({ messages: conversation.messages.slice(-limit) })
     } catch (error) {
@@ -562,7 +539,7 @@ export class XianyuAdapter {
 
   async release(uid: string): Promise<XianyuResult | XianyuFailure> {
     if (!uid) return fail('input_not_found', '缺少买家标识')
-    if (this.#claimed.delete(String(uid))) this.#waiting.set(String(uid), this.#now())
+    this.#claimed.delete(String(uid))
     this.#claimedRows.delete(String(uid))
     return ok({ released: true })
   }
@@ -602,7 +579,7 @@ export class XianyuAdapter {
   async focusConversation(uid: string): Promise<XianyuResult | XianyuFailure> {
     if (!uid) return fail('input_not_found', '缺少买家标识')
     try {
-      await this.#withPane(() => this.#activate(String(uid)))
+      await this.#activate(String(uid))
       this.#ensureBridge().focus?.()
       return ok()
     } catch (error) {
@@ -611,14 +588,6 @@ export class XianyuAdapter {
   }
 
   async sendText(
-    uid: string,
-    text: string,
-    options: { isCurrent?: () => boolean } = {},
-  ): Promise<XianyuResult | XianyuFailure> {
-    return this.#withPane(() => this.#sendText(uid, text, options))
-  }
-
-  async #sendText(
     uid: string,
     text: string,
     options: { isCurrent?: () => boolean } = {},
@@ -698,14 +667,6 @@ export class XianyuAdapter {
   }
 
   async sendImage(
-    uid: string,
-    payload: unknown,
-    options: { isCurrent?: () => boolean } = {},
-  ): Promise<XianyuResult | XianyuFailure> {
-    return this.#withPane(() => this.#sendImage(uid, payload, options))
-  }
-
-  async #sendImage(
     uid: string,
     payload: unknown,
     options: { isCurrent?: () => boolean } = {},
@@ -829,14 +790,6 @@ export class XianyuAdapter {
     timeoutMs: number,
     options?: { isCurrent?: () => boolean },
   ): Promise<unknown> {
-    if ('conversationNick' in args || 'expectedBuyer' in args)
-      args = {
-        conversationItem: XIANYU_SELECTORS.conversationItem,
-        conversationActive: XIANYU_SELECTORS.conversationActive,
-        paneNick: XIANYU_SELECTORS.paneNick,
-        ...args,
-        buyerIdAttr: 'data-lingtu-thread',
-      }
     return this.#ensureBridge().invoke(op, args, timeoutMs, options)
   }
 
@@ -888,7 +841,6 @@ export class XianyuAdapter {
         {
           chatArea: XIANYU_SELECTORS.chatArea,
           chatPage: XIANYU_SELECTORS.chatArea,
-          conversationNick: XIANYU_SELECTORS.conversationNick,
           conversationActive: XIANYU_SELECTORS.conversationActive,
           conversationItem: XIANYU_SELECTORS.conversationItem,
           paneNick: XIANYU_SELECTORS.paneNick,
@@ -921,6 +873,8 @@ export class XianyuAdapter {
           conversationNick: XIANYU_SELECTORS.conversationNick,
           unreadMarker: XIANYU_SELECTORS.unreadMarker,
           blocklist: BLOCKED_NICKS,
+          buyerIdPattern: '',
+          buyerIdAttr: '',
         },
         10_000,
       ),
@@ -928,19 +882,6 @@ export class XianyuAdapter {
     const pending = Array.isArray(value?.pending)
       ? value.pending.filter((item): item is string => typeof item === 'string' && item !== '')
       : []
-    if (Array.isArray(value?.previews)) {
-      const previews = new Map<string, string>()
-      for (const item of value.previews) {
-        const row = recordOf(item)
-        if (typeof row?.uid !== 'string' || typeof row.preview !== 'string' || !row.preview)
-          continue
-        if (BLOCKED_NICKS.includes(row.uid.split('#')[0]!)) continue
-        previews.set(row.uid, row.preview)
-        const previous = this.#previews.get(row.uid)
-        if (previous && previous !== row.preview) this.#waiting.set(row.uid, this.#now())
-      }
-      this.#previews = previews
-    }
     const itemCount = Number(value?.itemCount)
     if (Number.isFinite(itemCount) && itemCount > 0 && pending.length === 0) {
       const hint = Array.isArray(value?.classHint)
@@ -977,7 +918,7 @@ export class XianyuAdapter {
   async #activeConversation(): Promise<XianyuConversation | null> {
     const raw = await this.#invoke('readChat', this.#readArgs(), 8_000)
     const record = recordOf(raw)
-    if (!record || !Array.isArray(record.messages)) return null
+    if (!record) return null
     const nick = typeof record.buyerNick === 'string' ? record.buyerNick.trim() : ''
     const activeCount = Number(record.activeCount)
     if (!nick || activeCount !== 1) return null
@@ -1105,7 +1046,7 @@ export class XianyuAdapter {
       this.#events.push({
         seq: ++this.#seq,
         uid,
-        username: username.replace(/#[cip]:.*$/, ''),
+        username,
         from: message.from,
         type: message.type,
         content: message.content,

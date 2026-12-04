@@ -71,11 +71,8 @@ export async function simulationOnboardingChecks(options: {
         await options.load('/')
         await wait(`Boolean(document.querySelector('[data-store="${store.id}"]'))`, '模拟店卡片')
         await evaluate(`document.querySelector('[data-store="${store.id}"]').click()`)
-        await wait(
-          `Boolean(document.querySelector('.login-confirm button:not(:disabled)'))`,
-          '模拟登录步骤',
-        )
-        await clickText('我已登录')
+        await wait(`document.body.innerText.includes('继续导入')`, '模拟登录步骤')
+        await clickText('继续导入')
         await wait(`Boolean(document.querySelector('[data-onboarding-start]'))`, '导入步骤')
         await evaluate(`document.querySelector('[data-onboarding-start]').click()`)
         await wait(`Boolean(document.querySelector('.import-selection'))`, '测试商品预览')
@@ -99,19 +96,15 @@ export async function simulationOnboardingChecks(options: {
           path.join(options.outputDir, `${platform}-read.png`),
           (await win.webContents.capturePage()).toPNG(),
         )
-        // Resume from the persisted checkpoint through the same menu that users open.
+        // Reload drops only this renderer lease; the same simulated shop starts at login again.
         await runtime.execute({ workspaceId, action: 'close-store', storeId: store.id, values: {} })
         await options.load('/')
-        const more = JSON.stringify(`[data-store="${store.id}"] .store-more`)
-        await wait(`Boolean(document.querySelector(${more}))`, '模拟店恢复入口')
-        await evaluate(`document.querySelector(${more}).click()`)
-        const onboardingItem = `Array.from(document.querySelectorAll('.el-dropdown__popper[aria-hidden="false"] [role="menuitem"]')).find(item => item.textContent.trim() === '新手引导')`
-        await wait(`Boolean(${onboardingItem})`, '店铺菜单中的新手引导')
-        await evaluate(`(${onboardingItem}).click()`)
-        await wait(
-          `Boolean(document.querySelector('.new-store-header')) && document.body.innerText.includes('导入完成：3 项') && Array.from(document.querySelectorAll('button')).some(button => button.textContent.trim() === '开始学习')`,
-          '继续显示已导入的商品并等待手动学习',
-        )
+        await evaluate(`document.querySelector('[data-store="${store.id}"]').click()`)
+        await wait(`document.body.innerText.includes('继续导入')`, '重进模拟流程')
+        await clickText('继续导入')
+        await wait(`Boolean(document.querySelector('[data-onboarding-skip]'))`, '跳过入口')
+        await evaluate(`document.querySelector('[data-onboarding-skip]').click()`)
+        await wait(`document.body.innerText.includes('AI 客服回复风格设置')`, '跳过进入客服设置')
       }
       assert.equal(fileDialogs, 0)
       for (const before of original) {
