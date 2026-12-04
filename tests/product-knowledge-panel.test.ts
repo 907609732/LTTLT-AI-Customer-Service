@@ -110,6 +110,7 @@ beforeEach(() => {
 afterEach(() => {
   for (const w of wrappers.splice(0)) w.unmount()
   document.body.innerHTML = ''
+  vi.unstubAllGlobals()
   vi.useRealTimers()
 })
 async function setup() {
@@ -167,6 +168,84 @@ it('紧凑商品页移除重复标题和店铺选择，采集位于新增左侧�
   expect(wrapper.text()).toContain('采集完成')
   expect(wrapper.text()).toContain('1 页 / 7 条')
   expect(service.list).toHaveBeenCalledTimes(2)
+})
+it('京麦从旧商品页预览在售目录，仅在确认后采集勾选的本店商品', async () => {
+  const request = vi
+    .fn()
+    .mockResolvedValueOnce({ catalog: true, collect: true })
+    .mockResolvedValueOnce({
+      scopeToken: 'jd-scope',
+      identityVersion: 'jd-identity',
+      total: 2,
+      complete: true,
+      nextCursor: null,
+      items: [
+        { productId: 'jd-1', title: '甲商品' },
+        { productId: 'jd-2', title: '乙商品' },
+      ],
+    })
+    .mockResolvedValueOnce({ jobId: 'jd-job' })
+  vi.stubGlobal('yunduoDesktop', { knowledge: { request } })
+  const { wrapper, runtime } = await setup()
+  runtime.snapshot.stores[1]!.platform = 'jd'
+  runtime.selectedStoreId = 's2'
+  await flushPromises()
+  await wrapper.get('[data-goods-learn]').trigger('click')
+  await flushPromises()
+  expect(request.mock.calls.map(([r]) => [r.input.action, r.input.storeId])).toEqual([
+    ['capabilities', 's2'],
+    ['catalog', 's2'],
+  ])
+  const confirm = wrapper.get('[data-jd-collect]')
+  expect(confirm.attributes('disabled')).toBeDefined()
+  await wrapper.get('input[aria-label="选择商品 乙商品"]').setValue(true)
+  expect(confirm.text()).toBe('导入所选 1 项')
+  await confirm.trigger('click')
+  await flushPromises()
+  expect(request).toHaveBeenCalledTimes(3)
+  expect(request.mock.calls[2]![0]).toMatchObject({
+    workspaceId: runtime.snapshot.workspaceId,
+    operation: 'pipeline',
+    input: {
+      action: 'start',
+      kind: 'collect',
+      storeId: 's2',
+      catalog: {
+        productIds: ['jd-2'],
+        identityVersion: 'jd-identity',
+        scopeToken: 'jd-scope',
+        allMatching: false,
+      },
+    },
+  })
+  expect(wrapper.text()).toContain('已提交本店商品采集任务')
+  expect(collection.start).not.toHaveBeenCalled()
+  expect(collection.snapshot).not.toHaveBeenCalled()
+})
+it('京麦读取目录期间切换店铺后，旧目录不出现也不会启动采集', async () => {
+  let finish!: (page: unknown) => void
+  const request = vi
+    .fn()
+    .mockResolvedValueOnce({ catalog: true, collect: true })
+    .mockImplementationOnce(
+      () =>
+        new Promise((done) => {
+          finish = done
+        }),
+    )
+  vi.stubGlobal('yunduoDesktop', { knowledge: { request } })
+  const { wrapper, runtime } = await setup()
+  runtime.snapshot.stores[0]!.platform = 'jd'
+  await wrapper.get('[data-goods-learn]').trigger('click')
+  await flushPromises()
+  expect(request).toHaveBeenCalledTimes(2)
+  runtime.selectedStoreId = 's2'
+  await flushPromises()
+  finish({ items: [{ productId: 'old', title: '旧店商品' }], total: 1, nextCursor: null })
+  await flushPromises()
+  expect(wrapper.text()).not.toContain('旧店商品')
+  expect(request).toHaveBeenCalledTimes(2)
+  expect(collection.start).not.toHaveBeenCalled()
 })
 it('采集失败明确显示原因，恢复可点击状态', async () => {
   collection.start.mockResolvedValue(collectionSnapshot('failed'))

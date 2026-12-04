@@ -2,7 +2,12 @@
 import { computed, inject, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { ElMessageBox, type TableInstance } from 'element-plus'
 import { useRouter } from 'vue-router'
-import { platformLearningTransportKey } from '@/modules/knowledge'
+import {
+  KnowledgeCatalogTable,
+  openKnowledgeManager,
+  platformLearningTransportKey,
+  useKnowledgeOnboarding,
+} from '@/modules/knowledge'
 import {
   platformLearningSnapshotSchema,
   type PlatformLearningTask,
@@ -37,6 +42,13 @@ const chosen = ref<ProductCatalogRow[]>([]),
   batchOpen = ref(false)
 const currentStore = computed(() => runtime.currentStore),
   selected = computed(() => runtime.selectedStoreId)
+const jdCatalogOpen = ref(false)
+const jdImport = reactive(
+  useKnowledgeOnboarding({
+    storeId: selected,
+    workspaceId: computed(() => runtime.snapshot.workspaceId),
+  }),
+)
 let sequence = 0,
   disposed = false
 const key = () => `${runtime.snapshot.workspaceId}:${selected.value}`
@@ -59,6 +71,18 @@ function resetCollection() {
 }
 async function collectProducts() {
   if (collecting.value || task.pending.value || !selected.value) return
+  if (currentStore.value?.platform === 'jd') {
+    if (jdCatalogOpen.value || jdImport.busy) return
+    jdCatalogOpen.value = true
+    // 提交结果不明确时只能到知识库核对，不能在重新打开弹窗时重复建任务。
+    if (!jdImport.submissionUnknown) {
+      const scope = key()
+      jdImport.reset()
+      await jdImport.loadCatalog()
+      if (isCurrent(scope)) jdImport.selected = []
+    }
+    return
+  }
   const scope = key(),
     epoch = ++collectionEpoch,
     workspaceId = runtime.snapshot.workspaceId,
@@ -158,6 +182,7 @@ async function load() {
 }
 onBeforeUnmount(() => {
   disposed = true
+  jdImport.reset()
   sequence++
   resetCollection()
 })
@@ -458,6 +483,7 @@ watch(
   () => {
     sequence++
     resetCollection()
+    jdCatalogOpen.value = false
     rows.value = []
     total.value = 0
     loadError.value = ''
@@ -676,7 +702,9 @@ watch(
             {{
               applied.query || applied.merchantCode
                 ? '没有符合条件的商品，请调整搜索或重置。'
-                : '本店尚无商品知识，点击“采集平台商品”将实际商品加入列表，也可新增或导入。'
+                : currentStore?.platform === 'jd'
+                  ? '本店尚无商品知识，点击“采集平台商品”可选择京麦在售商品并导入本店知识库。'
+                  : '本店尚无商品知识，点击“采集平台商品”将实际商品加入列表，也可新增或导入。'
             }}
           </div></template
         >
@@ -756,6 +784,52 @@ watch(
           >
         </div>
       </form>
+    </el-dialog>
+    <el-dialog
+      v-if="jdCatalogOpen"
+      v-model="jdCatalogOpen"
+      title="选择在售商品后采集"
+      width="min(760px, 95vw)"
+      :close-on-click-modal="false"
+      :show-close="!jdImport.busy"
+      :close-on-press-escape="!jdImport.busy"
+    >
+      <p>{{ currentStore?.storeName }} · 京麦在售商品</p>
+      <p v-if="jdImport.jobId" role="status">已提交本店商品采集任务，可在知识库查看进度和结果。</p>
+      <p v-else-if="jdImport.submissionUnknown" role="status">
+        {{ jdImport.busy ? '正在提交商品采集任务…' : '提交结果未确认，请先在本店知识库核对。' }}
+      </p>
+      <template v-else-if="jdImport.catalog">
+        <p v-if="!jdImport.canCollect">本店当前仅支持查看在售商品。</p>
+        <p v-else-if="!jdImport.catalog.items.length">没有可导入的在售商品。</p>
+        <p v-else>请勾选要导入本店知识库的商品；确认后才采集详情。</p>
+        <KnowledgeCatalogTable
+          v-model:selected="jdImport.selected"
+          :catalog="jdImport.catalog"
+          :view-only="!jdImport.canCollect"
+          :busy="jdImport.busy"
+          :load-thumbnail="jdImport.thumbnail"
+        />
+      </template>
+      <p v-else-if="jdImport.busy" role="status">正在读取在售商品目录…</p>
+      <p v-if="jdImport.error" role="alert">{{ jdImport.error }}</p>
+      <template #footer>
+        <el-button :disabled="jdImport.busy" @click="jdCatalogOpen = false">关闭</el-button>
+        <el-button
+          v-if="jdImport.jobId || (jdImport.submissionUnknown && !jdImport.busy)"
+          type="primary"
+          @click="task.run(() => openKnowledgeManager(selected))"
+          >查看知识库</el-button
+        >
+        <el-button
+          v-else-if="jdImport.catalog && jdImport.canCollect"
+          data-jd-collect
+          type="primary"
+          :disabled="jdImport.busy || !jdImport.selected.length"
+          @click="jdImport.startImport('collect')"
+          >导入所选 {{ jdImport.selected.length }} 项</el-button
+        >
+      </template>
     </el-dialog>
     <PlatformProductDetailsDialog v-if="detailRow" :row="detailRow" @close="detailRow = null" />
     <el-dialog

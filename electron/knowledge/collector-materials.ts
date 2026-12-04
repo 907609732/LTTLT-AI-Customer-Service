@@ -113,7 +113,10 @@ export function createCollectorMaterials(repository: KnowledgeRepository) {
         const url = new URL(detail.sourceUrl)
         const productIdKey = url.origin === 'https://www.goofish.com' ? 'id' : 'goods_id'
         const locator = {
-          url: `${url.origin}${url.pathname}?${productIdKey}=${encodeURIComponent(detail.productId)}`,
+          url:
+            url.hostname === 'jd.com' || url.hostname.endsWith('.jd.com')
+              ? `${url.origin}${url.pathname}`
+              : `${url.origin}${url.pathname}?${productIdKey}=${encodeURIComponent(detail.productId)}`,
         }
         if (detail.listingPrice !== undefined)
           save(
@@ -185,6 +188,7 @@ export function createCollectorMaterials(repository: KnowledgeRepository) {
             .listSources({ storeId, bindingId: binding.id })
             .find(
               (source) =>
+                source.kind === 'platform' &&
                 source.label === collectorMaterialLabels.services &&
                 !source.removed &&
                 repository.getMetadata(`cleared-source:${source.id}`) !== '1',
@@ -296,7 +300,10 @@ export function createCollectorMaterials(repository: KnowledgeRepository) {
           const label = platformImageSourceLabel(row)
           const priorSource = repository
             .listSources({ storeId, bindingId: targetBinding.id })
-            .find((candidate) => candidate.label === label && !candidate.removed)
+            .find(
+              (candidate) =>
+                candidate.kind === 'platform' && candidate.label === label && !candidate.removed,
+            )
           const asset = current?.assetId
             ? repository.row<{ id: string; sha256: string; mimeType: string }>(
                 'assets',
@@ -426,6 +433,7 @@ export function createCollectorMaterials(repository: KnowledgeRepository) {
           .listSources({ bindingId: binding.id })
           .find(
             (source) =>
+              source.kind === 'platform' &&
               source.label === collectorMaterialLabels.catalog &&
               !source.removed &&
               repository.getMetadata(`cleared-source:${source.id}`) !== '1',

@@ -74,6 +74,49 @@ describe('店铺后台固定入口', () => {
       expect(f.close).toHaveBeenCalledWith('shop-a')
     },
   )
+  it('京麦标题跟随顶层导航，仅显示域名和路径，不被页面标题或子框架覆盖', async () => {
+    const windowEvents = new Map<string, (event: { preventDefault(): void }) => void>()
+    const navigationEvents = new Map<string, (event: object, url: string, main?: boolean) => void>()
+    const setTitle = vi.fn()
+    const win = {
+      isDestroyed: () => false,
+      show() {},
+      destroy() {},
+      setTitle,
+      once() {},
+      on: (name: string, callback: (event: { preventDefault(): void }) => void) => windowEvents.set(name, callback),
+      loadURL: async (url: string) => navigationEvents.get('did-navigate')?.({}, url),
+      webContents: {
+        getURL: () => '',
+        setWindowOpenHandler() {},
+        on: (name: string, callback: (event: object, url: string, main?: boolean) => void) => navigationEvents.set(name, callback),
+      },
+    }
+    const host = createAssistPlatformHost({
+      namespace: 'local-test',
+      createWindow: () => win as unknown as BrowserWindow,
+    })
+    try {
+      await host.open({ id: 'shop-a', platform: 'jd' })
+      expect(setTitle).toHaveBeenLastCalledWith('https://shop.jd.com/ · 京麦后台')
+      const route = 'https://wares-jdm.jd.com/list/AllWare'
+      navigationEvents.get('did-navigate')?.({}, `${route}?token=secret#private`)
+      expect(setTitle).toHaveBeenLastCalledWith(`${route} · 京麦后台`)
+      const preventDefault = vi.fn()
+      windowEvents.get('page-title-updated')?.({ preventDefault })
+      expect(preventDefault).toHaveBeenCalledOnce()
+      const inPage = navigationEvents.get('did-navigate-in-page')
+      expect(inPage).toBeDefined()
+      inPage?.({}, 'https://shop.jd.com/jdm/home', false)
+      expect(setTitle).toHaveBeenLastCalledWith(`${route} · 京麦后台`)
+      inPage?.({}, 'https://shop.jd.com/jdm/home?ref=private', true)
+      expect(setTitle).toHaveBeenLastCalledWith('https://shop.jd.com/jdm/home · 京麦后台')
+      navigationEvents.get('did-navigate')?.({}, 'https://example.invalid/path?token=secret')
+      expect(setTitle).toHaveBeenLastCalledWith('京麦后台')
+    } finally {
+      host.dispose()
+    }
+  })
   it('复用后台窗口时返回固定首页，关闭单店不会销毁其他店铺窗口', async () => {
     const windows: {
       destroy: ReturnType<typeof vi.fn>

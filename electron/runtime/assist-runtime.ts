@@ -120,6 +120,7 @@ export function createAssistRuntime(options: {
       host.closeStore(storeId)
     },
     isBackendOpen: (id: string) => Boolean(host.page(id)),
+    backendPage: host.page,
     async openBackend(store: { id: string; platform: string }) {
       if (!isAssistPlatform(store.platform) && !isMerchantWebPlatform(store.platform))
         throw new Error('此平台尚未接入平台后台')

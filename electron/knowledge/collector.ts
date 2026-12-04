@@ -24,16 +24,20 @@ import type { KnowledgeJob, ProductBinding } from '../../src/shared/contracts/kn
 import { sanitizePddDiagnostic } from '../pdd-collection-diagnostics'
 export interface KnowledgeCollectorOptions {
   repository: KnowledgeRepository
-  provider: Pick<ReturnType<typeof createPddLearningProvider>, 'identity' | 'collectProducts'>
+  provider: Pick<ReturnType<typeof createPddLearningProvider>, 'collectProducts'> & {
+    identity(storeId: string, diagnostics?: boolean): Promise<PlatformLearningIdentity>
+  }
   readImage?(input: {
     identity: PlatformLearningIdentity
     url: string
     signal: AbortSignal
   }): Promise<{ bytes: Uint8Array; mimeType: string }>
   supportsXianyu?: boolean
+  supportsJd?: boolean
   assertActive(): void
   getStore(id: string): { id: string; platform: string } | undefined
   changed?(): void
+  onJdCollectionLog?(storeId: string, text: string): void
 }
 const range = { maxPages: 1000, maxRecords: 10000, productStatus: 'on-sale' as const }
 const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
@@ -98,15 +102,24 @@ export function createKnowledgeCollector(
     if (
       !store ||
       store.id !== storeId ||
-      (store.platform !== 'pdd-web' && !(options.supportsXianyu && store.platform === 'xianyu'))
+      (store.platform !== 'pdd-web' &&
+        !(options.supportsXianyu && store.platform === 'xianyu') &&
+        !(options.supportsJd && store.platform === 'jd'))
     )
       throw Error('店铺不存在或该平台尚未接入商品采集')
+  }
+  function jdLog(storeId: string, step: string, message: string) {
+    if (closed || removed.has(storeId) || options.getStore(storeId)?.platform !== 'jd') return
+    // 接待日志不需要后台地址；连路径一起隐藏，避免暴露修改页链接里的账号信息。
+    const safe = sanitizePddDiagnostic(`${step}：${message}`).replace(/https?:\/\/[^\s)"']+/gi, '[网址已隐藏]')
+    options.onJdCollectionLog?.(storeId, safe)
   }
   async function verify(identity: PlatformLearningIdentity, signal?: AbortSignal) {
     check(identity.storeId, signal)
     const current = await options.provider.identity(identity.storeId)
     check(identity.storeId, signal)
-    if (digest(current) !== digest(identity)) throw Error('平台账号或店铺身份已变化')
+    if (digest(platformLearningIdentitySchema.parse(current)) !== digest(identity))
+      throw Error('平台账号或店铺身份已变化')
   }
   function jobFor(storeId: string, id: string) {
     check(storeId)
@@ -191,7 +204,12 @@ export function createKnowledgeCollector(
     const controller = new AbortController()
     catalogReads.set(input.storeId, controller)
     try {
+      jdLog(input.storeId, '京麦在售目录', '开始核对店铺窗口并读取商品列表')
       return await catalogPage(input, controller.signal)
+    } catch (cause) {
+      if (!controller.signal.aborted)
+        jdLog(input.storeId, '京麦目录读取失败', cause instanceof Error ? cause.message : '未取得商品列表')
+      throw cause
     } finally {
       catalogReads.delete(input.storeId)
     }
@@ -219,8 +237,15 @@ export function createKnowledgeCollector(
       native = saved.native
       if (scope.next !== native) throw Error('目录页已经推进，请重新读取')
     } else {
-      const identity = await options.provider.identity(input.storeId)
-      check(input.storeId)
+      const identity = platformLearningIdentitySchema.parse(
+        await options.provider.identity(input.storeId),
+      )
+      check(input.storeId, signal)
+      if (
+        identity.storeId !== input.storeId ||
+        identity.platform !== options.getStore(input.storeId)?.platform
+      )
+        throw Error('目录身份不属于当前平台店铺')
       scope = {
         token: randomUUID(),
         identity,
@@ -278,6 +303,7 @@ export function createKnowledgeCollector(
       }
       const nextCursor = scope.next ? randomUUID() : null
       if (nextCursor) cursors.set(nextCursor, { scope: scope.token, native: scope.next! })
+      jdLog(input.storeId, '京麦在售目录', `已核对 ${scope.records.size}/${scope.total ?? '未知'} 件；${scope.complete ? '目录完整' : '目录范围未完全核对'}`)
       return {
         identityVersion: digest(scope.identity),
         scopeToken: scope.token,
@@ -417,6 +443,7 @@ export function createKnowledgeCollector(
             diagnostics: [...(previous.success ? previous.data : []), safe].slice(-80),
           },
         })
+        jdLog(current.storeId, safe.step, safe.message)
       }
       log({
         at: Date.now(),
@@ -461,6 +488,11 @@ export function createKnowledgeCollector(
           throw Error('所选绑定商品未在在售目录中全部找到')
       }
       const issues = z.array(z.string()).parse(job.checkpoint.issues ?? [])
+      function replaceIssues(productId: string, limitations: string[]) {
+        for (let index = issues.length - 1; index >= 0; index--)
+          if (issues[index]!.startsWith(`${productId}：`)) issues.splice(index, 1)
+        issues.push(...limitations)
+      }
       const results = new Map(
         knowledgeCollectionResultsSchema
           .parse(job.checkpoint.results ?? [])
@@ -494,11 +526,42 @@ export function createKnowledgeCollector(
         )
         currentJob(id, controller)
         assertSelectionLease(job, payload)
+        // 京麦只以已核对身份的空详情页标记单件失败；身份、取消和系统错误仍中止整批。
+        if (
+          payload.identity.platform === 'jd' &&
+          !page.items.length &&
+          page.rangeComplete === false
+        ) {
+          const { id: productId, title } = record.item
+          const reason = sanitizePddDiagnostic(page.scope)
+          log({ at: Date.now(), step: '跳过京麦商品', status: 'failed', path: '', message: `商品 ${productId}：${reason}` })
+          replaceIssues(productId, [`${productId}：${reason}`])
+          results.set(productId, {
+            productId,
+            title,
+            detail: 'unavailable',
+            skuCount: null,
+            skuPrices: 0,
+            skuStocks: 0,
+            acquiredImages: 0,
+            expectedImages: 0,
+            limitations: [reason],
+          })
+          job = currentJob(id, controller)
+          writeJob(job, {
+            expectedRevision: job.revision,
+            checkpoint: { readingProduct: null, issues, results: [...results.values()] },
+            progress: { completed: done.length, total: records.length },
+          })
+          continue
+        }
         if (page.items.length !== 1 || page.items[0]?.id !== record.item.id)
           throw Error('所选目录商品已变化')
         const item = page.items[0],
           images: CollectedImage[] = [],
           assets: { url: string; bytes: Uint8Array; mimeType: string }[] = []
+        if (payload.identity.platform === 'jd' && !item.platformDetail)
+          throw Error('京麦详情未核对，未写入商品原料')
         let imageBytes = 0
         {
           // The verified list picture is still useful when native detail access is partial.
@@ -580,7 +643,10 @@ export function createKnowledgeCollector(
               specifications: item.specifications,
               ...(item.merchantCode !== undefined ? { merchantCode: item.merchantCode } : {}),
               ...(item.thumbnailUrl ? { thumbnailUrl: item.thumbnailUrl } : {}),
-              sourceUrl: item.sourceUrl ?? 'https://mms.pinduoduo.com/goods/goods_list',
+              sourceUrl:
+                item.sourceUrl ??
+                item.platformDetail?.sourceUrl ??
+                'https://mms.pinduoduo.com/goods/goods_list',
             },
             page.capturedAt,
             { scope: page.scope, pageCursor: record.cursor },
@@ -606,16 +672,17 @@ export function createKnowledgeCollector(
             limitations.push(
               `${item.id}：${images.filter((image) => image.error).length}张图片未取得字节`,
             )
-          for (let index = issues.length - 1; index >= 0; index--)
-            if (issues[index]!.startsWith(`${item.id}：`)) issues.splice(index, 1)
-          issues.push(...limitations)
+          replaceIssues(item.id, limitations)
           // Record what this attempt actually obtained, even when older source bytes remain available.
           const detail = item.platformDetail
+          // 京麦完整详情已与目录核对 SKU 数量；库存仍未知，不能按未核对的库存推断数量。
+          const jdSkuCountVerified = payload.identity.platform === 'jd' &&
+            detail?.detailStatus === 'complete' && detail.skus.length > 0
           results.set(item.id, {
             productId: item.id,
             title: item.title,
             detail: detail?.detailStatus ?? 'unavailable',
-            skuCount: detail?.skuInventoryKnown === false ? null : (detail?.skus.length ?? null),
+            skuCount: detail && (detail.skuInventoryKnown !== false || jdSkuCountVerified) ? detail.skus.length : null,
             skuPrices: detail?.skus.filter((sku) => sku.price).length ?? 0,
             skuStocks: detail?.skus.filter((sku) => sku.stock !== null).length ?? 0,
             acquiredImages: assets.length,
@@ -652,6 +719,7 @@ export function createKnowledgeCollector(
         status: issues.length ? 'needs-confirmation' : 'succeeded',
         error: issues.length ? `部分采集：${issues.slice(0, 5).join('；')}`.slice(0, 4000) : '',
       })
+      jdLog(job.storeId, issues.length ? '京麦采集部分完成' : '京麦采集完成', `已写入 ${done.length}/${records.length} 件；${issues.length ? '未完成项可在任务详情中核对' : '仅写入商品原料'}`)
     } catch (cause) {
       // Cancellation/disposal never converts an intentionally stopped job into success or a late failure.
       try {
@@ -673,6 +741,9 @@ export function createKnowledgeCollector(
             ].slice(-80),
           },
         })
+        const product = z.object({ id: z.string().regex(/^\d{1,100}$/) }).safeParse(job.checkpoint.readingProduct)
+        const subject = product.success ? `正在处理商品 ${product.data.id}；` : ''
+        jdLog(job.storeId, '京麦采集暂停', `已处理 ${job.progress.completed}/${job.progress.total} 件；${subject}${error}`)
       } catch {
         /* Account disposal may already have closed the writer. No late mutation is allowed. */
       }
@@ -756,6 +827,7 @@ export function createKnowledgeCollector(
     if (timer) clearTimeout(timer)
     timers.delete(id)
     writeJob(job, { expectedRevision: job.revision, status })
+    jdLog(storeId, status === 'paused' ? '京麦采集暂停' : '京麦采集取消', `用户操作；已处理 ${job.progress.completed}/${job.progress.total} 件`)
     return { jobId: id }
   }
   return {
@@ -772,7 +844,8 @@ export function createKnowledgeCollector(
     async capabilities(storeId) {
       try {
         check(storeId)
-        await options.provider.identity(storeId)
+        if (options.getStore(storeId)?.platform === 'jd') await options.provider.identity(storeId, true)
+        else await options.provider.identity(storeId)
         check(storeId)
         return {
           catalog: true,

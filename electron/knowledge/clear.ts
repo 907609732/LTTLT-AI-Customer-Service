@@ -36,7 +36,8 @@ export function clearKnowledgeCopy(db: DatabaseSync, scope: KnowledgeClearScope,
     ])
       db.exec(`DELETE FROM ${table}`)
     db.exec(
-      "DELETE FROM metadata WHERE key NOT IN ('revision','settings','migration-v1','lastBackupDirectory','source-storage-v1','product-pack-storage-v1')",
+      // Clearing knowledge must not authorize a different seller in an existing local store.
+      "DELETE FROM metadata WHERE key NOT LIKE 'jd-seller:%' AND key NOT IN ('revision','settings','migration-v1','lastBackupDirectory','source-storage-v1','product-pack-storage-v1')",
     )
   } else {
     const bindings = rows<ProductBinding>(db, 'bindings')

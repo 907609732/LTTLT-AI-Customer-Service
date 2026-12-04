@@ -230,6 +230,29 @@ async function setup(controller = false, canLearn = false, prepare?: () => void)
   await flushPromises()
   return { wrapper, runtime, manager }
 }
+it('does not repeat a JD capability check when its diagnostic refreshes the runtime snapshot', async () => {
+  const { wrapper, manager } = await setup(true, false, () => {
+    const runtime = useRuntimeStore()
+    runtime.snapshot.stores[0]!.platform = 'jd'
+    let checks = 0
+    fake.pipeline.mockImplementation(async () => {
+      // A capability check writes a review event, which refreshes the shared runtime snapshot.
+      if (++checks <= 3) queueMicrotask(() => (runtime.snapshot = { ...runtime.snapshot }))
+      return { catalog: false, collect: false, import: true, learn: false, dailyCheck: false }
+    })
+  })
+  try {
+    const checks = () => fake.pipeline.mock.calls.filter(([input]) => input.action === 'capabilities')
+    expect(checks()).toHaveLength(1)
+    expect(manager!.loading.value).toBe(false)
+    expect(manager!.capabilities.value?.catalog).toBe(false)
+    await manager!.retryRead()
+    await flushPromises()
+    expect(checks()).toHaveLength(2)
+  } finally {
+    wrapper.unmount()
+  }
+})
 it('collapses the completed batch into one receipt and hides the older empty attempt', async () => {
   const { wrapper } = await setup(false, false, () => {
     const original = fake.query.getMockImplementation()!
@@ -287,6 +310,45 @@ it('collapses the completed batch into one receipt and hides the older empty att
   expect(details.get('summary').text()).toBe('已采集 27 件商品 · 2 件待确认')
   expect(details.findAll('li strong').map((row) => row.text())).toEqual(['甲', '乙'])
   expect(wrapper.find('.knowledge-inline-status').exists()).toBe(false)
+  wrapper.unmount()
+})
+it('shows a skipped detail as pending without counting it as imported', async () => {
+  const { wrapper } = await setup(false, false, () => {
+    const original = fake.query.getMockImplementation()!
+    const job = {
+      id: 'jd-batch',
+      storeId: 'a',
+      kind: 'collect',
+      createdAt: 1,
+      updatedAt: 1,
+      revision: 1,
+      payload: {},
+      error: '部分采集',
+      status: 'needs-confirmation',
+      progress: { completed: 0, total: 1 },
+      checkpoint: {
+        results: [
+          {
+            productId: '101',
+            title: '同名商品',
+            detail: 'unavailable',
+            skuCount: null,
+            skuPrices: 0,
+            skuStocks: 0,
+            acquiredImages: 0,
+            expectedImages: 0,
+            limitations: ['未取得详情，已跳过并保留原资料'],
+          },
+        ],
+      },
+    }
+    fake.query.mockImplementation(async (input) =>
+      input.type === 'jobs' ? { items: [job], total: 1, revision: 1 } : original(input),
+    )
+  })
+  const details = wrapper.get('.collection-receipt details')
+  expect(details.get('summary').text()).toBe('已采集 0 件商品 · 1 件待确认')
+  expect(details.text()).toContain('已跳过并保留原资料')
   wrapper.unmount()
 })
 it('removes the header subtitle and the capability explanation row', async () => {

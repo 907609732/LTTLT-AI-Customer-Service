@@ -68,6 +68,33 @@ it('拼多多导入首页只显示读取按钮和进度环', async () => {
   expect(wrapper.find('[data-onboarding-skip]').exists()).toBe(false)
 })
 
+it('京麦新店在认店成功后才进入与拼多多相同的商品选择流程', async () => {
+  const { setup, wrapper, loadCatalog, chooseFiles } = await fixture('jd')
+  const runtime = useRuntimeStore()
+  runtime.selectedStoreId = 'shop-a'
+  runtime.snapshot.stores[0]!.runtime = { open: true, online: false, authenticated: null }
+  const open = vi.spyOn(runtime, 'run').mockResolvedValue({ status: 'ok', message: '', data: {} })
+  const request = vi.fn().mockResolvedValueOnce({ catalog: false, reason: '无法核对店铺编号' })
+    .mockResolvedValueOnce({ catalog: true, collect: true })
+  vi.stubGlobal('yunduoDesktop', { knowledge: { request } })
+  try {
+    setup.queueAfterLogin('shop-a')
+    await setup.confirmLogin()
+    expect(setup.onboardingPhase).toBe('login')
+    expect(setup.error).toContain('无法核对店铺编号')
+    await setup.confirmLogin()
+    await flushPromises()
+    expect(request).toHaveBeenCalledWith(expect.objectContaining({ input: { action: 'capabilities', storeId: 'shop-a' } }))
+    expect(open).not.toHaveBeenCalled()
+    expect(runtime.snapshot.stores[0]!.runtime.online).toBe(false)
+    expect(setup.onboardingPhase).toBe('import')
+    expect(wrapper.get('[data-onboarding-start]').text()).toBe('读取在售商品')
+    await wrapper.get('[data-onboarding-start]').trigger('click')
+    expect(loadCatalog).toHaveBeenCalledOnce()
+    expect(chooseFiles).not.toHaveBeenCalled()
+  } finally { vi.unstubAllGlobals() }
+})
+
 it('拼多多和闲鱼都从店铺后台读取目录', async () => {
   const pdd = await fixture('pdd-web')
   await pdd.wrapper.get('[data-onboarding-start]').trigger('click')
@@ -108,7 +135,7 @@ it('未登记的 sim-local 也不打开文件选择，由主进程模拟分支�
   expect(chooseFiles).not.toHaveBeenCalled()
 })
 
-it.each(['pdd-web', 'xianyu'])('%s 支持采集时读取后可选择与确认导入', async (platform) => {
+it.each(['pdd-web', 'xianyu', 'jd'])('%s 支持采集时读取后可选择与确认导入', async (platform) => {
   const { setup, wrapper } = await fixture(platform)
   setup.onboarding.canCollect = true
   setup.onboarding.catalog = {
@@ -269,4 +296,31 @@ it('displays the current product and actual per-product collection results', asy
   setup.onboarding.job.status = 'cancelled'
   await flushPromises()
   expect(progress.text()).not.toContain('正在读取')
+})
+
+it('旧京麦报告只用本任务对应商品的成功核对日志补显 SKU 数量', async () => {
+  const { setup, wrapper } = await fixture('jd')
+  vi.spyOn(setup.onboarding, 'refreshJob').mockResolvedValue()
+  setup.onboarding.jobId = 'collect-jd'
+  setup.onboarding.job = {
+    id: 'collect-jd', storeId: 'shop-a', kind: 'collect', status: 'succeeded',
+    progress: { completed: 3, total: 3 }, revision: 1, createdAt: 1, updatedAt: 1,
+    error: '', payload: {},
+    checkpoint: {
+      diagnostics: [
+        { at: 2, step: '核对京麦详情', status: 'succeeded', path: '', message: '商品 1001：已核对 11 个 SKU，取得 1 个图片地址' },
+        { at: 3, step: '核对京麦详情', status: 'succeeded', path: '', message: '商品 1002：已核对 3 个 SKU，取得 1 个图片地址' },
+      ],
+      results: ['1001', '1002', '1003'].map(productId => ({
+        productId, title: `商品 ${productId}`, detail: 'complete', skuCount: null,
+        skuPrices: productId === '1001' ? 11 : 2, skuStocks: 0,
+        acquiredImages: 1, expectedImages: 1, limitations: [],
+      })),
+    },
+  }
+  await flushPromises()
+  const articles = wrapper.findAll('.collection-results article').map(row => row.text())
+  expect(articles.find(text => text.includes('1001'))).toContain('SKU 11')
+  expect(articles.find(text => text.includes('1002'))).toContain('SKU 数量未确认')
+  expect(articles.find(text => text.includes('1003'))).toContain('SKU 数量未确认')
 })

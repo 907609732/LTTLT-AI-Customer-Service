@@ -31,6 +31,20 @@ const collectionDetails = computed(() => {
   const logs = knowledgeCollectionDiagnosticsSchema.safeParse(job.checkpoint.diagnostics)
   const entries = logs.success ? logs.data : []
   const rows = results.success ? [...results.data].reverse() : []
+  if (setup.shop?.platform === 'jd') {
+    // 旧任务把库存未核验写成了数量未知，只使用同任务、同商品的成功核对记录补显。
+    const counts = new Map<string, number>()
+    for (const entry of entries) {
+      if (entry.step !== '核对京麦详情' || entry.status !== 'succeeded') continue
+      const match = /^商品 (\d+)：已核对 ([1-9]\d*) 个 SKU，取得 \d+ 个图片地址$/.exec(entry.message)
+      if (match) counts.set(match[1]!, Number(match[2]))
+    }
+    for (const [index, row] of rows.entries()) {
+      const count = counts.get(row.productId)
+      if (row.detail === 'complete' && row.skuCount === null && count === row.skuPrices)
+        rows[index] = { ...row, skuCount: count }
+    }
+  }
   const reading = job.checkpoint.readingProduct
   let id = '',
     title = ''
@@ -56,7 +70,7 @@ const collectionDetails = computed(() => {
 const simulationStore = computed(() => setup.shop?.platform === 'sim-local')
 const viewOnlyCatalog = computed(() => !importing.value.canCollect)
 const supportsCatalog = computed(
-  () => setup.shop?.platform === 'pdd-web' || setup.shop?.platform === 'xianyu',
+  () => ['pdd-web', 'xianyu', 'jd'].includes(setup.shop?.platform ?? ''),
 )
 const catalogStage = computed(
   () => supportsCatalog.value && !importing.value.jobId && !importing.value.submissionUnknown,
@@ -185,7 +199,7 @@ async function finish() {
       </li>
     </ol>
     <div v-if="setup.onboardingPhase === 'login'" class="login-confirm">
-      <span>请在下方完成平台登录</span
+      <span>{{ setup.shop?.platform === 'jd' ? '请在京麦后台完成登录，进入本店商品管理后回到此处确认' : '请在下方完成平台登录' }}</span
       ><el-button type="primary" :loading="setup.pending" @click="setup.confirmLogin"
         >我已登录</el-button
       ><span v-if="setup.error" role="alert">{{ setup.error }}</span>

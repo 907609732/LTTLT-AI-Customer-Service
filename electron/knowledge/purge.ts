@@ -256,7 +256,10 @@ export function purgeStoreKnowledge(
     ])
       db.prepare('DELETE FROM metadata WHERE key LIKE ?').run(`${prefix}${id}:%`)
   }
-  db.prepare('DELETE FROM metadata WHERE key=?').run(`daily-check:${storeId}`)
+  db.prepare('DELETE FROM metadata WHERE key IN (?,?)').run(
+    `daily-check:${storeId}`,
+    `jd-seller:${storeId}`,
+  )
   for (const row of db
     .prepare(
       "SELECT key,value FROM metadata WHERE key LIKE 'learning-estimate:%' OR key LIKE 'product-learning-estimate:%'",

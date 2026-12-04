@@ -155,7 +155,8 @@ async function save() {
   })
   if (ok && current()) {
     if (simulated.value) setup.open(createdId.value)
-    else if (!isMerchantWebPlatform(platform.value)) setup.queueAfterLogin(createdId.value)
+    else if (platform.value === 'jd' || !isMerchantWebPlatform(platform.value))
+      setup.queueAfterLogin(createdId.value)
   }
 }
 </script>
@@ -222,7 +223,10 @@ async function save() {
         <p v-if="selected?.reason" class="add-platform-hint">
           {{ selected.reason }}
         </p>
-        <p v-if="isMerchantWebPlatform(platform)" class="add-platform-hint">
+        <p v-if="platform === 'jd'" class="add-platform-hint">
+          在本店京麦后台登录并进入商品管理后，回到新店引导读取并勾选商品；之后也可在知识库导入在售商品。京东聊天同步、自动接待和订单采集未接入。
+        </p>
+        <p v-else-if="isMerchantWebPlatform(platform)" class="add-platform-hint">
           使用独立网页后台登录，目前支持手动接待。
         </p>
         <div

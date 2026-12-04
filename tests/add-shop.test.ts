@@ -63,7 +63,7 @@ it('真实平台按实际能力展示状态，默认未选且未接入不可添�
   expect(run).not.toHaveBeenCalled()
   wrapper.unmount()
 })
-it('仅支持手动接待的网页平台可选择，但不显示已开通状态', async () => {
+it('独立网页平台可选择，京麦仅声明商品导入而非全平台开通', async () => {
   const { wrapper } = await fixture()
   for (const id of ['jd', 'doudian-web', 'qianfan', 'dewu', 'kuaishou', 'wechat']) {
     const card = wrapper.get('[data-platform="' + id + '"]')
@@ -71,6 +71,9 @@ it('仅支持手动接待的网页平台可选择，但不显示已开通状态'
     expect(card.get('.add-platform-status').text()).toBe('网页后台')
     expect(card.get('.add-platform-status').classes()).not.toContain('available')
   }
+  await wrapper.get('[data-platform="jd"]').trigger('click')
+  expect(wrapper.text()).toContain('知识库导入在售商品')
+  expect(wrapper.text()).toContain('京东聊天同步、自动接待和订单采集未接入')
   expect(wrapper.get('[data-platform="pdd-web"] .add-platform-status').text()).toBe('已开通')
   wrapper.unmount()
 })
@@ -291,6 +294,7 @@ it.each(['jd', 'qianfan', 'doudian-web'])('网页店铺 %s 打开独立后台并
   })
   expect(run.mock.calls[1]?.[0]).toMatchObject({ action: 'open-store', storeId: 'new-shop' })
   expect(runtime.platformStoreId).toBeFalsy()
-  expect(useShopSetupStore().awaitingLogin).toBe(false)
+  expect(useShopSetupStore().awaitingLogin).toBe(id === 'jd')
+  expect(useShopSetupStore().onboardingPhase).toBe(id === 'jd' ? 'login' : null)
   wrapper.unmount()
 })

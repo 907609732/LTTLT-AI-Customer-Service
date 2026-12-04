@@ -5,7 +5,7 @@ import { defineStore } from 'pinia'
 import { useRuntimeStore } from '@/shared/state/runtime'
 import { SIM_PLATFORM_ID } from '@/shared/contracts/simulation'
 import { setupStepFor, type SetupTopic } from '@/shared/knowledge/setup-questions'
-import { createSetupFaqDrafts, useKnowledgeOnboarding } from '@/modules/knowledge'
+import { createKnowledgeClient, createSetupFaqDrafts, useKnowledgeOnboarding } from '@/modules/knowledge'
 import {
   createReceptionSetupSaver,
   copyHandoff,
@@ -447,16 +447,24 @@ export const useShopSetupStore = defineStore('shop-setup', () => {
     pending.value = true
     error.value = ''
     try {
-      await runtime.run({ action: 'open-store', storeId: id })
-      if (!current()) return
-      // run refreshes the snapshot; an open page or online connection alone is insufficient.
-      const platformName = shop.value?.platformStoreName ?? shop.value?.storeName
-      if (
-        !loginReady.value ||
-        !platformName?.trim() ||
-        (shop.value?.platform === 'xianyu' && platformName === '闲鱼店铺')
-      )
-        throw Error('尚未确认登录和店铺身份，请在下方完成登录后重试')
+      if (shop.value?.platform === 'jd') {
+        // 京麦在独立后台登录。只认采集器核验的本店身份，不把商品可读当作客服在线。
+        const access = await createKnowledgeClient(workspaceId.value).pipeline({
+          action: 'capabilities', storeId: id,
+        })
+        if (!current()) return
+        if (!access.catalog) throw Error(access.reason || '请在京麦后台登录并进入本店商品管理后重试')
+      } else {
+        await runtime.run({ action: 'open-store', storeId: id })
+        if (!current()) return
+        const platformName = shop.value?.platformStoreName ?? shop.value?.storeName
+        if (
+          !loginReady.value ||
+          !platformName?.trim() ||
+          (shop.value?.platform === 'xianyu' && platformName === '闲鱼店铺')
+        )
+          throw Error('尚未确认登录和店铺身份，请在下方完成登录后重试')
+      }
       awaitingLogin.value = false
       onboardingPhase.value = 'import'
       visible.value = true

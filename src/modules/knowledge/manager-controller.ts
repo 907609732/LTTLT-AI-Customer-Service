@@ -411,6 +411,7 @@ export function useKnowledgeManager() {
       throw Error('店铺或账号已改变，已丢弃旧结果')
   }
   let progressTimer: ReturnType<typeof setTimeout> | undefined
+  let jdPlatformRefresh: number | undefined
   const backgroundJobs = computed(() =>
     jobs.value.filter(
       (job) =>
@@ -442,12 +443,20 @@ export function useKnowledgeManager() {
     }
     return { ...first, items: [...items.values()] }
   }
-  async function refresh() {
+  function refresh() {
+    return refreshView(false)
+  }
+  async function refreshView(background: boolean) {
     if (!storeId.value || !workspace.value) return
+    const jd = currentStore.value?.platform === 'jd'
+    // 京麦探测会写诊断并广播快照；后台刷新只读本地列表和进度，不再探测京麦。
+    if (background && jd && jdPlatformRefresh === ticket) return
     const id = ++ticket,
       w = workspace.value,
       s = storeId.value,
       service = client()
+    const checkPlatform = !jd || !background
+    if (jd && checkPlatform) jdPlatformRefresh = id
     clearTimeout(progressTimer)
     loading.value = !(
       view.value === 'library' &&
@@ -458,13 +467,13 @@ export function useKnowledgeManager() {
     try {
       const [nextSummary, nextCapabilities, nextJobs] = await Promise.all([
         service.query({ type: 'summary', storeId: s }),
-        service.pipeline({ action: 'capabilities', storeId: s }),
+        checkPlatform ? service.pipeline({ action: 'capabilities', storeId: s }) : undefined,
         progressJobs(service, s),
       ])
       assertLease(w, s)
       if (id !== ticket) return
       summary.value = nextSummary
-      capabilities.value = nextCapabilities
+      if (nextCapabilities) capabilities.value = nextCapabilities
       const completed = nextJobs.items.find(
         (job) =>
           job.status === 'succeeded' &&
@@ -548,11 +557,12 @@ export function useKnowledgeManager() {
     } catch (cause) {
       if (id === ticket && !disposed) error.value = reason(cause)
     } finally {
+      if (jdPlatformRefresh === id) jdPlatformRefresh = undefined
       if (id === ticket) {
         loading.value = false
         if (!disposed && jobs.value.some((job) => ['queued', 'running'].includes(job.status)))
           progressTimer = setTimeout(() => {
-            void refresh()
+            void refreshView(true)
           }, 1500)
       }
     }
@@ -1482,7 +1492,8 @@ export function useKnowledgeManager() {
   watch(
     () => runtime.snapshot,
     () => {
-      if (workspace.value === runtime.snapshot.workspaceId && storeId.value) void refresh()
+      if (workspace.value === runtime.snapshot.workspaceId && storeId.value)
+        void refreshView(true)
     },
   )
   watch(search, () => {

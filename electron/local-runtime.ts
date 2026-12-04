@@ -1,5 +1,6 @@
 import { answerGroupReply } from './knowledge/answer-group-reply'
 import { createXianyuKnowledgePort } from './runtime/xianyu-knowledge-port'
+import { createJdCollectionProvider } from './jd/provider'
 import { guardedProfileValues } from './shop-profile-write'
 import { bundledProjectRoot } from './bundled-project-root'
 import { createKnowledgePlatformProducts } from './knowledge-platform-products'
@@ -1599,6 +1600,22 @@ export function createLocalRuntime(options: {
     repository: knowledgeRepository,
     knowledge,
     provider: learningProvider,
+    jdProvider: createJdCollectionProvider({
+      getPage: (id) => (providerStore(id)?.platform === 'jd' ? assist.backendPage(id) : undefined),
+      createReadWindow: (session) => new BrowserWindow({
+        show: false,
+        width: 1440,
+        height: 900,
+        webPreferences: {
+          session,
+          sandbox: true,
+          contextIsolation: true,
+          nodeIntegration: false,
+          backgroundThrottling: false,
+        },
+      }),
+      diagnose: (storeId, text) => review.event({ type: 'collection:jd-login', storeId, text }),
+    }),
     xianyuCatalog: createXianyuKnowledgePort(
       (id) => xianyuAdapters.get(id),
       (id) => providerStore(id)?.mallId,
@@ -1619,6 +1636,7 @@ export function createLocalRuntime(options: {
     changed: () => {
       if (!closed) for (const listener of listeners) listener({ type: 'knowledge:changed' })
     },
+    onJdCollectionLog: (storeId, text) => review.event({ type: 'collection:jd-import', storeId, text }),
     recognizeImage: options.recognizeKnowledgeImage,
     simulationSources: developerSimulationSources,
   })

@@ -244,14 +244,14 @@ const collectionReceipt = computed(() => {
     .filter((job) => job.kind === 'collect' && job.storeId === storeId.value)
     .sort((a, b) => b.createdAt - a.createdAt)
   for (const job of collected) {
+    if (job.status !== 'needs-confirmation' || job.progress.total === null) continue
+    const results = knowledgeCollectionResultsSchema.safeParse(job.checkpoint.results)
     if (
-      job.status !== 'needs-confirmation' ||
-      job.progress.total === null ||
-      job.progress.completed !== job.progress.total
+      !results.success ||
+      (job.progress.completed !== job.progress.total && results.data.length !== job.progress.total)
     )
       continue
-    const results = knowledgeCollectionResultsSchema.safeParse(job.checkpoint.results)
-    const pending = results.success ? results.data.filter((row) => row.limitations.length) : []
+    const pending = results.data.filter((row) => row.limitations.length)
     if (pending.length) return { job, pending }
   }
   const job = collected.find((job) => job.status === 'succeeded')
@@ -281,7 +281,7 @@ const inlineJobs = computed(() => {
   if (!receipt) return backgroundJobs.value
   return backgroundJobs.value.filter(
     (job) =>
-      job.id !== receipt.job.id &&
+      (job.id !== receipt.job.id || job.progress.completed !== job.progress.total) &&
       !(
         job.kind === 'collect' &&
         job.status === 'paused' &&

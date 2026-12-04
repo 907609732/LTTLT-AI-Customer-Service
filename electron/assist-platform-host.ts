@@ -103,6 +103,24 @@ export function createAssistPlatformHost(options: {
     const page = { window: win, platform: store.platform, manual: false }
     pages.set(key, page)
     win.setTitle('平台后台 · 请核对店铺身份')
+    if (store.platform === 'jd') {
+      const updateTitle = (href: string) => {
+        if (win.isDestroyed()) return
+        if (!isAllowedAssistUrl('jd', href)) {
+          win.setTitle('京麦后台')
+          return
+        }
+        const { origin, pathname } = new URL(href)
+        win.setTitle(`${origin}${pathname} · 京麦后台`)
+      }
+      // 只展示顶层已提交的地址；查询参数和片段可能含会话信息，不能出现在标题栏。
+      win.setTitle('京麦后台')
+      win.on('page-title-updated', (event) => event.preventDefault())
+      win.webContents.on('did-navigate', (_event, url) => updateTitle(url))
+      win.webContents.on('did-navigate-in-page', (_event, url, isMainFrame) => {
+        if (isMainFrame) updateTitle(url)
+      })
+    }
     win.webContents.setWindowOpenHandler(({ url, frameName }) => {
       if (key.includes(':') && !page.manual) {
         const observation = observations.get(key)

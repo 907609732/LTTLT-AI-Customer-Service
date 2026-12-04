@@ -9,7 +9,7 @@ import type {
   KnowledgeRuntime,
 } from '../knowledge-runtime'
 import { createXianyuCollectionProvider, type XianyuCatalogPort } from '../knowledge/xianyu-catalog'
-import { createKnowledgeCollector } from '../knowledge/collector'
+import { createKnowledgeCollector, type KnowledgeCollectorOptions } from '../knowledge/collector'
 import { createKnowledgeDailyCheck } from '../knowledge/daily'
 import { createKnowledgeImageOcr } from '../knowledge/image-ocr'
 import { createKnowledgePipelineCoordinator } from '../knowledge/pipeline'
@@ -78,29 +78,42 @@ export function createKnowledgePipelineAssembly(options: {
   knowledge: KnowledgePipelineOwner
   provider: KnowledgeCollectionProvider
   xianyuCatalog?: XianyuCatalogPort
+  jdProvider?: Pick<KnowledgeCollectionProvider, 'collectProducts' | 'readProductImage'> &
+    Pick<KnowledgeCollectorOptions['provider'], 'identity'>
   assertActive(): void
   getStore(storeId: string): { id: string; platform: string; storeName?: string } | undefined
   conversations(): Conversation[]
   dailyAvailable(): boolean
   dailyStores(): string[]
   changed(): void
+  onJdCollectionLog?: KnowledgeCollectorOptions['onJdCollectionLog']
   recognizeImage?: KnowledgeImageRecognizer
   pipeline?: KnowledgePipelineCoordinator
   simulationSources?: Parameters<typeof createKnowledgeSourcePipeline>[0]['simulationSources']
 }) {
   const pipeline = options.pipeline ?? createKnowledgePipelineCoordinator()
   const xianyu = options.xianyuCatalog && createXianyuCollectionProvider(options.xianyuCatalog)
-  const sourceFor = (storeId: string) =>
-    xianyu && options.getStore(storeId)?.platform === 'xianyu' ? xianyu : options.provider
+  const sourceFor = (storeId: string) => {
+    const platform = options.getStore(storeId)?.platform
+    if (platform === 'pdd-web') return options.provider
+    if (platform === 'xianyu' && xianyu) return xianyu
+    if (platform === 'jd' && options.jdProvider) return options.jdProvider
+    throw Error('店铺不存在或该平台尚未接入商品采集')
+  }
   pipeline.register(
     createKnowledgeCollector({
       repository: options.repository,
       supportsXianyu: Boolean(xianyu),
+      supportsJd: Boolean(options.jdProvider),
       provider: {
-        identity: (id) => sourceFor(id).identity(id),
+        identity: (id, diagnostics) => {
+          const source = sourceFor(id)
+          return diagnostics ? source.identity(id, true) : source.identity(id)
+        },
         collectProducts: (input) => sourceFor(input.identity.storeId).collectProducts(input),
       },
       readImage: (input) => sourceFor(input.identity.storeId).readProductImage(input),
+      onJdCollectionLog: options.onJdCollectionLog,
       assertActive: options.assertActive,
       getStore: options.getStore,
       changed: options.changed,
