@@ -73,7 +73,7 @@ jobs:
         run: npm run lint && npm run format:check && npm run check:vendor && npm run test:upstream
       - name: Restore selected suites
         if: needs.scope.outputs.tier == 'targeted'
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8.0.2
         with:
           name: desktop-plan-${{ github.run_id }}
           path: .local/artifacts/desktop-impact
@@ -186,7 +186,7 @@ jobs:
       - uses: ./.github/actions/desktop-toolchain
         with:
           electron: 'true'
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8.0.2
         with:
           name: desktop-plan-${{ github.run_id }}
           path: .local/artifacts/desktop-impact
