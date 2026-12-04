@@ -41,10 +41,10 @@ jobs:
       SOURCE_SHA: ${{ inputs.source_sha }}
       APPROVAL_PR: ${{ inputs.approval_pr }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: '24'
       - name: Test release approval rules

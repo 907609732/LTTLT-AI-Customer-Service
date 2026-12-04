@@ -34,7 +34,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -47,7 +47,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node .github/desktop-ci.mjs select
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7.0.2
         if: success()
         with:
           name: desktop-plan-${{ github.run_id }}
@@ -63,7 +63,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/desktop-toolchain
@@ -80,7 +80,7 @@ jobs:
       - name: Check changed files and selected suites
         if: needs.scope.outputs.tier == 'targeted'
         run: node .github/desktop-ci.mjs targeted
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7.0.2
         if: always() && needs.scope.outputs.tier == 'targeted'
         with:
           name: lingtu-ai-targeted-${{ github.sha }}
@@ -101,7 +101,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/desktop-toolchain
@@ -110,7 +110,7 @@ jobs:
           LINGTU_CI_VITEST_REPORT: .local/artifacts/desktop-impact/vitest.json
           TEST_GROUP: ${{ matrix.group }}
         run: node .github/desktop-ci.mjs group
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
           name: lingtu-ai-vitest-${{ matrix.group }}-${{ github.sha }}
@@ -127,7 +127,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/desktop-toolchain
@@ -155,7 +155,7 @@ jobs:
           node scripts/verify-knowledge-manager.mjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node scripts/verify-knowledge-ingestion.mjs
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
           name: lingtu-ai-desktop-checks-${{ github.sha }}
@@ -176,7 +176,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
       - name: Require successful verification for the selected tier
@@ -231,7 +231,7 @@ jobs:
           $lines | Set-Content .local/release/SHA256SUMS.txt -Encoding ascii
       - name: Keep build artifacts
         id: upload
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: lingtu-ai-windows-${{ github.sha }}
           path: |
@@ -242,7 +242,7 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 30
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
           name: lingtu-ai-verification-${{ github.sha }}
