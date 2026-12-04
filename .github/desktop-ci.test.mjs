@@ -42,12 +42,14 @@ test('仅允许跳过范围之外的任务，晋级仍须来源验证', () => {
 
 test('商品学习独立执行，其他测试由互补的 Vitest 分片自动发现', () => {
   const [file] = groupArgs('product-learning')
-  assert.deepEqual(groupArgs('remaining-1'), ['--exclude', file, '--shard', '1/2'])
-  assert.deepEqual(groupArgs('remaining-2'), ['--exclude', file, '--shard', '2/2'])
+  for (const shard of [1, 2, 3, 4]) {
+    assert.deepEqual(groupArgs('remaining-' + shard), ['--exclude', file, '--shard', shard + '/4'])
+  }
+  assert.throws(() => groupArgs('remaining-5'))
   assert.throws(() => groupArgs('unexpected'))
 })
 
-test('三组实际收集的文件互斥，合并后覆盖当前项目的全部用例文件', async (t) => {
+test('五组实际收集的文件互斥，合并后覆盖当前项目的全部用例文件', async (t) => {
   const { createVitest, parseCLI, BaseSequencer } = await import('vitest/node')
   async function collect(args) {
     const { filter, options } = parseCLI(['vitest', 'run', ...args])
@@ -62,7 +64,13 @@ test('三组实际收集的文件互斥，合并后覆盖当前项目的全部�
   }
   const expected = await collect([])
   const covered = []
-  for (const group of ['product-learning', 'remaining-1', 'remaining-2']) {
+  for (const group of [
+    'product-learning',
+    'remaining-1',
+    'remaining-2',
+    'remaining-3',
+    'remaining-4',
+  ]) {
     const files = await collect(groupArgs(group))
     assert.ok(files.length > 0)
     if (group === 'product-learning') assert.equal(files.length, 1)

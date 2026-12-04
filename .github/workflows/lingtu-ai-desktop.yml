@@ -97,7 +97,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [product-learning, remaining-1, remaining-2]
+        group: [product-learning, remaining-1, remaining-2, remaining-3, remaining-4]
     runs-on: windows-latest
     timeout-minutes: 60
     steps:

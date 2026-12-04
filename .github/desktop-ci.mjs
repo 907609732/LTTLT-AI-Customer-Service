@@ -39,8 +39,8 @@ const slowSuite = 'tests/product-learning.test.ts'
 
 export function groupArgs(group) {
   if (group === 'product-learning') return [slowSuite]
-  if (group === 'remaining-1' || group === 'remaining-2')
-    return ['--exclude', slowSuite, '--shard', group.slice(-1) + '/2']
+  if (/^remaining-[1-4]$/.test(group))
+    return ['--exclude', slowSuite, '--shard', group.slice(-1) + '/4']
   throw Error('未知测试组：' + group)
 }
 
