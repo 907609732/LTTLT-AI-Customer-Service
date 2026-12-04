@@ -151,6 +151,13 @@ app
       }
       fs.writeFileSync(path.join(output, 'report-progress.json'), JSON.stringify(report, null, 2))
     }
+    const waitFor = async (condition: () => Promise<boolean> | boolean, message: string) => {
+      for (let attempt = 0; attempt < 400; attempt++) {
+        if (await condition()) return
+        await new Promise((resolve) => setTimeout(resolve, 50))
+      }
+      throw new Error(message)
+    }
     const ready = (contents = win.webContents) =>
       contents.executeJavaScript(
         // 遮挡窗口可能停止合成帧；内容就绪仍由下方 DOM 和错误断言验证。
@@ -414,6 +421,13 @@ app
         `globalThis.__configHeader = document.querySelector('.workbench-titlebar'); document.querySelectorAll('.top-navigation button')[1].click()`,
       )
       await ready()
+      await waitFor(
+        () =>
+          win.webContents.executeJavaScript(
+            "Boolean(document.querySelector('.shop-manage .shell'))",
+          ),
+        '配置中心页面未挂载',
+      )
       assert.equal(
         await win.webContents.executeJavaScript(`(() => {
         const header = document.querySelector('.workbench-titlebar');
@@ -438,7 +452,10 @@ app
       await win.webContents.executeJavaScript(
         `document.querySelectorAll('.top-navigation button')[0].click()`,
       )
-      await ready()
+      await waitFor(
+        () => win.webContents.executeJavaScript("!document.querySelector('.shop-manage')"),
+        '配置中心页面未退出',
+      )
       assert.equal(
         await win.webContents.executeJavaScript(
           `document.querySelector('.workbench-titlebar') === globalThis.__configHeader && !document.querySelector('.shop-manage') && getComputedStyle(document.querySelector('.store-sidebar')).display !== 'none'`,
@@ -446,6 +463,13 @@ app
         true,
       )
       await load('/shop/manage?panel=shops')
+      await waitFor(
+        () =>
+          win.webContents.executeJavaScript(
+            "Boolean(document.querySelector('.shop-manage .sider'))",
+          ),
+        '配置中心侧栏未挂载',
+      )
       assert.equal(
         await win.webContents.executeJavaScript(
           `document.querySelectorAll('.workbench-titlebar').length === 1 && Boolean(document.querySelector('.shop-manage .sider'))`,
@@ -474,13 +498,6 @@ app
         win.webContents.executeJavaScript(
           'window.yunduoDesktop.backendSnapshot()',
         ) as Promise<BackendSnapshot>
-      const waitFor = async (condition: () => Promise<boolean> | boolean, message: string) => {
-        for (let attempt = 0; attempt < 400; attempt++) {
-          if (await condition()) return
-          await new Promise((resolve) => setTimeout(resolve, 50))
-        }
-        throw new Error(message)
-      }
       const execute = async (action: 'close-store' | 'remove-store') => {
         const s = await snapshot()
         await win.webContents.executeJavaScript(
