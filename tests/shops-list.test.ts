@@ -87,7 +87,7 @@ it('店铺基础设置从引导首页选择手动设置或复用，不触发保�
   expect(runtime.snapshot.stores[1]!.aiEnabled).toBe(false)
   wrapper.unmount()
 })
-it('已登录店铺从基础设置直接进入八步向导的商品学习页', async () => {
+it('已登录店铺从基础设置直接进入九步向导的商品学习页', async () => {
   const { wrapper, runtime } = await fixture()
   runtime.onboardingSupported = true
   vi.spyOn(runtime, 'run').mockResolvedValue({ status: 'ok', message: '', data: {} })
@@ -97,7 +97,7 @@ it('已登录店铺从基础设置直接进入八步向导的商品学习页', a
   expect(setup.onboardingPhase).toBe('import')
   expect(setup.onboardingIndex).toBe(1)
   setup.startOnboardingSettings()
-  expect(setup.step).toBe(1)
+  expect(setup.step).toBe(0)
   expect(setup.onboardingIndex).toBe(2)
   setup.onboardingPhase = 'complete'
   wrapper.unmount()

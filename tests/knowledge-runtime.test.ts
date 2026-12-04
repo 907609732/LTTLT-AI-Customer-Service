@@ -757,7 +757,7 @@ describe('knowledge runtime boundary and exact request evidence', () => {
       total: 1,
       items: [{ approved: { answer: '从本店发货。' } }],
     })
-    expect(await list('setup', '', 1, 1)).toMatchObject({ items: [expect.anything()], total: 2 })
+    expect(await list('setup', '', 1, 1)).toMatchObject({ items: [expect.anything()], total: 5 })
     expect(await list('custom')).toMatchObject({
       total: 2,
       items: expect.arrayContaining([
@@ -771,7 +771,7 @@ describe('knowledge runtime boundary and exact request evidence', () => {
         operation: 'query',
         query: { type: 'summary', storeId: 's' },
       }),
-    ).resolves.toMatchObject({ generalEntries: 2 })
+    ).resolves.toMatchObject({ generalEntries: 5 })
     const policy = repository.listEntries({ storeId: 's', search: '从哪里发货' }).items[0]!
     await expect(
       runtime.request({
