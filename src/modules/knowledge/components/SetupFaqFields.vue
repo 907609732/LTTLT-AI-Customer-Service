@@ -45,7 +45,7 @@ function removeKeyword(keyword: string) {
       </header>
       <p v-if="hint">{{ hint }}</p>
     </template>
-    <span v-else class="faq-fields-label">相似问法（{{ keywords.length }}）</span>
+    <span v-else class="faq-fields-label">相似问法</span>
     <div v-if="!heading || (editable && expanded)" class="faq-editor">
       <ul v-if="keywords.length" class="faq-keywords">
         <li v-for="keyword in keywords" :key="keyword" class="faq-keyword">

@@ -578,7 +578,7 @@ const afterSales = [
                 hint="可多选，支持输入详细地址（至少选 1 个）"
                 :question="setup.faq.rows.origin?.draft.question ?? ''"
                 :keywords="setup.faq.rows.origin?.draft.keywords ?? ''"
-                :editable="Boolean(setup.faq.rows.origin)"
+                :editable="!setup.focusTopic && Boolean(setup.faq.rows.origin)"
                 @update:keywords="
                   setup.faq.rows.origin && (setup.faq.rows.origin.draft.keywords = $event)
                 "
@@ -608,7 +608,7 @@ const afterSales = [
                 hint="可多选，支持输入其他快递公司（至少选 1 个）"
                 :question="setup.faq.rows.carrier?.draft.question ?? ''"
                 :keywords="setup.faq.rows.carrier?.draft.keywords ?? ''"
-                :editable="Boolean(setup.faq.rows.carrier)"
+                :editable="!setup.focusTopic && Boolean(setup.faq.rows.carrier)"
                 @update:keywords="
                   setup.faq.rows.carrier && (setup.faq.rows.carrier.draft.keywords = $event)
                 "
@@ -641,7 +641,7 @@ const afterSales = [
                 heading="支持客户指定快递吗？"
                 :question="setup.faq.rows.courier?.draft.question ?? ''"
                 :keywords="setup.faq.rows.courier?.draft.keywords ?? ''"
-                :editable="Boolean(setup.faq.rows.courier)"
+                :editable="!setup.focusTopic && Boolean(setup.faq.rows.courier)"
                 @update:keywords="
                   setup.faq.rows.courier && (setup.faq.rows.courier.draft.keywords = $event)
                 "
@@ -664,7 +664,7 @@ const afterSales = [
                 hint="请选择通常的发货时间"
                 :question="setup.faq.rows.dispatch?.draft.question ?? ''"
                 :keywords="setup.faq.rows.dispatch?.draft.keywords ?? ''"
-                :editable="Boolean(setup.faq.rows.dispatch)"
+                :editable="!setup.focusTopic && Boolean(setup.faq.rows.dispatch)"
                 @update:keywords="
                   setup.faq.rows.dispatch && (setup.faq.rows.dispatch.draft.keywords = $event)
                 "
@@ -701,7 +701,7 @@ const afterSales = [
                 heading="提供运费险吗？"
                 :question="setup.faq.rows.insurance?.draft.question ?? ''"
                 :keywords="setup.faq.rows.insurance?.draft.keywords ?? ''"
-                :editable="Boolean(setup.faq.rows.insurance)"
+                :editable="!setup.focusTopic && Boolean(setup.faq.rows.insurance)"
                 @update:keywords="
                   setup.faq.rows.insurance && (setup.faq.rows.insurance.draft.keywords = $event)
                 "
