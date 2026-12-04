@@ -1,13 +1,12 @@
 import { currentBuyerMessage } from './current-buyer-message'
 import { randomUUID } from 'node:crypto'
 import path from 'node:path'
-import { tmpdir } from 'node:os'
-import { cpSync, mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs'
+import { cpSync, mkdirSync } from 'node:fs'
 import { createKnowledgeRepository } from './knowledge/repository'
 import { createAnswerGroupDelivery } from './knowledge/answer-group-delivery'
 import { createKnowledgeProductProfileService } from './knowledge/product-profile'
 import {
-  inspectKnowledgeBackup, exportScopedBackupFile, unpackScopedBackupFile,
+  inspectKnowledgeBackup,
   knowledgeBackupScope,
   knowledgeRestoreImpact,
 } from './knowledge/backup'
@@ -179,7 +178,6 @@ export function createKnowledgeRuntime(options: {
   assertActive(): void
   stores(): { id: string; storeName: string; platform: string }[]
   changed(): void
-  chooseBackupDestination?(kind: '本店备份' | '同款备份'): Promise<string | undefined>
   chooseRestore?(): Promise<string | undefined>
   productReplyRequests?(
     storeId: string,
@@ -976,10 +974,9 @@ export function createKnowledgeRuntime(options: {
       if (request.operation === 'restore') throw Error('恢复必须由工作区所有者停止服务后执行')
       if (request.operation === 'restore-preview') {
         if (!options.chooseRestore) throw Error('恢复文件选择尚未接入')
-        const selected = await options.chooseRestore()
+        const directory = await options.chooseRestore()
         active()
-        if (!selected) return null
-        const directory = statSync(selected).isFile() ? unpackScopedBackupFile(selected, path.join(repo.directory, 'knowledge-backups')) : selected
+        if (!directory) return null
         const manifest = inspectKnowledgeBackup(directory)
         const storeScope = manifest.scope?.kind === 'store' ? manifest.scope : undefined
         const targetStoreId = storeScope?.storeId
@@ -1397,27 +1394,6 @@ export function createKnowledgeRuntime(options: {
       }
       if (request.operation === 'backup') {
         if (request.storeId) store(request.storeId)
-        if ((request.canonicalId || request.storeId) && options.chooseBackupDestination) {
-          const kind = request.canonicalId ? '同款备份' : '本店备份'
-          const folder = await options.chooseBackupDestination(kind)
-          if (!folder) return null
-          active()
-          const staging = mkdtempSync(path.join(tmpdir(), 'lingtu-backup-'))
-          try {
-            const backup = repo.createBackup(staging, request.canonicalId
-              ? { canonicalId: request.canonicalId }
-              : { storeId: request.storeId })
-            const bindings = request.canonicalId ? repo.listBindings(request.canonicalId) : []
-            const binding = request.bindingId ? bindings.find(row => row.id === request.bindingId) : bindings[0]
-            if (request.bindingId && !binding) throw Error('商品关联已变化，请刷新后重试')
-            const shopId = binding?.storeId || request.storeId
-            const shopName = options.stores().find(shop => shop.id === shopId)?.storeName || shopId || '店铺'
-            const namePart = (value: string) => value.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').trim().slice(0, 90).replace(/[. ]+$/g, '') || '_'
-            const prefix = request.canonicalId ? namePart(binding?.productId || request.canonicalId) : '本店备份'
-            const file = exportScopedBackupFile(backup.directory, path.join(folder, `${prefix}-${namePart(shopName)}.lttlt`))
-            return { ...backup, directory: file }
-          } finally { rmSync(staging, { recursive: true, force: true }) }
-        }
         return repo.createBackup(
           path.join(repo.directory, 'knowledge-backups', randomUUID()),
           request.canonicalId

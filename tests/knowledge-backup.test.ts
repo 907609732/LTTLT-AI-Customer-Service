@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import { createKnowledgeRepository, restoreKnowledgeBackup } from '../electron/knowledge'
-import { inspectKnowledgeBackup, knowledgeBackupScope, exportScopedBackupFile, unpackScopedBackupFile } from '../electron/knowledge/backup'
+import { inspectKnowledgeBackup, knowledgeBackupScope } from '../electron/knowledge/backup'
 import {
   knowledgeDraftSchema,
   type KnowledgeEntry,
@@ -48,15 +48,9 @@ it.each([301, 4000])(
       expect(edited.question).toBe(question)
       for (const scope of [undefined, { canonicalId: canonical.id }]) {
         const backup = repo.createBackup(join(dir, 'backups'), scope)
-        let backupDirectory = backup.directory
-        if (scope) {
-          const file = join(dir, '商品备份.lttlt')
-          exportScopedBackupFile(backupDirectory, file)
-          backupDirectory = unpackScopedBackupFile(file, join(dir, 'unpacked'))
-        }
-        inspectKnowledgeBackup(backupDirectory)
+        inspectKnowledgeBackup(backup.directory)
         repo.dispose()
-        restoreKnowledgeBackup({ directory, backupDirectory })
+        restoreKnowledgeBackup({ directory, backupDirectory: backup.directory })
         repo = createKnowledgeRepository({ directory, workspaceId: 'restored' })
         expect(repo.getEntry(version.id)?.draft).toEqual(edited)
         expect(repo.getEntry(version.id)?.approved).toEqual(version)

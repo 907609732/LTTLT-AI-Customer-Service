@@ -1,9 +1,8 @@
 import { computed, ref, watch, type Ref } from 'vue'
 import type { KnowledgeJob } from '@/shared/contracts/knowledge'
-import {
-  knowledgeCollectionResultsSchema,
-  type KnowledgeCatalogPage,
-  type KnowledgeImportPreview,
+import type {
+  KnowledgeCatalogPage,
+  KnowledgeImportPreview,
 } from '@/shared/contracts/knowledge-pipeline'
 import { createKnowledgeClient } from './manager-service'
 
@@ -41,28 +40,6 @@ export function useKnowledgeOnboarding(options: {
       ? Math.min(100, Math.floor((progress.completed / progress.total) * 100))
       : null
   })
-  const partialCollection = computed(() => {
-    const collection = job.value
-    if (collection?.kind !== 'collect' || collection.status !== 'needs-confirmation') return
-    const results = knowledgeCollectionResultsSchema.safeParse(collection.checkpoint.results)
-    if (!results.success || !results.data.length) return
-    const readyProductIds = new Set(
-      results.data
-        .filter((row) => row.detail === 'complete' && !row.limitations.length)
-        .map((row) => row.productId),
-    )
-    return {
-      readyProductIds,
-      pendingCount:
-        Math.max(results.data.length, collection.progress.total ?? 0) - readyProductIds.size,
-    }
-  })
-  const canStartLearning = computed(
-    () =>
-      job.value?.storeId === options.storeId.value &&
-      ((job.value.kind !== 'learn' && job.value.status === 'succeeded') ||
-        Boolean(partialCollection.value?.readyProductIds.size)),
-  )
   function reset() {
     generation++
     learningStatus.value = ''
@@ -158,14 +135,8 @@ export function useKnowledgeOnboarding(options: {
         cursor = next.nextCursor
       }
       catalog.value = { ...lastPage, items, nextCursor: null }
-      if (lastPage.complete) {
-        // 平台范围令牌仅在当前进程有效，客户端只记录已读数量。
-        try {
-          localStorage.setItem('onboarding-catalog-count:' + JSON.stringify([options.workspaceId.value, store]), String(items.length))
-        } catch { /* 存储不可用时仍保留本次读取结果。 */ }
-      }
       canCollect.value = capabilities.collect
-      selected.value = canCollect.value ? items.filter((item) => !item.imported).map((item) => item.productId) : []
+      selected.value = canCollect.value ? items.map((item) => item.productId) : []
       notice.value = items.length
         ? `读取到 ${items.length} 件在售商品`
         : '没有可导入的在售商品，可稍后再做'
@@ -288,8 +259,7 @@ export function useKnowledgeOnboarding(options: {
       if (found.status === 'failed' || found.status === 'needs-confirmation') {
         notice.value = ''
         const status = found.status === 'failed' ? '任务失败' : '部分完成或待确认'
-        if (!partialCollection.value)
-          error.value = found.error?.trim() ? status + '：' + found.error.trim() : status
+        error.value = found.error?.trim() ? status + '：' + found.error.trim() : status
       }
     })
   }
@@ -299,8 +269,8 @@ export function useKnowledgeOnboarding(options: {
     learningStatus.value = '正在核对学习资料…'
     await run(async (service, store, current) => {
       const completed = job.value
-      if (!completed || !canStartLearning.value) throw Error('本次没有已核对的资料可以学习')
-      const partial = partialCollection.value
+      if (!completed || completed.kind === 'learn' || completed.status !== 'succeeded')
+        throw Error('请先完成本次导入')
       const fileSources = new Set<string>(
         completed.kind === 'import' && Array.isArray(completed.checkpoint.sourceIds)
           ? completed.checkpoint.sourceIds.filter((id): id is string => typeof id === 'string')
@@ -332,8 +302,7 @@ export function useKnowledgeOnboarding(options: {
         for (const row of page.items.filter(
           (item) =>
             item.binding.storeId === store &&
-            (completed.kind === 'import' || ids.includes(item.binding.id)) &&
-            (!partial || partial.readyProductIds.has(item.binding.productId)),
+            (completed.kind === 'import' || ids.includes(item.binding.id)),
         )) {
           const detail = await service.query({
             type: 'detail',
@@ -345,7 +314,7 @@ export function useKnowledgeOnboarding(options: {
             (source) =>
               !source.removed &&
               source.storeId === store &&
-              (source.bindingId === row.binding.id || (!partial && !source.bindingId)) &&
+              (!source.bindingId || source.bindingId === row.binding.id) &&
               (completed.kind === 'import'
                 ? fileSources.has(source.id)
                 : source.updatedAt >= completed.createdAt),
@@ -407,8 +376,6 @@ export function useKnowledgeOnboarding(options: {
     job,
     jobId,
     imported,
-    partialCollection,
-    canStartLearning,
     activeJob,
     percent,
     submissionUnknown,

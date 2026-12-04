@@ -467,9 +467,7 @@ it('物流至少填发货地、快递和指定快递选择；前后步骤保留�
   expect(wrapper.text()).toContain('请至少选择一个发货地')
   setup.draft.origins = ['浙江']
   setup.draft.carriers = ['圆通快递', '申通快递']
-  expect(setup.draft.dispatchTime).toBe('24小时内')
-  setup.draft.dispatchTime = ''
-  setup.draft.insuranceExcessPayer = ''
+  setup.draft.designatedCourier = false
   await wrapper.find('[data-next]').trigger('click')
   expect(setup.step).toBe(2)
   expect(wrapper.text()).toContain('请选择或填写通常的发货时间')

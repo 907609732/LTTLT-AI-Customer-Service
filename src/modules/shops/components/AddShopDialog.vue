@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import AppActionButton from '@/shared/ui/AppActionButton.vue'
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useRuntimeStore } from '@/shared/state/runtime'
@@ -133,8 +132,6 @@ async function save() {
         throw new Error('添加店铺未返回有效店铺编号')
       // 创建成功后保留编号，打开失败只重试打开，不重复建立店铺记录。
       createdId.value = result.data.id
-      if (!simulated.value && !isMerchantWebPlatform(platform.value))
-        setup.registerOnboarding(createdId.value)
     }
     runtime.selectedStoreId = createdId.value
     if (simulated.value) {
@@ -288,11 +285,12 @@ async function save() {
           ><span class="add-platform-count">启动数 1</span
           ><el-button aria-label="取消添加店铺" :disabled="task.pending.value" @click="close"
             >取消</el-button
-          ><AppActionButton
+          ><el-button
+            type="primary"
             native-type="submit"
             :loading="task.pending.value"
             :disabled="!canSubmit"
-            >{{ createdId ? '重试打开' : '添加店铺' }}</AppActionButton
+            >{{ createdId ? '重试打开' : '添加店铺' }}</el-button
           >
         </div>
       </div>

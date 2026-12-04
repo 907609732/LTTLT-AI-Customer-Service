@@ -58,11 +58,10 @@ function fixture() {
     createdAt: 1,
     updatedAt: 1,
   }
-  const query = vi.fn(
-    async (input: { type: string }): Promise<unknown> =>
-      input.type === 'jobs'
-        ? { total: 1, items: [structuredClone(job)], revision: 1 }
-        : { total: 0, items: [], revision: 1 },
+  const query = vi.fn(async (input: { type: string }) =>
+    input.type === 'jobs'
+      ? { total: 1, items: [structuredClone(job)], revision: 1 }
+      : { total: 0, items: [], revision: 1 },
   )
   const scope = effectScope()
   scopes.push(scope)
@@ -125,73 +124,6 @@ it('文件必须预览确认，导入后不自动学习，点击开始学习后�
     bindingIds: [],
     estimateId: 'estimate',
   })
-})
-it('部分采集只估算和提交已核对且属于当前任务的商品', async () => {
-  const { controller: c, job, pipeline, query } = fixture()
-  await c.loadCatalog()
-  await c.startImport('collect')
-  const result = {
-    title: '商品',
-    detail: 'complete',
-    skuCount: 1,
-    skuPrices: 1,
-    skuStocks: 1,
-    acquiredImages: 1,
-    expectedImages: 1,
-    limitations: [],
-  }
-  job.kind = 'collect'
-  job.status = 'needs-confirmation'
-  job.progress = { completed: 3, total: 3 }
-  const mixedResults = [
-    { ...result, productId: 'ok' },
-    { ...result, productId: 'conflict', detail: 'partial' },
-    { ...result, productId: 'missing-image', limitations: ['图片未取得字节'] },
-  ]
-  job.checkpoint = {
-    results: mixedResults,
-    bindingLeases: ['ok', 'conflict', 'missing-image'].map((id) => ({ id, revision: 1 })),
-  }
-  job.error = '部分采集：属性冲突'
-  job.checkpoint.results = [{ ...result, productId: 'conflict', detail: 'partial' }]
-  await c.refreshJob()
-  expect(c.canStartLearning.value).toBe(false)
-  await c.startLearning()
-  expect(pipeline.mock.calls.some(([input]) => input.action === 'estimate')).toBe(false)
-  job.checkpoint.results = mixedResults
-  await c.refreshJob()
-  expect(c.error.value).toBe('')
-  expect(pipeline.mock.calls.filter(([input]) => input.action === 'start')).toHaveLength(1)
-  query
-    .mockResolvedValueOnce({
-      total: 4,
-      items: [
-        { id: 'ok', productId: 'ok' },
-        { id: 'conflict', productId: 'conflict' },
-        { id: 'missing-image', productId: 'missing-image' },
-        { id: 'unrelated', productId: 'ok' },
-      ].map((binding) => ({
-        binding: { ...binding, storeId: 'shop-a' },
-        canonical: { id: binding.id },
-      })),
-    })
-    .mockResolvedValueOnce({
-      sources: [
-        { id: 'new-source', storeId: 'shop-a', bindingId: 'ok', updatedAt: 2 },
-        { id: 'old-source', storeId: 'shop-a', bindingId: 'ok', updatedAt: 0 },
-        { id: 'unbound-source', storeId: 'shop-a', updatedAt: 2 },
-      ],
-    })
-  await c.startLearning()
-  const scope = { storeId: 'shop-a', bindingIds: ['ok'], sourceIds: ['new-source'] }
-  expect(pipeline).toHaveBeenCalledWith({ action: 'estimate', ...scope })
-  expect(pipeline).toHaveBeenLastCalledWith({
-    action: 'start',
-    kind: 'learn',
-    ...scope,
-    estimateId: 'estimate',
-  })
-  expect(query.mock.calls.filter(([input]) => input.type === 'detail')).toHaveLength(1)
 })
 it('切账号后丢弃迟到目录，不提交旧店任务', async () => {
   const { controller: c, pipeline, workspaceId } = fixture()

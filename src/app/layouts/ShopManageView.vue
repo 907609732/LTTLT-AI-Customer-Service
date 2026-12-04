@@ -199,10 +199,13 @@ async function openMonitor() {
 
         <main
           :class="{
+            'dashboard-main': activeKey === 'home',
+            'config-aligned-main':
+              activeKey === 'shops' || activeKey === 'media' || activeKey === 'qc',
             'analysis-main':
               activeKey === 'home' || activeKey === 'qc' || activeKey === 'knowledge',
           }"
-          class="main config-aligned-main"
+          class="main"
           data-v-105c9fec=""
         >
           <div v-if="activeKey === 'goods' || activeKey === 'desk'" class="return-actions">
@@ -217,7 +220,7 @@ async function openMonitor() {
             </button>
           </div>
           <div class="shop-main-panel-host is-active" data-v-105c9fec="">
-            <router-view v-if="activeKey === 'knowledge'" class="shop-main-panel" />
+            <router-view v-if="activeKey === 'knowledge'" />
             <component
               v-else
               :is="currentPanel"
@@ -347,6 +350,9 @@ async function openMonitor() {
   box-sizing: border-box;
   padding: 10px clamp(12px, 1.6vw, 24px) 12px;
   background: var(--config-canvas);
+}
+.shop-manage .main.dashboard-main > .shop-main-panel-host.is-active {
+  padding-block: 0;
 }
 .shop-manage .main > .return-actions {
   padding: 8px 16px 0;

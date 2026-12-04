@@ -259,7 +259,6 @@ export const knowledgeRequestSchema = z
       .object({
         workspaceId: z.string().min(1),
         operation: z.literal('backup'),
-        bindingId: z.string().min(1).max(200).optional(),
         canonicalId: z.string().min(1).max(200).optional(),
         storeId: z.string().min(1).max(200).optional(),
       })

@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import AppActionButton from '@/shared/ui/AppActionButton.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { ElDropdown, ElDropdownItem, ElDropdownMenu } from 'element-plus'
 import type { DropdownInstance } from 'element-plus'
@@ -14,7 +13,6 @@ const props = defineProps<{
   shop: LocalStore
   selected?: boolean
   busy?: boolean
-  onboardingPending?: boolean
   pauseReason?: string
 }>()
 const emit = defineEmits<{
@@ -62,6 +60,7 @@ const error = computed(
     '',
 )
 type MenuCommand =
+  | 'onboarding'
   | 'setup'
   | 'importKnowledge'
   | 'settings'
@@ -70,6 +69,7 @@ type MenuCommand =
   | 'review'
   | 'auto'
 const menu = [
+  { command: 'onboarding', label: '新手引导', icon: IconSetting },
   { command: 'setup', label: '基础设置', icon: IconSetting },
   { command: 'importKnowledge', label: '知识库', icon: IconDocument },
   { command: 'backend', label: '店铺后台', icon: IconMonitor },
@@ -84,6 +84,9 @@ function openShop() {
 function command(value: MenuCommand) {
   if (props.busy) return
   switch (value) {
+    case 'onboarding':
+      emit('onboarding')
+      break
     case 'setup':
       emit('setup')
       break
@@ -206,19 +209,6 @@ onBeforeUnmount(closeMenu)
             AI 已暂停 · 查看原因
           </button>
           <span v-else-if="error" class="store-error" :title="error">{{ error }}</span>
-          <AppActionButton
-            v-if="onboardingPending"
-            tone="warning"
-            stretch
-            size="small"
-            class="store-onboarding"
-            :aria-label="displayName + '，新手引导未完成，继续引导'"
-            :disabled="busy"
-            @click.stop="emit('onboarding')"
-            @keydown.stop
-          >
-            新手引导未完成 · 继续 <span aria-hidden="true">›</span>
-          </AppActionButton>
         </div>
       </article>
     </div>
@@ -295,9 +285,6 @@ onBeforeUnmount(closeMenu)
 .store-sidebar-card.busy {
   cursor: progress;
   opacity: 0.65;
-}
-.store-onboarding {
-  margin-top: 6px;
 }
 .platform-logo,
 .platform-placeholder {

@@ -195,9 +195,9 @@ export function createKnowledgeClient(workspaceId: string) {
         input: knowledgePipelineInputSchema.parse(input),
       }) as Promise<KnowledgePipelineResults[T['action']]>
     },
-    backup(canonicalId?: string, storeId?: string, bindingId?: string) {
-      return request({ workspaceId, operation: 'backup', canonicalId, storeId, bindingId }) as Promise<
-        import('@/shared/contracts/knowledge').KnowledgeBackupManifest & { directory: string } | null
+    backup(canonicalId?: string, storeId?: string) {
+      return request({ workspaceId, operation: 'backup', canonicalId, storeId }) as Promise<
+        import('@/shared/contracts/knowledge').KnowledgeBackupManifest & { directory: string }
       >
     },
     restorePreview(storeId?: string) {
