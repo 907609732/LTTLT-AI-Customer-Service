@@ -27,6 +27,7 @@ jobs:
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
         run: test "$HEAD_BRANCH" = trunk && test "$HEAD_REPO" = "$GITHUB_REPOSITORY"
   scope:
+    name: scope（确定检查范围）
     outputs:
       tier: ${{ steps.impact.outputs.tier }}
       desktop: ${{ steps.impact.outputs.desktop }}
@@ -59,6 +60,7 @@ jobs:
           retention-days: 30
 
   source:
+    name: source（检查源码）
     needs: scope
     runs-on: windows-latest
     timeout-minutes: 60
@@ -92,6 +94,7 @@ jobs:
           retention-days: 30
 
   vitest:
+    name: vitest（并行自动化测试） / ${{ matrix.group }}
     needs: scope
     if: needs.scope.outputs.tier == 'full'
     strategy:
@@ -122,6 +125,7 @@ jobs:
           retention-days: 30
 
   desktop:
+    name: desktop（验证 Electron 桌面功能）
     needs: scope
     if: needs.scope.outputs.tier == 'full' || needs.scope.outputs.desktop == 'true' || needs.scope.outputs.audio == 'true'
     runs-on: windows-latest
