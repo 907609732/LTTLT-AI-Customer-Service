@@ -1,6 +1,6 @@
 import { hasNativeFrame } from './windows'
 import { execFile } from 'node:child_process'
-import { BrowserWindow, safeStorage } from 'electron'
+import { BrowserWindow, dialog, safeStorage } from 'electron'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -1373,6 +1373,12 @@ export async function businessChecks(options: {
       const originalBounds = win.getBounds()
       const wasMaximized = win.isMaximized()
       const originalZoom = win.webContents.getZoomFactor()
+      const png = Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAFgQIAK6mS4QAAAABJRU5ErkJggg==',
+        'base64',
+      )
+      const imagePath = path.join(dataDir, 'fixture-product-profile.png')
+      fs.writeFileSync(imagePath, png)
       const callsBefore = calls.length
       try {
         await load('/knowledge')
@@ -1398,51 +1404,54 @@ export async function businessChecks(options: {
         )
         await wait(`Boolean(document.querySelector('.knowledge-product-profile'))`)
         const opened = (await win.webContents.executeJavaScript(`(()=>{
-          const dialog=document.querySelector('.product-editor-workspace');
+          const dialog=document.querySelector('.knowledge-product-profile');
           const rect=dialog.getBoundingClientRect();
-          return {width:rect.width,height:rect.height,innerWidth:window.innerWidth,innerHeight:window.innerHeight,
+          return {width:rect.width,height:rect.height,maxWidth:getComputedStyle(dialog).maxWidth,
             focus:document.activeElement?.getAttribute('aria-label')||''}
-        })()`)) as {
-          width: number
-          height: number
-          innerWidth: number
-          innerHeight: number
-          focus: string
+        })()`)) as { width: number; height: number; maxWidth: string; focus: string }
+        assert.equal(opened.focus, '商品标题')
+        assert(opened.width <= 980)
+        assert(opened.height <= Math.min(win.getContentBounds().height * 0.88, 900) + 1)
+        await setInput('商品标题', '本店保存后的商品标题')
+        await setInput('手工价格', '18.80')
+        await setInput('备注', '仅用于隔离验收的备注')
+        await setInput('商品文案', '隔离验收商品文案，包含尺码与材质说明。')
+        const originalPicker = dialog.showOpenDialog
+        dialog.showOpenDialog = (async () => ({
+          canceled: false,
+          filePaths: [imagePath],
+        })) as typeof dialog.showOpenDialog
+        try {
+          await win.webContents.executeJavaScript(
+            `document.querySelector('[data-testid="add-product-images"]').click()`,
+          )
+          await wait(`Boolean(document.querySelector('[data-testid="remove-staged-image"]'))`)
+        } finally {
+          dialog.showOpenDialog = originalPicker
         }
-        assert.equal(opened.focus, 'AI上下文')
-        assert(opened.width <= Math.min(1280, opened.innerWidth - 16) + 1)
-        assert(opened.height <= Math.min(860, opened.innerHeight - 16) + 1)
-        assert.equal(
-          await win.webContents.executeJavaScript(
-            `document.querySelector('[aria-label="商品标题"]').readOnly`,
-          ),
-          true,
-        )
-        await setInput('AI上下文', '隔离验收商品文案，包含尺码与材质说明。')
-        assert.equal(
-          await win.webContents.executeJavaScript(
-            `document.querySelector('.knowledge-product-profile-gallery').textContent.includes('暂无平台商品图')
-            && !document.querySelector('[data-testid="add-product-images"]')`,
-          ),
-          true,
-        )
         await win.webContents.executeJavaScript(
           `(()=>{const button=Array.from(document.querySelectorAll('.knowledge-product-profile-footer button')).find(node=>node.textContent.trim()==='保存');button.click()})()`,
         )
         await wait(`!document.querySelector('.knowledge-product-profile')`)
-        await wait(`document.activeElement?.getAttribute('data-testid') === 'product-edit'`)
+        assert.equal(
+          await win.webContents.executeJavaScript(
+            `document.activeElement?.getAttribute('data-testid') || ''`,
+          ),
+          'product-edit',
+        )
         const saved = (await options.knowledge({
           workspaceId: current.workspaceId,
           operation: 'product-profile',
           storeId: shop,
           bindingId: binding.id,
         })) as import('../src/shared/contracts/knowledge-product-profile').KnowledgeProductProfile
-        assert.equal(saved.title, '商品资料编辑隔离标题')
+        assert.equal(saved.title, '本店保存后的商品标题')
         assert.equal(saved.binding.title, '商品资料编辑隔离标题')
         assert.equal(saved.binding.revision, binding.revision)
-        assert.equal(saved.manualPrice, '')
+        assert.equal(saved.manualPrice, '18.80')
+        assert.equal(saved.notes, '仅用于隔离验收的备注')
         assert.equal(saved.copy, '隔离验收商品文案，包含尺码与材质说明。')
-        assert.equal(saved.images.length, 0)
+        assert.equal(saved.images.length, 1)
         assert.equal(saved.copySource, 'manual')
         assert.equal(calls.length, callsBefore, '商品资料保存不能调用模型')
         win.setSize(1280, 900)
@@ -1469,7 +1478,7 @@ export async function businessChecks(options: {
           true,
         )
         await win.webContents.executeJavaScript(
-          `(()=>{const button=Array.from(document.querySelectorAll('.knowledge-product-profile-footer button')).find(node=>node.textContent.trim()==='取消');button.click()})()`,
+          `(()=>{const button=document.querySelector('[aria-label="关闭商品编辑"]');button.click()})()`,
         )
         await wait(`!document.querySelector('.knowledge-product-profile')`)
         if (win.isMaximized()) win.unmaximize()
@@ -1495,10 +1504,15 @@ export async function businessChecks(options: {
           (await win.webContents.capturePage()).toPNG(),
         )
         await win.webContents.executeJavaScript(
-          `document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))`,
+          `document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))`,
         )
         await wait(`!document.querySelector('.knowledge-product-profile')`)
-        await wait(`document.activeElement?.getAttribute('data-testid') === 'product-edit'`)
+        assert.equal(
+          await win.webContents.executeJavaScript(
+            `document.activeElement?.getAttribute('data-testid') || ''`,
+          ),
+          'product-edit',
+        )
       } finally {
         win.webContents.setZoomFactor(originalZoom)
         win.setBounds(originalBounds)

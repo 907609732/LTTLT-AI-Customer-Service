@@ -40,7 +40,6 @@ const fake = vi.hoisted(() => ({
   onCloseRequest: vi.fn(),
   sourceHistory: vi.fn(),
   entryHistory: vi.fn(),
-  productReplyRequests: vi.fn(),
   backup: vi.fn(),
   restorePreview: vi.fn(),
   clearPreview: vi.fn(),
@@ -50,6 +49,8 @@ const fake = vi.hoisted(() => ({
   productPackage: vi.fn(),
   productPackageHistory: vi.fn(),
   productPackageImages: vi.fn(),
+  stageProductImages: vi.fn(),
+  discardProductImages: vi.fn(),
   saveProductProfile: vi.fn(),
 }))
 it('shows the saved shop product code on the knowledge card', () => {
@@ -180,7 +181,6 @@ async function setup(controller = false, canLearn = false, prepare?: () => void)
   fake.publish.mockReset().mockResolvedValue({ affectedBindings: [] })
   fake.sourceHistory.mockReset().mockResolvedValue([])
   fake.entryHistory.mockReset().mockResolvedValue([])
-  fake.productReplyRequests.mockReset().mockResolvedValue([])
   fake.productPackage.mockReset().mockResolvedValue({
     state: { revision: 0, authoritative: false, withdrawn: false },
     draft: null,
@@ -190,6 +190,8 @@ async function setup(controller = false, canLearn = false, prepare?: () => void)
   fake.productPackageImages.mockReset().mockResolvedValue([])
   fake.backup.mockReset().mockResolvedValue({ directory: 'test-backup' })
   fake.productProfile.mockReset()
+  fake.stageProductImages.mockReset().mockResolvedValue([])
+  fake.discardProductImages.mockReset().mockResolvedValue({ discarded: 0 })
   fake.saveProductProfile.mockReset()
   fake.context.mockResolvedValue({ workspaceId: 'w', storeId: 'a', revision: 1 })
   fake.onContext.mockReturnValue(() => {})
@@ -329,7 +331,7 @@ function productCard(id: string, title: string): KnowledgeProductCard {
     sourceSummary: { count: 0, kinds: [], thumbnailAssetId: null },
   }
 }
-it('商品卡保留资料编辑与训练场，知识点窗口没有独立商品训练标签', async () => {
+it('同一商品卡可进入两条训练，保留原资料编辑和训练场，打开时只读', async () => {
   const card = productCard('experiment', '隔离商品')
   const { wrapper } = await setup(false, true, () => {
     const original = fake.query.getMockImplementation()!
@@ -348,13 +350,17 @@ it('商品卡保留资料编辑与训练场，知识点窗口没有独立商品�
   await organize.trigger('click')
   await flushPromises()
   expect(wrapper.find('[aria-label="编辑图片与AI训练内容"]').exists()).toBe(true)
-  expect(wrapper.findAll('[role="dialog"]')).toHaveLength(1)
-  await wrapper.get('.knowledge-workspace-save').trigger('click')
-  await flushPromises()
+  await wrapper.get('[aria-label="关闭编辑弹窗"]').trigger('click')
   await wrapper.get('[data-testid="product-knowledge"]').trigger('click')
   await flushPromises()
-  expect(wrapper.find('[data-testid="knowledge-detail-training"]').exists()).toBe(false)
-  expect(fake.productPackage).not.toHaveBeenCalled()
+  await wrapper.get('[data-testid="knowledge-detail-training"]').trigger('click')
+  await flushPromises()
+  expect(wrapper.find('[aria-label="商品综合知识包"]').exists()).toBe(true)
+  expect(fake.productPackage).toHaveBeenCalledWith({
+    action: 'read',
+    storeId: 'a',
+    bindingId: card.binding.id,
+  })
   const actions = fake.pipeline.mock.calls.map(([input]) => input.action)
   expect(actions).not.toContain('train-product-knowledge')
   expect(actions).not.toContain('product-start')
@@ -1023,7 +1029,7 @@ it('opens the matching basic setting for the knowledge store', async () => {
       answer: '来自当前店铺',
       revision: 1,
       updatedAt: 0,
-      keywords: [question, '仓库在哪', '哪里发的货'],
+      keywords: [],
       scope: { kind: 'store', storeId: 'a' },
       sourceRefs: [],
       expiresAt: null,
@@ -1050,20 +1056,9 @@ it('opens the matching basic setting for the knowledge store', async () => {
   await flushPromises()
   const row = wrapper.get('[data-testid="setup-answer"]')
   expect(row.text()).toContain('基础设置')
-  expect(row.get('b').text()).toBe('从哪里发货？ || 仓库在哪 || 哪里发的货')
+  expect(row.text()).toContain('从哪里发货')
   expect(row.find('input').exists()).toBe(false)
   expect(row.text()).not.toContain('撤回')
-  const delayedPage = deferred<{ items: KnowledgeEntry[]; total: number; revision: number }>()
-  fake.general.mockReturnValueOnce(delayedPage.promise)
-  runtime.snapshot = { ...runtime.snapshot }
-  await flushPromises()
-  expect(wrapper.get('[data-testid="setup-answer"]').element).toBe(row.element)
-  delayedPage.resolve({
-    items: [makeEntry('system', 'setup', '从哪里发货？')],
-    total: 1,
-    revision: 1,
-  })
-  await flushPromises()
   await row.get('[data-testid="setup-answer-edit"]').trigger('click')
   expect(useShopSetupStore()).toMatchObject({
     visible: true,
@@ -1653,7 +1648,6 @@ it('shows only current product overrides, saves to A and keeps B-origin shared e
   const { wrapper } = await setup()
   const original = fake.query.getMockImplementation()!
   const fixture = sharedFamilyFixture()
-  fixture.detail.sources.find((source) => source.id === 'a-origin')!.revision = 2
   fake.query.mockImplementation(async (input) =>
     input.type === 'products'
       ? {
@@ -1714,25 +1708,11 @@ it('shows only current product overrides, saves to A and keeps B-origin shared e
   await flushPromises()
   const rawSources = wrapper.get('.knowledge-sources')
   expect(rawSources.findAll('button').some((button) => button.text().includes('导出'))).toBe(false)
-  const bOrigin = fixture.detail.sources.find((source) => source.id === 'b-origin')!
-  const aOrigin = fixture.detail.sources.find((source) => source.id === 'a-origin')!
-  fake.sourceHistory.mockImplementation(async (id) =>
-    id === bOrigin.id ? [bOrigin] : [aOrigin, { ...aOrigin, revision: 1, text: '之前保存的资料' }],
-  )
   const origin = rawSources.findAll('article').find((row) => row.text().includes('b-origin'))
   expect(origin?.text()).toContain('来源店铺：b')
   await origin!.find('button').trigger('click')
   await flushPromises()
   expect(fake.sourceHistory).toHaveBeenCalledWith('b-origin')
-  expect(origin!.get('.knowledge-source-history').text()).toBe('暂无旧版本')
-  const current = rawSources.findAll('article').find((row) => row.text().includes('a-origin'))!
-  await current.find('button').trigger('click')
-  await flushPromises()
-  const history = current.get('.knowledge-source-history')
-  expect(history.findAll('details')).toHaveLength(1)
-  expect(history.text()).toContain('之前保存的资料')
-  expect(history.text()).not.toContain(aOrigin.text)
-  expect(rawSources.findAll('.knowledge-source-history')).toHaveLength(1)
   wrapper.getComponent(KnowledgeStoreSelect).vm.$emit('change', 'b')
   await flushPromises()
   await wrapper.get('[data-testid="product-knowledge"]').trigger('click')
@@ -2098,19 +2078,23 @@ it('loads every page of unfinished progress rather than losing older recovery co
 })
 
 it('shows backup instead of export and keeps import and restore scoped to the current shop', async () => {
-  const { wrapper } = await setup(false, false, () => {
-    fake.pipeline.mockResolvedValue({ catalog: true })
-  })
-  const toolbar = wrapper.findComponent(KnowledgeToolbar)
+  const { wrapper } = await setup(),
+    toolbar = wrapper.findComponent(KnowledgeToolbar)
   expect(toolbar.findAll('button').map((button) => button.text())).toContain('备份')
   expect(toolbar.text()).not.toContain('导出')
   // These fixtures verify routing only and stop before real collection.
   fake.pipeline.mockRejectedValue(new Error('fixture stops before external operation'))
-  await toolbar.get('button.primary').trigger('click')
+  for (const [event, action] of [
+    ['catalog', 'catalog'],
+    ['sources', 'choose-sources'],
+  ] as const) {
+    toolbar.vm.$emit(event)
+    await flushPromises()
+    expect(fake.pipeline).toHaveBeenCalledWith(expect.objectContaining({ action, storeId: 'a' }))
+  }
+  toolbar.vm.$emit('archive')
   await flushPromises()
-  expect(fake.pipeline).toHaveBeenCalledWith(
-    expect.objectContaining({ action: 'catalog', storeId: 'a' }),
-  )
+  expect(wrapper.find('[aria-label="选择归档聊天范围"]').exists()).toBe(true)
   toolbar.vm.$emit('backup')
   await flushPromises()
   expect(fake.backup).toHaveBeenLastCalledWith(undefined, 'a')
@@ -2175,9 +2159,6 @@ it('renders the compact product row with title, id and source on one line, summa
       capturedAt: 10,
       expiresAt: 20,
       expired: false,
-      price: '16.60',
-      priceMax: '64.40',
-      priceExpired: true,
       code: 'PLATFORM-CODE',
     },
     sourceSummary: {
@@ -2199,7 +2180,6 @@ it('renders the compact product row with title, id and source on one line, summa
   const article = wrapper.get('article')
   const heading = article.get('.knowledge-card-heading')
   expect(heading.text()).toContain('21 本店展示标题')
-  expect(heading.get('.card-price').text()).toBe('历史价 ¥16.60–¥64.40')
   expect(heading.text()).toContain('product-1')
   expect(heading.text()).toContain('平台采集 / 手工资料')
   expect(article.get('.knowledge-card-summary').text()).toContain('简短文案摘要')
@@ -2213,7 +2193,7 @@ it('renders the compact product row with title, id and source on one line, summa
   expect(viewer.props('urlList')).toEqual(
     card.imageAssetIds!.slice(0, 6).map((id) => `data:image/png;base64,${id}`),
   )
-  expect(article.text()).toContain('AI上下文 · 说明 275 字')
+  expect(article.text()).toContain('商品文案 275 字')
   await article
     .findAll('button')
     .find((button) => button.text().includes('关联其他店铺'))!
@@ -2224,49 +2204,7 @@ it('renders the compact product row with title, id and source on one line, summa
   expect(article.get('[data-testid="product-edit"]').text()).toBe('编辑')
   wrapper.unmount()
 })
-it('在手写商品窗口使用可搜索的共享商品缩略图选择器', async () => {
-  const card = productCard('p1', '同款锁芯')
-  const { wrapper } = await setup(false, true, () => {
-    const original = fake.query.getMockImplementation()!
-    fake.query.mockImplementation(async (input) =>
-      input.type === 'canonicals'
-        ? {
-            items: [
-              {
-                ...card.canonical,
-                title: '同款锁芯',
-                code: 'LOCK-01',
-                thumbnailAssetId: 'lock-photo',
-              },
-            ],
-            total: 1,
-            revision: 1,
-          }
-        : original(input),
-    )
-    fake.asset.mockResolvedValue('data:image/png;base64,cGhvdG8=')
-  })
-  await wrapper
-    .findAll('button')
-    .find((button) => button.text().includes('自己写一件'))!
-    .trigger('click')
-  await flushPromises()
-  const picker = wrapper.get('.knowledge-modal .shared-product-select')
-  await picker.get('.el-select__wrapper').trigger('click')
-  await flushPromises()
-  const option = Array.from(
-    document.querySelectorAll<HTMLElement>('.shared-product-select-popper [role="option"]'),
-  ).find((element) => element.textContent?.includes('同款锁芯'))!
-  expect(option.textContent).toContain('LOCK-01')
-  expect(option.querySelector('img')?.getAttribute('src')).toBe('data:image/png;base64,cGhvdG8=')
-  option.click()
-  await flushPromises()
-  expect(picker.get('.shared-product-select-current').text()).toContain('同款锁芯')
-  wrapper.unmount()
-  fake.asset.mockReset()
-})
-
-it('guards unsaved product edits on route leave and closes cleanly on cancel', async () => {
+it('guards unsaved product edits on route leave and discards staged images on cancel', async () => {
   const { wrapper, manager: state } = await setup(true)
   const manager = state!
   const card: KnowledgeProductCard = {
@@ -2289,11 +2227,7 @@ it('guards unsaved product edits on route leave and closes cleanly on cancel', a
   }
   const original = fake.query.getMockImplementation()!
   fake.query.mockImplementation(async (input) =>
-    input.type === 'products'
-      ? { items: [card], total: 1, revision: 1 }
-      : input.type === 'detail'
-        ? { canonical: card.canonical, bindings: [card.binding], entries: [], sources: [] }
-        : original(input),
+    input.type === 'products' ? { items: [card], total: 1, revision: 1 } : original(input),
   )
   await manager.refresh()
   fake.productProfile.mockResolvedValue({
@@ -2309,26 +2243,69 @@ it('guards unsaved product edits on route leave and closes cleanly on cancel', a
     manualSourceId: null,
     manualSourceRevision: null,
     images: [],
-    knowledgePoints: [],
     knowledge: { approved: 0, drafts: 0 },
     platformPrice: { prices: [], capturedAt: null, expiresAt: null, expired: false },
     sources: { count: 0, kinds: [] },
   })
   await manager.openProductProfile(manager.products.value[0]!)
   manager.updateProductProfileForm({
-    title: '忽略的标题',
+    title: '尚未保存的标题',
     manualPrice: '',
-    notes: '尚未保存的备注',
+    notes: '',
     copy: '',
   })
   expect(await manager.prepareLeave()).toBe(false)
   expect(manager.productProfileError.value).toContain('未保存')
+  const token = 'f1b0e5e8-5c5c-4e77-8e2f-b11ad5f2aa10'
+  fake.stageProductImages.mockResolvedValue([
+    {
+      token,
+      name: 'staged.png',
+      mimeType: 'image/png',
+      size: 10,
+      preview: 'data:image/png;base64,cG5n',
+    },
+  ])
+  await manager.addProductImages()
+  expect(manager.productProfileStaged.value).toHaveLength(1)
   fake.saveProductProfile.mockRejectedValueOnce(Error('商品资料已变化，请刷新后重试'))
   expect(await manager.saveProductProfile()).toBe(false)
   expect(manager.productProfileError.value).toContain('已变化')
-  expect(manager.productProfileForm.value?.notes).toBe('尚未保存的备注')
+  expect(manager.productProfileForm.value?.title).toBe('尚未保存的标题')
   expect(manager.productProfile.value?.binding.id).toBe('b')
+  const lateToken = '7c1f2a9a-2f46-4ad6-a7a9-ccecb90efea2'
+  let resolveLate!: (
+    value: {
+      token: string
+      name: string
+      mimeType: string
+      size: number
+      preview: string
+    }[],
+  ) => void
+  fake.stageProductImages.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        resolveLate = resolve
+      }),
+  )
+  const late = manager.addProductImages()
+  await flushPromises()
+  expect(manager.productProfileStaging.value).toBe(true)
   await manager.closeProductProfile()
+  resolveLate([
+    {
+      token: lateToken,
+      name: 'late.png',
+      mimeType: 'image/png',
+      size: 10,
+      preview: 'data:image/png;base64,cG5n',
+    },
+  ])
+  await late
+  expect(fake.discardProductImages).toHaveBeenCalledWith([token])
+  expect(fake.discardProductImages).toHaveBeenCalledWith([lateToken])
+  expect(manager.productProfileStaged.value).toHaveLength(0)
   expect(manager.productProfile.value).toBeUndefined()
   expect(fake.saveProductProfile).toHaveBeenCalledTimes(1)
   wrapper.unmount()
@@ -2362,12 +2339,11 @@ it('opens the product profile modal from the row, saves once and returns to the 
     storeId: 'a',
     copy: '列表文案摘要',
     copySource: 'platform' as const,
-    manualPrice: '18.00',
-    notes: '已有备注',
+    manualPrice: '',
+    notes: '',
     manualSourceId: null,
     manualSourceRevision: null,
     images: [],
-    knowledgePoints: [],
     knowledge: { approved: 2, drafts: 1 },
     platformPrice: { prices: [], capturedAt: null, expiresAt: null, expired: false },
     sources: { count: 1, kinds: ['platform' as const] },
@@ -2377,57 +2353,25 @@ it('opens the product profile modal from the row, saves once and returns to the 
     fake.productProfile.mockResolvedValue(opened)
     fake.saveProductProfile.mockResolvedValue({
       ...opened,
-      title: '本店标题',
+      title: '保存后的标题',
       manualPrice: '18.00',
-      copy: '保存说明',
+      notes: '保存备注',
     })
     const original = fake.query.getMockImplementation()!
     fake.query.mockImplementation(async (input) => {
       queryCalls++
-      return input.type === 'products'
-        ? { items: [card], total: 1, revision: 1 }
-        : input.type === 'detail'
-          ? { canonical: card.canonical, bindings: [card.binding], entries: [], sources: [] }
-          : original(input)
+      return input.type === 'products' ? { items: [card], total: 1, revision: 1 } : original(input)
     })
   })
   const row = wrapper.get('[data-testid="product-edit"]')
   await row.trigger('click')
   await flushPromises()
   expect(fake.productProfile).toHaveBeenCalledWith('a', 'b')
-  const editor = wrapper.get('.product-editor-workspace')
-  expect(editor.attributes('role')).toBe('dialog')
-  expect(editor.get('.knowledge-product-profile').isVisible()).toBe(true)
-  await wrapper.get('[aria-label="AI上下文"]').setValue('保存说明')
-  expect(wrapper.find('[aria-label="手工价格"]').exists()).toBe(false)
-  const tab = (label: string) => editor.findAll('nav button').find((item) => item.text() === label)!
-  expect(editor.findAll('nav button').map((item) => item.text())).not.toContain('共享与SKU关联')
-  await tab('知识问答').trigger('click')
-  await flushPromises()
-  expect(editor.get('.knowledge-review-grid').isVisible()).toBe(true)
-  await tab('整理知识库').trigger('click')
-  await flushPromises()
-  const panel = editor.get('.knowledge-image-editor')
-  expect(panel.isVisible()).toBe(true)
-  expect(editor.find('[role="dialog"]').exists()).toBe(false)
-  await tab('商品资料').trigger('click')
-  await flushPromises()
-  expect(panel.isVisible()).toBe(false)
-  await tab('整理知识库').trigger('click')
-  await flushPromises()
-  expect(editor.get('.knowledge-image-editor').element).toBe(panel.element)
-  await tab('商品资料').trigger('click')
-  await flushPromises()
-  expect(editor.get<HTMLInputElement>('[aria-label="商品标题"]').element.value).toBe('本店标题')
-  expect(editor.findAll('nav button').map((item) => item.text())).not.toContain('共享与SKU关联')
-  await tab('知识问答').trigger('click')
-  await flushPromises()
-  expect(editor.get('.knowledge-review-grid').isVisible()).toBe(true)
-  await tab('商品资料').trigger('click')
-  await flushPromises()
-  expect(editor.get<HTMLInputElement>('[aria-label="商品标题"]').element.value).toBe('本店标题')
+  expect(wrapper.get('[role="dialog"]').classes()).toContain('knowledge-product-profile')
+  await wrapper.get('[aria-label="商品标题"]').setValue('保存后的标题')
+  await wrapper.get('[data-testid="product-manual-price"]').setValue('18.00')
   const beforeRefresh = queryCalls
-  await editor.get('.knowledge-workspace-save').trigger('click')
+  await wrapper.get('footer .primary').trigger('click')
   await flushPromises()
   expect(fake.saveProductProfile).toHaveBeenCalledTimes(1)
   expect(fake.saveProductProfile).toHaveBeenCalledWith(
@@ -2435,21 +2379,12 @@ it('opens the product profile modal from the row, saves once and returns to the 
       storeId: 'a',
       bindingId: 'b',
       expectedBindingRevision: 2,
-      title: '本店标题',
+      title: '保存后的标题',
       manualPrice: '18.00',
-      notes: '已有备注',
-      copy: '保存说明',
     }),
   )
-  expect(wrapper.find('.product-editor-workspace').exists()).toBe(false)
+  expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
   expect(queryCalls).toBeGreaterThan(beforeRefresh)
-  await wrapper
-    .findAll('button')
-    .find((button) => button.text().includes('关联其他店铺'))!
-    .trigger('click')
-  await flushPromises()
-  expect(wrapper.get('.pair-dialog').text()).toContain('按标题批量关联')
-  expect(wrapper.find('.product-editor-workspace').exists()).toBe(false)
   wrapper.unmount()
 })
 
@@ -2642,12 +2577,10 @@ it('collapses long image training descriptions on the product card', async () =>
 })
 
 it.each(['local', 'managed'] as const)(
-  'routes learning through sources in %s mode without automatically starting a model request',
+  'opens the root product training workspace in %s mode without estimating or starting a model request',
   async (modelMode) => {
     const card = productCard('p1', '商品训练样品')
-    card.sourceSummary.thumbnailAssetId = 'editor-product-thumb'
-    const { wrapper } = await setup(false, true, () => {
-      fake.asset.mockResolvedValue('data:image/png;base64,aW1hZ2U=')
+    const { wrapper } = await setup(false, false, () => {
       useRuntimeStore().snapshot.capabilities.modelMode = modelMode
       const original = fake.query.getMockImplementation()!
       fake.query.mockImplementation(async (input) =>
@@ -2661,63 +2594,23 @@ it.each(['local', 'managed'] as const)(
     fake.pipeline.mockClear()
     wrapper.getComponent(KnowledgeProductCards).vm.$emit('knowledge', card)
     await flushPromises()
-    expect(wrapper.get('.knowledge-workspace-thumbnail img').attributes('src')).toBe(
-      'data:image/png;base64,aW1hZ2U=',
-    )
-    expect(wrapper.get('.knowledge-workspace-meta').text()).toContain('商品 ID p1')
-    expect(wrapper.find('[data-testid="knowledge-detail-training"]').exists()).toBe(false)
-    await wrapper
-      .findAll('.knowledge-workspace > nav button')
-      .find((button) => button.text() === '原始资料 / 来源版本')!
-      .trigger('click')
+    await wrapper.get('[data-testid="knowledge-detail-training"]').trigger('click')
     await flushPromises()
-    expect(
-      wrapper.findAll('.knowledge-workspace > nav button').map((button) => button.text()),
-    ).toEqual([
-      '商品资料',
-      '知识问答',
-      '原始资料 / 来源版本',
-      ...(modelMode === 'managed' ? ['发送上下文'] : []),
-      '整理知识库',
-    ])
-    if (modelMode === 'local') {
-      await wrapper
-        .findAll('.source-actions button')
-        .find((button) => button.text() === '商品综合学习…')!
-        .trigger('click')
-      await flushPromises()
-      const panel = wrapper.getComponent(KnowledgeProductPackage)
-      expect(panel.props('binding')).toEqual(card.binding)
-      expect(panel.props('unlimitedCalls')).toBe(true)
-      expect(panel.props('autoRetry')).toBe(true)
-      expect(fake.productPackage).toHaveBeenCalledWith({
-        action: 'read',
-        storeId: 'a',
-        bindingId: card.binding.id,
-      })
-    } else {
-      expect(wrapper.findComponent(KnowledgeProductPackage).exists()).toBe(false)
-      expect(wrapper.findAll('.source-actions button').map((button) => button.text())).toContain(
-        '学习本商品资料',
-      )
-      fake.productReplyRequests.mockResolvedValue([
-        {
-          id: 1,
-          at: 1,
-          endpoint: '/api/client/chat/completions',
-          model: '托管模型',
-          body: '{"messages":[{"content":"实际发送正文"}]}',
-          truncated: false,
-        },
-      ])
-      await wrapper
-        .findAll('.knowledge-workspace > nav button')
-        .find((button) => button.text() === '发送上下文')!
-        .trigger('click')
-      await flushPromises()
-      expect(fake.productReplyRequests).toHaveBeenCalledWith(card.binding.id)
-      expect(wrapper.get('.product-reply-requests pre').text()).toContain('实际发送正文')
-    }
+    const panel = wrapper.getComponent(KnowledgeProductPackage)
+    expect(panel.props('binding')).toEqual(card.binding)
+    expect(fake.productPackage).toHaveBeenCalledWith({
+      action: 'read',
+      storeId: 'a',
+      bindingId: card.binding.id,
+    })
+    expect(wrapper.get('[data-testid="knowledge-detail-training"]').text()).toContain('商品训练')
+    expect(wrapper.get('.knowledge-workspace > nav').text()).toContain('试问')
+    expect(panel.props('readOnly')).toBe(modelMode !== 'local')
+    expect(panel.props('unlimitedCalls')).toBe(modelMode === 'local')
+    expect(panel.props('autoRetry')).toBe(modelMode === 'local')
+    expect(wrapper.text().includes('商品训练目前仅支持本机 Key 模式的拼多多商品')).toBe(
+      modelMode !== 'local',
+    )
     expect(fake.pipeline).not.toHaveBeenCalled()
     expect(fake.publish).not.toHaveBeenCalled()
     wrapper.unmount()
@@ -2726,7 +2619,7 @@ it.each(['local', 'managed'] as const)(
 
 it('passes explicit unlimited and retry choices through the local product estimate bridge', async () => {
   const card = productCard('p1', '不限次数样品')
-  const { wrapper } = await setup(false, true, () => {
+  const { wrapper } = await setup(false, false, () => {
     useRuntimeStore().snapshot.capabilities.modelMode = 'local'
     const original = fake.query.getMockImplementation()!
     fake.query.mockImplementation(async (input) =>
@@ -2739,15 +2632,7 @@ it('passes explicit unlimited and retry choices through the local product estima
   })
   wrapper.getComponent(KnowledgeProductCards).vm.$emit('knowledge', card)
   await flushPromises()
-  await wrapper
-    .findAll('.knowledge-workspace > nav button')
-    .find((button) => button.text() === '原始资料 / 来源版本')!
-    .trigger('click')
-  await flushPromises()
-  await wrapper
-    .findAll('.source-actions button')
-    .find((button) => button.text() === '商品综合学习…')!
-    .trigger('click')
+  await wrapper.get('[data-testid="knowledge-detail-training"]').trigger('click')
   await flushPromises()
   fake.pipeline.mockClear()
   const panel = wrapper.getComponent(KnowledgeProductPackage)
@@ -3076,27 +2961,5 @@ it('shows off-page learning progress and removes the card once the job succeeds'
   await wrapper.get('.knowledge-pagination button:last-child').trigger('click')
   await flushPromises()
   expect(wrapper.find(progress).exists()).toBe(false)
-  wrapper.unmount()
-})
-
-it('keeps model settings out of the knowledge library across modes', async () => {
-  const { wrapper } = await setup()
-  const runtime = useRuntimeStore()
-  runtime.snapshot.capabilities.modelMode = 'managed'
-  await wrapper
-    .findAll('button')
-    .find((button) => button.text() === '设置')!
-    .trigger('click')
-  await flushPromises()
-  const settings = wrapper.get('.knowledge-settings')
-  expect(settings.text()).toContain('动态资料有效期')
-  expect(settings.text()).not.toContain('学习并发')
-  expect(settings.text()).not.toContain('本机模型上下文容量')
-  expect(settings.find('input[type="time"]').exists()).toBe(false)
-  runtime.snapshot.capabilities.modelMode = 'local'
-  await flushPromises()
-  expect(settings.text()).not.toContain('商品学习默认策略')
-  expect(settings.text()).not.toContain('学习并发')
-  expect(settings.text()).not.toContain('本机模型上下文容量')
   wrapper.unmount()
 })

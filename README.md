@@ -125,15 +125,9 @@ npm.cmd start
 
 开发模式使用 `npm.cmd run electron:dev`；浏览器预览使用 `npm.cmd run dev`。日常修改只验证直接影响的流程，Release 打包时执行全量检查和成品验收。
 
-Windows 源码版从仓库根目录的命令窗口运行：
+Windows 也可双击根目录的 **一键启动源码.bat**：首次运行自动安装缺失依赖，每次构建当前源码并打开桌面程序。控制台显示启动状态和运行日志，关闭控制台或按 Ctrl+C 会停止本次启动的程序。需要先退出已运行的源码版；此入口只启动桌面端，不启动独立托管服务端。
 
-```powershell
-powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File .\scripts\start-source.ps1
-```
-
-默认补齐缺失依赖、构建当前源码并打开桌面程序。关闭命令窗口或按 Ctrl+C 会停止本次启动的灵兔。
-
-已有依赖和构建产物时，在命令末尾加 `-NoBuild`，启动 Vite 和已有 Electron 产物。继续使用原账号和知识数据。界面可以实时加载，主进程改动需要重新构建。日志位于 `.local/artifacts/source-live/`。启动前先退出已运行的源码实例。
+已准备好依赖和桌面运行文件时，可双击 **启动源码（不构建）.bat**：只启动 Vite 和现有 Electron 运行文件，不安装依赖、不构建、不打包，继续使用原账号和知识数据。界面源码实时加载；主进程修改需要另行构建才能生效。日志保存在 `.local/artifacts/source-live/`，关闭控制台会停止本次程序；已有桌面实例或 5173 端口被占用时会提示先退出。
 
 更多说明见 [当前状态](docs/HANDOFF.md)、[目录说明](docs/PROJECT_LAYOUT.md)、[版本说明](docs/VERSIONING.md)、[架构](docs/ARCHITECTURE.md)、[AI 状态恢复](docs/AI_STATE_RESTORE.md)、[本地接入](docs/LOCAL_INTEGRATION.md)、[托管服务](docs/MANAGED_SERVICE.md)和[云端构建](.github/BUILDING.md)。
 

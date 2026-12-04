@@ -75,7 +75,7 @@ export function createWindow(
 ): BrowserWindow {
   const auxiliary = options.auxiliary === true
   const compact = options.compact === true
-  const native = Boolean(options.native || options.knowledge)
+  const native = Boolean(options.native || options.knowledge || auxiliary)
   const win = new BrowserWindow({
     width: compact ? 340 : auxiliary ? 300 : 1440,
     height: compact ? 300 : auxiliary ? 900 : 920,
@@ -87,7 +87,7 @@ export function createWindow(
     parent: options.parent,
     skipTaskbar: compact,
     frame: native,
-    autoHideMenuBar: native || auxiliary,
+    autoHideMenuBar: native,
     show: false,
     backgroundColor: options.knowledge ? '#ffffff' : '#f4f6fb',
     title: PRODUCT_NAME,
@@ -109,8 +109,10 @@ export function createWindow(
   })
   const id = win.webContents.id
   appWebContents.add(id)
-  if (native) nativeFrameWindows.add(win)
-  if (native || auxiliary) win.removeMenu()
+  if (native) {
+    nativeFrameWindows.add(win)
+    win.removeMenu()
+  }
   win.webContents.once('destroyed', () => appWebContents.delete(id))
   if (!options.smoke && !auxiliary && !compact)
     win.once('ready-to-show', () => {

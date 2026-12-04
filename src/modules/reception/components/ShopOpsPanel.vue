@@ -811,12 +811,12 @@ async function save() {
   <RuntimePanel
     :title="viewKey === 'transfer' ? (embedded ? '转人工设置' : '') : title"
     :aria-label="title"
-    :class="{
-      'embedded-reception': embedded,
-      'welcome-panel': viewKey === 'welcome',
-      'automation-panel': viewKey === 'auto',
-    }"
-    :description="viewKey === 'auto' ? '管理回复超时兜底和店铺催付规则。' : ''"
+    :class="{ 'embedded-reception': embedded, 'welcome-panel': viewKey === 'welcome' }"
+    :description="
+      embedded || viewKey === 'transfer' || viewKey === 'welcome' || viewKey === 'image'
+        ? ''
+        : '配置独立保存；保存不会自动开启店铺 AI 接待。'
+    "
     :error="task.error.value"
     :message="task.message.value"
   >
@@ -831,7 +831,7 @@ async function save() {
         />
       </span>
     </template>
-    <StoreSelect v-if="!embedded && viewKey !== 'auto'" :disabled="task.pending.value" />
+    <StoreSelect v-if="!embedded" :disabled="task.pending.value" />
     <p v-if="viewKey !== 'auto' && !selectedStoreId">请先在店铺与商品中添加店铺。</p>
     <div v-if="viewKey === 'welcome' && selectedStoreId" class="welcome-layout">
       <form class="runtime-form welcome-text-form" @submit.prevent="requestWelcomeSave">
@@ -900,33 +900,28 @@ async function save() {
     <form
       v-else-if="selectedStoreId || viewKey === 'auto'"
       class="runtime-form"
-      :class="{ 'automation-card': viewKey === 'auto' }"
       @submit.prevent="submitForm"
     >
-      <template v-if="viewKey === 'auto'">
-        <header class="automation-card-heading">
-          <div>
-            <h2>回复超时兜底</h2>
-            <p>全局生效。逐条批准模式下，兜底消息不会自动发送。</p>
-          </div>
-          <el-switch
-            v-model="fallbackEnabled"
-            aria-label="回复超时兜底"
-            :active-text="fallbackEnabled ? '已开启' : '已关闭'"
-            :disabled="task.pending.value"
-          />
-        </header>
-        <div v-if="fallbackEnabled" class="automation-fields">
-          <label>
-            等待时间（秒）
-            <el-input-number v-model="fallbackSeconds" :min="1" :max="120" :precision="0" />
-          </label>
-          <label>
-            兜底话术
-            <el-input v-model="fallbackText" type="textarea" maxlength="500" :rows="3" />
-          </label>
-        </div>
-      </template>
+      <template v-if="viewKey === 'auto'"
+        ><p>
+          此处保留全局 AI 回复超时配置；逐条批准模式不自动发送兜底消息。下方可配置本店平台催付规则。
+        </p>
+        <el-switch
+          v-model="fallbackEnabled"
+          active-text="启用回复超时兜底"
+          :disabled="task.pending.value" /><label
+          >等待秒数<el-input-number
+            v-model="fallbackSeconds"
+            :min="1"
+            :max="120"
+            :precision="0" /></label
+        ><label
+          >兜底话术<el-input
+            v-model="fallbackText"
+            type="textarea"
+            maxlength="500"
+            :rows="4" /></label
+      ></template>
       <template v-else>
         <el-switch
           v-model="inherited"
@@ -1036,20 +1031,12 @@ async function save() {
     </p>
     <component
       :is="embedded ? 'details' : 'section'"
-      v-if="viewKey === 'auto' || (viewKey !== 'image' && viewKey !== 'welcome' && selectedStoreId)"
+      v-if="viewKey !== 'image' && viewKey !== 'welcome' && selectedStoreId"
       class="reception-advanced"
-      :class="{ 'reception-disclosure': embedded, 'automation-card': viewKey === 'auto' }"
+      :class="{ 'reception-disclosure': embedded }"
     >
       <summary v-if="embedded">平台转接规则</summary>
-      <header v-if="viewKey === 'auto'" class="automation-card-heading">
-        <div>
-          <h2>店铺催付</h2>
-          <p>按店铺保存。启用后仅生成待批准事项。</p>
-        </div>
-        <StoreSelect :disabled="operations.busy.value" />
-      </header>
       <ReceptionRulesPanel
-        v-if="selectedStoreId"
         :workspace-id="runtime.snapshot.workspaceId"
         :store-id="selectedStoreId"
         :trigger="ruleTrigger"
@@ -1090,44 +1077,6 @@ async function save() {
 </template>
 
 <style scoped>
-.automation-panel .automation-card {
-  width: 100%;
-  max-width: 880px;
-  min-width: 0;
-  box-sizing: border-box;
-  margin: 0 0 16px;
-  padding: 18px 20px;
-  border: 1px solid #e0e7f0;
-  border-radius: 12px;
-  background: #fff;
-}
-.automation-card-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px 20px;
-}
-.automation-card-heading h2 {
-  margin: 0;
-  font-size: 17px;
-}
-.automation-card-heading p {
-  margin: 4px 0 0;
-  color: #55657c;
-  font-size: 13px;
-}
-.automation-fields {
-  display: grid;
-  grid-template-columns: minmax(150px, auto) minmax(220px, 1fr);
-  gap: 16px;
-}
-@media (max-width: 760px) {
-  .automation-fields {
-    grid-template-columns: 1fr;
-  }
-}
-
 .embedded-reception {
   padding: 16px;
   min-height: 0;

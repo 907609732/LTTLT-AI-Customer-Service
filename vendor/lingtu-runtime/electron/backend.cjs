@@ -182,25 +182,13 @@ function createBackend({dataDir,onEvent=()=>{},adapterFactory,managerFactory,aiC
   modelClient.onDeliveryFailure=result=>{if(disposed)return;reportConversationIssue(new ManagedSessionError(result.reason==='send_unconfirmed'?'delivery_unconfirmed':result.throttled?'delivery_blocked':'delivery_failed'),{...result,storeName:registry.get(result.storeId)?.storeName||''});};
   let managedQueue=Promise.resolve();
   const enqueueManaged=work=>{const operation=managedQueue.then(work);managedQueue=operation.catch(()=>{});return operation;};
-  const learningStarts=new Set();
-  async function enqueueModel(purpose,limit,work){
-   if(purpose!=='learning'||limit===undefined)return enqueueManaged(work);
-   if(!Number.isInteger(limit)||limit<1||limit>4)throw new ManagedSessionError('invalid_request');
-   while(learningStarts.size>=limit)await Promise.race(learningStarts);
-   // A single lane preserves the legacy account queue. A larger grant admits
-   // only learning calls in parallel; replies keep their existing FIFO.
-   const operation=limit===1?enqueueManaged(work):Promise.resolve().then(work);
-   const settled=operation.then(()=>{},()=>{});
-   learningStarts.add(settled);
-   try{return await operation;}finally{learningStarts.delete(settled);}
-  }
   // Both product rounds share the same account queue as ordinary managed replies.
   if(productReply&&!aiClient)modelClient.productReply=input=>productReply({...input,enqueueManaged:work=>enqueueManaged(()=>{
    if(disposed)throw Object.assign(Error('服务已关闭'),{code:'queued_canceled'});
    if(modelIssue)throw new ManagedSessionError(modelIssue.code);
    return work();
   })});
-  modelClient.complete=({messages,timeoutMs,reviewContext,isCurrent,traceId,signal,purpose,policyVersion,learningSource,managedLearningConcurrency,onCompletionMetadata})=>enqueueModel(purpose,managedLearningConcurrency,async()=>{
+  modelClient.complete=({messages,timeoutMs,reviewContext,isCurrent,traceId,signal,purpose,policyVersion,learningSource,onCompletionMetadata})=>enqueueManaged(async()=>{
    if(disposed)throw Error('服务已关闭');
    if(typeof isCurrent==='function'&&!isCurrent())throw Object.assign(Error('排队任务已取消'),{code:'queued_canceled'});
    if(modelIssue)throw new ManagedSessionError(modelIssue.code);
@@ -226,11 +214,7 @@ function createBackend({dataDir,onEvent=()=>{},adapterFactory,managerFactory,aiC
     // 旧服务会把完成原因归一为 stop，不能将其冒充供应商的完整性证据。
     onCompletionMetadata?.(completionMetadata(result,false));
     const content=result?.choices?.[0]?.message?.content;if(typeof content!=='string'||!content.trim())throw Error('托管模型未返回可用回复');return content;}
-   catch(e){
-    // Job-owned, explicitly unbilled throttling must not persist an account-wide reception block.
-    const learningThrottled=purpose==='learning' && e instanceof ManagedSessionError &&
-      e.status===429 && e.code==='learning_rate_limited_unbilled' && e.knowledgeLearningNotCharged===true;
-    if(!disposed && !learningThrottled && !(trainingCall.getStore() && e?.code==='rate_limited')){reportConversationIssue(e instanceof ManagedSessionError?e:new ManagedSessionError('generation_failed'),{...reviewContext,requestId,storeName:registry.get(reviewContext?.storeId)?.storeName||''});}throw e;}
+   catch(e){if(!disposed && !(trainingCall.getStore() && e?.code==='rate_limited')){reportConversationIssue(e instanceof ManagedSessionError?e:new ManagedSessionError('generation_failed'),{...reviewContext,requestId,storeName:registry.get(reviewContext?.storeId)?.storeName||''});}throw e;}
    finally{clearTimeout(timer);generations.delete(c);signal?.removeEventListener('abort',abort);}
   });
  }

@@ -58,7 +58,6 @@ export const managedContextPolicySchema = z
           .max(2)
           .refine((sources) => new Set(sources).size === sources.length, '学习来源不能重复'),
         max_calls_per_product: callsPerProduct,
-        max_concurrency: z.number().int().min(1).max(4).default(1),
         max_output_tokens: learningOutputTokens,
         requires_review: z.literal(true),
         video_mode: z.literal('disabled'),

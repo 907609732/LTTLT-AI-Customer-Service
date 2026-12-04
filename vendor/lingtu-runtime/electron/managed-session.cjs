@@ -14,7 +14,6 @@ const MESSAGES = {
   trial_exhausted: '试用次数已用完。', trial_expired: '试用已到期。',
   daily_limit: '今日服务试用上限已达到，请明天或联系管理员后再试。',
   service_busy: '托管服务正忙，请稍后手动重试。', rate_limited: '请求过于频繁，请稍后手动重试。',
-  upstream_rate_limited: '上游模型服务限流，请稍后核对本次请求。',
   model_unavailable: '托管模型暂不可用，请联系管理员检查模型服务。',
   delivery_unconfirmed: '回复已生成，但发送未确认，请检查聊天记录后再继续。',
   delivery_failed: '回复已生成，但平台明确返回发送失败；不会自动重发，请检查聊天记录后再继续。',
@@ -45,33 +44,6 @@ const text = (v, max = 512) => typeof v === 'string' && v.length > 0 && v.length
 // stripped before the fixed chat endpoint sees them.
 const purposes = new Set(['reply', 'learning']);
 const learningSources = new Set(['pdd_detail_text', 'pdd_detail_image']);
-// Reject non-HTTP dates such as fractional seconds that Date.parse accepts as calendar dates.
-function retryAfterMillis(header, nowMs) {
-  if (typeof header !== 'string') return undefined;
-  const value = header.trim();
-  if (/^\d+$/.test(value)) {
-    const ms = Number(value) * 1000;
-    return Number.isSafeInteger(ms) ? ms : undefined;
-  }
-  let normalized = value;
-  const old = /^(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), (\d{2})-([A-Z][a-z]{2})-(\d{2}) (\d{2}:\d{2}:\d{2}) GMT$/.exec(value);
-  const ascii = /^(\w{3}) ([A-Z][a-z]{2}) ([ \d]\d) (\d{2}:\d{2}:\d{2}) (\d{4})$/.exec(value);
-  if (old) {
-    const [, weekday, day, month, shortYear, time] = old;
-    const horizon = new Date(nowMs);
-    horizon.setUTCFullYear(horizon.getUTCFullYear() + 50);
-    let year = horizon.getUTCFullYear() - (horizon.getUTCFullYear() - Number(shortYear)) % 100;
-    if (Date.parse(`${day} ${month} ${year} ${time} GMT`) > horizon.getTime()) year -= 100;
-    normalized = `${weekday.slice(0, 3)}, ${day} ${month} ${year} ${time} GMT`;
-  } else if (ascii) {
-    const [, weekday, month, day, time, year] = ascii;
-    normalized = `${weekday}, ${day.trim().padStart(2, '0')} ${month} ${year} ${time} GMT`;
-  }
-  const date = new Date(normalized);
-  // Compare every UTC field, including weekday, so rollover or permissive parsing fails closed.
-  if (!Number.isFinite(date.getTime()) || date.toUTCString() !== normalized) return undefined;
-  return Math.max(0, date.getTime() - nowMs);
-}
 function httpsOrigin(value) {
   const u = new URL(value);
   // Local HTTP is restricted to an explicitly configured numeric loopback and port.
@@ -167,23 +139,7 @@ function createManagedSession(options = {}) {
       // A proxy's HTML 404 is still a missing route. Never propagate its raw body.
       let data; try { data = JSON.parse(raw); } catch { throw error(response.status === 404 ? 'service_not_deployed' : response.status === 401 ? 'session_expired' : response.status >= 500 ? 'offline' : 'invalid_response', undefined, response.status); }
       if (!response.ok) {
-        if (response.status === 429 && bearer && endpoint === '/chat/completions' &&
-            body?.purpose === 'learning' && data?.error === 'learning_rate_limited' &&
-            data.rate_limit_source === 'lingtu' && data.charged === false) {
-          // This internal code is never accepted directly from the wire or a saved issue.
-          const limited = error('rate_limited', undefined, 429);
-          limited.code = 'learning_rate_limited_unbilled';
-          limited.message = '本次学习请求达到托管服务频率上限，未扣费。';
-          limited.knowledgeLearningNotCharged = true;
-          const ms = retryAfterMillis(response.headers?.get('Retry-After'), (options.now || Date.now)());
-          if (ms !== undefined) limited.retryAfterMs = ms;
-          throw limited;
-        }
         const candidate = typeof data?.error === 'string' ? data.error : data?.error?.code || data?.code;
-        if (candidate === 'upstream_rate_limited' && !(response.status === 429 &&
-            endpoint === '/chat/completions' && data?.error === candidate && data.rate_limit_source === 'upstream')) {
-          throw error(response.status >= 500 ? 'offline' : response.status === 401 ? 'session_expired' : 'request_failed', undefined, response.status);
-        }
         if(response.status>=500&&!['request_uncertain','model_unavailable','model_not_ready','service_busy','rate_limited','request_pending','payment_not_configured','plans_not_configured','checkout_unavailable','billing_unavailable'].includes(candidate))throw error('offline', undefined, response.status);
         throw error(response.status === 401 || candidate === 'invalid_grant' ? 'session_expired' : response.status === 404 && !MESSAGES[candidate] ? 'service_not_deployed' : candidate, undefined, response.status);
       }

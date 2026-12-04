@@ -25,12 +25,6 @@ afterEach(() => {
   wrappers.splice(0).forEach((wrapper) => wrapper.unmount())
   document.body.innerHTML = ''
 })
-function menuItem(label: string) {
-  return Array.from(document.querySelectorAll<HTMLElement>('.el-dropdown-menu__item')).find(
-    (item) => item.textContent?.trim().replace(/^✓\s*/u, '') === label,
-  )
-}
-
 async function showMenu(wrapper: ReturnType<typeof fixture>) {
   await wrapper.get('.store-sidebar-card').trigger('contextmenu')
   await flushPromises()
@@ -56,14 +50,13 @@ it('紧凑卡片展示真实平台和在线状态，点击行与 AI 开关相互
   expect(wrapper.text()).not.toContain('在线')
 })
 
-it('店铺菜单显示五个操作入口及发送模式，点击操作发出对应事件', async () => {
+it('店铺菜单显示四个操作入口及发送模式，点击操作发出对应事件', async () => {
   const wrapper = fixture()
-  const events = ['onboarding', 'setup', 'importKnowledge', 'backend', 'close'] as const
+  const events = ['setup', 'importKnowledge', 'backend', 'close'] as const
   for (let index = 0; index < events.length; index++) {
     await showMenu(wrapper)
     const items = document.querySelectorAll<HTMLElement>('.el-dropdown-menu__item')
     expect(Array.from(items, (item) => item.textContent?.trim().replace(/^✓\s*/u, ''))).toEqual([
-      '新手引导',
       '基础设置',
       '知识库',
       '店铺后台',
@@ -105,8 +98,8 @@ it('菜单外点击与卸载清理浮层，错误仅显示短行和完整悬停�
 it('菜单项获得焦点后按 Enter 只执行基础设置，不同时打开店铺或切换 AI', async () => {
   const wrapper = fixture()
   await showMenu(wrapper)
-  const setup = menuItem('基础设置')
-  expect(setup).toBeDefined()
+  const setup = document.querySelector<HTMLElement>('[role="menuitem"]')
+  expect(setup).not.toBeNull()
   setup?.focus()
   setup?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true }))
   await flushPromises()
@@ -153,7 +146,7 @@ it('发送模式仅由明确菜单点击发出，当前模式由真实快照展�
   expect(wrapper.text()).toContain('审核发送')
   expect(wrapper.emitted('sendMode')).toBeUndefined()
   await showMenu(wrapper)
-  menuItem('自动发送')?.click()
+  document.querySelectorAll<HTMLElement>('.el-dropdown-menu__item')[5]?.click()
   await flushPromises()
   expect(wrapper.emitted('sendMode')).toEqual([['auto']])
   expect(wrapper.emitted('toggleAi')).toBeUndefined()
@@ -161,7 +154,7 @@ it('发送模式仅由明确菜单点击发出，当前模式由真实快照展�
   await wrapper.setProps({ shop: { ...shop, sendMode: 'auto' } })
   expect(wrapper.text()).toContain('自动发送')
   await showMenu(wrapper)
-  menuItem('审核发送')?.click()
+  document.querySelectorAll<HTMLElement>('.el-dropdown-menu__item')[4]?.click()
   await flushPromises()
   expect(wrapper.emitted('sendMode')).toEqual([['auto'], ['review']])
 })
@@ -203,7 +196,7 @@ it('点击更多操作打开同一个店铺菜单', async () => {
   const more = wrapper.get('.store-more')
   await more.trigger('click')
   await vi.waitFor(() => expect(more.attributes('aria-expanded')).toBe('true'))
-  const item = menuItem('基础设置')
+  const item = document.querySelector<HTMLElement>('.el-dropdown-menu__item')
   expect(item?.textContent).toContain('基础设置')
   item?.click()
   await flushPromises()

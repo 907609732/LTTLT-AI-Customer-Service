@@ -963,8 +963,13 @@ app
     }
 
     await click('设置')
-    await until(`Boolean(document.querySelector('.knowledge-settings input[type="number"]'))`)
-    assert.equal(repo.getSettings().dailyCheckEnabled, false)
+    await until(`Boolean(document.querySelector('.knowledge-settings input[type="checkbox"]'))`)
+    assert.equal(
+      await evaluate<boolean>(
+        `document.querySelector('.knowledge-settings input[type="checkbox"]').checked`,
+      ),
+      false,
+    )
     await input('.knowledge-settings input[type="number"][max="10080"]', '90')
     await evaluate(`document.querySelector('.knowledge-settings').requestSubmit()`)
     await until(`document.body.innerText.includes('知识库设置已保存')`)

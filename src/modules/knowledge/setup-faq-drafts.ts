@@ -19,11 +19,6 @@ function fields(topic: SetupTopic, entry?: KnowledgeEntry) {
   }
 }
 export type SetupFaqFields = ReturnType<typeof fields>
-const faqInputSchema = setupAnswerEditSchema.omit({
-  entryId: true,
-  storeId: true,
-  expectedRevision: true,
-})
 type Row = { entryId?: string; baseline: SetupFaqFields; draft: SetupFaqFields }
 type Rows = Partial<Record<SetupTopic, Row>>
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
@@ -102,14 +97,6 @@ export function createSetupFaqDrafts(
       if (lease === generation) loading.value = false
     }
   }
-  function validate(topic: SetupTopic) {
-    const draft = rows.value[topic]?.draft
-    if (!draft?.question.trim()) throw Error('请填写问题')
-    const data = { ...draft, keywords: parseSetupFaqKeywords(draft.keywords) }
-    const result = faqInputSchema.safeParse(data)
-    if (!result.success) throw Error('请核对问题、相似问法和回答图片')
-    return result.data
-  }
   async function save(
     workspace: string,
     storeId: string,
@@ -181,7 +168,6 @@ export function createSetupFaqDrafts(
     loading,
     error,
     conflict,
-    validate,
     acceptLatest,
     clearWarranty,
     reset,

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { onBeforeUnmount, ref, watch } from 'vue'
 import { sourceFileLabel } from '@/shared/knowledge/source-locator-label'
 import type { KnowledgeSourceLocator } from '@/shared/contracts/knowledge'
 const props = defineProps<{
@@ -13,8 +13,6 @@ const image = ref(''),
   error = ref('')
 const loading = ref(false)
 const previewOpen = ref(false)
-const closeButton = ref<HTMLButtonElement>()
-let opener: HTMLElement | undefined
 let loadSerial = 0
 async function loadImage() {
   const serial = ++loadSerial
@@ -29,21 +27,9 @@ async function loadImage() {
     if (serial === loadSerial) loading.value = false
   }
 }
-async function open(event: MouseEvent) {
-  const target = event.currentTarget
+async function open() {
   if (!image.value) await loadImage()
-  if (!image.value) return
-  opener = target instanceof HTMLElement ? target : undefined
-  previewOpen.value = true
-  await nextTick()
-  closeButton.value?.focus({ preventScroll: true })
-}
-async function close() {
-  previewOpen.value = false
-  const target = opener
-  opener = undefined
-  await nextTick()
-  if (target?.isConnected) target.focus({ preventScroll: true })
+  if (image.value) previewOpen.value = true
 }
 function imageFailed() {
   image.value = ''
@@ -88,76 +74,16 @@ onBeforeUnmount(() => {
     <button type="button" :disabled="loading" @click="open">查看资料图片</button
     ><span v-if="error">{{ error }}</span>
   </template>
-  <div v-if="previewOpen && image" class="source-image-preview-backdrop" @click.self="close">
-    <section
-      class="source-image-preview"
-      role="dialog"
-      aria-modal="true"
-      aria-label="来源图片预览"
-      @keydown.esc.stop.prevent="close"
-    >
-      <header>
-        <p>{{ label || '资料图片' }} · {{ locator ? sourceFileLabel(locator) : '只读预览' }}</p>
-        <button ref="closeButton" type="button" @click="close">关闭图片</button>
-      </header>
-      <div class="source-image-preview-body" tabindex="0" aria-label="图片滚动区域">
-        <img :src="image" alt="来源资料原图或页面分块" />
-      </div>
+  <div v-if="previewOpen && image" class="knowledge-modal-backdrop">
+    <section class="knowledge-modal" role="dialog" aria-label="来源图片预览">
+      <p>{{ label || '资料图片' }} · {{ locator ? sourceFileLabel(locator) : '只读预览' }}</p>
+      <img :src="image" alt="来源资料原图或页面分块" style="max-width: 100%; height: auto" />
+      <footer><button type="button" @click="previewOpen = false">关闭图片</button></footer>
     </section>
   </div>
 </template>
 
 <style scoped>
-.source-image-preview-backdrop {
-  position: fixed;
-  inset: var(--titlebar-height, 52px) 0 0;
-  z-index: 40;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-  background: #0f17244d;
-}
-.source-image-preview {
-  display: flex;
-  flex-direction: column;
-  width: min(100%, 850px);
-  max-height: 100%;
-  min-height: 0;
-  overflow: hidden;
-  border-radius: 12px;
-  background: #fff;
-  box-shadow: 0 25px 80px #0f17244d;
-}
-.source-image-preview header {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 16px;
-  border-bottom: 1px solid #dcdfe6;
-}
-.source-image-preview header p {
-  min-width: 0;
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-.source-image-preview header button {
-  flex: none;
-}
-.source-image-preview-body {
-  min-height: 0;
-  overflow: auto;
-  padding: 12px 16px;
-}
-.source-image-preview-body img {
-  display: block;
-  max-width: 100%;
-  height: auto;
-  margin: auto;
-}
-
 .knowledge-inline-image {
   min-width: 0;
 }

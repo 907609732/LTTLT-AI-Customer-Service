@@ -227,11 +227,7 @@ it('输入法与Shift Enter不发送，切换工作区清空选择和草稿', as
 
 it('关闭需确认，只关闭辅助浮窗而不调用应用关闭或改变AI', async () => {
   const { wrapper, run } = await fixture({ native: true })
-  expect(wrapper.get('.assist-titlebar').classes()).toContain('assist-window-titlebar')
-  await wrapper.get('[aria-label="最小化辅助中心"]').trigger('click')
-  await flushPromises()
-  expect(mockDesktop.minimize).toHaveBeenCalledTimes(1)
-  expect(wrapper.find('[aria-label="关闭辅助中心"]').exists()).toBe(true)
+  expect(wrapper.find('[aria-label="关闭辅助中心"]').exists()).toBe(false)
   expect(wrapper.find('[data-window-drag]').exists()).toBe(false)
   await systemClose()
   expect(mockDesktop.closeAssist).not.toHaveBeenCalled()

@@ -16,12 +16,7 @@ export function visualPosition(locator: KnowledgeSourceLocator = {}) {
   }
 }
 export function validateEvidence(
-  call: {
-    text: string
-    assetIds: string[]
-    imageLocator?: KnowledgeSourceLocator
-    tiles?: Array<{ locator: KnowledgeSourceLocator }>
-  },
+  call: { text: string; assetIds: string[]; imageLocator?: KnowledgeSourceLocator },
   candidate: { answer: string; evidence: string | KnowledgeVisualEvidence },
 ) {
   if (!call.assetIds.length) {
@@ -36,12 +31,9 @@ export function validateEvidence(
   const evidence = candidate.evidence
   if (
     typeof evidence === 'string' ||
-    !call.assetIds.some(
-      (assetId, index) =>
-        assetId === evidence.imageAssetId &&
-        JSON.stringify(visualPosition(evidence.locator)) ===
-          JSON.stringify(visualPosition(call.tiles?.[index]?.locator ?? call.imageLocator)),
-    )
+    !call.assetIds.includes(evidence.imageAssetId) ||
+    JSON.stringify(visualPosition(evidence.locator)) !==
+      JSON.stringify(visualPosition(call.imageLocator))
   )
     throw Error('图片依据没有对应本次允许的图片/页/分块位置')
   if (

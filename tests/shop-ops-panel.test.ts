@@ -17,22 +17,6 @@ vi.mock('../src/shared/platform/desktop', () => ({ getDesktop: () => ({ isElectr
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 
 describe('ShopOpsPanel', () => {
-  it('shows disabled automation defaults and separates global and store settings', () => {
-    setActivePinia(createPinia())
-    const runtime = useRuntimeStore()
-    runtime.snapshot = emptySnapshot()
-    const wrapper = mount(ShopOpsPanel, {
-      props: { viewKey: 'auto' },
-      global: { plugins: [ElementPlus] },
-    })
-    const cards = wrapper.findAll('.automation-card')
-    expect(cards).toHaveLength(2)
-    expect(cards[0]!.text()).toContain('已关闭')
-    expect(cards[0]!.text()).not.toContain('等待时间')
-    expect(cards[1]!.text()).toContain('店铺催付')
-    wrapper.unmount()
-  })
-
   it('preserves the draft and requires explicit reload after an external settings update', async () => {
     setActivePinia(createPinia())
     const runtime = useRuntimeStore()

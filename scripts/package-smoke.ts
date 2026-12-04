@@ -346,7 +346,7 @@ try {
       const update = footer?.querySelector('button.app-update-check');
       const visible = (node) => Boolean(node && node.getClientRects().length);
       // 自动检查完成后停在明确的最终状态；更新提示自带的关闭/下载按钮属于同一流程。
-      const settled = ['检查更新','检查失败，点击重试','已是最新版本 · 再次检查','暂无正式版本 · 再次检查','发现新版本','重试更新','有新版本'];
+      const settled = ['检查更新','检查失败，点击重试','已是最新版本 · 再次检查','暂无正式版本 · 再次检查','发现新版本'];
       const allowed = new Set([monitor, contact, update, ...(footer?.querySelectorAll('.app-update-notice button') || [])]);
       return {
         ok: Boolean(footer && !quick && visible(monitor) && visible(contact) && !tutorial &&

@@ -185,8 +185,6 @@ async function recharge() {
     :title="showingApi ? '自有 API 设置' : '登录灵兔'"
     :width="showingApi ? '520px' : '420px'"
     class="simple-login-dialog"
-    append-to-body
-    :z-index="6200"
     :close-on-click-modal="false"
   >
     <el-alert v-if="task.error.value" :title="task.error.value" type="error" :closable="false" />

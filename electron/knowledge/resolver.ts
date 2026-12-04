@@ -10,8 +10,11 @@ import type {
   KnowledgeVersion,
 } from '../../src/shared/contracts/knowledge'
 import { knowledgeResolveSchema } from '../../src/shared/contracts/knowledge'
-import { tokenizeKnowledge } from '../../src/shared/knowledge-title-words'
-export { tokenizeKnowledge }
+const segmenter = new Intl.Segmenter('zh-CN', { granularity: 'word' })
+export const tokenizeKnowledge = (text: string) =>
+  [...segmenter.segment(text.toLowerCase())]
+    .filter((part) => part.isWordLike)
+    .map((part) => part.segment)
 export function eligibleKnowledge(
   bindings: ProductBinding[],
   entries: KnowledgeEntry[],

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import KnowledgeThumbnail from './KnowledgeThumbnail.vue'
 import Xlian from './xlian/xlian.vue'
 import { PRODUCT_TRAINING_PROMPT } from '@/shared/knowledge/product-training-input'
@@ -25,6 +25,7 @@ interface DraftImage {
   error: string
 }
 const props = defineProps<{
+  title: string
   images: ImageTrainingRow[]
   loadAsset(id: string): Promise<string>
   saveDescriptions(items: { sourceId: string; description: string }[]): Promise<{ saved: number }>
@@ -46,7 +47,7 @@ const props = defineProps<{
   }>
   trainingWithdraw?(): Promise<{ jobId: string; withdrawn: true }>
 }>()
-const emit = defineEmits<{ changed: [] }>()
+const emit = defineEmits<{ close: []; changed: [] }>()
 /**
  * 训练说明可以直接写入知识库；图片上传与文件名修改仍是本地界面，
  * 未接入的能力点击时明确提示，不伪造写入成功。
@@ -304,25 +305,9 @@ function remove(index: number) {
   if (index < 0 || index >= draft.value.length) return
   draft.value.splice(index, 1)
 }
-function prepareClose() {
-  if (
-    saving.value ||
-    batchTraining.value ||
-    trainingKey.value ||
-    productTraining.value ||
-    trainingSaving.value ||
-    trainingApproving.value
-  )
-    throw Error('正在处理商品资料，请完成后再关闭。')
-  if (
-    (hasUnsavedDescriptions.value ||
-      trainingDirty.value ||
-      (expandedImage.value && expandedText.value !== expandedImage.value.description)) &&
-    !window.confirm('整理知识库有未保存的修改，放弃修改并关闭？')
-  )
-    throw Error('请在整理知识库页签保存修改。')
+function close() {
+  emit('close')
 }
-defineExpose({ prepareClose })
 async function save() {
   if (saving.value || trainingKey.value || batchTraining.value) return
   const items = draft.value
@@ -370,237 +355,38 @@ async function confirmTrain(image: DraftImage) {
     trainingKey.value = ''
   }
 }
-function onEscape(event: KeyboardEvent) {
-  if (!previewOpen.value && !expandedKey.value) return
-  event.stopPropagation()
-  if (previewOpen.value) closeTrainingPreview()
-  else cancelExpand()
+function onKeydown(event: KeyboardEvent) {
+  if (event.key !== 'Escape') return
+  if (previewOpen.value) {
+    previewOpen.value = false
+    return
+  }
+  if (expandedKey.value) {
+    expandedKey.value = ''
+    return
+  }
+  close()
 }
+onMounted(() => window.addEventListener('keydown', onKeydown))
 onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKeydown)
   if (noticeTimer) clearTimeout(noticeTimer)
 })
 </script>
 <template>
-  <section class="knowledge-image-editor" aria-label="编辑图片与AI训练内容" @keydown.esc="onEscape">
-    <div class="kie-toolbar" role="toolbar" aria-label="图片批量操作">
-      <div class="kie-tool-group" aria-label="添加图片">
-        <button class="kie-primary" @click="notWired('添加图片')">+ 添加图片</button>
-        <button @click="notWired('上传本地图片')">上传本地图片</button>
-      </div>
-      <div class="kie-tool-group kie-tool-batch" aria-label="批量训练">
-        <button
-          class="kie-primary"
-          data-testid="image-editor-batch-training"
-          :disabled="batchTraining || Boolean(trainingKey) || saving || !draft.length"
-          @click="requestBatchTrain"
-        >
-          {{ batchTraining ? '批量训练中…' : '批量开始训练' }}
-        </button>
-        <button @click="resetAll">全部恢复暂未进行AI训练</button>
-      </div>
-      <span class="kie-stats">已编辑 {{ editedCount }} / {{ draft.length }} 张</span>
-    </div>
-
-    <div v-if="batchConfirm" class="kie-confirm" role="alert">
-      <span>将逐张调用模型 {{ draft.length }} 次训练全部图片说明，可能产生费用。</span>
-      <button class="kie-soft" @click="confirmBatchTrain">确认批量开始训练</button>
-      <button @click="batchConfirm = false">取消</button>
-    </div>
-
-    <div class="kie-training">
-      <div>
-        <b>整件商品快速训练</b>
-        <p>
-          {{
-            hasUnsavedDescriptions
-              ? '有未保存的图片说明，请先保存修改，再开始训练。'
-              : '使用商品资料与已保存的图片说明，确认后调用一次模型生成待审核稿。'
-          }}
-        </p>
-      </div>
-      <div class="kie-training-actions">
-        <button
-          class="kie-soft kie-train"
-          data-testid="image-editor-start-training"
-          :disabled="saving || Boolean(trainingKey) || hasUnsavedDescriptions"
-          @click="openTrainingPreview"
-        >
-          开始训练
-        </button>
-      </div>
-    </div>
-
-    <div class="kie-list">
-      <slot name="before-images" />
-      <article v-for="(image, index) in draft" :key="image.key" class="kie-card">
-        <div class="kie-thumb-col">
-          <button class="kie-thumb" title="更换本地图片" @click="notWired('更换图片')">
-            <KnowledgeThumbnail v-if="image.assetId" :asset-id="image.assetId" :load="loadAsset" />
-            <span v-else class="kie-thumb-empty">
-              <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
-                <rect
-                  x="2.5"
-                  y="3.5"
-                  width="15"
-                  height="13"
-                  rx="2"
-                  stroke="currentColor"
-                  stroke-width="1.3"
-                />
-                <circle cx="7" cy="7.5" r="1.2" fill="currentColor" />
-                <path
-                  d="M3.5 14L7.2 10.5L10 13L13 10L16.5 13.8"
-                  stroke="currentColor"
-                  stroke-width="1.3"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                />
-              </svg>
-              <small>图 {{ pad(index) }}</small>
-            </span>
-            <span class="kie-thumb-overlay">更换图片</span>
-          </button>
-          <button v-if="image.assetId" class="kie-thumb-action" @click="notWired('恢复占位图')">
-            恢复占位图
-          </button>
-          <button
-            v-else
-            class="kie-thumb-action kie-thumb-action--brand"
-            @click="notWired('上传图片')"
-          >
-            上传图片
-          </button>
-        </div>
-
-        <div class="kie-fields">
-          <div class="kie-row">
-            <span class="kie-index">#{{ pad(index) }}</span>
-            <input
-              v-model="image.filename"
-              class="kie-name"
-              type="text"
-              placeholder="输入图片文件名，例如 images/carousel_01.jpg"
-            />
-            <div class="kie-move" role="group" aria-label="图片操作">
-              <button
-                class="kie-step"
-                :disabled="index === 0"
-                :title="index === 0 ? '已是第一张' : '上移一位'"
-                @click="move(index, -1)"
-              >
-                ↑ 上移
-              </button>
-              <button
-                class="kie-step"
-                :disabled="index === draft.length - 1"
-                :title="index === draft.length - 1 ? '已是最后一张' : '下移一位'"
-                @click="move(index, 1)"
-              >
-                ↓ 下移
-              </button>
-              <button class="kie-danger" @click="remove(index)">删除</button>
-              <button
-                class="kie-primary kie-train"
-                :disabled="batchTraining || trainingKey === image.key || Boolean(confirmKey)"
-                @click="requestTrain(image)"
-              >
-                {{ trainingKey === image.key ? '训练中…' : '开始训练' }}
-              </button>
-            </div>
-          </div>
-
-          <textarea
-            v-model="image.description"
-            class="kie-textarea"
-            :disabled="trainingKey === image.key"
-            readonly
-            rows="2"
-            placeholder="输入AI训练状态或图片卖点/文字说明（默认：暂未进行AI训练）"
-            title="点击展开编辑训练说明"
-            @click="openExpand(image)"
-            @focus="openExpand(image)"
-          />
-          <div v-if="confirmKey === image.key" class="kie-confirm" role="alert">
-            <span>将调用模型 1 次描述这张图片，可能产生费用。</span>
-            <button class="kie-soft" @click="confirmTrain(image)">确认开始训练</button>
-            <button @click="confirmKey = ''">取消</button>
-          </div>
-          <p v-if="image.error" class="kie-error" role="alert">{{ image.error }}</p>
-        </div>
-      </article>
-
-      <p v-if="!draft.length" class="kie-empty">
-        当前商品暂无图片。<br />
-        可点击上方「+ 添加图片」或「上传本地图片」进行添加。
-      </p>
-
-      <aside class="kie-note" role="note" aria-label="补充说明">
-        <div class="kie-note-head">
-          <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
-            <circle cx="8" cy="8" r="6.2" stroke="currentColor" stroke-width="1.4" />
-            <path d="M8 7.2V11" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
-            <circle cx="8" cy="5.1" r="0.9" fill="currentColor" />
-          </svg>
-          <b>补充说明</b>
-        </div>
-        <ul>
-          <li>图片顺序即商品主图的展示顺序，可用「上移 / 下移」随时调整。</li>
-          <li>批量说明与单张说明保存在当前页签，点击「保存修改」后才会写入知识库。</li>
-          <li>单张训练会调用模型 1 次并可能产生费用，请确认后再开始。</li>
-          <li>文件名修改当前仅作界面预览，保存后不写入知识库。</li>
-        </ul>
-      </aside>
-    </div>
-
-    <footer class="kie-foot">
-      <span class="kie-foot-hint">{{
-        notice || '保存会把训练说明直接写入知识库；文件名修改仍是界面预览。'
-      }}</span>
-      <div class="kie-foot-actions">
-        <button class="kie-primary" :disabled="saving" @click="save()">
-          {{ saving ? '写入中…' : '保存修改' }}
-        </button>
-      </div>
-    </footer>
-
-    <div v-if="expandedImage" class="kie-expand">
-      <header class="kie-expand-head">
-        <div class="kie-expand-title">
-          <h3>编辑训练说明</h3>
-          <p>#{{ pad(draft.indexOf(expandedImage)) }} {{ expandedImage.filename }}</p>
-        </div>
-        <div class="kie-expand-actions">
-          <button @click="cancelExpand">取消</button>
-          <button class="kie-primary" @click="applyExpand">保存</button>
-        </div>
-      </header>
-      <textarea
-        v-model="expandedText"
-        class="kie-expand-text"
-        placeholder="输入AI训练状态或图片卖点/文字说明（默认：暂未进行AI训练）"
-      />
-      <footer class="kie-expand-foot">
-        <span>{{ expandedText.length }} 字</span>
-        <span>保存后回到弹窗，再点「保存修改」才会写入知识库。</span>
-      </footer>
-    </div>
-
-    <div
-      v-if="previewOpen"
-      class="kie-preview"
+  <div class="knowledge-image-editor-backdrop" @click.self="close">
+    <section
+      class="knowledge-image-editor"
       role="dialog"
       aria-modal="true"
-      aria-label="训练资料预览"
+      aria-label="编辑图片与AI训练内容"
     >
-      <header class="kie-preview-head">
-        <div class="kie-preview-title">
-          <h3>整件商品训练资料</h3>
-          <p>
-            提示词与商品 JSON
-            会一并发送给模型；训练出的知识库会保存为待审核稿，可在此保存修改、通过或撤回审核。
-          </p>
+      <header class="kie-head">
+        <div class="kie-head-text">
+          <h2>编辑图片与AI训练内容</h2>
+          <p>{{ title }} · 共 {{ draft.length }} 张图片</p>
         </div>
-        <button class="kie-icon" aria-label="关闭训练资料预览" @click="closeTrainingPreview">
+        <button class="kie-icon" aria-label="关闭编辑弹窗" @click="close">
           <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
             <path
               d="M4 4L12 12M12 4L4 12"
@@ -611,76 +397,364 @@ onBeforeUnmount(() => {
           </svg>
         </button>
       </header>
-      <div v-if="trainingJsonText" class="kie-preview-body">
-        <section class="kie-preview-block">
-          <h4>提示词</h4>
-          <pre class="kie-preview-pre">{{ trainingPrompt }}</pre>
-        </section>
-        <section class="kie-preview-block">
-          <h4>商品知识库 JSON</h4>
-          <pre class="kie-preview-pre">{{ trainingJsonText }}</pre>
-        </section>
-        <section class="kie-preview-block">
-          <h4>训练完成的 AI 知识库</h4>
-          <Xlian
-            v-if="trainingHasResult"
-            :text="trainingText"
-            :approved="trainingApproved"
-            :has-result="trainingHasResult"
-            :saving="trainingSaving"
-            :approving="trainingApproving"
-            :dirty="trainingDirty"
-            :error="trainingError || productError"
-            :notice="trainingNotice"
-            @update:text="trainingText = $event"
-            @dirty="trainingDirty = true"
-            @save="saveTrainingText"
-            @toggle-approval="toggleTrainingApproval"
-            @close="closeTrainingPreview"
-          />
-          <pre v-else-if="productResult" class="kie-preview-pre kie-preview-result">{{
-            productResult
-          }}</pre>
-          <p v-else-if="productTraining" class="kie-preview-placeholder">正在请求模型，请稍候…</p>
-          <p v-else-if="productError" class="kie-preview-error" role="alert">
-            {{ productError }}
-          </p>
-          <p v-else class="kie-preview-placeholder">
-            点击「开始训练」后，模型返回的知识库会显示在这里。
-          </p>
-        </section>
-      </div>
-      <p v-else class="kie-preview-empty">
-        暂无可用于训练的原始资料；请先在商品卡补充采集平台资料后再开始训练。
-      </p>
-      <footer class="kie-preview-foot">
-        <span class="kie-preview-warn">输入预算无上限；将调用一次模型，可能产生费用。</span>
-        <div class="kie-preview-actions">
-          <button @click="closeTrainingPreview">取消</button>
+
+      <div class="kie-toolbar" role="toolbar" aria-label="图片批量操作">
+        <div class="kie-tool-group" aria-label="添加图片">
+          <button class="kie-primary" @click="notWired('添加图片')">+ 添加图片</button>
+          <button @click="notWired('上传本地图片')">上传本地图片</button>
+        </div>
+        <div class="kie-tool-group kie-tool-batch" aria-label="批量训练">
           <button
             class="kie-primary"
-            :disabled="!trainingJsonText || productTraining"
-            @click="runProductTraining"
+            data-testid="image-editor-batch-training"
+            :disabled="batchTraining || Boolean(trainingKey) || saving || !draft.length"
+            @click="requestBatchTrain"
           >
-            {{ productTraining ? '训练中…' : '开始训练' }}
+            {{ batchTraining ? '批量训练中…' : '批量开始训练' }}
+          </button>
+          <button @click="resetAll">全部恢复暂未进行AI训练</button>
+        </div>
+        <span class="kie-stats">已编辑 {{ editedCount }} / {{ draft.length }} 张</span>
+      </div>
+
+      <div v-if="batchConfirm" class="kie-confirm" role="alert">
+        <span>将逐张调用模型 {{ draft.length }} 次训练全部图片说明，可能产生费用。</span>
+        <button class="kie-soft" @click="confirmBatchTrain">确认批量开始训练</button>
+        <button @click="batchConfirm = false">取消</button>
+      </div>
+
+      <div class="kie-training">
+        <div>
+          <b>整件商品快速训练</b>
+          <p>
+            {{
+              hasUnsavedDescriptions
+                ? '有未保存的图片说明，请先保存修改，再开始训练。'
+                : '使用商品资料与已保存的图片说明，确认后调用一次模型生成待审核稿。'
+            }}
+          </p>
+        </div>
+        <div class="kie-training-actions">
+          <button
+            class="kie-soft kie-train"
+            data-testid="image-editor-start-training"
+            :disabled="saving || Boolean(trainingKey) || hasUnsavedDescriptions"
+            @click="openTrainingPreview"
+          >
+            开始训练
+          </button>
+        </div>
+      </div>
+
+      <div class="kie-list">
+        <slot name="before-images" />
+        <article v-for="(image, index) in draft" :key="image.key" class="kie-card">
+          <div class="kie-thumb-col">
+            <button class="kie-thumb" title="更换本地图片" @click="notWired('更换图片')">
+              <KnowledgeThumbnail
+                v-if="image.assetId"
+                :asset-id="image.assetId"
+                :load="loadAsset"
+              />
+              <span v-else class="kie-thumb-empty">
+                <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                  <rect
+                    x="2.5"
+                    y="3.5"
+                    width="15"
+                    height="13"
+                    rx="2"
+                    stroke="currentColor"
+                    stroke-width="1.3"
+                  />
+                  <circle cx="7" cy="7.5" r="1.2" fill="currentColor" />
+                  <path
+                    d="M3.5 14L7.2 10.5L10 13L13 10L16.5 13.8"
+                    stroke="currentColor"
+                    stroke-width="1.3"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
+                </svg>
+                <small>图 {{ pad(index) }}</small>
+              </span>
+              <span class="kie-thumb-overlay">更换图片</span>
+            </button>
+            <button v-if="image.assetId" class="kie-thumb-action" @click="notWired('恢复占位图')">
+              恢复占位图
+            </button>
+            <button
+              v-else
+              class="kie-thumb-action kie-thumb-action--brand"
+              @click="notWired('上传图片')"
+            >
+              上传图片
+            </button>
+          </div>
+
+          <div class="kie-fields">
+            <div class="kie-row">
+              <span class="kie-index">#{{ pad(index) }}</span>
+              <input
+                v-model="image.filename"
+                class="kie-name"
+                type="text"
+                placeholder="输入图片文件名，例如 images/carousel_01.jpg"
+              />
+              <div class="kie-move" role="group" aria-label="图片操作">
+                <button
+                  class="kie-step"
+                  :disabled="index === 0"
+                  :title="index === 0 ? '已是第一张' : '上移一位'"
+                  @click="move(index, -1)"
+                >
+                  ↑ 上移
+                </button>
+                <button
+                  class="kie-step"
+                  :disabled="index === draft.length - 1"
+                  :title="index === draft.length - 1 ? '已是最后一张' : '下移一位'"
+                  @click="move(index, 1)"
+                >
+                  ↓ 下移
+                </button>
+                <button class="kie-danger" @click="remove(index)">删除</button>
+                <button
+                  class="kie-primary kie-train"
+                  :disabled="batchTraining || trainingKey === image.key || Boolean(confirmKey)"
+                  @click="requestTrain(image)"
+                >
+                  {{ trainingKey === image.key ? '训练中…' : '开始训练' }}
+                </button>
+              </div>
+            </div>
+
+            <textarea
+              v-model="image.description"
+              class="kie-textarea"
+              :disabled="trainingKey === image.key"
+              readonly
+              rows="2"
+              placeholder="输入AI训练状态或图片卖点/文字说明（默认：暂未进行AI训练）"
+              title="点击展开编辑训练说明"
+              @click="openExpand(image)"
+              @focus="openExpand(image)"
+            />
+            <div v-if="confirmKey === image.key" class="kie-confirm" role="alert">
+              <span>将调用模型 1 次描述这张图片，可能产生费用。</span>
+              <button class="kie-soft" @click="confirmTrain(image)">确认开始训练</button>
+              <button @click="confirmKey = ''">取消</button>
+            </div>
+            <p v-if="image.error" class="kie-error" role="alert">{{ image.error }}</p>
+          </div>
+        </article>
+
+        <p v-if="!draft.length" class="kie-empty">
+          当前商品暂无图片。<br />
+          可点击上方「+ 添加图片」或「上传本地图片」进行添加。
+        </p>
+
+        <aside class="kie-note" role="note" aria-label="补充说明">
+          <div class="kie-note-head">
+            <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <circle cx="8" cy="8" r="6.2" stroke="currentColor" stroke-width="1.4" />
+              <path d="M8 7.2V11" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+              <circle cx="8" cy="5.1" r="0.9" fill="currentColor" />
+            </svg>
+            <b>补充说明</b>
+          </div>
+          <ul>
+            <li>图片顺序即商品主图的展示顺序，可用「上移 / 下移」随时调整。</li>
+            <li>批量说明与单张说明仅在当前弹窗内生效，点击「保存修改」后才会写入知识库。</li>
+            <li>单张训练会调用模型 1 次并可能产生费用，请确认后再开始。</li>
+            <li>文件名修改当前仅作界面预览，保存后不写入知识库。</li>
+          </ul>
+        </aside>
+      </div>
+
+      <footer class="kie-foot">
+        <span class="kie-foot-hint">{{
+          notice || '保存会把训练说明直接写入知识库；文件名修改仍是界面预览。'
+        }}</span>
+        <div class="kie-foot-actions">
+          <button @click="close">取消</button>
+          <button class="kie-primary" :disabled="saving" @click="save()">
+            {{ saving ? '写入中…' : '保存修改' }}
           </button>
         </div>
       </footer>
-    </div>
-  </section>
+
+      <div v-if="expandedImage" class="kie-expand">
+        <header class="kie-expand-head">
+          <div class="kie-expand-title">
+            <h3>编辑训练说明</h3>
+            <p>#{{ pad(draft.indexOf(expandedImage)) }} {{ expandedImage.filename }}</p>
+          </div>
+          <div class="kie-expand-actions">
+            <button @click="cancelExpand">取消</button>
+            <button class="kie-primary" @click="applyExpand">保存</button>
+          </div>
+        </header>
+        <textarea
+          v-model="expandedText"
+          class="kie-expand-text"
+          placeholder="输入AI训练状态或图片卖点/文字说明（默认：暂未进行AI训练）"
+        />
+        <footer class="kie-expand-foot">
+          <span>{{ expandedText.length }} 字</span>
+          <span>保存后回到弹窗，再点「保存修改」才会写入知识库。</span>
+        </footer>
+      </div>
+
+      <div
+        v-if="previewOpen"
+        class="kie-preview"
+        role="dialog"
+        aria-modal="true"
+        aria-label="训练资料预览"
+      >
+        <header class="kie-preview-head">
+          <div class="kie-preview-title">
+            <h3>整件商品训练资料</h3>
+            <p>
+              提示词与商品 JSON
+              会一并发送给模型；训练出的知识库会保存为待审核稿，可在此保存修改、通过或撤回审核。
+            </p>
+          </div>
+          <button class="kie-icon" aria-label="关闭训练资料预览" @click="closeTrainingPreview">
+            <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path
+                d="M4 4L12 12M12 4L4 12"
+                stroke="currentColor"
+                stroke-width="1.6"
+                stroke-linecap="round"
+              />
+            </svg>
+          </button>
+        </header>
+        <div v-if="trainingJsonText" class="kie-preview-body">
+          <section class="kie-preview-block">
+            <h4>提示词</h4>
+            <pre class="kie-preview-pre">{{ trainingPrompt }}</pre>
+          </section>
+          <section class="kie-preview-block">
+            <h4>商品知识库 JSON</h4>
+            <pre class="kie-preview-pre">{{ trainingJsonText }}</pre>
+          </section>
+          <section class="kie-preview-block">
+            <h4>训练完成的 AI 知识库</h4>
+            <Xlian
+              v-if="trainingHasResult"
+              :text="trainingText"
+              :approved="trainingApproved"
+              :has-result="trainingHasResult"
+              :saving="trainingSaving"
+              :approving="trainingApproving"
+              :dirty="trainingDirty"
+              :error="trainingError || productError"
+              :notice="trainingNotice"
+              @update:text="trainingText = $event"
+              @dirty="trainingDirty = true"
+              @save="saveTrainingText"
+              @toggle-approval="toggleTrainingApproval"
+              @close="closeTrainingPreview"
+            />
+            <pre v-else-if="productResult" class="kie-preview-pre kie-preview-result">{{
+              productResult
+            }}</pre>
+            <p v-else-if="productTraining" class="kie-preview-placeholder">正在请求模型，请稍候…</p>
+            <p v-else-if="productError" class="kie-preview-error" role="alert">
+              {{ productError }}
+            </p>
+            <p v-else class="kie-preview-placeholder">
+              点击「开始训练」后，模型返回的知识库会显示在这里。
+            </p>
+          </section>
+        </div>
+        <p v-else class="kie-preview-empty">
+          暂无可用于训练的原始资料；请先在商品卡补充采集平台资料后再开始训练。
+        </p>
+        <footer class="kie-preview-foot">
+          <span class="kie-preview-warn">输入预算无上限；将调用一次模型，可能产生费用。</span>
+          <div class="kie-preview-actions">
+            <button @click="closeTrainingPreview">取消</button>
+            <button
+              class="kie-primary"
+              :disabled="!trainingJsonText || productTraining"
+              @click="runProductTraining"
+            >
+              {{ productTraining ? '训练中…' : '开始训练' }}
+            </button>
+          </div>
+        </footer>
+      </div>
+    </section>
+  </div>
 </template>
 <style scoped>
-.knowledge-image-editor {
-  position: relative;
+.knowledge-image-editor-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
   display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-height: 0;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  overflow: hidden;
+  background: rgb(0 0 0 / 40%);
+}
+.knowledge-image-editor {
+  display: flex;
+  width: 100%;
   min-width: 0;
+  max-width: 960px;
+  max-height: calc(100vh - 32px);
+  position: relative;
+  flex-direction: column;
   overflow: hidden;
   background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  box-shadow: 0 25px 50px -12px rgb(0 0 0 / 0.25);
+  animation: kie-fade-in 0.16s ease-out;
 }
-
+@keyframes kie-fade-in {
+  from {
+    opacity: 0;
+    transform: scale(0.98) translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+.knowledge-image-editor .kie-head {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 16px 20px;
+  background: #fff;
+  border-bottom: 1px solid #e5e7eb;
+}
+.knowledge-image-editor .kie-head-text {
+  min-width: 0;
+  padding-right: 16px;
+}
+.knowledge-image-editor h2 {
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.4;
+  color: #1f2937;
+}
+.knowledge-image-editor .kie-head-text p {
+  margin-top: 4px;
+  overflow: hidden;
+  font-size: 12.5px;
+  color: #6b7280;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .knowledge-image-editor button.kie-icon {
   display: flex;
   width: 32px;

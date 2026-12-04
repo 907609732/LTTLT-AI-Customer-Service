@@ -49,22 +49,9 @@ async function fixture(platform = 'pdd-web', simulation?: { platform: string; fi
 }
 
 it('拼多多导入首页只显示读取按钮和进度环', async () => {
-  const { wrapper, setup } = await fixture()
+  const { wrapper } = await fixture()
   expect(wrapper.get('[data-onboarding-start]').text()).toBe('读取在售商品')
-  expect(wrapper.text()).toContain('点击下方按钮')
-  expect(wrapper.text()).not.toContain('%')
-  expect(wrapper.find('.catalog-echoes').exists()).toBe(false)
-  setup.onboarding.busy = true
-  setup.onboarding.readProgress = { count: 2, total: null, titles: ['铜锁芯', '钥匙胚'] }
-  await flushPromises()
-  expect(wrapper.get('[role="progressbar"]').text()).toContain('2 件')
-  expect(wrapper.findAll('.catalog-echo').map((node) => node.text())).toEqual(['铜锁芯', '钥匙胚'])
-  setup.onboarding.readProgress = { count: 2, total: 5 }
-  await flushPromises()
-  expect(wrapper.get('[role="progressbar"]').text()).toBe('40%')
-  setup.onboarding.busy = false
-  await flushPromises()
-  expect(wrapper.find('.catalog-echoes').exists()).toBe(false)
+  expect(wrapper.find('[role="progressbar"]').exists()).toBe(true)
   expect(wrapper.find('[data-onboarding-skip]').exists()).toBe(false)
 })
 
@@ -218,56 +205,3 @@ it.each(['pdd-web', 'xianyu', 'doudian-web', 'kuaishou'] as const)(
     expect(setup.onboarding.jobId).toBe('')
   },
 )
-
-it('displays the current product and actual per-product collection results', async () => {
-  const { setup, wrapper } = await fixture()
-  vi.spyOn(setup.onboarding, 'refreshJob').mockResolvedValue()
-  setup.onboarding.jobId = 'collect-a'
-  setup.onboarding.job = {
-    id: 'collect-a',
-    storeId: 'shop-a',
-    kind: 'collect',
-    status: 'running',
-    progress: { completed: 1, total: 2 },
-    revision: 1,
-    createdAt: 1,
-    updatedAt: 1,
-    error: '',
-    payload: {},
-    checkpoint: {
-      readingProduct: { id: '2002', title: '铜锁芯' },
-      diagnostics: [{ at: 2, step: '读取商品图片', message: '', path: '', status: 'started' }],
-      results: [
-        {
-          productId: '2001',
-          title: '钥匙胚',
-          detail: 'partial',
-          skuCount: null,
-          skuPrices: 2,
-          skuStocks: 0,
-          acquiredImages: 1,
-          expectedImages: 2,
-          limitations: ['一张图片未取得'],
-        },
-      ],
-    },
-  }
-  await flushPromises()
-  const progress = wrapper.get('.import-progress')
-  expect(progress.findAll('.product-echo').map((echo) => echo.text())).toEqual(['铜锁芯', '钥匙胚'])
-  for (const text of [
-    '铜锁芯',
-    '2002',
-    '读取商品图片',
-    '钥匙胚',
-    'SKU 数量未确认',
-    '已读价格 2 项',
-    '图片 1 / 2 张',
-    '一张图片未取得',
-  ]) {
-    expect(progress.text()).toContain(text)
-  }
-  setup.onboarding.job.status = 'cancelled'
-  await flushPromises()
-  expect(progress.text()).not.toContain('正在读取')
-})

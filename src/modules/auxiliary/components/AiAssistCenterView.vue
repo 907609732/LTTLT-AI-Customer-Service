@@ -94,10 +94,7 @@ const orderLabels = { pending: '待处理', working: '处理中', waiting: '等�
 </script>
 <template>
   <section class="assist-center" aria-label="AI 辅助中心" tabindex="-1" @keydown="keydown">
-    <header
-      class="assist-titlebar"
-      :class="{ 'assist-window-titlebar': preferences.isAssistWindow }"
-    >
+    <header class="assist-titlebar">
       <span class="assist-brand"><IconMonitor /><b>AI 辅助中心</b></span>
       <div class="assist-window-actions" data-no-drag>
         <button aria-label="辅助中心设置" @click="settingsOpen = true"><IconSetting /></button>
@@ -117,8 +114,10 @@ const orderLabels = { pending: '待处理', working: '处理中', waiting: '等�
         >
           <IconPushpin />
         </button>
-        <button aria-label="最小化辅助中心" @click="minimize"><IconMinus /></button>
-        <button aria-label="关闭辅助中心" @click="closeOpen = true"><IconClose /></button>
+        <template v-if="!preferences.isAssistWindow">
+          <button aria-label="最小化辅助中心" @click="minimize"><IconMinus /></button>
+          <button aria-label="关闭辅助中心" @click="closeOpen = true"><IconClose /></button>
+        </template>
       </div>
     </header>
     <nav class="assist-tabs" aria-label="辅助功能">

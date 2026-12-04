@@ -1,4 +1,3 @@
-import { createCanvas } from '@napi-rs/canvas'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -464,94 +463,6 @@ it('explains an unreachable model service instead of leaking a raw fetch error',
       '连接不上当前模型服务',
     )
     expect(imageStatus(f.repository, 0)).toBe('暂未进行AI训练')
-  } finally {
-    f.repository.dispose()
-    rmSync(f.directory, { recursive: true, force: true })
-  }
-})
-it('通过新店引导的托管预检，只提交所选图片并保存待审核说明', async () => {
-  const f = fixture()
-  try {
-    const { createManagedLearningPort } = await import('../electron/managed-learning')
-    const { collectorMaterialLabels } = await import('../electron/knowledge/collector-materials')
-    const image = f.sources[1]!
-    const asset = f.repository.addAsset(createCanvas(750, 1500).toBuffer('image/png'), {
-      name: 'selected.png',
-      mimeType: 'image/png',
-    })
-    const body = JSON.parse(image.text)
-    body.image.assetId = asset.id
-    body.image.sha256 = asset.sha256
-    const url = 'https://mobile.yangkeduo.com/goods.html?goods_id=1'
-    f.repository.saveSource({
-      id: image.id,
-      kind: image.kind,
-      storeId: image.storeId,
-      bindingId: image.bindingId,
-      label: image.label,
-      expectedRevision: image.revision,
-      text: JSON.stringify(body),
-      locator: { url, imageAssetId: asset.id },
-      assetIds: [asset.id],
-    })
-    f.repository.saveSource({
-      kind: 'platform',
-      storeId: 'a',
-      bindingId: f.binding.id,
-      label: collectorMaterialLabels.images,
-      text: '',
-      locator: { url },
-      assetIds: [f.sources[0]!.assetIds[0]!, asset.id],
-    })
-    const calls: Parameters<KnowledgeModelPort['complete']>[0][] = []
-    const model = createManagedLearningPort({
-      repository: f.repository,
-      platformForStore: () => 'pdd-web',
-      policy: async () => ({ policyVersion: 42, maxTokens: 2048, maxCallsPerProduct: 8 }),
-      base: {
-        vision: () => ({ supported: true, reason: '', maxImages: 4 }),
-        learningPolicy: async () => ({
-          version: 42,
-          maxOutputTokens: 2048,
-          maxCallsPerProduct: 8,
-          visionEnabled: true,
-          allowedSources: ['pdd_detail_image'],
-        }),
-        complete: async (input) => {
-          expect(input.isCurrent?.()).toBe(true)
-          calls.push(input)
-          return JSON.stringify({
-            image_path: 'images/carousel_02.png',
-            description: '仅所选图的说明',
-          })
-        },
-      },
-    })
-    const pipeline = createKnowledgeSourcePipeline({
-      repository: f.repository,
-      model,
-      assertActive() {},
-      changed() {},
-      chats: () => [],
-      chooseFiles: async () => [],
-    })
-    await expect(
-      pipeline.request({
-        action: 'train-image-description',
-        storeId: 'a',
-        bindingId: f.binding.id,
-        sourceId: image.id,
-      }),
-    ).resolves.toMatchObject({ description: '仅所选图的说明' })
-    expect(calls).toHaveLength(1)
-    expect(calls[0]).toMatchObject({
-      purpose: 'learning',
-      learningSource: 'pdd_detail_image',
-      policyVersion: 42,
-    })
-    expect(JSON.stringify(calls[0]?.messages).match(/data:image/g)).toHaveLength(2)
-    expect(imageStatus(f.repository, 0)).toBe('暂未进行AI训练')
-    expect(imageStatus(f.repository, 1)).toBe('待审核')
   } finally {
     f.repository.dispose()
     rmSync(f.directory, { recursive: true, force: true })

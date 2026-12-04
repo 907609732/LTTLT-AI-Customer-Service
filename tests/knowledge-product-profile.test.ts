@@ -1,12 +1,14 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { createKnowledgeRepository, restoreKnowledgeBackup } from '../electron/knowledge'
 import { createKnowledgeProductProfileService } from '../electron/knowledge/product-profile'
 import { createKnowledgeRuntime } from '../electron/knowledge-runtime'
 import { inspectKnowledgeBackup } from '../electron/knowledge/backup'
 import {
+  KNOWLEDGE_PRODUCT_PROFILE_MAX_IMAGES,
   KNOWLEDGE_PRODUCT_PROFILE_SOURCE_LABEL,
   knowledgeProductProfileStoredSchema,
 } from '../src/shared/contracts/knowledge-product-profile'
@@ -27,16 +29,23 @@ afterEach(() => {
 function fixture(now = () => Date.now()) {
   const directory = mkdtempSync(join(tmpdir(), 'knowledge-product-profile-'))
   const repository = createKnowledgeRepository({ directory, workspaceId: 'w', now })
+  const chooseProductImages = vi.fn<() => Promise<{ name: string; bytes: Uint8Array }[]>>(
+    async () => [],
+  )
   const service = createKnowledgeProductProfileService({
     repository,
+    workspaceId: 'w',
     assertActive: () => {},
     assertStore: () => {},
+    chooseProductImages,
+    now,
   })
   cleanups.push(() =>
     rmSync(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }),
   )
   cleanups.push(() => repository.dispose())
-  return { directory, repository, service }
+  cleanups.push(() => service.clear())
+  return { directory, repository, service, chooseProductImages }
 }
 function rootProduct(
   repository: ReturnType<typeof createKnowledgeRepository>,
@@ -92,7 +101,7 @@ function staticSource(
   return { source }
 }
 
-it('isolates the same canonical product id between two shops and uses fixed platform titles and projects only a few images', () => {
+it('isolates the same canonical product id between two shops and projects manual display titles and only a few images', () => {
   const f = fixture()
   const canonical = f.repository.saveCanonical({
     title: '共享名称',
@@ -129,8 +138,6 @@ it('isolates the same canonical product id between two shops and uses fixed plat
   expect(bProfile.binding.canonicalId).toBe(canonical.id)
   expect(aProfile.binding.productId).toBe('same-product')
   expect(bProfile.binding.productId).toBe('same-product')
-  expect(aProfile.knowledgePoints).toMatchObject([{ question: '甲店问题', answer: '甲店答案' }])
-  expect(bProfile.knowledgePoints).toEqual([])
   expect(aProfile.manualPrice).toBe('')
   expect(bProfile.manualPrice).toBe('')
   expect(aProfile.knowledge).toEqual({ approved: 0, drafts: 1 })
@@ -167,25 +174,25 @@ it('isolates the same canonical product id between two shops and uses fixed plat
   })
   const listA = f.repository.listProducts({ storeId: 'a' }).items[0]!
   const listB = f.repository.listProducts({ storeId: 'b' }).items[0]!
-  expect(listA.displayTitle).toBe('平台原标题')
-  expect(listB.displayTitle).toBe('平台原标题')
+  expect(listA.displayTitle).toBe('甲店手工标题')
+  expect(listB.displayTitle).toBe('乙店手工标题')
   expect(listA.binding.title).toBe('平台原标题')
   expect(listB.binding.title).toBe('平台原标题')
   expect(listA.canonical.title).toBe('共享名称')
-  expect(f.repository.listProducts({ storeId: 'a', search: '甲店手工标题' }).total).toBe(0)
+  expect(f.repository.listProducts({ storeId: 'a', search: '甲店手工标题' }).total).toBe(1)
   expect(f.repository.listProducts({ storeId: 'a', search: '乙店手工标题' }).total).toBe(0)
-  expect(f.service.read('a', a.binding.id).title).toBe('平台原标题')
+  expect(f.service.read('a', a.binding.id).title).toBe('甲店手工标题')
   expect(listA.summary).toContain('甲店手工文案')
   expect(listB.summary).toContain('乙店手工文案')
   expect(listA.summary).not.toContain('乙店')
-  expect(listA.imageAssetIds).toEqual([])
-  expect(listB.imageAssetIds).toEqual([])
+  expect(listA.imageAssetIds).toEqual([imageA.id])
+  expect(listB.imageAssetIds).toEqual([imageB.id])
   expect(listA.copyLength).toBe(Array.from(f.service.read('a', a.binding.id).copy).length)
   expect(listB.copyLength).toBe(Array.from(f.service.read('b', b.binding.id).copy).length)
 })
 
 it('lists six distinct images from one source and counts the complete Unicode copy', () => {
-  const { repository, service } = fixture()
+  const { repository } = fixture()
   const { binding } = rootProduct(repository, 'a')
   const description = '📷'.repeat(200) + '\n实拍'
   staticSource(repository, binding, { description })
@@ -207,7 +214,6 @@ it('lists six distinct images from one source and counts the complete Unicode co
     assetIds: [file.id, images[0]!, ...images],
   })
   const card = repository.listProducts({ storeId: 'a' }).items[0]!
-  expect(service.read('a', binding.id).images.map((image) => image.assetId)).toEqual(images)
   expect(card.imageAssetIds).toEqual(images.slice(0, 6))
   expect(card.summary).toBe('📷'.repeat(200))
   expect(card.copyLength).toBe(203)
@@ -240,7 +246,7 @@ it('requires binding and manual-source CAS for first and concurrent writes while
     >
   ).value
   expect(saved.manualPrice).toBe('')
-  expect(saved.title).toBe(opened.title)
+  expect(saved.title).toBe('本店新标题')
   expect(f.service.read('a', binding.id).specifications).toBe('M：胸围 96 cm')
   expect(saved.binding).toEqual(opened.binding)
   expect(f.repository.getBinding(binding.id)).toEqual(binding)
@@ -248,7 +254,7 @@ it('requires binding and manual-source CAS for first and concurrent writes while
     knowledgeProductProfileStoredSchema.parse(
       JSON.parse(f.repository.getSource(saved.manualSourceId!)!.text),
     ).title,
-  ).toBeUndefined()
+  ).toBe('本店新标题')
   await expect(f.service.save(input)).rejects.toThrow(/变更|冲突|刷新/)
   await expect(
     f.service.save({
@@ -258,7 +264,7 @@ it('requires binding and manual-source CAS for first and concurrent writes while
       expectedManualSourceRevision: saved.manualSourceRevision,
       title: '并发旧稿',
     }),
-  ).resolves.toMatchObject({ title: opened.title })
+  ).resolves.toMatchObject({ title: '并发旧稿' })
   await expect(
     f.service.save({
       ...input,
@@ -270,30 +276,110 @@ it('requires binding and manual-source CAS for first and concurrent writes while
   ).rejects.toThrow(/标题/)
 })
 
-it('preserves legacy local attachments across text edits, backup and restore', async () => {
+it('stages images in memory, discards without database writes, and consumes tokens only after a successful save', async () => {
   const f = fixture()
-  const a = rootProduct(f.repository, 'a')
-  const assetIds = [
-    f.repository.addAsset(png, { name: 'a.png', mimeType: 'image/png' }).id,
-    f.repository.addAsset(jpeg, { name: 'b.jpg', mimeType: 'image/jpeg' }).id,
-  ]
-  f.repository.saveSource({
-    kind: 'manual',
+  const { binding } = rootProduct(f.repository, 'a')
+  f.chooseProductImages.mockResolvedValue([
+    { name: 'one.png', bytes: png },
+    { name: 'two.jpg', bytes: jpeg },
+  ])
+  const before = f.service.read('a', binding.id)
+  const repositoryRevision = f.repository.revision
+  const staged = await f.service.stage({
     storeId: 'a',
-    bindingId: a.binding.id,
-    label: KNOWLEDGE_PRODUCT_PROFILE_SOURCE_LABEL,
-    assetIds,
-    text: JSON.stringify({
-      version: 1,
-      title: '第一版',
-      price: '',
+    bindingId: binding.id,
+    expectedBindingRevision: before.binding.revision,
+    expectedManualSourceId: null,
+    expectedManualSourceRevision: null,
+  })
+  expect(staged).toHaveLength(2)
+  expect(staged[0]!.preview).toMatch(/^data:image\/png;base64,/)
+  expect(staged[1]!.preview).toMatch(/^data:image\/jpeg;base64,/)
+  expect(f.repository.listSources({ storeId: 'a' })).toHaveLength(0)
+  expect(f.repository.revision).toBe(repositoryRevision)
+  f.service.discard(staged.map((image) => image.token))
+  await expect(
+    f.service.save({
+      storeId: 'a',
+      bindingId: binding.id,
+      expectedBindingRevision: before.binding.revision,
+      expectedManualSourceId: null,
+      expectedManualSourceRevision: null,
+      title: '标题',
+      manualPrice: '',
       notes: '',
       copy: '',
-      imageAssetIds: assetIds,
+      imageTokens: staged.map((image) => image.token),
     }),
+  ).rejects.toThrow(/暂存|过期|失效/)
+
+  const stagedAgain = await f.service.stage({
+    storeId: 'a',
+    bindingId: binding.id,
+    expectedBindingRevision: before.binding.revision,
+    expectedManualSourceId: null,
+    expectedManualSourceRevision: null,
   })
-  const first = f.service.read('a', a.binding.id)
-  expect(first.images).toEqual([])
+  const saved = await f.service.save({
+    storeId: 'a',
+    bindingId: binding.id,
+    expectedBindingRevision: before.binding.revision,
+    expectedManualSourceId: null,
+    expectedManualSourceRevision: null,
+    title: '标题',
+    manualPrice: '12.50',
+    notes: '',
+    copy: '文案',
+    imageTokens: stagedAgain.map((image) => image.token),
+  })
+  const stored = knowledgeProductProfileStoredSchema.parse(
+    JSON.parse(f.repository.getSource(saved.manualSourceId!)!.text),
+  )
+  expect(stored.imageAssetIds).toHaveLength(2)
+  expect(f.repository.getSource(saved.manualSourceId!)!.assetIds).toHaveLength(2)
+  await expect(
+    f.service.save({
+      storeId: 'a',
+      bindingId: binding.id,
+      expectedBindingRevision: saved.binding.revision,
+      expectedManualSourceId: saved.manualSourceId,
+      expectedManualSourceRevision: saved.manualSourceRevision,
+      title: '标题',
+      manualPrice: '12.50',
+      notes: '',
+      copy: '文案',
+      imageTokens: stagedAgain.map((image) => image.token),
+    }),
+  ).rejects.toThrow(/暂存|过期|失效/)
+})
+
+it('commits several images and keeps the versioned source and assets across store backup and restore', async () => {
+  const f = fixture()
+  const a = rootProduct(f.repository, 'a')
+  f.chooseProductImages.mockResolvedValue([
+    { name: 'a.png', bytes: png },
+    { name: 'b.jpg', bytes: jpeg },
+  ])
+  const opened = f.service.read('a', a.binding.id)
+  const staged = await f.service.stage({
+    storeId: 'a',
+    bindingId: a.binding.id,
+    expectedBindingRevision: opened.binding.revision,
+    expectedManualSourceId: null,
+    expectedManualSourceRevision: null,
+  })
+  const first = await f.service.save({
+    storeId: 'a',
+    bindingId: a.binding.id,
+    expectedBindingRevision: opened.binding.revision,
+    expectedManualSourceId: null,
+    expectedManualSourceRevision: null,
+    title: '第一版',
+    manualPrice: '',
+    notes: '第一版备注',
+    copy: '第一版文案',
+    imageTokens: staged.map((image) => image.token),
+  })
   const second = await f.service.save({
     storeId: 'a',
     bindingId: a.binding.id,
@@ -324,7 +410,7 @@ it('preserves legacy local attachments across text edits, backup and restore', a
   expect(restoredSource!.assetIds).toEqual([imageA, imageB])
   expect(restored.getBinding(a.binding.id)?.title).toBe(a.binding.title)
   expect(knowledgeProductProfileStoredSchema.parse(JSON.parse(restoredSource!.text)).title).toBe(
-    '第一版',
+    '第二版',
   )
   expect(restored.sourceVersions(restoredSource!.id).map((row) => row.revision)).toEqual(
     expect.arrayContaining([2, 1]),
@@ -381,10 +467,10 @@ it('keeps the dedicated manual source in family backups without copying it to th
   expect(manualB).toHaveLength(0)
   expect(restored.getBinding(a.id)?.title).toBe('甲店根商品')
   expect(restored.getBinding(b.id)?.title).toBe('乙店根商品')
-  expect(
-    knowledgeProductProfileStoredSchema.parse(JSON.parse(manualA[0]!.text)).title,
-  ).toBeUndefined()
-  expect(restored.listProducts({ storeId: 'a' }).items[0]?.displayTitle).toBe('甲店根商品')
+  expect(knowledgeProductProfileStoredSchema.parse(JSON.parse(manualA[0]!.text)).title).toBe(
+    '甲店独有标题',
+  )
+  expect(restored.listProducts({ storeId: 'a' }).items[0]?.displayTitle).toBe('甲店独有标题')
   expect(restored.listProducts({ storeId: 'b' }).items[0]?.displayTitle).toBe('乙店根商品')
 })
 
@@ -448,14 +534,9 @@ it('projects only real platform prices and expires by the earliest displayed pri
   expect(new Set(result.prices)).toEqual(new Set(['10.00', '20.00']))
   expect(result.capturedAt).toBe(now - 2 * 60 * 60 * 1000)
   expect(result.expired).toBe(true)
-  expect(f.repository.listProducts({ storeId: 'a' }).items[0]?.productSummary).toMatchObject({
-    price: '10.00',
-    priceMax: '20.00',
-    priceExpired: true,
-  })
 })
 
-it('excludes imported gallery images, respects removed/cleared sources and never falls back after an empty manual copy', () => {
+it('keeps other imported gallery images, respects removed/cleared sources and never falls back after an empty manual copy', () => {
   const f = fixture()
   const { binding } = rootProduct(f.repository, 'a')
   const imported = f.repository.addAsset(png, { name: 'imported.png', mimeType: 'image/png' })
@@ -465,8 +546,8 @@ it('excludes imported gallery images, respects removed/cleared sources and never
     kind: 'manual',
     storeId: 'a',
     bindingId: binding.id,
-    label: '平台商品图片学习资料：carousel:1:',
-    text: JSON.stringify({ image: { group: 'carousel', position: 1, assetId: imported.id } }),
+    label: '历史手工图',
+    text: '已登记但非平台采集的图片',
     assetIds: [imported.id],
   })
   f.repository.saveSource({
@@ -510,17 +591,94 @@ it('excludes imported gallery images, respects removed/cleared sources and never
     assetIds: [],
   })
   const profile = f.service.read('a', binding.id)
-  expect(profile.title).toBe(binding.title)
+  expect(profile.title).toBe('本店空文案标题')
   expect(profile.copy).toBe('')
-  expect(profile.images.map((image) => image.assetId)).toEqual([])
+  expect(profile.images.map((image) => image.assetId)).toEqual([imported.id])
   const card = f.repository.listProducts({ storeId: 'a' }).items[0]!
-  expect(card.displayTitle).toBe(binding.title)
+  expect(card.displayTitle).toBe('本店空文案标题')
   expect(card.summary).toBe('')
   expect(card.copyLength).toBe(0)
-  expect(card.imageAssetIds).toEqual([])
-  expect(card.sourceSummary.imageTraining ?? []).toEqual([])
+  expect(card.imageAssetIds).toEqual([imported.id])
 })
 
+it('reclaims only newly written asset files after a failed transaction and keeps the token usable', async () => {
+  const f = fixture()
+  const { binding } = rootProduct(f.repository, 'a')
+  f.chooseProductImages.mockResolvedValue([{ name: 'new.png', bytes: png }])
+  const opened = f.service.read('a', binding.id)
+  const staged = await f.service.stage({
+    storeId: 'a',
+    bindingId: binding.id,
+    expectedBindingRevision: opened.binding.revision,
+    expectedManualSourceId: null,
+    expectedManualSourceRevision: null,
+  })
+  const originalSaveSource = f.repository.saveSource.bind(f.repository)
+  vi.spyOn(f.repository, 'saveSource').mockImplementationOnce(() => {
+    throw Error('fixture source failure')
+  })
+  await expect(
+    f.service.save({
+      storeId: 'a',
+      bindingId: binding.id,
+      expectedBindingRevision: opened.binding.revision,
+      expectedManualSourceId: null,
+      expectedManualSourceRevision: null,
+      title: '失败标题',
+      manualPrice: '',
+      notes: '',
+      copy: '',
+      imageTokens: [staged[0]!.token],
+    }),
+  ).rejects.toThrow('fixture source failure')
+  expect(f.repository.listSources({ storeId: 'a' })).toHaveLength(0)
+  expect(
+    existsSync(join(f.directory, 'assets', createHash('sha256').update(png).digest('hex'))),
+  ).toBe(false)
+  const second = await f.service.save({
+    storeId: 'a',
+    bindingId: binding.id,
+    expectedBindingRevision: opened.binding.revision,
+    expectedManualSourceId: null,
+    expectedManualSourceRevision: null,
+    title: '重试标题',
+    manualPrice: '',
+    notes: '',
+    copy: '',
+    imageTokens: [staged[0]!.token],
+  })
+  expect(second.title).toBe('重试标题')
+  vi.mocked(f.repository.saveSource).mockImplementation(originalSaveSource)
+  const shared = f.repository.addAsset(jpeg, { name: 'shared.jpg', mimeType: 'image/jpeg' })
+  f.chooseProductImages.mockResolvedValue([{ name: 'shared.jpg', bytes: jpeg }])
+  const next = f.service.read('a', binding.id)
+  const secondStage = await f.service.stage({
+    storeId: 'a',
+    bindingId: binding.id,
+    expectedBindingRevision: next.binding.revision,
+    expectedManualSourceId: next.manualSourceId,
+    expectedManualSourceRevision: next.manualSourceRevision,
+  })
+  vi.spyOn(f.repository, 'saveSource').mockImplementationOnce(() => {
+    throw Error('fixture shared failure')
+  })
+  await expect(
+    f.service.save({
+      storeId: 'a',
+      bindingId: binding.id,
+      expectedBindingRevision: next.binding.revision,
+      expectedManualSourceId: next.manualSourceId,
+      expectedManualSourceRevision: next.manualSourceRevision,
+      title: '共享失败标题',
+      manualPrice: '',
+      notes: '',
+      copy: '',
+      imageTokens: [secondStage[0]!.token],
+    }),
+  ).rejects.toThrow('fixture shared failure')
+  expect(f.repository.row('assets', shared.id)).not.toBeNull()
+  expect(f.repository.readAsset(shared.id)).toEqual(jpeg)
+})
 it('prefills existing platform title and static description and reports only a real expired platform price', () => {
   const now = 10_000_000
   const f = fixture(() => now)
@@ -536,22 +694,82 @@ it('prefills existing platform title and static description and reports only a r
   expect(profile.copySource).toBe('platform')
   expect(profile.manualPrice).toBe('')
   expect(profile.platformPrice.prices).toEqual(['39.90'])
-  const cardPrice = f.repository.listProducts({ storeId: 'a' }).items[0]?.productSummary
-  expect(cardPrice).toMatchObject({ price: '39.90', priceExpired: true })
-  expect(cardPrice?.priceMax).toBeUndefined()
   expect(profile.platformPrice.expired).toBe(true)
   expect(profile.images).toEqual([])
+})
+
+it('rejects spoofed image contents, caps the gallery and does not stage a late picker result for another revision', async () => {
+  const f = fixture()
+  const { binding } = rootProduct(f.repository, 'a')
+  f.chooseProductImages.mockResolvedValue([
+    {
+      name: 'fake.png',
+      bytes: Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), Buffer.from('junk')]),
+    },
+  ])
+  await expect(
+    f.service.stage({
+      storeId: 'a',
+      bindingId: binding.id,
+      expectedBindingRevision: binding.revision,
+      expectedManualSourceId: null,
+      expectedManualSourceRevision: null,
+    }),
+  ).rejects.toThrow(/图片|伪装|解码/)
+
+  f.chooseProductImages.mockResolvedValue(
+    Array.from({ length: KNOWLEDGE_PRODUCT_PROFILE_MAX_IMAGES + 1 }, (_, index) => ({
+      name: `${index}.png`,
+      bytes: png,
+    })),
+  )
+  await expect(
+    f.service.stage({
+      storeId: 'a',
+      bindingId: binding.id,
+      expectedBindingRevision: binding.revision,
+      expectedManualSourceId: null,
+      expectedManualSourceRevision: null,
+    }),
+  ).rejects.toThrow(/8|数量|图片/)
+
+  let resolvePicker!: (value: { name: string; bytes: Uint8Array }[]) => void
+  f.chooseProductImages.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        resolvePicker = resolve
+      }),
+  )
+  const pending = f.service.stage({
+    storeId: 'a',
+    bindingId: binding.id,
+    expectedBindingRevision: binding.revision,
+    expectedManualSourceId: null,
+    expectedManualSourceRevision: null,
+  })
+  f.repository.bindProduct({
+    id: binding.id,
+    expectedRevision: binding.revision,
+    canonicalId: binding.canonicalId,
+    storeId: 'a',
+    productId: binding.productId,
+    title: '另一个标题',
+  })
+  resolvePicker([{ name: 'late.png', bytes: png }])
+  await expect(pending).rejects.toThrow(/变更|刷新|冲突/)
 })
 
 it('connects typed runtime operations and rejects manual profile sources as learning material', async () => {
   const f = fixture()
   const { binding } = rootProduct(f.repository, 'a')
+  f.chooseProductImages.mockResolvedValue([{ name: 'one.png', bytes: png }])
   const runtime = createKnowledgeRuntime({
     repository: f.repository,
     workspaceId: 'w',
     assertActive: () => {},
     stores: () => [{ id: 'a', storeName: 'A', platform: 'sim-local' }],
     changed: () => {},
+    chooseProductImages: f.chooseProductImages,
   })
   cleanups.push(() => runtime.dispose())
   const opened = (await runtime.request({
@@ -560,14 +778,15 @@ it('connects typed runtime operations and rejects manual profile sources as lear
     storeId: 'a',
     bindingId: binding.id,
   })) as Awaited<ReturnType<typeof f.service.read>>
-  await expect(
-    runtime.request({
-      workspaceId: 'w',
-      operation: 'product-image-stage',
-      storeId: 'a',
-      bindingId: binding.id,
-    }),
-  ).rejects.toThrow()
+  const staged = (await runtime.request({
+    workspaceId: 'w',
+    operation: 'product-image-stage',
+    storeId: 'a',
+    bindingId: binding.id,
+    expectedBindingRevision: opened.binding.revision,
+    expectedManualSourceId: null,
+    expectedManualSourceRevision: null,
+  })) as Awaited<ReturnType<typeof f.service.stage>>
   const saved = (await runtime.request({
     workspaceId: 'w',
     operation: 'product-profile-save',
@@ -581,7 +800,7 @@ it('connects typed runtime operations and rejects manual profile sources as lear
       manualPrice: '',
       notes: '',
       copy: '运行时文案',
-      imageTokens: [],
+      imageTokens: staged.map((image) => image.token),
     },
   })) as Awaited<ReturnType<typeof f.service.save>>
   expect(saved.manualSourceId).toBeTruthy()

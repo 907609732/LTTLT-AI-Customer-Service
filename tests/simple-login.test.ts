@@ -56,7 +56,7 @@ it('间隔控件不再包含高级模型配置或账号入口', () => {
   wrapper.unmount()
 })
 import LoginDialog from '../src/modules/settings/components/LoginDialog.vue'
-function loginFixture(mode: 'local' | 'managed' = 'local', realDialog = false) {
+function loginFixture(mode: 'local' | 'managed' = 'local') {
   setActivePinia(createPinia())
   const runtime = useRuntimeStore()
   runtime.available = true
@@ -81,19 +81,11 @@ function loginFixture(mode: 'local' | 'managed' = 'local', realDialog = false) {
     props: { modelValue: true },
     global: {
       plugins: [ElementPlus, router],
-      stubs: realDialog ? {} : { ElDialog: { template: '<div><slot /></div>' } },
+      stubs: { ElDialog: { template: '<div><slot /></div>' } },
     },
   })
   return { runtime, run, wrapper, router }
 }
-it('keeps the Lingtu sign-in dialog above the new-store guide', async () => {
-  const { wrapper } = loginFixture('local', true)
-  await flushPromises()
-  const overlay = document.body.querySelector<HTMLElement>('.el-overlay:has(.simple-login-dialog)')
-  expect(overlay).not.toBeNull()
-  expect(Number(overlay?.style.zIndex)).toBeGreaterThan(6000)
-  wrapper.unmount()
-})
 async function openLocalApi(wrapper: ReturnType<typeof loginFixture>['wrapper']) {
   await wrapper
     .findAll('button')

@@ -31,34 +31,6 @@ test('a rejected training request does not suspend reception, with or without a 
   assert.equal((await backend.execute(command)).data.reply,'ok');
  }
 });
-test('an unbilled learning throttle keeps the account available for other requests',async t=>{
- const {ManagedSessionError}=require('../electron/managed-session.cjs');
- const limited=Object.assign(new ManagedSessionError('rate_limited',undefined,429),{code:'learning_rate_limited_unbilled',knowledgeLearningNotCharged:true,retryAfterMs:1800});
- let calls=0;
- const {backend}=await setup(t,{managedChat:async()=>{if(++calls===1)throw limited;return {choices:[{message:{content:'ok'}}]};}});
- const payload={messages:[{role:'user',content:'fixture'}],purpose:'learning',policyVersion:4,learningSource:'pdd_detail_text'};
- await assert.rejects(backend.engine.aiClient.complete(payload),err=>err===limited&&err.retryAfterMs===1800);
- assert.equal(backend.snapshot().modelIssue,null);
- assert.equal(await backend.engine.aiClient.complete(payload),'ok');
-});
-test('approved learning lanes overlap within their cap and never add concurrency to the chat wire',async t=>{
- const releases=[], entered=[];
- let active=0,peak=0;
- const {backend}=await setup(t,{managedChat:async payload=>{
-  active++;peak=Math.max(peak,active);entered.push(payload.client_request_id);
-  assert.equal(payload.managedLearningConcurrency,undefined);
-  await new Promise(resolve=>releases.push(resolve));
-  active--;return {choices:[{message:{content:'ok'}}]};
- }});
- const submit=()=>backend.engine.aiClient.complete({messages:[{role:'user',content:'fixture'}],purpose:'learning',policyVersion:4,learningSource:'pdd_detail_text',managedLearningConcurrency:2});
- const tasks=[submit(),submit(),submit()];
- await new Promise(resolve=>setImmediate(resolve));
- const first=entered.length;
- // Release even if the preceding behavior is still purely serial.
- while(entered.length<3||active){for(const release of releases.splice(0))release();await new Promise(resolve=>setImmediate(resolve));}
- assert.deepEqual(await Promise.all(tasks),['ok','ok','ok']);
- assert.equal(first,2);assert.equal(peak,2);
-});
 test('training with an unusable managed result retains the existing review protection',async t=>{
  let calls=0;const {backend}=await setup(t,{managedChat:async()=>{calls++;return {choices:[{message:{content:'{"reply":""}'}}]}}});
  const input={action:'start-training',values:{question:'你好',history:[]}};

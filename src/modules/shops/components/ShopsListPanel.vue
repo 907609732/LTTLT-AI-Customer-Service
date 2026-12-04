@@ -136,7 +136,7 @@ function changeDraft(shop: LocalStore, event: Event) {
   drafts[shop.id] = (event.target as HTMLInputElement).value
   saved.value = ''
 }
-async function connect(shop: LocalStore, continueGuide = false) {
+async function connect(shop: LocalStore) {
   const workspace = runtime.snapshot.workspaceId,
     firstOpen = !shop.runtime.open
   await task.run(async () => {
@@ -147,14 +147,7 @@ async function connect(shop: LocalStore, continueGuide = false) {
     runtime.platformStoreId = shop.id
     await router.push('/')
     // 模拟验收店仍走正常新店引导；真实店铺没有该标记。
-    if (
-      continueGuide &&
-      router.currentRoute.value.path === '/' &&
-      workspace === runtime.snapshot.workspaceId &&
-      runtime.selectedStoreId === shop.id
-    )
-      setup.resumeOnboarding(shop.id)
-    else if (firstOpen && shop.developerSimulation) setup.queueAfterLogin(shop.id)
+    if (firstOpen && shop.developerSimulation) setup.queueAfterLogin(shop.id)
   })
 }
 function closeRemove(visible: boolean) {
@@ -318,16 +311,6 @@ const reception = [
                 }}
                 · {{ shop.runtime.online ? '已连接' : '未连接' }}</small
               >
-              <button
-                v-if="setup.hasPendingOnboarding(shop.id)"
-                class="guide-link"
-                type="button"
-                :disabled="task.pending.value"
-                :aria-label="shop.storeName + '，继续新手引导'"
-                @click="connect(shop, true)"
-              >
-                继续新手引导 <span aria-hidden="true">›</span>
-              </button>
               <small
                 v-if="drafts[shop.id] !== undefined && drafts[shop.id]?.trim() !== shop.group"
                 >{{ savingStore === shop.id ? '保存中…' : '分组待保存，按 Enter 重试' }}</small
@@ -836,21 +819,5 @@ const reception = [
   .shops-restored .list-pager {
     flex-wrap: wrap;
   }
-}
-.guide-link {
-  display: block;
-  width: fit-content;
-  margin-top: 4px;
-  padding: 3px 9px;
-  border: 1px solid #cbd8ff;
-  border-radius: 6px;
-  background: #eef3ff;
-  color: #284eb5;
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-.guide-link:hover {
-  background: #e1eaff;
 }
 </style>

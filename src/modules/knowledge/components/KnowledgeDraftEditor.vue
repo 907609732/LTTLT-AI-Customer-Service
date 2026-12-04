@@ -7,7 +7,6 @@ const props = defineProps<{
   bindings: ProductBinding[]
   stores: { id: string; storeName: string }[]
   hasCanonical: boolean
-  productEditor?: boolean
   scopeValue?: string
   loadAsset?: (id: string) => Promise<string>
 }>()
@@ -47,7 +46,7 @@ const minDate = computed(() => new Date().toISOString().slice(0, 16))
         rows="7"
         maxlength="30000"
       /></label
-    ><label v-if="!productEditor"
+    ><label
       >生效范围<select :value="scopeValue" @change="emit('scope', value($event))">
         <option v-if="hasCanonical" value="canonical">共享商品（影响所有关联店铺）</option>
         <option v-for="binding in bindings" :key="binding.id" :value="'binding:' + binding.id">
@@ -67,7 +66,7 @@ const minDate = computed(() => new Date().toISOString().slice(0, 16))
         />{{ shop.storeName }}</label
       >
     </fieldset>
-    <label v-if="!productEditor"
+    <label
       >资料类型<select
         :value="draft.field"
         @change="emit('patch', { field: value($event) as KnowledgeDraftInput['field'] })"
@@ -116,7 +115,7 @@ const minDate = computed(() => new Date().toISOString().slice(0, 16))
         @click="emit('review')"
       >
         审核并发布…</button
-      ><button v-if="!productEditor" type="button" @click="emit('discard')">放弃未保存编辑</button>
+      ><button type="button" @click="emit('discard')">放弃未保存编辑</button>
     </div>
   </form>
 </template>
