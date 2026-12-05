@@ -68,6 +68,13 @@ export function verifyGate(jobs, release, promotion) {
   }
 }
 
+export function fullVitestArgs(shard) {
+  const args = ['node_modules/vitest/vitest.mjs', 'run']
+  if (shard === undefined) return args
+  if (!/^[1-3]\/3$/.test(shard)) throw Error('全量 Vitest 分片必须是 1/3、2/3 或 3/3')
+  return [...args, '--shard=' + shard]
+}
+
 async function main() {
   if (process.argv[2] === 'select') {
     const current = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
@@ -85,7 +92,7 @@ async function main() {
     )
   } else if (process.argv[2] === 'full') {
     fs.mkdirSync(output, { recursive: true })
-    run(['node_modules/vitest/vitest.mjs', 'run'])
+    run(fullVitestArgs(process.argv[3]))
   } else if (process.argv[2] === 'targeted') {
     const plan = JSON.parse(fs.readFileSync(planFile, 'utf8'))
     if (plan.tier !== 'targeted' || !plan.tests.length) throw Error('缺少定向验证范围')

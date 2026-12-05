@@ -19,19 +19,19 @@
 
 1. `npm ci` 安装锁定依赖，并检查构建范围规则。
 2. 选择验证范围。合入 `main` 的 PR 与 `main` 构建执行全量验证；其他构建从同仓的成功测试构建选取可核验的基线，根据文件差异选择验证范围。缺少可靠基线、遇到未知路径、文件删除或重命名时，执行全量验证。文件与测试的映射见 [desktop-impact.mjs](desktop-impact.mjs)。
-3. 全量验证并行运行源码检查（类型、lint、格式、vendor 与上游测试）、Vitest 发现的全部客户端用例和 Windows 桌面验收。Vitest 任务安装锁定的 Electron，供首页启动冒烟使用。桌面任务构建源码后运行 Electron、知识库、辅助窗口及声音专项。定向验证运行选定用例和所需桌面专项；所属用例缺失或无法解析时回退全量。
+3. 全量验证并行运行源码检查（类型、lint、格式、vendor 与上游测试）、Vitest 和 Windows 桌面验收。Vitest 将客户端测试文件分到三台 Windows 运行器，每台上传自己的测试报告。三组均通过，Vitest 矩阵才算成功。桌面任务构建源码后运行 Electron、知识库、辅助窗口及声音专项。定向验证运行选定用例和所需桌面专项；所属用例缺失或无法解析时回退全量。
 4. `windows` 汇总本次运行的任务结果。所需任务全部成功后，在独立打包机安装锁定版本的 Electron，检查可执行文件和版本，暂存私有依赖，按目标通道构建源码。electron-builder 使用已验证的 Electron 目录生成 NSIS 安装程序和 ZIP。
 5. 使用 `npm run test:packaged` 启动成品，核对实际版本、构建通道和归档内容。
 6. 从 `package.json` 读取版本，生成 `RELEASE-MANIFEST.json` 与 `SHA256SUMS.txt`。清单记录源码提交、源码分支、构建通道、验证范围和运行地址；校验值覆盖安装程序、ZIP 和清单。
 
 基线选择、验证范围与打包门禁可用 `node --test .github/desktop-baseline.test.mjs .github/desktop-impact.test.mjs .github/desktop-ci.test.mjs` 复核。
 
-| 产物                                                        | 内容                                   |
-| ----------------------------------------------------------- | -------------------------------------- |
-| `lingtu-ai-windows-<commit>`                                | NSIS 安装程序、ZIP、版本清单及 SHA-256 |
-| `lingtu-ai-verification-<commit>`                           | 构建范围与成品验收记录                 |
-| `lingtu-ai-desktop-checks-<commit>`                         | Electron 桌面与专项验收证据            |
-| `lingtu-ai-vitest-<commit>` / `lingtu-ai-targeted-<commit>` | 对应全量或定向测试的 JSON 报告         |
+| 产物                                                                     | 内容                                   |
+| ------------------------------------------------------------------------ | -------------------------------------- |
+| `lingtu-ai-windows-<commit>`                                             | NSIS 安装程序、ZIP、版本清单及 SHA-256 |
+| `lingtu-ai-verification-<commit>`                                        | 构建范围与成品验收记录                 |
+| `lingtu-ai-desktop-checks-<commit>`                                      | Electron 桌面与专项验收证据            |
+| `lingtu-ai-vitest-<commit>-<shard>-of-3` / `lingtu-ai-targeted-<commit>` | 全量分片或定向测试的 JSON 报告         |
 
 产物位于对应 Actions 运行记录的 **Artifacts**，保留 30 天。下载与本机校验方法见[打包说明](../docs/打包指南.md)。
 

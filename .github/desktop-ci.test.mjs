@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { resolvePlan, verifyGate } from './desktop-ci.mjs'
+import { fullVitestArgs, resolvePlan, verifyGate } from './desktop-ci.mjs'
 
 function results(tier = 'full', desktop = 'true', audio = 'true') {
   return {
@@ -20,6 +20,17 @@ test('全量并行任务必须全部成功才准许打包', () => {
       jobs[id].result = result
       assert.throws(() => verifyGate(jobs, false, false))
     }
+  }
+})
+
+test('全量 Vitest 只接受三组分片，并支持本地直接运行全部用例', () => {
+  const full = ['node_modules/vitest/vitest.mjs', 'run']
+  assert.deepEqual(fullVitestArgs(), full)
+  for (const index of [1, 2, 3]) {
+    assert.deepEqual(fullVitestArgs(`${index}/3`), [...full, `--shard=${index}/3`])
+  }
+  for (const invalid of ['0/3', '4/3', '1/2', '--passWithNoTests']) {
+    assert.throws(() => fullVitestArgs(invalid))
   }
 })
 
