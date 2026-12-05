@@ -16,7 +16,7 @@ Manage stores, product knowledge, AI reply drafts and conversation records. Help
 
 </div>
 
-> **Mixed licensing:** Apache-2.0 applies only to the owner-controlled original code and documents listed in the [license scope matrix](docs/legal/LICENSE_SCOPE.md). The New API-derived server uses AGPL-3.0-or-later; the vendored runtime (`vendor/lingtu-runtime/`) was relicensed by the copyright holder to Apache-2.0 on 2026-12-04 (earlier versions remain AGPL-3.0-only). Third-party assets retain their own rights. See [licensing details](docs/legal/LICENSING.md) before redistribution.
+> **Mixed licensing:** Apache-2.0 applies only to the owner-controlled original code and documents listed in the [license scope matrix](docs/legal/LICENSE_SCOPE.md). The New API-derived server keeps its own upstream license; the vendored runtime (`vendor/lingtu-runtime/`) was relicensed by the copyright holder to Apache-2.0 on 2026-12-04 (earlier versions keep their then-current terms). Third-party assets retain their own rights. See [licensing details](docs/legal/LICENSING.md) before redistribution.
 
 ## Lingtu AI E-commerce Traceability Suite
 
@@ -76,4 +76,4 @@ Model keys are encrypted by the Electron main process. Relevant conversation/ima
 - [Runtime logs](docs/运行日志.md) · [Architecture](docs/架构说明.md) · [Versioning](docs/版本管理.md)
 - [License](LICENSE) · [Scope matrix](docs/legal/LICENSE_SCOPE.md) · [Third-party notices](docs/legal/THIRD_PARTY_NOTICES.md)
 
-Owner-controlled original code retains the commercial-use, modification and distribution rights granted by Apache-2.0, and the vendored client runtime is now covered by the same license. The New API-derived managed server remains AGPL and keeps its own source-disclosure and other obligations. This repository does not claim that the managed server can be distributed as closed source or that platform endorsement has been obtained.
+Owner-controlled original code retains the commercial-use, modification and distribution rights granted by Apache-2.0, and the vendored client runtime is now covered by the same license. The New API-derived managed server keeps its own upstream license and its source-disclosure and other obligations. This repository does not claim that the managed server can be distributed as closed source or that platform endorsement has been obtained.

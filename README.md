@@ -129,11 +129,11 @@ Windows 源码版在仓库根目录运行 `powershell.exe -NoLogo -NoProfile -Ex
 
 只验证界面时可加 `-NoBuild`，使用现有 Electron 运行文件并关闭主进程监听。两个入口均默认沿用原账号和知识数据。Electron 日志位于 `.local/artifacts/source-live/`。`npm start` 保留构建后正常启动入口，也可用于真实店铺验收。
 
-更多说明见 [当前状态](docs/项目交接.md)、[修改日志](docs/修改日志/README.md)、[目录说明](docs/项目目录结构.md)、[版本说明](docs/版本管理.md)、[架构](docs/架构说明.md)、[AI 状态恢复](docs/店铺AI状态恢复.md)、[本地接入](docs/本机模式接入.md)、[托管服务](docs/托管服务.md)和[云端构建](.github/BUILDING.md)。
+更多说明见 [当前状态](docs/项目交接.md)、[目录说明](docs/项目目录结构.md)、[版本说明](docs/版本管理.md)、[架构](docs/架构说明.md)、[AI 状态恢复](docs/店铺AI状态恢复.md)、[本地接入](docs/本机模式接入.md)、[托管服务](docs/托管服务.md)和[云端构建](.github/BUILDING.md)。
 
 ## 开源许可
 
-项目原创代码和文档中的授权范围采用 [Apache-2.0](LICENSE)。客户端随附的 [灵兔运行时](vendor/lingtu-runtime/LICENSE) 自 2026-12-04 起同样采用 Apache-2.0（此前版本为 AGPL-3.0-only，变更记录见其 [许可说明](vendor/lingtu-runtime/LICENSING.md)）。
+项目原创代码和文档中的授权范围采用 [Apache-2.0](LICENSE)。客户端随附的 [灵兔运行时](vendor/lingtu-runtime/LICENSE) 自 2026-12-04 起同样采用 Apache-2.0（历史许可变更见其 [许可说明](vendor/lingtu-runtime/LICENSING.md)）。
 
 [许可范围](docs/legal/LICENSE_SCOPE.md) · [第三方声明](docs/legal/THIRD_PARTY_NOTICES.md) · [企业合作](docs/legal/COMMERCIAL_LICENSE.md)
 

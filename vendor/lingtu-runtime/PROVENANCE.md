@@ -8,21 +8,21 @@
 
 `pdd-web-hook.js` 升至 v18。进店来源和机器人暂停接待按原生模板优先认定为平台提示，采集、历史和网页会话复核均跳过。历史无消息 ID 的网页行仅采用同会话、正文匹配且方向一致的 Vuex 记录。真实商品卡与文本仍保留应用现有的归属约束。`source-files.json` 更新该文件实际摘要，保留上游摘要。
 
-## 2026-12-04 许可变更：AGPL-3.0-only → Apache-2.0
+## 2026-12-04 许可变更：上游原许可 → Apache-2.0
 
 权利人决定把本目录自有原创代码的发布许可改为 **Apache-2.0**。变更后：
 
-- `LICENSE` 不再是 AGPL 全文，而是仓库根 `LICENSE` 的逐字节 Apache-2.0 副本，SHA-256 `CFC7749B96F63BD31C3C42B5C471BF756814053E847C10F3EB003417BC523D30`。
-- `LICENSING.md` 重写为 Apache-2.0 声明，保留重新许可依据、Apache-2.0 义务、商业安排说明和旧版本 AGPL 效力。
-- `THIRD_PARTY_NOTICES.md` 顶部增加范围说明；其 `managed-server/` 与 New API 派生代码段落描述的是上游仓库历史目录，不在本客户端目录内，继续按第三方 `AGPL-3.0-or-later` 处理。
+- `LICENSE` 不再是旧版许可全文，而是仓库根 `LICENSE` 的逐字节 Apache-2.0 副本，SHA-256 `CFC7749B96F63BD31C3C42B5C471BF756814053E847C10F3EB003417BC523D30`。
+- `LICENSING.md` 重写为 Apache-2.0 声明，保留重新许可依据、Apache-2.0 义务、商业安排说明和旧版本许可效力。
+- `THIRD_PARTY_NOTICES.md` 顶部增加范围说明；其 `managed-server/` 与 New API 派生代码段落描述的是上游仓库历史目录，不在本客户端目录内，继续按第三方上游许可证处理。
 - `vendor/lingtu-runtime/package.json` 与 `desk-v1/package.json` 增加 `"license": "Apache-2.0"` 元数据。
 - `source-files.json` 保留 `upstreamGitBlob`/`upstreamSha256`，并按既有约定更新上述文件的实际 `sha256`，补记本次变更。
 
-依据：本目录代码来自同一权利主体名下的上游工程（PR #18，固定提交 `5b6293cc9c75e6e25fdaa16d6187effb0a9d1a5e`），此前由该权利主体按 AGPL-3.0-only 发布，著作权人可对后续版本另行选择发布许可。本次变更不涉及第三方材料：`source-files.json` 的 81 项文件全部来自该上游提交，`THIRD_PARTY_NOTICES.md` 记载的第三方条目（New API 派生服务端、npm 依赖、字体、Mammoth 测试文档、平台素材）均不在本目录内，其许可不受本节影响。
+依据：本目录代码来自同一权利主体名下的上游工程（PR #18，固定提交 `5b6293cc9c75e6e25fdaa16d6187effb0a9d1a5e`），此前由该权利主体按其当时的发布许可公开，著作权人可对后续版本另行选择发布许可。本次变更不涉及第三方材料：`source-files.json` 的 81 项文件全部来自该上游提交，`THIRD_PARTY_NOTICES.md` 记载的第三方条目（New API 派生服务端、npm 依赖、字体、Mammoth 测试文档、平台素材）均不在本目录内，其许可不受本节影响。
 
 代码字节未改动：本次只改许可文本、许可说明和元数据，`desk-v1/**`、`electron/**`、`shared/**`、`tests/**` 的业务实现与上游测试保持原样。
 
-历史效力：2026-12-04 之前按 AGPL-3.0-only 发布的版本在该版本上继续按 AGPL-3.0-only 有效，此前合规取得的副本、修改权和分发权不撤回。需要核对旧版本许可时，取上游对应提交的 `LICENSE` 与 `LICENSING.md`，本目录不再保留 AGPL 文本副本。
+历史效力：2026-12-04 之前发布的版本在该版本上按其当时的许可声明继续有效，此前合规取得的副本、修改权和分发权不撤回。需要核对旧版本许可时，取上游对应提交的 `LICENSE` 与 `LICENSING.md`，本目录不保留旧版许可文本副本。
 
 `check:vendor` 在本轮之后继续按 `source-files.json` 校验字节完整性；升级本目录仍须固定新提交、比较差异、更新本记录并运行 `npm run check:vendor` 与 `npm run test:upstream`。
 
@@ -121,7 +121,7 @@ managed-session.cjs 新增主进程专用 config()，仅以现有鉴权会话 GE
 
 固定提交：5b6293cc9c75e6e25fdaa16d6187effb0a9d1a5e。
 
-本目录保存本地后端、平台适配器、回复引擎及相关回归测试的上游原始源码。上游原始提交按 AGPL-3.0-only 发布；本目录自 2026-12-04 起按 Apache-2.0 提供（见本文件首节“2026-12-04 许可变更”），保留 LICENSE、LICENSING.md 和 THIRD_PARTY_NOTICES.md。package.json 是本工程为模块解析添加的隔离元数据，不是完整上游构建配置。
+本目录保存本地后端、平台适配器、回复引擎及相关回归测试的上游原始源码。上游原始提交按其当时的发布许可公开；本目录自 2026-12-04 起按 Apache-2.0 提供（见本文件首节“2026-12-04 许可变更”），保留 LICENSE、LICENSING.md 和 THIRD_PARTY_NOTICES.md。package.json 是本工程为模块解析添加的隔离元数据，不是完整上游构建配置。
 
 不引入 React 界面，不启动旧 desk-v1 renderer，不连接上游账号/额度服务。应用入口和 IPC 适配由本工程 electron 下的 TypeScript 维护。只有用户在模型设置中明确保存的目标才用于模型调用。
 
