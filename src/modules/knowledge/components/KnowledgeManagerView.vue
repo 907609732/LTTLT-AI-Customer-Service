@@ -364,16 +364,20 @@ const inlineJobs = computed(() => {
 })
 if (props.embedded) onBeforeRouteLeave(prepareLeave)
 const packagePanel = ref<{ saveBeforeClose(): Promise<void> }>()
-const platformLearningPanel = ref<InstanceType<typeof KnowledgeImageEditorDialog>>()
+const platformLearningPanels = ref<InstanceType<typeof KnowledgeImageEditorDialog>[]>([])
+function preparePlatformLearningClose() {
+  // Vue collects template refs declared inside v-for into an array.
+  for (const panel of platformLearningPanels.value) panel.prepareClose()
+}
 setPackageSaveGuard(async () => {
   await packagePanel.value?.saveBeforeClose()
-  await platformLearningPanel.value?.prepareClose()
+  preparePlatformLearningClose()
 })
 /** 页签切换先保存人工包草稿，保存失败保留原页与编辑内容。 */
 async function switchDetailTab(next: typeof detailTab.value) {
   await packagePanel.value?.saveBeforeClose()
   if (next === detailTab.value) return
-  platformLearningPanel.value?.prepareClose()
+  preparePlatformLearningClose()
   await saveDraft()
   detailTab.value = next
   if (next === 'profile') await loadEditorProfile()
@@ -1452,7 +1456,7 @@ async function confirmUnlink() {
         <template v-for="group in sourceGroups" :key="group.id">
           <KnowledgeImageEditorDialog
             v-if="group.id === 'other' && detailBinding"
-            ref="platformLearningPanel"
+            ref="platformLearningPanels"
             :images="platformImages"
             :highlighted-source-id="revealedSourceId"
             :load-asset="loadAsset"
