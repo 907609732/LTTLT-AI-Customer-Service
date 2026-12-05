@@ -437,6 +437,7 @@ app
     })
     await check('add-store-direct-login', '/', async () => {
       await load('/')
+      const [originalWidth, originalHeight] = win.getContentSize()
       const sessions = new Set<Session>()
       let storeId = ''
       const onSession = (ses: Session) => {
@@ -464,6 +465,7 @@ app
       const before = new Set((await snapshot()).stores.map((store) => store.id))
       app.on('session-created', onSession)
       try {
+        win.setContentSize(Math.min(originalWidth, 1160), originalHeight)
         await win.webContents.executeJavaScript(
           `document.querySelector('[aria-label="添加店铺"]').click()`,
         )
@@ -531,9 +533,12 @@ app
           const header = document.querySelector('.new-store-header');
           if (!header) return null;
           const rect = header.getBoundingClientRect();
+          const style = getComputedStyle(header);
           const steps = Array.from(header.querySelectorAll('.new-store-steps .wizard-step'));
           return {
             rect: { x: Math.round(rect.x), y: Math.round(rect.y), width: Math.round(rect.width), height: Math.round(rect.height) },
+            sidebarWidth: parseFloat(style.getPropertyValue('--sidebar-width')),
+            titlebarHeight: parseFloat(style.getPropertyValue('--titlebar-height')),
             steps: steps.map((node) => node.textContent.replace(/[0-9✓—\\s]/g, '')),
             current: steps.findIndex((node) => node.getAttribute('aria-current') === 'step'),
             confirm: header.querySelector('.login-confirm')?.textContent || '',
@@ -543,6 +548,8 @@ app
           };
         })()`)) as {
           rect: { x: number; y: number; width: number; height: number }
+          sidebarWidth: number
+          titlebarHeight: number
           steps: string[]
           current: number
           confirm: string
@@ -551,12 +558,16 @@ app
           headerActive: boolean
         }
         assert.ok(guide, '添加店铺后没有显示九步引导')
-        assert.deepEqual(guide.rect, {
-          x: 300,
-          y: 72,
-          width: contentWidth - 300,
-          height: 144,
-        })
+        assert.deepEqual(
+          guide.rect,
+          {
+            x: guide.sidebarWidth,
+            y: guide.titlebarHeight,
+            width: contentWidth - guide.sidebarWidth,
+            height: view.getBounds().y - guide.titlebarHeight,
+          },
+          '引导应贴合当前窗口的顶栏、侧栏和原生登录区域',
+        )
         assert.deepEqual(guide.steps, [
           '登录',
           '读取商品',
@@ -643,6 +654,7 @@ app
           }
         } finally {
           for (const ses of sessions) ses.protocol.unhandle('https')
+          win.setContentSize(originalWidth, originalHeight)
         }
       }
     })
