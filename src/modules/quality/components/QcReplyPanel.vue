@@ -19,6 +19,7 @@ import RuntimePanel from '@/shared/ui/RuntimePanel.vue'
 import { useRuntimeStore } from '@/shared/state/runtime'
 import { useTask } from '@/shared/ui/use-task'
 import { qualitySchema, type QualityRecord } from '@/shared/contracts/backend'
+const props = defineProps<{ storeId?: string }>()
 const runtime = useRuntimeStore(),
   task = useTask()
 const selected = ref<QualityRecord | null>(null),
@@ -67,8 +68,16 @@ watch(
   },
 )
 watch(
-  [() => runtime.snapshot.workspaceId, () => runtime.snapshot.stores.map((s) => s.id)],
-  ([ws, ids], previous) => {
+  [
+    () => runtime.snapshot.workspaceId,
+    () => runtime.snapshot.stores.map((s) => s.id),
+    () => props.storeId,
+  ],
+  ([ws, ids, pinnedStore], previous) => {
+    if (pinnedStore !== undefined) {
+      shop.value = ids.includes(pinnedStore) ? pinnedStore : ''
+      return
+    }
     if (previous?.[0] === ws && ids.includes(shop.value)) return
     const last = readUiPreference('lingtu:qc:shop') || ''
     shop.value = ids.includes(last)
@@ -86,7 +95,7 @@ watch(
     filters.value = restoreFilters(id)
     draft.value = { ...filters.value }
     page.value = 1
-    if (id) writeUiPreference('lingtu:qc:shop', id)
+    if (id && props.storeId === undefined) writeUiPreference('lingtu:qc:shop', id)
   },
   { immediate: true },
 )
@@ -275,12 +284,12 @@ async function review() {
 <template>
   <RuntimePanel
     class="qc-workspace"
-    title="对话质检"
+    :title="props.storeId === undefined ? '对话质检' : ''"
     :error="task.error.value"
     :message="task.message.value"
   >
     <AddShopDialog v-if="addingShop" v-model="addingShop" />
-    <el-tabs v-if="runtime.snapshot.stores.length" v-model="shop"
+    <el-tabs v-if="storeId === undefined && runtime.snapshot.stores.length" v-model="shop"
       ><el-tab-pane
         v-for="s in runtime.snapshot.stores"
         :key="s.id"
@@ -338,7 +347,7 @@ async function review() {
               label="未质检"
               value="pending" /><el-option label="已质检" value="done" /><el-option
               label="已改写"
-              value="edited" /><el-option label="已存知识库" value="saved" /></el-select
+              value="edited" /><el-option label="已补充答案" value="saved" /></el-select
         ></label>
         <div class="qc-priority">
           <span>只看建议优先</span><el-switch v-model="draft.priority" aria-label="只看建议优先" />
@@ -402,7 +411,7 @@ async function review() {
               :class="{ pending: !row.reviewed, problem: row.q.status === 'problem' }"
               >{{
                 row.q.turnState === 'saved'
-                  ? '已存知识库'
+                  ? '已补充答案'
                   : row.q.turnState === 'edited'
                     ? '已改写'
                     : !row.reviewed

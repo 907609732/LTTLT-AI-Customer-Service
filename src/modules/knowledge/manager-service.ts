@@ -132,11 +132,11 @@ export function createKnowledgeClient(workspaceId: string) {
     command(command: KnowledgeCommand) {
       return request({ workspaceId, operation: 'command', command })
     },
-    saveDraft(draft: KnowledgeDraftInput) {
+    saveDraft(draft: KnowledgeDraftInput, missId?: string) {
       return request({
         workspaceId,
         operation: 'command',
-        command: { type: 'save-draft', draft },
+        command: { type: 'save-draft', draft, ...(missId ? { missId } : {}) },
       }) as Promise<KnowledgeVersion>
     },
     publish(entry: KnowledgeVersion) {

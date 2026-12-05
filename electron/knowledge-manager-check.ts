@@ -805,8 +805,13 @@ app
       repo.updateMiss(ignored.id, 'ignored')
       repo.recordMiss({ storeId: b, question: '乙店问题不得出现在甲店' })
       await evaluate(
-        `(()=>{const n=[...document.querySelectorAll('button')].find(n=>n.textContent.includes('待学问题'));n.click()})()`,
+        `(()=>{const n=[...document.querySelectorAll('.knowledge-tools button')].find(n=>n.textContent.includes('问题处理'));n.click()})()`,
       )
+      await until(`document.body.innerText.includes('隔离验收：售后如何处理？')`)
+      await click('对话质检')
+      await until(`Boolean(document.querySelector('.qc-workspace'))`)
+      await screenshot('questions-conversation-quality.png')
+      await click('待学问题')
       await until(`document.body.innerText.includes('隔离验收：售后如何处理？')`)
       assert(
         !(await evaluate<string>('document.body.innerText')).includes('乙店问题不得出现在甲店'),
@@ -844,6 +849,28 @@ app
       await click('已忽略')
       await until(`document.querySelectorAll('.knowledge-card').length === 2`)
       await screenshot('miss-ignored-history.png')
+      const unanswered = repo.recordMiss({ storeId: a, question: '隔离验收：如何开售后单？' })
+      await click('待处理')
+      await until(
+        `document.querySelector('.knowledge-card')?.textContent.includes('隔离验收：如何开售后单？')`,
+      )
+      await click('补充答案')
+      await until(`Boolean(document.querySelector('[data-testid="draft-answer"]'))`)
+      await input('[data-testid="draft-answer"]', '测试答案：在订单详情提交售后申请。')
+      await click('保存草稿')
+      await until(`document.body.innerText.includes('草稿已自动保存')`)
+      const draft = repo.listEntries({ storeId: a, search: unanswered.question }).items[0]
+      assert(draft)
+      assert.equal(draft.approved, null)
+      assert.equal(repo.getMiss(unanswered.id)?.status, 'open')
+      await click('审核并发布…')
+      await until(`Boolean(document.querySelector('[aria-label="审核发布"]'))`)
+      await click('明确审核并发布所选条目')
+      for (let i = 0; i < 100 && repo.getMiss(unanswered.id)?.status === 'open'; i++)
+        await delay(40)
+      assert.equal(repo.getMiss(unanswered.id)?.status, 'resolved')
+      assert.equal(repo.getEntry(draft.id)?.status, 'approved')
+      checks.push('question tabs share the store, and native draft review resolves its linked gap')
       checks.push(
         'native miss resolution persists through real IPC, gives feedback, removes open record, exposes resolved/ignored history, and reopens without leaking another shop',
       )

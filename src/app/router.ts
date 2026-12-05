@@ -110,7 +110,7 @@ export const routes: RouteRecordRaw[] = [
             path: '/knowledge',
             name: 'knowledge-manager',
             component: () => import('@/modules/knowledge').then((m) => m.KnowledgeManagerView),
-            props: { embedded: true },
+            props: (route) => ({ embedded: true, problemEntry: route.query.view === 'problems' }),
             meta: { public: false, title: '知识库' },
           },
         ],

@@ -281,14 +281,17 @@
   padding: 0 2px 12px;
   flex: none;
 }
+.knowledge-problem-sources,
 .knowledge-miss-filters {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
 }
+.knowledge-problem-sources button,
 .knowledge-miss-filters button {
   padding: 5px 14px;
 }
+.knowledge-problem-sources button.active,
 .knowledge-miss-filters button.active {
   border-color: #2864e8;
   background: #ecf5ff;

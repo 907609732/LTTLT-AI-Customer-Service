@@ -63,6 +63,7 @@ export interface KnowledgeQueryResults {
   resolve: KnowledgeResolution
   jobs: KnowledgePage<KnowledgeJob>
   misses: KnowledgePage<KnowledgeMiss>
+  'miss-answer-target': ProductBinding | null
   settings: KnowledgeSettings
 }
 export const knowledgeExportFormatSchema = z.enum([

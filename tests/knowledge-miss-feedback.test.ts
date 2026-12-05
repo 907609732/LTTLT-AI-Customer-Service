@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
+import ElementPlus from 'element-plus'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -78,6 +79,7 @@ function wireRepository(repository: ReturnType<typeof createKnowledgeRepository>
   fake.query.mockImplementation(async (input: { type: string; storeId?: string }) => {
     if (input.type === 'summary') return { ...repository.summary(input.storeId), generalEntries: 0 }
     if (input.type === 'settings') return repository.getSettings()
+    if (input.type === 'miss-answer-target') return null
     if (input.type === 'misses')
       return repository.query(input as Parameters<typeof repository.query>[0])
     return { items: [], total: 0, revision: repository.revision }
@@ -119,7 +121,7 @@ async function mountManager(repository: ReturnType<typeof createKnowledgeReposit
     runtime: { open: false, online: false },
   }))
   runtime.selectedStoreId = 'a'
-  const wrapper = mount(KnowledgeManagerView, { global: { plugins: [pinia] } })
+  const wrapper = mount(KnowledgeManagerView, { global: { plugins: [pinia, ElementPlus] } })
   await flushPromises()
   return { wrapper, runtime }
 }
@@ -163,7 +165,7 @@ it('returns to the preceding page after resolving the final item on the last pag
   for (let index = 0; index < 21; index++)
     repository.recordMiss({ storeId: 'a', question: `末页问题 ${index}` })
   const { wrapper } = await mountManager(repository)
-  await button(wrapper, '待学问题 21').trigger('click')
+  await button(wrapper, '问题处理 21').trigger('click')
   await flushPromises()
   await button(wrapper, '下一页').trigger('click')
   await flushPromises()
@@ -180,8 +182,8 @@ it('shows three status entries, defaults to open, keeps the header count open-on
   seedMisses(repository)
   const { wrapper } = await mountManager(repository)
 
-  expect(wrapper.get('.knowledge-tabs').text()).toContain('待学问题 120')
-  await button(wrapper, '待学问题 120').trigger('click')
+  expect(wrapper.get('.knowledge-tabs').text()).toContain('问题处理 120')
+  await button(wrapper, '问题处理 120').trigger('click')
   await flushPromises()
   expect(wrapper.get('.knowledge-miss-filters').text()).toContain('待处理')
   expect(wrapper.get('.knowledge-miss-filters').text()).toContain('已解决')
@@ -213,7 +215,7 @@ it('changes status at page zero, shows Chinese labels and reopens a resolved his
   const repository = repositoryFixture()
   const [resolved] = seedMisses(repository, 23)
   const { wrapper } = await mountManager(repository)
-  await button(wrapper, '待学问题 21').trigger('click')
+  await button(wrapper, '问题处理 21').trigger('click')
   await flushPromises()
   await button(wrapper, '下一页').trigger('click')
   await flushPromises()
@@ -247,7 +249,7 @@ it('disables the acting miss while updating, prevents duplicate commands and rem
   const target = repository.listMisses({ storeId: 'a', status: 'open', limit: 1 }).items[0]!
   const pending = deferred<unknown>()
   const { wrapper } = await mountManager(repository)
-  await button(wrapper, '待学问题 1').trigger('click')
+  await button(wrapper, '问题处理 1').trigger('click')
   await flushPromises()
   const command = fake.command.getMockImplementation()!
   fake.command.mockImplementationOnce(() => pending.promise)
@@ -268,7 +270,7 @@ it('disables the acting miss while updating, prevents duplicate commands and rem
   fake.command.mockImplementation(command)
   expect(wrapper.get('.knowledge-alert').text()).toContain('已标记为已解决')
   expect(wrapper.get('.knowledge-content').text()).not.toContain(target.question)
-  expect(wrapper.get('.knowledge-tabs').text()).toContain('待学问题 0')
+  expect(wrapper.get('.knowledge-tabs').text()).toContain('问题处理 0')
   expect(wrapper.text()).toContain('不会生成或发布答案')
   wrapper.unmount()
 })
@@ -278,7 +280,7 @@ it('reports a failed update without pretending success or removing the open item
   seedMisses(repository, 3)
   const target = repository.listMisses({ storeId: 'a', status: 'open', limit: 1 }).items[0]!
   const { wrapper } = await mountManager(repository)
-  await button(wrapper, '待学问题 1').trigger('click')
+  await button(wrapper, '问题处理 1').trigger('click')
   await flushPromises()
   fake.command.mockRejectedValueOnce(Error('写入失败'))
 
@@ -297,7 +299,7 @@ it('resets the miss filter and keeps late results from polling a newly selected 
   const target = repository.listMisses({ storeId: 'a', status: 'open', limit: 1 }).items[0]!
   const pending = deferred<unknown>()
   const { wrapper } = await mountManager(repository)
-  await button(wrapper, '待学问题 1').trigger('click')
+  await button(wrapper, '问题处理 1').trigger('click')
   await flushPromises()
   await wrapper.get('[data-testid="miss-filter-resolved"]').trigger('click')
   await flushPromises()
@@ -324,8 +326,38 @@ it('resets the miss filter and keeps late results from polling a newly selected 
   expect(wrapper.get('[data-testid="knowledge-store"]').attributes('data-store-id')).toBe('b')
   expect(wrapper.find('.knowledge-alert.error').exists()).toBe(false)
   expect(wrapper.text()).not.toContain('店铺或账号已改变')
-  await button(wrapper, '待学问题 0').trigger('click')
+  await button(wrapper, '问题处理 0').trigger('click')
   await flushPromises()
   expect(wrapper.get('[data-testid="miss-filter-open"]').classes()).toContain('active')
+  wrapper.unmount()
+})
+
+it('在一个问题处理页面切换对话质检和待学问题，补答只保存待审核草稿', async () => {
+  const repository = repositoryFixture()
+  const miss = repository.recordMiss({ storeId: 'a', question: '售后怎么处理？' })
+  const { wrapper } = await mountManager(repository)
+  fake.saveDraft.mockImplementation(async (draft) => repository.saveDraft(draft))
+
+  await button(wrapper, '问题处理 1').trigger('click')
+  await flushPromises()
+  expect(wrapper.get('.knowledge-card').text()).toContain(miss.question)
+  await button(wrapper, '对话质检').trigger('click')
+  await flushPromises()
+  await vi.waitFor(() => expect(wrapper.find('.qc-workspace').exists()).toBe(true))
+  expect(wrapper.find('.knowledge-card').exists()).toBe(false)
+  await button(wrapper, '待学问题').trigger('click')
+  await flushPromises()
+  await button(wrapper, '补充答案').trigger('click')
+  await flushPromises()
+  expect(wrapper.get('[data-testid="save-draft"]').text()).toBe('保存草稿')
+  await wrapper.get('[data-testid="draft-answer"]').setValue('请联系售后处理。')
+  await wrapper.get('.knowledge-editor').trigger('submit')
+  await flushPromises()
+  expect(fake.saveDraft).toHaveBeenCalledWith(
+    expect.objectContaining({ question: miss.question }),
+    miss.id,
+  )
+  expect(fake.publish).not.toHaveBeenCalled()
+  expect(repository.getMiss(miss.id)?.status).toBe('open')
   wrapper.unmount()
 })

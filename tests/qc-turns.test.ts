@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { createKnowledgeRepository } from '../electron/knowledge'
-import { QcTurnRepository } from '../electron/qc-turns'
+import { QuestionHandling } from '../electron/question-handling'
 import { turnKey, turnQuestion } from '../src/shared/contracts/qc-turns'
 
 describe('逐轮质检', () => {
@@ -11,7 +11,7 @@ describe('逐轮质检', () => {
     const directory = mkdtempSync(join(tmpdir(), 'qc-turns-'))
     const repo = createKnowledgeRepository({ directory, workspaceId: 'qc' })
     try {
-      const service = new QcTurnRepository(repo),
+      const service = new QuestionHandling(repo),
         store = 'shop'
       const messages = [
         { from: 'buyer', content: '有红色吗', ts: 1 },
@@ -58,7 +58,7 @@ describe('逐轮质检', () => {
       expect(service.summaries(store).get('q')).toBe('saved')
       const saved = history.at(-1)!
       repo.withdraw(saved.entryId, repo.getEntry(saved.entryId)!.revision)
-      expect(new QcTurnRepository(repo).details(store, 'q').turns[key].saves.at(-1)?.removed).toBe(
+      expect(new QuestionHandling(repo).details(store, 'q').turns[key].saves.at(-1)?.removed).toBe(
         true,
       )
       expect(() =>
@@ -93,4 +93,120 @@ describe('逐轮质检', () => {
       rmSync(directory, { recursive: true, force: true })
     }
   })
+})
+
+it('质检与待学共用草稿，审核后只解决有来源且未再次出现的缺口', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'question-handling-'))
+  const repo = createKnowledgeRepository({ directory, workspaceId: 'questions' })
+  try {
+    const service = new QuestionHandling(repo)
+    const store = 'shop'
+    const question = '1.5 毫米有货吗？'
+    const miss = repo.recordMiss({ storeId: store, question, conversationId: 'buyer' })
+    const other = repo.recordMiss({ storeId: 'other-shop', question, conversationId: 'buyer' })
+    const messages = [
+      { from: 'buyer', content: question, ts: 1 },
+      { from: 'seller', content: '规格是 1.5 毫米', ts: 2 },
+    ]
+    const reply = messages[1]
+    const key = turnKey(reply)
+    service.change(
+      store,
+      'qc',
+      messages,
+      {
+        key,
+        original: reply.content,
+        revision: 0,
+        operation: { kind: 'save', question, scope: 'store', bindings: [] },
+      },
+      new Map(),
+      'buyer',
+    )
+    const record = service.details(store, 'qc').turns[key].saves[0]
+    expect(record.reviewStatus).toBe('pending')
+    expect(repo.getEntry(record.entryId)?.approved).toBeNull()
+    const draft = service.saveMissAnswer(miss, {
+      scope: { kind: 'store', storeId: store },
+      question,
+      answer: reply.content,
+      origin: 'manual',
+    })
+    expect(draft.id).toBe(record.entryId)
+    expect(repo.rows('entries')).toHaveLength(1)
+    expect(repo.getMiss(miss.id)?.status).toBe('open')
+    const publish = (entryId: string, revision: number) =>
+      service.publish({
+        type: 'publish',
+        review: { entryId, expectedDraftRevision: revision, expectedSourceRevisions: {} },
+      })
+    publish(draft.id, draft.revision)
+    expect(repo.getMiss(miss.id)?.status).toBe('resolved')
+    expect(repo.getMiss(other.id)?.status).toBe('open')
+    expect(service.details(store, 'qc').turns[key].saves[0].reviewStatus).toBe('published')
+
+    const later = repo.recordMiss({ storeId: store, question: '需要配件吗？' })
+    const laterDraft = service.saveMissAnswer(later, {
+      scope: { kind: 'store', storeId: store },
+      question: later.question,
+      answer: '需要配件',
+      origin: 'manual',
+    })
+    repo.recordMiss({ storeId: store, question: later.question })
+    publish(laterDraft.id, laterDraft.revision)
+    expect(repo.getMiss(later.id)?.status).toBe('open')
+
+    const product = repo.saveCanonical({ title: '规格测试商品' })
+    const root = repo.bindProduct({ storeId: store, productId: 'p', canonicalId: product.id })
+    const sku = repo.bindProduct({
+      storeId: store,
+      productId: 'p',
+      skuId: 'small',
+      canonicalId: product.id,
+    })
+    const skuMiss = repo.recordMiss({
+      storeId: store,
+      question,
+      conversationId: 'buyer',
+      productId: 'p',
+      skuId: 'small',
+    })
+    expect(service.missAnswerBinding(skuMiss)?.id).toBe(sku.id)
+    service.change(
+      store,
+      'qc',
+      messages,
+      {
+        key,
+        original: reply.content,
+        revision: 1,
+        operation: { kind: 'save', question, scope: 'products', bindings: [root.id] },
+      },
+      new Map(),
+      'buyer',
+    )
+    const productAnswer = service.details(store, 'qc').turns[key].saves.at(-1)!
+    publish(productAnswer.entryId, productAnswer.revision)
+    expect(repo.getMiss(skuMiss.id)?.status).toBe('open')
+    const skuDraft = service.saveMissAnswer(skuMiss, {
+      scope: { kind: 'binding', bindingId: sku.id },
+      question,
+      answer: reply.content,
+      origin: 'manual',
+    })
+    publish(skuDraft.id, skuDraft.revision)
+    expect(repo.getMiss(skuMiss.id)?.status).toBe('resolved')
+
+    expect(() =>
+      service.saveMissAnswer(other, {
+        scope: { kind: 'store', storeId: store },
+        question,
+        answer: reply.content,
+        origin: 'manual',
+      }),
+    ).toThrow('当前店铺')
+  } finally {
+    repo.dispose()
+    rmSync(directory, { recursive: true, force: true })
+  }
 })

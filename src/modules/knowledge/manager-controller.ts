@@ -18,6 +18,7 @@ import type {
   KnowledgeDraftInput,
   KnowledgeEntry,
   KnowledgeJob,
+  KnowledgeMiss,
   KnowledgeProductCard,
   KnowledgeScope,
   KnowledgeSettings,
@@ -42,7 +43,7 @@ import { createKnowledgeClient } from './manager-service'
 const collectionNotice = '正在采集商品资料，完成后可在商品条目开始学习。'
 
 /** Local manager state is independent from reception selection; async results retain account/store leases. */
-export function useKnowledgeManager() {
+export function useKnowledgeManager(initialProblems = false) {
   const entryHistory = ref<{ version: KnowledgeVersion; reviewed: boolean }[]>([])
   const runtime = useRuntimeStore(),
     desktop = getDesktop()
@@ -51,7 +52,9 @@ export function useKnowledgeManager() {
     search = ref(''),
     page = ref(0),
     tab = ref<KnowledgeManagerTab>('products')
-  const view = ref<'library' | 'review' | 'misses' | 'settings'>('library'),
+  const view = ref<'library' | 'review' | 'misses' | 'settings'>(
+      initialProblems ? 'misses' : 'library',
+    ),
     error = ref(''),
     notice = ref(''),
     loading = ref(false),
@@ -210,6 +213,8 @@ export function useKnowledgeManager() {
     draftSession = 0,
     contextRevision = -1
   let activeRun: symbol | undefined
+  const draftMiss = ref<KnowledgeMiss>()
+  const draftMissBinding = ref<ProductBinding>()
   const { misses, missStatus, missUpdating, changeMissStatus, updateMissDisposition } =
     useKnowledgeMiss({
       client,
@@ -306,7 +311,8 @@ export function useKnowledgeManager() {
       query: <T extends KnowledgeQuery>(query: T) => guard(service.query(query)),
       general: (...args: Parameters<typeof service.general>) => guard(service.general(...args)),
       command: (input: Parameters<typeof service.command>[0]) => guard(service.command(input)),
-      saveDraft: (input: KnowledgeDraftInput) => guard(service.saveDraft(input)),
+      saveDraft: (input: KnowledgeDraftInput, missId?: string) =>
+        guard(missId ? service.saveDraft(input, missId) : service.saveDraft(input)),
       publish: (input: KnowledgeVersion) => guard(service.publish(input)),
       productReplyRequests: (bindingId: string) => guard(service.productReplyRequests(bindingId)),
       trial: (input: Parameters<typeof service.trial>[0]) => guard(service.trial(input)),
@@ -610,7 +616,7 @@ export function useKnowledgeManager() {
       if (!canEditScope(input.scope)) throw Error('此覆盖不属于当前店铺商品，请从所属店铺打开')
       autosave.value = '正在保存草稿…'
       try {
-        const version = await client().saveDraft(input)
+        const version = await client().saveDraft(input, input.id ? undefined : draftMiss.value?.id)
         assertCapturedLease(revision, w, shop)
         reconcileVersion(version)
         if (session !== draftSession) throw Error('编辑内容已切换，请重新操作')
@@ -634,7 +640,8 @@ export function useKnowledgeManager() {
     const service = client()
     await saveDraft()
     const version = saved.value
-    if (!version || version.scope.kind !== 'store') return
+    if (draftMiss.value || view.value === 'review' || !version || version.scope.kind !== 'store')
+      return
     if (version.scope.storeId !== storeId.value) throw Error('店铺已切换，请重新打开问答')
     await service.publish(version)
     autosave.value = '已保存并生效'
@@ -671,6 +678,8 @@ export function useKnowledgeManager() {
   }
   function discardDraft() {
     draftSession++
+    draftMiss.value = undefined
+    draftMissBinding.value = undefined
     entryHistory.value = []
     clearTimeout(timer)
     draft.value = undefined
@@ -695,6 +704,8 @@ export function useKnowledgeManager() {
       await saveDraft()
     } while (dirty.value)
     draftSession++
+    draftMiss.value = undefined
+    draftMissBinding.value = undefined
     draft.value = undefined
     saved.value = undefined
     detail.value = undefined
@@ -871,6 +882,8 @@ export function useKnowledgeManager() {
     entry = currentEntry(entry)
     if (!canEditScope(entry.draft.scope)) throw Error('此覆盖不属于当前店铺商品，请从所属店铺打开')
     draftSession++
+    draftMiss.value = undefined
+    draftMissBinding.value = undefined
     entryHistory.value = []
     draft.value = editable(entry.draft)
     saved.value = entry.draft
@@ -888,6 +901,8 @@ export function useKnowledgeManager() {
     await saveDraft()
     const version = currentEntry(entry).draft
     draftSession++
+    draftMiss.value = undefined
+    draftMissBinding.value = undefined
     entryHistory.value = []
     draft.value = {
       scope: detailBinding.value
@@ -919,6 +934,8 @@ export function useKnowledgeManager() {
       return
     }
     draftSession++
+    draftMiss.value = undefined
+    draftMissBinding.value = undefined
     entryHistory.value = []
     draft.value = {
       scope: detailBinding.value
@@ -934,6 +951,21 @@ export function useKnowledgeManager() {
     dirty.value = false
     saved.value = undefined
     autosave.value = '填写问题和答案后自动保存草稿'
+  }
+  async function writeMissAnswer(miss: NonNullable<typeof draftMiss.value>) {
+    if (miss.storeId !== storeId.value) throw Error('请从待学问题所属店铺补充答案')
+    const w = workspace.value,
+      s = storeId.value
+    const binding = await client().query({ type: 'miss-answer-target', missId: miss.id })
+    assertLease(w, s)
+    await writeOne()
+    assertLease(w, s)
+    if (!draft.value) return
+    draftMiss.value = miss
+    draftMissBinding.value = binding ?? undefined
+    if (binding) draft.value.scope = { kind: 'binding', bindingId: binding.id }
+    draft.value.question = miss.question
+    changed()
   }
   function setScope(value: string) {
     if (!draft.value) return
@@ -1426,8 +1458,10 @@ export function useKnowledgeManager() {
     try {
       const context = await service.context()
       if (disposed) return
-      if (context) await applyContext(context)
-      else {
+      if (context) {
+        await applyContext(context)
+        if (initialProblems && view.value !== 'misses') await setView('misses')
+      } else {
         storeId.value = stores.value[0]?.id || ''
         await refresh()
       }
@@ -1441,6 +1475,8 @@ export function useKnowledgeManager() {
       if (workspace.value && next !== workspace.value) {
         leaseRevision.value++
         draftSession++
+        draftMiss.value = undefined
+        draftMissBinding.value = undefined
         editGeneration++
         ticket++
         activeRun = undefined
@@ -1627,6 +1663,9 @@ export function useKnowledgeManager() {
     editEntry,
     createOverride,
     writeOne,
+    writeMissAnswer,
+    draftMiss,
+    draftMissBinding,
     createProduct,
     setScope,
     scopeValue,

@@ -372,7 +372,9 @@ export const knowledgeCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('save-canonical'), canonical: canonicalProductInputSchema }).strict(),
   z.object({ type: z.literal('bind-product'), binding: productBindingInputSchema }).strict(),
   z.object({ type: z.literal('edit-setup-answer'), edit: setupAnswerEditSchema }).strict(),
-  z.object({ type: z.literal('save-draft'), draft: knowledgeDraftSchema }).strict(),
+  z
+    .object({ type: z.literal('save-draft'), draft: knowledgeDraftSchema, missId: id.optional() })
+    .strict(),
   z.object({ type: z.literal('publish'), review: knowledgePublishSchema }).strict(),
   z.object({ type: z.literal('withdraw'), entryId: id, expectedRevision: revision }).strict(),
   z.object({ type: z.literal('unlink'), bindingId: id, expectedRevision: revision }).strict(),
@@ -406,6 +408,7 @@ export const knowledgeQuerySchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('resolve'), input: knowledgeResolveSchema }).strict(),
   z.object({ type: z.literal('jobs'), page: knowledgePageSchema }).strict(),
   z.object({ type: z.literal('misses'), page: knowledgeMissPageSchema }).strict(),
+  z.object({ type: z.literal('miss-answer-target'), missId: id }).strict(),
   z.object({ type: z.literal('settings') }).strict(),
 ])
 export type KnowledgeQuery = z.input<typeof knowledgeQuerySchema>

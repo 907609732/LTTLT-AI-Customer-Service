@@ -97,7 +97,7 @@ async function request(m?: TurnMessage, operation?: z.infer<typeof turnChangeSch
       active.value = ''
       notice.value =
         operation?.kind === 'save'
-          ? '知识已保存'
+          ? '补充答案已保存，可在记录中查看审核状态'
           : operation?.kind === 'restore'
             ? '已恢复原回复'
             : '改写已保存'
@@ -150,7 +150,7 @@ onMounted(() => request())
             :icon="IconDocument"
             :disabled="busy"
             @click="open(m, 'save')"
-            >存入知识库</el-button
+            >补充答案</el-button
           >
         </div>
         <div v-if="active === turnKey(m)" class="form">
@@ -195,7 +195,7 @@ onMounted(() => request())
                     .map((id) => id.slice(8)),
                 })
               "
-              >确认存入</el-button
+              >保存草稿</el-button
             ></template
           >
           <el-button :disabled="busy" @click="active = ''">取消</el-button>
@@ -203,7 +203,18 @@ onMounted(() => request())
         <details v-if="entry(m)?.saves.length">
           <summary>存入记录（{{ entry(m).saves.length }}）</summary>
           <section v-for="(saved, i) in entry(m).saves" :key="i">
-            <b>{{ saved.label }} · {{ saved.outcome }}{{ saved.removed ? ' · 已移除' : '' }}</b>
+            <b
+              >{{ saved.label }} · {{ saved.outcome
+              }}{{
+                saved.removed
+                  ? ' · 已移除'
+                  : saved.reviewStatus === 'pending'
+                    ? ' · 待审核'
+                    : saved.reviewStatus === 'published'
+                      ? ' · 已发布'
+                      : ' · 已被更新版本替代'
+              }}</b
+            >
             <time>{{ new Date(saved.at).toLocaleString() }}</time>
             <p>{{ saved.question }}</p>
             <p>{{ saved.answer }}</p>

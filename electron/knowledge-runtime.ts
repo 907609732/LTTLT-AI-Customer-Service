@@ -1,3 +1,4 @@
+import { QuestionHandling } from './question-handling'
 import { currentBuyerMessage } from './current-buyer-message'
 import { randomUUID } from 'node:crypto'
 import path from 'node:path'
@@ -211,6 +212,7 @@ export function createKnowledgeRuntime(options: {
   packageReceptionEnabled?(storeId: string): boolean
 }) {
   const repo = options.repository
+  const questionHandling = new QuestionHandling(repo)
   // Daily collection is an explicit opt-in for each runtime session, including existing accounts.
   if (!repo.readOnly && repo.getSettings().dailyCheckEnabled)
     repo.saveSettings({ dailyCheckEnabled: false })
@@ -443,6 +445,7 @@ export function createKnowledgeRuntime(options: {
       )
     })
   const api = {
+    questionHandling,
     repository: repo,
     ...createAnswerGroupDelivery(repo, store),
     prepareClear(token: string, confirmation: string) {
@@ -1195,6 +1198,12 @@ export function createKnowledgeRuntime(options: {
         if ('page' in query && query.page.storeId) store(query.page.storeId)
         if ('storeId' in query && query.storeId) store(query.storeId)
         if (query.type === 'resolve') store(query.input.storeId)
+        if (query.type === 'miss-answer-target') {
+          const miss = repo.getMiss(query.missId)
+          if (!miss) throw Error('问题不存在')
+          store(miss.storeId)
+          return questionHandling.missAnswerBinding(miss)
+        }
         if (query.type === 'jobs') {
           const page = repo.listJobs(query.page)
           const cache = new Map<
@@ -1279,12 +1288,23 @@ export function createKnowledgeRuntime(options: {
           if (!job) throw Error('任务不存在')
           store(job.storeId)
         }
-        if (command.type === 'update-miss') {
-          const miss = repo.getMiss(command.missId)
+        const missId =
+          command.type === 'update-miss' || command.type === 'save-draft'
+            ? command.missId
+            : undefined
+        if (missId && (command.type === 'update-miss' || command.type === 'save-draft')) {
+          const miss = repo.getMiss(missId)
           if (!miss) throw Error('问题不存在')
           store(miss.storeId)
+          const result =
+            command.type === 'update-miss'
+              ? questionHandling.updateMiss(miss.id, command.status)
+              : questionHandling.saveMissAnswer(miss, command.draft)
+          options.changed()
+          return result
         }
-        const result = repo.execute(request.command)
+        const result =
+          command.type === 'publish' ? questionHandling.publish(command) : repo.execute(command)
         options.changed()
         return result
       }

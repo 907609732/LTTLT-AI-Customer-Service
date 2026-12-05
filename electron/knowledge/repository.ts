@@ -1910,17 +1910,7 @@ export class KnowledgeRepository {
         .strict()
         .parse(input)
       this.assertStoreWritable(parsed.storeId)
-      const id = hash(
-        JSON.stringify([
-          parsed.storeId,
-          parsed.productId,
-          parsed.skuId,
-          parsed.question
-            .normalize('NFKC')
-            .toLowerCase()
-            .replace(/[\s\p{P}]+/gu, ''),
-        ]),
-      )
+      const id = this.missQuestionId(parsed, parsed.question)
       const old = this.row<KnowledgeMiss>('misses', id)
       return this.put('misses', {
         id,
@@ -1943,6 +1933,28 @@ export class KnowledgeRepository {
         lastSeenAt: this.now(),
       })
     })
+  }
+  private missQuestionId(
+    scope: { storeId: string; productId?: string; skuId?: string },
+    question: string,
+  ) {
+    return hash(
+      JSON.stringify([
+        scope.storeId,
+        scope.productId || '',
+        scope.skuId || '',
+        question
+          .normalize('NFKC')
+          .toLowerCase()
+          .replace(/[\s\p{P}]+/gu, ''),
+      ]),
+    )
+  }
+  findMissForQuestion(
+    scope: { storeId: string; productId?: string; skuId?: string },
+    question: string,
+  ) {
+    return this.getMiss(this.missQuestionId(scope, question))
   }
   getMiss(id: string) {
     return this.row<KnowledgeMiss>('misses', id)

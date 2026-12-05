@@ -3,7 +3,7 @@ import { setupTopicFor } from '@/shared/knowledge/setup-questions'
 import { useShopSetupStore } from '@/modules/shops'
 import KnowledgeStoreSelect from './KnowledgeStoreSelect.vue'
 import type { KnowledgeEntry } from '@/shared/contracts/knowledge'
-import { computed, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import IconSearch from '@/UI/icons/IconSearch.vue'
 import { knowledgeCollectionResultsSchema } from '@/shared/contracts/knowledge-pipeline'
 import { collectionIssueLabel } from '../collection-issue'
@@ -54,7 +54,13 @@ import {
 } from '../manager-labels'
 import { useKnowledgeManager } from '../manager-controller'
 import { onBeforeRouteLeave } from 'vue-router'
-const props = withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
+const QcReplyPanel = defineAsyncComponent(() =>
+  import('@/modules/quality').then((module) => module.QcReplyPanel),
+)
+const props = withDefaults(defineProps<{ embedded?: boolean; problemEntry?: boolean }>(), {
+  embedded: false,
+})
+const problemSource = ref<'qc' | 'misses'>(props.problemEntry ? 'qc' : 'misses')
 const runtime = useRuntimeStore()
 // 仅已知商品快照使用结构化查看；其余原料仍保留原文，不以任意JSON冒充采集成功。
 function productMaterial(source: KnowledgeSource) {
@@ -160,6 +166,10 @@ const {
   editEntry,
   createOverride,
   writeOne,
+  writeMissAnswer,
+  closeEditor,
+  draftMiss,
+  draftMissBinding,
   createProduct,
   setScope,
   scopeValue,
@@ -207,7 +217,24 @@ const {
   approveConfirm,
   approvingId,
   changed,
-} = useKnowledgeManager()
+} = useKnowledgeManager(props.problemEntry)
+const showQuality = computed(() => view.value === 'misses' && problemSource.value === 'qc')
+watch(
+  () => props.problemEntry,
+  async (open) => {
+    if (open) {
+      if (view.value !== 'misses') await showView('misses')
+      if (view.value === 'misses') problemSource.value = 'qc'
+    } else if (view.value === 'misses') await showView('library')
+  },
+)
+async function selectProblemSource(source: typeof problemSource.value) {
+  if (source !== problemSource.value)
+    await run(async () => {
+      await closeEditor()
+      problemSource.value = source
+    })
+}
 // 图片加载器仅随店铺、工作区或显示范围变化。普通进度刷新不应取消预览。
 const packageActions = computed(() =>
   detailBinding.value
@@ -667,7 +694,7 @@ async function confirmUnlink() {
     />
     <header class="knowledge-top">
       <div>
-        <h1>知识库</h1>
+        <h1>{{ view === 'misses' ? '问题处理' : '知识库' }}</h1>
       </div>
       <div class="knowledge-top-actions">
         <KnowledgeStoreSelect
@@ -704,7 +731,7 @@ async function confirmUnlink() {
           <small :class="{ outstanding: summary?.pending }">{{ summary?.pending ?? 0 }}</small>
         </button>
         <button :aria-current="view === 'misses' ? 'page' : undefined" @click="showView('misses')">
-          待学问题
+          问题处理
           <small :class="{ outstanding: summary?.misses }">{{ summary?.misses ?? 0 }}</small>
         </button>
         <button
@@ -725,7 +752,28 @@ async function confirmUnlink() {
     <p v-if="summary?.readOnly" class="knowledge-alert error">
       知识迁移失败，当前只读：{{ summary.migration.error }}。原文件已保留，请核对迁移备份。
     </p>
-    <div v-if="view !== 'library' || tab !== 'training'" class="knowledge-toolbar">
+    <nav v-if="view === 'misses'" class="knowledge-problem-sources" aria-label="问题来源">
+      <button
+        :aria-pressed="problemSource === 'qc'"
+        :class="{ active: problemSource === 'qc' }"
+        :disabled="busy"
+        @click="selectProblemSource('qc')"
+      >
+        对话质检
+      </button>
+      <button
+        :aria-pressed="problemSource === 'misses'"
+        :class="{ active: problemSource === 'misses' }"
+        :disabled="busy"
+        @click="selectProblemSource('misses')"
+      >
+        待学问题
+      </button>
+    </nav>
+    <div
+      v-if="!showQuality && (view !== 'library' || tab !== 'training')"
+      class="knowledge-toolbar"
+    >
       <label class="knowledge-search">
         <IconSearch />
         <input
@@ -839,7 +887,8 @@ async function confirmUnlink() {
       />
     </section>
     <section class="knowledge-content" :aria-busy="loading">
-      <template v-if="view === 'library' && tab === 'training'">
+      <QcReplyPanel v-if="showQuality && storeId" :store-id="storeId" />
+      <template v-else-if="view === 'library' && tab === 'training'">
         <ShopTrainingPanel
           :store-id="storeId"
           :store-name="currentStore?.storeName || storeId"
@@ -1051,7 +1100,7 @@ async function confirmUnlink() {
           当前范围没有问答。可手写问题和标准答案，保存草稿后单独审核发布。
         </p></template
       >
-      <template v-else-if="view === 'misses'">
+      <template v-else-if="view === 'misses' && !showQuality">
         <section class="knowledge-miss-heading" aria-label="待学问题状态">
           <nav class="knowledge-miss-filters">
             <button
@@ -1066,7 +1115,7 @@ async function confirmUnlink() {
             </button>
           </nav>
           <p class="knowledge-muted">
-            标记解决或忽略只记录处理状态，不会生成或发布答案；“补充答案”会保存为草稿，仍需在待审核中明确发布。
+            补充答案先保存为草稿。审核发布后，符合发布范围的待学问题会标记为已解决。
           </p>
         </section>
         <article v-for="miss in misses" :key="miss.id" class="knowledge-card">
@@ -1099,16 +1148,7 @@ async function confirmUnlink() {
           <div class="knowledge-card-actions">
             <button
               :disabled="busy || Boolean(missUpdating)"
-              @click="
-                run(async () => {
-                  await saveDraft()
-                  await writeOne()
-                  if (draft) {
-                    draft.question = miss.question
-                    changed()
-                  }
-                })
-              "
+              @click="run(() => writeMissAnswer(miss))"
             >
               补充答案
             </button>
@@ -1196,7 +1236,10 @@ async function confirmUnlink() {
       </form>
     </section>
     <footer
-      v-if="(view === 'library' && tab !== 'training') || view === 'review' || view === 'misses'"
+      v-if="
+        !showQuality &&
+        ((view === 'library' && tab !== 'training') || view === 'review' || view === 'misses')
+      "
       class="knowledge-pagination"
     >
       <span
@@ -1406,7 +1449,8 @@ async function confirmUnlink() {
           v-if="draft"
           :draft="draft"
           :product-editor="Boolean(detailBinding)"
-          :bindings="editableBindings"
+          :require-review="Boolean(draftMiss) || view === 'review'"
+          :bindings="draftMissBinding ? [draftMissBinding] : editableBindings"
           :stores="stores"
           :has-canonical="Boolean(detail?.canonical)"
           :scope-value="scopeValue"

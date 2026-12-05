@@ -43,6 +43,7 @@ export interface SavedTurnKnowledge {
   label: string
   outcome: '新增' | '更新' | '已存在' | '新增问法'
   removed?: boolean
+  reviewStatus?: 'pending' | 'published' | 'superseded'
 }
 export interface TurnEntry {
   revision: number

@@ -110,7 +110,6 @@ import { createSimServer } from './sim-server'
 import { registerStoreBrowserEnvironment } from './store-browser'
 import { QcEvidenceArchive } from './qc-evidence'
 import { turnChangeSchema } from '../src/shared/contracts/qc-turns'
-import { QcTurnRepository } from './qc-turns'
 import { QcSignals } from './qc-signals'
 import { QcReviewed } from './qc-reviewed'
 import { HandoffAlerts } from './handoff-alerts'
@@ -519,7 +518,7 @@ export function createLocalRuntime(options: {
     load: (win) => loadRenderer(win, '/reply-monitor'),
   })
   const qcEvidence = new QcEvidenceArchive(dataDir)
-  const qcTurns = new QcTurnRepository(knowledgeRepository)
+  const qcTurns = knowledge.questionHandling
   const qcSignals = new QcSignals(dataDir)
   function firstMessages(conversations: ReturnType<typeof read>['conversations']) {
     return new Map(
@@ -1996,7 +1995,7 @@ export function createLocalRuntime(options: {
             (c) => c.storeId === store && c.uid === record.uid,
           )
           if (!conversation) throw Error('原对话不存在')
-          qcTurns.change(store, record.id, conversation.messages, change, catalog)
+          qcTurns.change(store, record.id, conversation.messages, change, catalog, record.uid)
           notifyReview()
         }
         return {
