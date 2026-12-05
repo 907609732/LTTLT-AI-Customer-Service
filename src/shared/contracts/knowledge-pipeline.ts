@@ -79,6 +79,8 @@ export const knowledgePipelineInputSchema = z.discriminatedUnion('action', [
             .object({
               sourceId: identity,
               description: z.string().trim().min(1).max(30000),
+              expectedSourceRevision: z.number().int().positive().optional(),
+              expectedAssetId: identity.optional(),
             })
             .strict(),
         )
@@ -92,6 +94,8 @@ export const knowledgePipelineInputSchema = z.discriminatedUnion('action', [
       storeId: identity,
       bindingId: identity,
       sourceId: identity,
+      expectedSourceRevision: z.number().int().positive().optional(),
+      expectedAssetId: identity.optional(),
     })
     .strict(),
   z
@@ -291,6 +295,7 @@ export const knowledgeCollectionResultsSchema = z
         skuCount: z.number().int().nonnegative().nullable(),
         skuPrices: z.number().int().nonnegative(),
         skuStocks: z.number().int().nonnegative(),
+        thumbnailAssetId: z.string().optional(),
         acquiredImages: z.number().int().nonnegative(),
         expectedImages: z.number().int().nonnegative(),
         limitations: z.array(z.string()),

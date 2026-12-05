@@ -33,6 +33,9 @@ export class ReplySources {
     })
     fs.renameSync(this.file + '.tmp', this.file)
   }
+  recordConfirmedManualReply(storeId: string, uid: string, msgId: string, ts: number) {
+    return this.record([hash(storeId, uid, 'id', msgId)], hash(storeId), 'human', ts)
+  }
   removeStore(id: string) {
     const shop = hash(id)
     let changed = false
@@ -65,20 +68,28 @@ export class ReplySources {
       body = e.content ?? e.text
     const keys: string[] = []
     if (e.msgId) keys.push(hash(e.storeId, uid, 'id', String(e.msgId)))
-    else if (source === 'human' && typeof body === 'string')
+    else if (typeof body === 'string')
       keys.push(hash(e.storeId, uid, 'event', e.ts, body.slice(0, 10000)))
+    this.record(keys, shop, source, e.ts)
+  }
+  private record(keys: string[], shop: string, source: Source, at: number) {
+    let changed = false
     for (const key of keys) {
       const old = this.entries.get(key)
-      this.entries.set(key, {
-        shop,
-        source: old && old.source !== source ? 'unknown' : source,
-        at: e.ts,
-      })
+      const nextSource = old && old.source !== source ? 'unknown' : source
+      if (old && old.source === nextSource && old.at === at) continue
+      this.entries.set(key, { shop, source: nextSource, at })
+      changed = true
     }
     // The dashboard exposes a maximum of 30 days; retain a margin for local calendar boundaries.
     const cutoff = Date.now() - 32 * 86400000
-    for (const [key, row] of this.entries) if (row.at < cutoff) this.entries.delete(key)
-    if (keys.length) this.save()
+    for (const [key, row] of this.entries)
+      if (row.at < cutoff) {
+        this.entries.delete(key)
+        changed = true
+      }
+    if (changed) this.save()
+    return changed
   }
   attach(rows: Conversation[]): Conversation[] {
     return rows.map((c) => ({
@@ -86,9 +97,7 @@ export class ReplySources {
       messages: c.messages.map((m) => {
         if (m.from !== 'seller') return m
         const byId = m.msgId ? this.entries.get(hash(c.storeId, c.uid, 'id', m.msgId)) : undefined
-        const byEvent = !m.msgId
-          ? this.entries.get(hash(c.storeId, c.uid, 'event', m.ts, m.content))
-          : undefined
+        const byEvent = this.entries.get(hash(c.storeId, c.uid, 'event', m.ts, m.content))
         const replySource =
           byId && byEvent && byId.source !== byEvent.source
             ? 'unknown'

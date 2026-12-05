@@ -43,7 +43,7 @@ const emit = defineEmits<{
       </button>
     </nav>
     <div class="footer-version">
-      <AppVersion prefix="当前版本 v" />
+      <AppVersion />
       <UpdateStatus variant="footer" compact />
     </div>
   </footer>

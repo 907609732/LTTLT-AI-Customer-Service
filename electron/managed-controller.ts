@@ -3,6 +3,7 @@ import path from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { validateManagedServiceRequest } from './managed-service-request'
+import { managedIssueMessage } from '../src/shared/managed-issue'
 import {
   MANAGED_CONTEXT_POLICY_TTL_MS,
   managedContextPolicySchema,
@@ -145,7 +146,7 @@ export function createManagedController(options: {
   openExternal(url: string): Promise<void>
   stopAi(): void
   changed(): void
-  submitted?(traceId: string): void
+  submitted?(traceId: string, endpoint: string, body: string): void
   transport?: ManagedTransport
 }) {
   const sourceFile = path.join(options.rootDir, 'model-source.json')
@@ -217,7 +218,7 @@ export function createManagedController(options: {
         }
         const requestId = request.client_request_id ?? request.parent_request_id
         const traceId = requestId ? submissions.get(requestId) : undefined
-        if (traceId) options.submitted?.(traceId)
+        if (traceId) options.submitted?.(traceId, new URL(String(url)).pathname, init.body)
       }
       return (options.transport?.fetchImpl ?? globalThis.fetch)(url, init)
     },
@@ -262,8 +263,11 @@ export function createManagedController(options: {
     if (!state.account) throw new options.factory.ManagedSessionError('session_expired')
     if (state.account.trial.expiresAt <= Date.now() / 1000)
       throw new options.factory.ManagedSessionError('trial_expired')
-    if (state.account.trial.remaining < 1)
-      throw new options.factory.ManagedSessionError('trial_exhausted')
+    if (state.account.trial.remaining < 1) {
+      const error = new options.factory.ManagedSessionError('trial_exhausted')
+      error.message = managedIssueMessage({ code: 'trial_exhausted', message: error.message })
+      throw error
+    }
   }
   /**
    * Policy reads stay optional for the legacy reception path. Learning passes
@@ -480,7 +484,12 @@ export function createManagedController(options: {
       learningSource: 'pdd_detail_text' | 'pdd_detail_image'
       withImages: boolean
       signal?: AbortSignal
-    }): Promise<{ policyVersion: number; maxTokens: number; maxCallsPerProduct: number }> {
+    }): Promise<{
+      policyVersion: number
+      maxTokens: number
+      maxCallsPerProduct: number
+      maxConcurrency: number
+    }> {
       ready()
       const policy = await loadContextPolicy(true, input.signal)
       if (!policy)
@@ -500,6 +509,7 @@ export function createManagedController(options: {
         policyVersion: policy.policy_version,
         maxTokens: policy.learning.max_output_tokens,
         maxCallsPerProduct: policy.learning.max_calls_per_product,
+        maxConcurrency: policy.learning.max_concurrency,
       }
     },
     async contextPolicy(): Promise<ManagedContextPolicy | null> {

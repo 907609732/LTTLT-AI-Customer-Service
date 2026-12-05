@@ -6,36 +6,19 @@ const props = defineProps<{
   busy: boolean
   storeName?: string
   storeId: string
-  tab: string
   contextKey: string
   readOnly?: boolean
   capabilities?: { catalog?: boolean; import?: boolean; learn?: boolean }
 }>()
 const emit = defineEmits<{
   catalog: []
-  archive: []
-  sources: []
   write: []
   backup: []
   restore: []
 }>()
-const importMenu = ref<DropdownInstance>(),
-  backupMenu = ref<DropdownInstance>()
-const menus = () => [importMenu.value, backupMenu.value]
+const backupMenu = ref<DropdownInstance>()
 function closeMenus() {
-  for (const menu of menus()) menu?.handleClose()
-}
-function visible(index: number, open: boolean) {
-  if (open)
-    menus().forEach((menu, i) => {
-      if (i !== index) menu?.handleClose()
-    })
-}
-function importCommand(command: string) {
-  if (props.busy || !props.storeId) return
-  if (command === 'catalog' && props.capabilities?.catalog) emit('catalog')
-  else if (command === 'archive' && props.capabilities?.import) emit('archive')
-  else if (command === 'sources' && props.capabilities?.import) emit('sources')
+  backupMenu.value?.handleClose()
 }
 function backupCommand(command: string) {
   if (props.busy || !props.storeId) return
@@ -47,32 +30,14 @@ onBeforeUnmount(closeMenus)
 </script>
 <template>
   <div class="knowledge-toolbar-actions" @keydown.esc="closeMenus">
-    <ElDropdown
-      ref="importMenu"
-      trigger="click"
-      placement="bottom-start"
-      popper-class="knowledge-toolbar-menu"
-      @visible-change="visible(0, $event)"
-      @command="importCommand"
+    <button
+      type="button"
+      class="primary"
+      :disabled="busy || !storeId || !capabilities?.catalog"
+      @click="emit('catalog')"
     >
-      <button type="button" class="primary" :disabled="busy || !storeId">
-        <Download aria-hidden="true" />{{ tab === 'products' ? '导入商品' : '导入'
-        }}<ArrowDown class="chevron" aria-hidden="true" />
-      </button>
-      <template #dropdown
-        ><ElDropdownMenu @keydown.esc="closeMenus">
-          <ElDropdownItem command="catalog" :disabled="busy || !storeId || !capabilities?.catalog"
-            >导入平台商品</ElDropdownItem
-          >
-          <ElDropdownItem command="archive" :disabled="busy || !storeId || !capabilities?.import"
-            >导入本机归档聊天</ElDropdownItem
-          >
-          <ElDropdownItem command="sources" :disabled="busy || !storeId || !capabilities?.import"
-            >导入资料文件</ElDropdownItem
-          >
-        </ElDropdownMenu></template
-      >
-    </ElDropdown>
+      <Download aria-hidden="true" />导入平台商品
+    </button>
     <button
       type="button"
       data-testid="write-one"
@@ -86,7 +51,6 @@ onBeforeUnmount(closeMenus)
       trigger="click"
       placement="bottom-start"
       popper-class="knowledge-toolbar-menu"
-      @visible-change="visible(1, $event)"
       @command="backupCommand"
     >
       <button type="button" :disabled="busy || !storeId">

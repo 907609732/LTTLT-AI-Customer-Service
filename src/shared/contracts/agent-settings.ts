@@ -111,7 +111,7 @@ export const agentConfigDescription = {
         mode: {
           type: 'enum',
           values: replyPacingModeSchema.options,
-          default: 'random-1-3',
+          default: 'random-2-4',
         },
         customMinSeconds: { type: 'integer', min: 1, max: 3600 },
         customMaxSeconds: { type: 'integer', min: 1, max: 3600 },

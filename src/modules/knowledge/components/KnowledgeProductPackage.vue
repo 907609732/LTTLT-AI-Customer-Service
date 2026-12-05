@@ -4,7 +4,6 @@ import type { ProductBinding, KnowledgeJob } from '@/shared/contracts/knowledge'
 import type {
   ProductKnowledgePackage,
   ProductKnowledgeFact,
-  ProductKnowledgeVersion,
   ProductPackageDraftInput,
   ProductPackageView,
   ProductLearningStrategy,
@@ -51,7 +50,6 @@ const props = defineProps<{
   unlimitedCalls?: boolean
   autoRetry?: boolean
   load(): Promise<ProductPackageView>
-  history(): Promise<ProductKnowledgeVersion[]>
   images(): Promise<ProductImageLearningView[]>
   save(input: ProductPackageDraftInput): Promise<ProductPackageView>
   publish(
@@ -60,7 +58,6 @@ const props = defineProps<{
     manualReviewEdits: boolean,
   ): Promise<ProductPackageView>
   withdraw(revision: number): Promise<ProductPackageView>
-  rollback(versionId: string, revision: number): Promise<ProductPackageView>
   estimate(
     mode: ProductLearningStrategy,
     force: boolean,
@@ -98,7 +95,6 @@ const props = defineProps<{
 const emit = defineEmits<{ changed: []; source: [sourceId: string] }>()
 const value = ref<ProductPackageView>()
 const editor = ref<ProductKnowledgePackage>()
-const historyRows = ref<ProductKnowledgeVersion[]>([])
 const imageRows = ref<ProductImageLearningView[]>([])
 const imageLoading = ref(false)
 const imageError = ref('')
@@ -199,15 +195,14 @@ const imageCards = computed(() => {
       regionsCompleted: item.regionsCompleted,
       regionsTotal: item.regionsTotal,
     }))
-  // 没有新任务DTO的历史记录按真实图片字节合并展示，旧版本仍留在仓储历史中。
   const latest = new Map<string, ProductImageLearningView>()
   for (const row of imageRows.value)
-    if (!latest.has(row.contentHash)) latest.set(row.contentHash, row)
+    if (row.displaySources?.length && !latest.has(row.contentHash)) latest.set(row.contentHash, row)
   return [...latest.values()].map((row) => ({
     key: row.id,
     title: row.displaySources?.length
       ? imageTitle(row.displaySources[0]!.imagePath, row.displaySources[0]!.skuIds)
-      : '历史图片结果 · 当前来源待核实',
+      : '当前商品图片',
     locations: row.displaySources ?? [],
     status: row.status,
     result: row,
@@ -449,12 +444,6 @@ async function withdrawPackage() {
   apply(await props.withdraw(value.value.state.revision))
   withdrawalOpen.value = false
   notice.value = '已撤回。该商品不会绕过知识包恢复使用旧商品知识。'
-  emit('changed')
-}
-async function rollbackPackage(versionId: string) {
-  // 切换正式指针会整体替换编辑器，必须先保留当前人工草稿。
-  if (!value.value || dirty.value || saving.value || props.readOnly) return
-  apply(await props.rollback(versionId, value.value.state.revision))
   emit('changed')
 }
 // 同一整理任务不重复自动切换，避免“返回知识包”后子组件重挂载又弹回输入框；
@@ -834,10 +823,10 @@ defineExpose({
           <p
             v-if="value?.projection?.status === 'blocked' && !value.projection.invalidFacts.length"
           >
-            当前商品知识已阻断，请核对商品身份、来源及正式版本；不会回退旧商品知识。
+            当前商品知识无法使用，请核对商品身份和来源。
           </p>
           <p v-for="issue in value?.draft?.validation.errors" :key="issue">校验：{{ issue }}</p>
-          <p v-if="!changes.length">与现用版本相比没有正文变化。</p>
+          <p v-if="!changes.length">与当前生效的知识相比，正文没有变化。</p>
           <article v-for="change in changes" :key="change.id">
             <b>{{ change.type }}</b
             ><del v-if="change.before">{{ change.before }}</del>
@@ -920,7 +909,7 @@ defineExpose({
           <pre>{{ JSON.stringify(editor, null, 2) }}</pre>
         </details>
         <div class="package-actions">
-          <p v-if="dirty">请先保存当前草稿，再撤回或恢复正式版本。</p>
+          <p v-if="dirty">请先保存当前草稿。</p>
           <button
             :disabled="busy || dirty || !value?.draft || readOnly"
             @click="reviewOpen = !reviewOpen"
@@ -931,16 +920,7 @@ defineExpose({
             :disabled="busy || dirty || readOnly"
             @click="withdrawalOpen = !withdrawalOpen"
           >
-            撤回正式包…</button
-          ><button
-            :disabled="busy"
-            @click="
-              act(async () => {
-                historyRows = await history()
-              })
-            "
-          >
-            历史版本
+            撤回正式包…
           </button>
         </div>
         <section v-if="reviewOpen" class="package-confirm">
@@ -960,25 +940,11 @@ defineExpose({
           ><button @click="reviewOpen = false">取消</button>
         </section>
         <section v-if="withdrawalOpen" class="package-confirm">
-          <p>撤回后停止使用本包，也不会恢复旧商品知识。历史保留。</p>
+          <p>撤回后停止使用本包。</p>
           <button :disabled="busy || dirty || readOnly" @click="act(withdrawPackage)">
             确认撤回</button
           ><button @click="withdrawalOpen = false">取消</button>
         </section>
-        <details v-for="row in historyRows" :key="row.id">
-          <summary>
-            {{ row.phase === 'published' ? '已审核' : '草稿' }} ·
-            {{ new Date(row.createdAt).toLocaleString() }}
-          </summary>
-          <pre>{{ renderProductKnowledge(row.content) }}</pre>
-          <button
-            v-if="row.phase === 'published' && row.id !== value?.published?.id"
-            :disabled="busy || dirty || readOnly"
-            @click="act(() => rollbackPackage(row.id))"
-          >
-            核验来源并恢复为新正式版本
-          </button>
-        </details>
       </template>
       <p v-else-if="!busy">
         尚无商品包。先估算学习并确认预算，结果只生成草稿；人工审核前不改变客服正式知识。

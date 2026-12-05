@@ -5,12 +5,7 @@ import type {
   ProductInputFact,
 } from '../../src/shared/contracts/product-knowledge'
 import { productRetainedUnknownInputs } from '../../src/shared/knowledge/product-scope'
-import {
-  IMAGE_PREPROCESSING_VERSION,
-  IMAGE_UNDERSTANDING_PROMPT_VERSION,
-  imageUnderstandingCacheKey,
-  imageUnderstandingContextFingerprint,
-} from './image-understanding'
+import { validImageProtocol } from './image-understanding'
 import {
   ProductFusionWireError,
   createProductFusionAliases,
@@ -78,16 +73,7 @@ function validPixelInputs(inputs: readonly ProductInputFact[], options: LiteralC
           row.status === 'complete' &&
           row.finishReason === 'stop' &&
           row.result.facts.some((fact) => fact.kind !== 'dynamic' && fact.text === input.text) &&
-          row.promptVersion === IMAGE_UNDERSTANDING_PROMPT_VERSION &&
-          row.preprocessingVersion === IMAGE_PREPROCESSING_VERSION &&
-          row.contextFingerprint ===
-            imageUnderstandingContextFingerprint(row.viewMode ?? 'single') &&
-          row.cacheKey ===
-            imageUnderstandingCacheKey({
-              contentHash: row.contentHash,
-              modelFingerprint: row.modelFingerprint,
-              contextFingerprint: row.contextFingerprint,
-            })
+          validImageProtocol(row)
         )
       })
       .map((input) => input.id),

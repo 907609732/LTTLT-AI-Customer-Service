@@ -8,7 +8,7 @@
 
 **Pinduoduo and Xianyu are available for normal use, as confirmed by the project maintainer through live-store use.**
 
-Manage stores, product knowledge, AI reply drafts and conversation records. Help staff answer product questions, logistics enquiries and after-sales requests. Use it alongside [purchase-order organization](https://github.com/907609732/lingtu-order-export/blob/master/docs/README.en.md) and [parcel video evidence](https://github.com/907609732/lingtu-recorder/blob/main/README.en.md) to review purchases, parcel handling and customer issues.
+Manage stores, product knowledge, AI reply drafts and conversation records. Help staff answer product questions, logistics enquiries and after-sales requests. Use it alongside [purchase-order organization](https://github.com/907609732/lingtu-order-export/blob/master/docs/README.en.md) and [parcel video evidence](https://github.com/907609732/lingtu-recorder/blob/main/README.en.md) to review purchases, parcel handling and customer issues. · [Official website](https://kefu.lttlt.top/)
 
 [简体中文](README.md) · **English**
 
@@ -16,7 +16,7 @@ Manage stores, product knowledge, AI reply drafts and conversation records. Help
 
 </div>
 
-> **Mixed licensing:** Apache-2.0 applies only to the owner-controlled original code and documents listed in the [license scope matrix](docs/legal/LICENSE_SCOPE.md). The New API-derived server uses AGPL-3.0-or-later; the vendored runtime uses AGPL-3.0-only. Third-party assets retain their own rights. See [licensing details](docs/legal/LICENSING.md) before redistribution.
+> **Mixed licensing:** Apache-2.0 applies only to the owner-controlled original code and documents listed in the [license scope matrix](docs/legal/LICENSE_SCOPE.md). The New API-derived server keeps its own upstream license; the vendored runtime (`vendor/lingtu-runtime/`) was relicensed by the copyright holder to Apache-2.0 on 2026-12-04 (earlier versions keep their then-current terms). Third-party assets retain their own rights. See [licensing details](docs/legal/LICENSING.md) before redistribution.
 
 ## Lingtu AI E-commerce Traceability Suite
 
@@ -46,7 +46,7 @@ The apps are installed separately and keep their own data; orders, recordings an
 
 CLI and tools to read, preview and change reply intervals, welcome messages/delays and image-recognition settings are available from **v1.0.70**. Older **v1.0.48** installers include only the basic MCP connector. These configuration tools neither return model secrets nor enable AI or send messages to buyers.
 
-Start the app and use the configuration in `%APPDATA%/yunduo-ui-restored/ai-interface/mcp-config.json` with your AI client. See the [AI interface guide](docs/AI_INTERFACE.md) for supported tools and setup. New source capabilities are not automatically present in the older installer.
+Start the app and use the configuration in `%APPDATA%/yunduo-ui-restored/ai-interface/mcp-config.json` with your AI client. See the [AI interface guide](docs/AI接口.md) for supported tools and setup. New source capabilities are not automatically present in the older installer.
 
 ## Platforms and getting started
 
@@ -54,7 +54,7 @@ Start the app and use the configuration in `%APPDATA%/yunduo-ui-restored/ai-inte
 - **Xianyu web: supported and available for normal use.** Includes web customer service and text/image replies. It samples opened/pending conversations; the knowledge library can list the seller’s on-sale items and import descriptions, prices, attributes and images from selected listings. Global monitoring of unopened conversations and video sending are not currently supported.
 - **Local simulations:** exercise model requests and approval flows without sending to real buyers.
 
-**Status update (2026-11-19): the project maintainer has tried Pinduoduo and Xianyu with live stores and confirmed that both work normally.** See the [current platform status](docs/PLATFORM_STATUS.md). Missing refund or timestamp fields remain unknown; received payments are not presented as net revenue. Store settings use the setup guide, and the knowledge-library entry opens product knowledge management.
+**Status update (2026-11-19): the project maintainer has tried Pinduoduo and Xianyu with live stores and confirmed that both work normally.** See the [current platform status](docs/平台接入状态.md). Missing refund or timestamp fields remain unknown; received payments are not presented as net revenue. Store settings use the setup guide, and the knowledge-library entry opens product knowledge management.
 
 1. Install the [latest published version](https://github.com/907609732/LTTLT-AI-Customer-Service/releases/latest), or follow the [Chinese source-running instructions](README.md#从源码运行) for current source.
 2. Configure a model/provider or managed account and test the connection.
@@ -72,8 +72,8 @@ Model keys are encrypted by the Electron main process. Relevant conversation/ima
 
 ## Documentation and licensing
 
-- [Full Chinese guide](README.md) · [Current status](docs/HANDOFF.md) · [AI integration](docs/AI_INTERFACE.md)
-- [Runtime logs](docs/RUNTIME_LOGS.md) · [Architecture](docs/ARCHITECTURE.md) · [Versioning](docs/VERSIONING.md)
+- [Full Chinese guide](README.md) · [Current status](docs/项目交接.md) · [AI integration](docs/AI接口.md)
+- [Runtime logs](docs/运行日志.md) · [Architecture](docs/架构说明.md) · [Versioning](docs/版本管理.md)
 - [License](LICENSE) · [Scope matrix](docs/legal/LICENSE_SCOPE.md) · [Third-party notices](docs/legal/THIRD_PARTY_NOTICES.md)
 
-Owner-controlled original code retains the commercial-use, modification and distribution rights granted by Apache-2.0. Bundled AGPL components retain their own source-disclosure and other obligations. This repository does not claim that the entire combined application can be distributed as closed source or that platform endorsement has been obtained.
+Owner-controlled original code retains the commercial-use, modification and distribution rights granted by Apache-2.0, and the vendored client runtime is now covered by the same license. The New API-derived managed server keeps its own upstream license and its source-disclosure and other obligations. This repository does not claim that the managed server can be distributed as closed source or that platform endorsement has been obtained.

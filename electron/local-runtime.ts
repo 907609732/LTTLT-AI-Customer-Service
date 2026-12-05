@@ -17,6 +17,8 @@ import { createProductCatalog } from './product-catalog'
 import { applyStoreZoom } from './store-zoom'
 import { merchantWebEntries, isMerchantWebPlatform } from '../src/shared/contracts/merchant-web'
 import { createStoreBackendOpener } from './store-backend'
+import { readPddMonitorMessages } from './pdd-monitor-messages'
+import { monitorRobotMessagesSchema } from '../src/shared/contracts/backend'
 import { createReplyMonitorWindow } from './reply-monitor-window'
 import {
   createDeveloperDebugController,
@@ -32,6 +34,7 @@ import { SendModeAuthorizations } from './send-mode-authorizations'
 import { createRequire } from 'node:module'
 import { ReplyPacingStore, createUidIntervalResolver } from './reply-pacing'
 import { createReplyValidityGate } from './welcome-delay'
+import { readStoreReplyState, storeReplyIssue } from './store-reply-state'
 import { normalizeWelcomeSetting } from '../src/shared/contracts/welcome'
 import { describeReplyPacing } from '../src/shared/reply-pacing'
 import { MANUAL_REPLY_KEYWORDS_SCREEN, normalizeManualReplyKeywords } from './manual-reply-keywords'
@@ -44,7 +47,6 @@ import {
   resolveReceptionKeywordSafety,
 } from './reception-keyword-settings'
 import path from 'node:path'
-import { readFile, stat } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import {
   app,
@@ -82,10 +84,16 @@ import {
 import { localVisionCapability } from './model-capabilities'
 import { listCustomModels } from './list-custom-models'
 import { ReviewConsole, type SendProposal } from './review-console'
+import { pageReviewSchema, repeatsSellerReply } from './conversation-review'
 import { configureDomTextAdapter } from './dom-text-adapter'
+import { observePddManualReplies } from './pdd-manual-reply-source'
 import { createAssistedContext } from './generic-phrases'
 import { createManagedContextBridge } from './managed-context'
-import { createConversationThread, unobservedConversationMessages } from './conversation-context'
+import {
+  createConversationThread,
+  isPddPlatformNotice,
+  unobservedConversationMessages,
+} from './conversation-context'
 import type { WorkerObservation } from './message-diagnostics'
 import {
   SIM_PLATFORM_ID,
@@ -106,11 +114,12 @@ import {
 } from './xianyu'
 import { createSimServer } from './sim-server'
 import { registerStoreBrowserEnvironment } from './store-browser'
+import { installPddStorePopups } from './pdd-store-popups'
 import { QcEvidenceArchive } from './qc-evidence'
 import { turnChangeSchema } from '../src/shared/contracts/qc-turns'
-import { QcTurnRepository } from './qc-turns'
 import { QcSignals } from './qc-signals'
 import { QcReviewed } from './qc-reviewed'
+import { HandoffAlerts } from './handoff-alerts'
 import { HandoffTimes } from './handoff-times'
 import { FirstResponses } from './first-responses'
 import { ReplySources } from './reply-sources'
@@ -299,7 +308,10 @@ export function createLocalRuntime(options: {
       scheduleReporting()
       if (!closed) for (const listener of listeners) listener({ type: 'managed:changed' })
     },
-    submitted: (traceId) => review.trace({ type: 'submitted', traceId }),
+    submitted: (traceId, endpoint, body) => {
+      review.trace({ type: 'submitted', traceId })
+      review.captureProductReplyRequest(traceId, endpoint, body)
+    },
     transport: options.managedTransport,
   })
   managedIdentity = () => {
@@ -359,7 +371,7 @@ export function createLocalRuntime(options: {
   }>('desk-v1/src/main/config.js', 'Config')
   const pacingConfig = new Config({ file: path.join(dataDir, 'config.json') })
   // 旧版固定间隔（含 60 秒）不再改写：原值留在 config.json 供审计/回退，
-  // 新的随机节奏单独保存在 reply-pacing.json，首次缺失时迁移为 1～3 秒随机。
+  // 新的随机节奏单独保存在 reply-pacing.json，首次缺失时迁移为 2～4 秒随机。
   const replyPacing = new ReplyPacingStore(dataDir, pacingConfig.all().reply.perUidMinIntervalMs)
   // 开关与关键词原文分开保存：关闭匹配不触碰 ConfigStore 中的关键词数组。
   const shopKeywords = new StoreReceptionKeywords(dataDir)
@@ -428,34 +440,26 @@ export function createLocalRuntime(options: {
     stores: () => read().stores,
     modelMode: () => managed.active.mode,
     packageReceptionEnabled: productReceptionEnabled,
-    chooseRestore: async () => {
+    productReplyRequests: (storeId, productId) => review.productReplyRequests(storeId, productId),
+    chooseBackupDestination: async (kind) => {
       const selection = await dialog.showOpenDialog({
-        title: '选择知识库备份目录（含manifest.json）',
-        properties: ['openDirectory'],
+        title: `选择${kind}保存文件夹`,
+        properties: ['openDirectory', 'createDirectory'],
       })
       return selection.canceled ? undefined : selection.filePaths[0]
     },
-    // Native paths and bytes stay in the main process. The renderer only receives
-    // validated previews plus opaque, short-lived staging tokens.
-    chooseProductImages: async () => {
+    chooseRestore: async () => {
       const selection = await dialog.showOpenDialog({
-        title: '选择商品图片',
-        properties: ['openFile', 'multiSelections'],
-        filters: [{ name: '商品图片', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp'] }],
+        title: '选择灵兔备份文件或旧备份中的 manifest.json',
+        properties: ['openFile'],
+        filters: [{ name: '灵兔知识库备份', extensions: ['lttlt', 'json'] }],
       })
-      if (selection.canceled) return []
-      if (selection.filePaths.length > 8) throw Error('一次最多选择8张商品图片')
-      const files: { name: string; bytes: Uint8Array }[] = []
-      let total = 0
-      for (const file of selection.filePaths) {
-        const info = await stat(file)
-        if (!info.isFile() || info.size > 10 * 1024 * 1024)
-          throw Error('单张商品图片需为10MB以内的普通文件')
-        total += info.size
-        if (total > 50 * 1024 * 1024) throw Error('一次选择的商品图片合计不能超过50MB')
-        files.push({ name: path.basename(file), bytes: await readFile(file) })
-      }
-      return files
+      const file = selection.filePaths[0]
+      if (selection.canceled || !file) return
+      if (path.basename(file) === 'manifest.json') return path.dirname(file)
+      if (path.extname(file).toLowerCase() !== '.lttlt')
+        throw Error('请选择灵兔备份文件或 manifest.json')
+      return file
     },
     changed: () => {
       if (!closed) for (const listener of listeners) listener({ type: 'knowledge:changed' })
@@ -479,6 +483,7 @@ export function createLocalRuntime(options: {
     if (!managed.canAccessWorkspace() || managed.snapshot().restartRequired)
       knowledge.cancelCompletions()
   }
+  let updateStoreNote: ((id: string, note: string) => void) | undefined
   const sendModes = new StoreSendModes(dataDir)
   const sendAuthorizations = new SendModeAuthorizations((id) => sendModes.read(id))
   let developerDebug: DeveloperDebugController | undefined
@@ -520,7 +525,7 @@ export function createLocalRuntime(options: {
     load: (win) => loadRenderer(win, '/reply-monitor'),
   })
   const qcEvidence = new QcEvidenceArchive(dataDir)
-  const qcTurns = new QcTurnRepository(knowledgeRepository)
+  const qcTurns = knowledge.questionHandling
   const qcSignals = new QcSignals(dataDir)
   function firstMessages(conversations: ReturnType<typeof read>['conversations']) {
     return new Map(
@@ -535,6 +540,7 @@ export function createLocalRuntime(options: {
   }
   const qcReviewed = new QcReviewed(dataDir)
   const handoffTimes = new HandoffTimes(dataDir)
+  const handoffAlerts = new HandoffAlerts(dataDir)
   const firstResponses = new FirstResponses(dataDir)
   const replySources = new ReplySources(dataDir)
   const reporting = createReportingPipeline(dataDir)
@@ -584,8 +590,16 @@ export function createLocalRuntime(options: {
       rows.filter((row) => visibleStore(row.storeId))
     const visibleRecord = <T>(record: Record<string, T>) =>
       Object.fromEntries(Object.entries(record).filter(([storeId]) => visibleStore(storeId)))
+    const pddStores = new Set(
+      snapshot.stores.filter((store) => store.platform === 'pdd-web').map((store) => store.id),
+    )
     return {
       ...snapshot,
+      conversations: visibleRows(snapshot.conversations).map((row) =>
+        pddStores.has(row.storeId)
+          ? { ...row, messages: row.messages.filter((message) => !isPddPlatformNotice(message)) }
+          : row,
+      ),
       pacingByStore: Object.fromEntries(pacingIds.map((id) => [id, replyPacing.snapshot(id)])),
       receptionKeywordsByStore: Object.fromEntries(
         snapshot.stores
@@ -598,7 +612,7 @@ export function createLocalRuntime(options: {
         // 按平台独立判断：缺某个加载项时该平台显示"缺少加载项"，其余平台不受影响。
         platforms: [
           ...snapshot.capabilities.platforms.filter((item) => item.id !== 'doudian-client'),
-          ...platformAddonEntries(app.getAppPath()),
+          ...platformAddonEntries(app.isPackaged ? app.getAppPath() : bundledProjectRoot),
         ],
         visionModel: visionAssemblyRef.current?.snapshot() ?? defaultVisionModelSnapshot(),
       },
@@ -611,7 +625,6 @@ export function createLocalRuntime(options: {
         })),
       ...(purgedStoreIds.size
         ? {
-            conversations: visibleRows(snapshot.conversations),
             quality: visibleRows(snapshot.quality),
             workOrders: visibleRows(snapshot.workOrders),
             welcomeByStore: visibleRecord(snapshot.welcomeByStore),
@@ -719,12 +732,7 @@ export function createLocalRuntime(options: {
       const setting = readWelcomeCheck().welcomeByStore[storeId]
       return setting ? normalizeWelcomeSetting(setting) : undefined
     },
-    readStore: (storeId) => {
-      const store = readWelcomeCheck().stores.find((row) => row.id === storeId)
-      return store
-        ? { online: store.runtime.online === true, aiEnabled: store.aiEnabled }
-        : undefined
-    },
+    readStore: (storeId) => readStoreReplyState(readWelcomeCheck(), storeId),
     conversation: (storeId, uid) => {
       const messages =
         readWelcomeCheck().conversations.find((row) => row.storeId === storeId && row.uid === uid)
@@ -802,7 +810,6 @@ export function createLocalRuntime(options: {
     const win = createWindow({ native: true, developerDebug: !app.isPackaged })
     logWindow = win
     developerDebug?.attach(win)
-    win.setAlwaysOnTop(true)
     const parent = options.getWindow()
     const closeLog = () => {
       if (!win.isDestroyed()) win.destroy()
@@ -830,7 +837,7 @@ export function createLocalRuntime(options: {
     if (closed) return []
     return read()
       .stores.filter((store) => store.platform === SIM_PLATFORM_ID)
-      .map((store) => ({ storeId: store.id, storeName: store.storeName }))
+      .map((store) => ({ storeId: store.id, storeName: store.note?.trim() || store.storeName }))
   }
   // 顾客模拟页只监听回环地址、只服务本机模拟店铺，地址里带本次运行的一次性口令。
   const simServer = createSimServer({
@@ -977,6 +984,28 @@ export function createLocalRuntime(options: {
       platformAdapters.set(store.id, adapter)
       if (store.platform === 'pdd-web') {
         const coordinated = platformWrites.bind(store.id, adapter)
+        if (adapter && typeof adapter === 'object')
+          observePddManualReplies(
+            adapter,
+            () => vendorManager?.webContentsOf?.(store.id),
+            ({ startedAt, ts }) => {
+              const now = Date.now()
+              return (
+                !closed &&
+                managed.canAccessWorkspace() &&
+                !managed.snapshot().restartRequired &&
+                !purgedStoreIds.has(store.id) &&
+                startedAt >= now - 10_000 &&
+                startedAt <= now &&
+                ts >= startedAt - 1000 &&
+                ts <= now + 1000 &&
+                platformWrites.canAttributeManualReply(store.id, startedAt)
+              )
+            },
+            ({ uid, msgId, ts }) => {
+              if (replySources.recordConfirmedManualReply(store.id, uid, msgId, ts)) notifyReview()
+            },
+          )
         operationAdapters.set(store.id, coordinated.operations)
         return coordinated.backend
       }
@@ -994,9 +1023,27 @@ export function createLocalRuntime(options: {
           )
         }
         const registry = deps.registry as {
-          get(id: string): { id: string; platform: string } | null
+          get(id: string): { id: string; platform: string; note?: string } | null
           list(): { id: string; platform: string }[]
-          update(id: string, patch: { platform: string; aiEnabled: boolean }): unknown
+          update(
+            id: string,
+            patch: { platform: string; aiEnabled: boolean } | { note: string },
+          ): unknown
+        }
+        updateStoreNote = (id, note) => {
+          const previous = registry.get(id)?.note || ''
+          if (previous === note) return
+          try {
+            registry.update(id, { note })
+          } catch (error) {
+            // The registry sets memory before its atomic file write. Restore the old value on failure.
+            try {
+              registry.update(id, { note: previous })
+            } catch {
+              /* memory is already restored */
+            }
+            throw error
+          }
         }
         const legacy: Record<string, string> = {
           'doudian-client': 'doudian-web',
@@ -1009,8 +1056,20 @@ export function createLocalRuntime(options: {
         }
         const manual = (id: string) => isMerchantWebPlatform(registry.get(id)?.platform ?? '')
         return {
-          open: (id: string) =>
-            manual(id) ? assist.openBackend(registry.get(id)!) : delegate.open?.(id),
+          open: async (id: string) => {
+            if (manual(id)) return assist.openBackend(registry.get(id)!)
+            const opened = await delegate.open?.(id)
+            const page = delegate.webContentsOf?.(id)
+            if (registry.get(id)?.platform === 'pdd-web' && page && !page.isDestroyed()) {
+              installPddStorePopups(
+                page,
+                (options) => new BrowserWindow(options),
+                (url) => shell.openExternal(url),
+              )
+              developerDebug?.syncPopupPolicy(id)
+            }
+            return opened
+          },
           stateOf: (id: string) =>
             manual(id)
               ? {
@@ -1054,7 +1113,8 @@ export function createLocalRuntime(options: {
     knowledgeContext: knowledge.context,
     resolveProductContext: knowledge.resolveProductContext,
     productReply: (input: Parameters<typeof productReply>[0]) =>
-      answerGroupReply(input, knowledge, id => providerStore(id)?.platform === 'pdd-web') ?? productReply(input),
+      answerGroupReply(input, knowledge, (id) => providerStore(id)?.platform === 'pdd-web') ??
+      productReply(input),
     onKnowledgeModel: (port: KnowledgeModelPort) => {
       const basePort: KnowledgeModelPort = {
         complete: createKnowledgeModelCompletion({
@@ -1069,8 +1129,7 @@ export function createLocalRuntime(options: {
               (trace) =>
                 trace.purpose === 'reply' && !trace.completedAt && !trace.error && !trace.reply,
             ),
-        // Keep bulk learning below the managed service's standard five-per-minute ceiling.
-        minimumIntervalMs: () => (managed.active.mode === 'managed' ? 13000 : 0),
+        minimumIntervalMs: () => (managed.active.mode === 'managed' ? 1000 : 0),
         identity: () =>
           JSON.stringify(
             managed.active.mode === 'managed'
@@ -1129,14 +1188,22 @@ export function createLocalRuntime(options: {
         : resolveReceptionKeywordSafety(safety, customKeywords, keywordSettings.snapshot()),
     prepareModelContext: (input: Parameters<typeof assistedContext>[0]) => {
       // 托管模式把摘要交给服务端免费内部接口；本机 Key 模式仍走当前模型完成器。
-      const prepared = withCurrentProductOptions(knowledge.preparePackageContext(input), (storeId, productId) =>
-        knowledgeRepository.replyBinding(storeId, productId, '') ? platformProducts.get(storeId, productId) : null,
+      const prepared = withCurrentProductOptions(
+        knowledge.preparePackageContext(input),
+        (storeId, productId) =>
+          knowledgeRepository.replyBinding(storeId, productId, '')
+            ? platformProducts.get(storeId, productId)
+            : null,
       )
       return managed.active.mode === 'managed'
         ? managedContext.prepare(sizeContext, prepared)
         : sizeContext(prepared)
     },
-    resolveConversationThread: createConversationThread(() => read().conversations),
+    resolveConversationThread: createConversationThread(
+      () => read().conversations,
+      (storeId) =>
+        assistStores().some((store) => store.id === storeId && store.platform === 'pdd-web'),
+    ),
     beforeSend: (proposal: SendProposal) => {
       const answerGroupReason = proposal.invalidReason
       knowledge.guardProposal(proposal)
@@ -1151,6 +1218,30 @@ export function createLocalRuntime(options: {
         proposal.invalidReason = () => previous?.() || guards.stock?.() || guards.material?.() || ''
       }
       const current = read()
+      const isPdd =
+        current.stores.find((store) => store.id === proposal.storeId)?.platform === 'pdd-web'
+      if (isPdd) {
+        const archived = current.conversations.find(
+          (row) => row.storeId === proposal.storeId && row.uid === proposal.uid,
+        )
+        const page = pageReviewSchema.safeParse(proposal.pageReview)
+        const pageMessages =
+          page.success && page.data.known && page.data.uid === proposal.uid
+            ? page.data.messages
+            : []
+        if (
+          repeatsSellerReply(proposal.text, archived?.messages ?? []) ||
+          repeatsSellerReply(proposal.text, pageMessages)
+        ) {
+          review.rejectFinalText(
+            proposal.storeId,
+            proposal.uid,
+            '刚给这位买家发过相同内容。请结合当前问题改写回复。',
+          )
+          void replyMonitor.open().catch(() => notifyReview())
+          return false
+        }
+      }
       const welcome = current.welcomeByStore[proposal.storeId]
       const greeting =
         proposal.welcome &&
@@ -1169,10 +1260,7 @@ export function createLocalRuntime(options: {
         const approved = await review.propose(proposal)
         return approved ? replyValidityGate(proposal, true) : false
       }
-      const decision =
-        read().stores.find((store) => store.id === proposal.storeId)?.platform === 'pdd-web'
-          ? sendAuthorizations.authorize(proposal, decide)
-          : decide()
+      const decision = isPdd ? sendAuthorizations.authorize(proposal, decide) : decide()
       // 新候选只显示不抢焦点的小监控窗，批准及自动模式均由统一发送门复核。
       void replyMonitor.open().catch(() => notifyReview())
       return Promise.resolve(decision).then((approved) => {
@@ -1211,6 +1299,21 @@ export function createLocalRuntime(options: {
       }
       try {
         handoffTimes.observe(event)
+        if (
+          backendRef.current &&
+          managed.canAccessWorkspace() &&
+          event &&
+          typeof event === 'object' &&
+          'uid' in event &&
+          ['reply:transfer', 'reply:needs-manual', 'reply:sent', 'message:in'].includes(
+            String(Reflect.get(event, 'type')),
+          )
+        ) {
+          const row = read().conversations.find(
+            (c) => c.uid === event.uid && c.storeId === Reflect.get(event, 'storeId'),
+          )
+          if (row) handoffAlerts.sync([row], event)
+        }
       } catch {
         console.warn('人工处理时效记录失败')
       }
@@ -1705,6 +1808,7 @@ export function createLocalRuntime(options: {
       replyPacing.removeStore(storeId)
       shopKeywords.remove(storeId)
       handoffTimes.removeStore(storeId)
+      handoffAlerts.removeStore(storeId)
       firstResponses.removeStore(storeId)
       replySources.removeStore(storeId)
       // PDD assist reuses the main store partition; non-PDD assist uses its own prefix.
@@ -1767,7 +1871,22 @@ export function createLocalRuntime(options: {
     () => host.close(),
   ])
   return {
-    start: async (startOptions: { restoreAi?: boolean } = {}) => {
+    start: async (
+      startOptions: { restoreAi?: boolean; clearPreviousDailyLimit?: boolean } = {},
+    ) => {
+      // Only a new desktop process may discard this cached refusal. Workspace rebuilds
+      // keep the current pause, and requests with unknown outcomes still require review.
+      if (startOptions.clearPreviousDailyLimit) {
+        const { modelIssue: issue } = snapshotSchema
+          .pick({ modelIssue: true })
+          .parse(localBackend.snapshot())
+        if (issue?.code === 'daily_limit') {
+          await localBackend.execute({
+            action: 'acknowledge-model-issue',
+            values: { confirmed: true, code: issue.code, at: issue.at },
+          })
+        }
+      }
       await managed.init()
       if (closed) return
       await resumeStorePurges(purgePorts)
@@ -1796,6 +1915,21 @@ export function createLocalRuntime(options: {
       if (managed.canAccessWorkspace() && backendRef.current) {
         try {
           handoffTimes.reconcile(current.conversations)
+          const lastTransfer = handoffTimes.entryLookup()
+          const qualityTimes = new Map(
+            current.quality
+              .filter((q) => q.events.length)
+              .map((q) => [JSON.stringify([q.storeId, q.uid]), q.events.at(-1)?.at ?? 0] as const),
+          )
+          handoffAlerts.sync(
+            current.conversations,
+            undefined,
+            (c) =>
+              Math.max(
+                lastTransfer(c.storeId, c.uid) ?? 0,
+                qualityTimes.get(JSON.stringify([c.storeId, c.uid])) ?? 0,
+              ) || undefined,
+          )
         } catch {
           console.warn('人工队列时效同步失败')
         }
@@ -1822,13 +1956,14 @@ export function createLocalRuntime(options: {
         })),
         handoffTimes: managed.canAccessWorkspace() ? handoffTimes.snapshot() : [],
         firstResponses: managed.canAccessWorkspace() ? firstResponses.snapshot() : [],
-        conversations: qcEvidence
-          .attach(replySources.attach(current.conversations))
-          .map((c) =>
+        conversations: qcEvidence.attach(replySources.attach(current.conversations)).map((c) => ({
+          ...c,
+          handoffAlert: handoffAlerts.status(c),
+          handoffAcceptedAt:
             c.status === 'handoff'
-              ? { ...c, handoffAcceptedAt: handoffTimes.accepted(c.storeId, c.uid) ?? undefined }
-              : c,
-          ),
+              ? (handoffTimes.accepted(c.storeId, c.uid) ?? undefined)
+              : undefined,
+        })),
         review: managed.canAccessWorkspace() ? review.snapshot() : emptyReview(),
         reporting: managed.canAccessWorkspace()
           ? reporting.snapshot(assist.collectorSnapshot())
@@ -1932,7 +2067,7 @@ export function createLocalRuntime(options: {
             (c) => c.storeId === store && c.uid === record.uid,
           )
           if (!conversation) throw Error('原对话不存在')
-          qcTurns.change(store, record.id, conversation.messages, change, catalog)
+          qcTurns.change(store, record.id, conversation.messages, change, catalog, record.uid)
           notifyReview()
         }
         return {
@@ -2033,6 +2168,38 @@ export function createLocalRuntime(options: {
           data: cleared,
         }
       }
+      if (command.action === 'read-monitor-robot-messages') {
+        assertActive()
+        const { storeId, conversationId } = command
+        const current = read()
+        if (
+          !storeId ||
+          !conversationId ||
+          !managed.canAccessWorkspace() ||
+          !current.stores.some((s) => s.id === storeId && s.platform === 'pdd-web') ||
+          !current.conversations.some((c) => c.storeId === storeId && c.uid === conversationId)
+        )
+          throw Error('会话不可用')
+        const wc = vendorManager?.webContentsOf?.(storeId)
+        const rows =
+          wc && !wc.isDestroyed() && wc.getURL().startsWith('https://mms.pinduoduo.com/')
+            ? await wc.executeJavaScript(
+                '(' +
+                  readPddMonitorMessages.toString() +
+                  ')(' +
+                  JSON.stringify(conversationId) +
+                  ')',
+              )
+            : []
+        assertActive()
+        if (!managed.canAccessWorkspace() || wc !== vendorManager?.webContentsOf?.(storeId))
+          throw Error('店铺已切换')
+        return {
+          status: 'ok',
+          message: '',
+          data: { messages: monitorRobotMessagesSchema.parse(rows) },
+        }
+      }
       if (command.action === 'open-runtime-logs') {
         await openLogs()
         return { status: 'ok' as const, message: '日志窗口已打开', data: {} }
@@ -2040,6 +2207,26 @@ export function createLocalRuntime(options: {
       if (command.action === 'open-reply-monitor') {
         await replyMonitor.open()
         return { status: 'ok', message: '回复监控已打开', data: {} }
+      }
+      if (command.action === 'set-store-note') {
+        const id = command.storeId
+        if (
+          !managed.canAccessWorkspace() ||
+          !id ||
+          !read().stores.some((shop) => shop.id === id) ||
+          !updateStoreNote
+        )
+          throw new Error('店铺不可用，请刷新后重试')
+        const value = command.values.note
+        if (typeof value !== 'string' || value.trim().length > 200)
+          throw new Error('店铺备注最多 200 个字符')
+        updateStoreNote(id, value.trim())
+        notifyReview()
+        return {
+          status: 'ok',
+          message: value.trim() ? '店铺备注已保存' : '店铺备注已清除',
+          data: {},
+        }
       }
       if (command.action === 'set-store-send-mode') {
         const storeId = command.values.storeId
@@ -2192,8 +2379,13 @@ export function createLocalRuntime(options: {
         command.storeId &&
         command.conversationId &&
         result.status === 'ok'
-      )
+      ) {
         handoffTimes.resume(command.storeId, command.conversationId)
+        handoffAlerts.resume(command.storeId, command.conversationId)
+        const issue = storeReplyIssue(readStoreReplyState(read(), command.storeId))
+        if (issue?.code === 'paused')
+          result = { ...result, message: '会话已转回 AI。店铺 AI 仍处于暂停，暂时不会回复。' }
+      }
       if (command.action === 'open-store' && command.storeId)
         developerDebug?.syncPopupPolicy(command.storeId)
       // 删除店铺时同步清空本机模拟数据，避免残留顾客被下一次同名店铺复用。

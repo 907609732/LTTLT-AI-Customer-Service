@@ -4,10 +4,14 @@ import type { PlatformLearningTransport } from '../src/shared/contracts/platform
 import { createCustomPhrasesPreload } from './custom-phrases-preload'
 import { createDeveloperDebugBridge } from './developer-debug/preload'
 import { developerDebugChannels } from '../src/shared/contracts/developer-debug'
+import { startupAgreementChannel } from '../src/shared/contracts/startup-agreement'
 
 const api: DesktopApi = {
+  decideStartupAgreement: (version, accept) =>
+    ipcRenderer.invoke(startupAgreementChannel, version, accept),
   checkForUpdates: (manual) => ipcRenderer.invoke('app:check-updates', manual),
   isElectron: true,
+  isPackaged: process.argv.includes('--lingtu-packaged'),
   onboardingPresentation: true,
   knowledge: Object.freeze<import('../src/shared/contracts/knowledge-client').KnowledgeBridge>({
     onNavigate: (listener) => {

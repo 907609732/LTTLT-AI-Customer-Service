@@ -1,5 +1,3 @@
-export { default as LoginView } from './components/LoginView.vue'
-export { default as ShopForgotPasswordView } from './components/ShopForgotPasswordView.vue'
 export { default as AccountLoginPanel } from './components/AccountLoginPanel.vue'
 export { default as AccountSettingsDialog } from './components/AccountSettingsDialog.vue'
 export { default as TeamPanel } from './components/TeamPanel.vue'

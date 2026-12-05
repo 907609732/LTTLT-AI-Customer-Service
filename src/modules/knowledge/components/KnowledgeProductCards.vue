@@ -85,8 +85,7 @@ const emit = defineEmits<{
   ocr: [row: KnowledgeProductCard]
   remove: [row: KnowledgeProductCard]
   sources: [row: KnowledgeProductCard]
-  images: [row: KnowledgeProductCard]
-  backup: [canonicalId: string]
+  backup: [canonicalId: string, bindingId: string]
   approve: [row: KnowledgeProductCard]
 }>()
 /** 训练描述默认折叠，避免长文案把整张商品卡撑高。 */
@@ -119,7 +118,10 @@ function toggleDescription(sourceId: string) {
           {{ productTitle(row) }}</b
         >
         <span v-if="row.productSummary?.price" class="card-tag card-price" title="采集时的规格价格">
-          {{ row.productSummary.priceExpired ? '历史价 ' : '' }}¥{{ row.productSummary.price }}
+          {{ row.productSummary.priceExpired ? '历史价 ' : '' }}¥{{ row.productSummary.price
+          }}<template v-if="row.productSummary.priceMax"
+            >–¥{{ row.productSummary.priceMax }}</template
+          >
         </span>
         <span v-if="row.binding.productId" class="card-tag card-id" title="商品 ID">{{
           row.binding.productId
@@ -180,8 +182,8 @@ function toggleDescription(sourceId: string) {
                 : '未取得动态快照'
             }}
           </small>
-          <details v-if="row.sourceSummary.imageTraining?.length">
-            <summary>图片学习状态（{{ row.sourceSummary.imageTraining.length }}）</summary>
+          <section v-if="row.sourceSummary.imageTraining?.length">
+            <span>图片学习状态（{{ row.sourceSummary.imageTraining.length }}）</span>
             <div class="knowledge-card-image-training" aria-label="商品图片学习状态">
               <article v-for="image in row.sourceSummary.imageTraining" :key="image.sourceId">
                 <KnowledgeThumbnail
@@ -212,10 +214,10 @@ function toggleDescription(sourceId: string) {
                 </template>
               </article>
             </div>
-          </details>
+          </section>
         </details>
         <small v-if="row.copyLength" class="card-copy-count"
-          >商品文案 {{ row.copyLength }} 字</small
+          >AI上下文 · 说明 {{ row.copyLength }} 字</small
         >
       </div>
     </div>
@@ -225,6 +227,17 @@ function toggleDescription(sourceId: string) {
         @click="emit('edit', row, $event.currentTarget as HTMLElement)"
       >
         编辑
+      </button>
+      <button
+        v-if="row.drafts > 0"
+        type="button"
+        class="primary knowledge-card-approve"
+        data-testid="knowledge-card-approve"
+        :disabled="pending || approving === row.binding.id"
+        :title="`把这件商品的 ${row.drafts} 条草稿（问答、资料、图片说明）审核发布，发布后 AI 客服即可检索`"
+        @click="emit('approve', row)"
+      >
+        {{ approving === row.binding.id ? '审核中…' : '通过审核' }}
       </button>
       <button type="button" class="card-more" :popovertarget="`${menuPrefix}-${row.binding.id}`">
         更多
@@ -239,19 +252,8 @@ function toggleDescription(sourceId: string) {
           ($event.currentTarget as HTMLElement).hidePopover?.()
         "
       >
-        <button @click="emit('backup', row.canonical.id)">同款备份</button>
-        <button
-          v-if="row.drafts > 0"
-          type="button"
-          class="primary knowledge-card-approve"
-          data-testid="knowledge-card-approve"
-          :disabled="pending || approving === row.binding.id"
-          :title="`把这件商品的 ${row.drafts} 条草稿（问答、资料、图片说明）审核发布，发布后 AI 客服即可检索`"
-          @click="emit('approve', row)"
-        >
-          {{ approving === row.binding.id ? '审核中…' : '通过审核' }}</button
-        ><button data-testid="product-training" @click="emit('training', row)">AI训练场</button
-        ><button type="button" class="primary" @click="emit('images', row)">整理知识库</button>
+        <button @click="emit('backup', row.canonical.id, row.binding.id)">同款备份</button>
+        <button data-testid="product-training" @click="emit('training', row)">AI训练场</button>
       </div>
     </div>
   </article>
@@ -365,7 +367,9 @@ summary:focus-visible {
   font-size: 12px;
   color: var(--km-muted);
 }
-button.knowledge-card-counts {
+.knowledge-card-footer > button.knowledge-card-counts {
+  background: #eff3ff;
+  border: 1px solid #d2dcf7;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -390,7 +394,8 @@ button.knowledge-card-counts {
 }
 .knowledge-card-actions {
   display: grid;
-  grid-template-columns: auto auto;
+  grid-auto-flow: column;
+  grid-auto-columns: max-content;
   gap: 6px;
   align-items: start;
   justify-content: end;
@@ -405,6 +410,15 @@ button.knowledge-card-counts {
   padding: 3px 10px;
   font-size: 13px;
   line-height: 20px;
+}
+.knowledge-card-actions > button:not(.primary) {
+  background: #fff;
+  border: 1px solid var(--km-border);
+}
+.knowledge-card-actions > button:not(.primary):enabled:hover,
+.knowledge-card-footer > button.knowledge-card-counts:enabled:hover {
+  background: #e8eeff;
+  border-color: #a8b9ed;
 }
 .knowledge-card-actions .card-more {
   display: flex;

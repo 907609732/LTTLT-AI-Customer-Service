@@ -49,6 +49,7 @@ function createBackend({dataDir,onEvent=()=>{},adapterFactory,managerFactory,aiC
  const auxiliary=createAuxiliaryState(path.join(dataDir,'auxiliary-state.json'));
  const quality=createConversationQuality(path.join(dataDir,'conversation-quality.json'));
  const secrets=new SecretStore({file:path.join(dataDir,'secrets.json'),safeStorage});
+ function storeVision(id){return visionSettings.stores[id] ?? {enabled:true,version:0};}
  function visionSupport(){if(modelMode==='local'&&localVisionSupport)return localVisionSupport(config.all().ai,secrets.has('ai.apiKey'));const ai=config.all().ai,caps=modelMode==='managed'?managedCapabilities():null,supported=modelMode==='managed'?caps?.vision===true&&typeof caps?.model==='string'&&caps.model.length>0&&caps.model.length<=128:ai.provider==='openai'&&ai.model==='qwen3-vl-plus'&&(secrets.has('ai.apiKey')||/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/.test(ai.baseUrl));return {supported,model:modelMode==='managed'?String(caps?.model||''):ai.model,maxImages:4,reason:supported?'当前模型支持图片输入':modelMode==='managed'?'当前托管账号未获图片识别能力；请在服务端配置并授权 Qwen3-VL。':'请在模型设置连接 Qwen3-VL（qwen3-vl-plus）后启用图片识别。'};}
  config.update({reply:{enabled:false}});for(const s of registry.list())if(s.aiEnabled)registry.setAi(s.id,false);
  const archiveFile=path.join(dataDir,'conversations.json');
@@ -107,7 +108,7 @@ function createBackend({dataDir,onEvent=()=>{},adapterFactory,managerFactory,aiC
   catch{modelIssue.message+=' 本机未能保存暂停提示，请在重启前核对原请求。';}
  }
  const adapterFor=store=>{if(!adapters.has(store.id)){if(!adapterFactory)throw Error('平台服务尚未就绪');adapters.set(store.id,adapterFactory(store,{config:config.all(),logger}));}return adapters.get(store.id)};
- const snapshot=()=>structuredClone({revision,visionByStore:visionSettings.stores,welcomeByStore:welcome.snapshot(),products:products.summary(),modelIssue,quality:quality.list(),auxiliary:auxiliary.snapshot(),stores:registry.list().map(s=>({...s,runtime:{...(manager?.stateOf?.(s.id)||{open:false,online:false}),collectionError:collectionErrors.get(s.id)||''}})),config:config.all(),workOrders:workOrders.list(),handoffByStore:Object.fromEntries(Object.entries(handoff.stores).filter(([id])=>registry.get(id))),engine:engine?.status()||{},conversations,selection,capabilities:{vision:visionSupport(),platforms:allPlatforms,externalClientAllowed:allowExternalClient,modelMode,apiKeyConfigured:secrets.has('ai.apiKey'),supportedScreens:['UX08','UX16','UX17','UX19','UX20']}});
+ const snapshot=()=>structuredClone({revision,visionByStore:Object.fromEntries(registry.list().map(store=>[store.id,storeVision(store.id)])),welcomeByStore:welcome.snapshot(),products:products.summary(),modelIssue,quality:quality.list(),auxiliary:auxiliary.snapshot(),stores:registry.list().map(s=>({...s,runtime:{...(manager?.stateOf?.(s.id)||{open:false,online:false}),collectionError:collectionErrors.get(s.id)||''}})),config:config.all(),workOrders:workOrders.list(),handoffByStore:Object.fromEntries(Object.entries(handoff.stores).filter(([id])=>registry.get(id))),engine:engine?.status()||{},conversations,selection,capabilities:{vision:visionSupport(),platforms:allPlatforms,externalClientAllowed:allowExternalClient,modelMode,apiKeyConfigured:secrets.has('ai.apiKey'),supportedScreens:['UX08','UX16','UX17','UX19','UX20']}});
  function changed(){if(disposed)return;logger.setMaskPii(config.all().privacy?.maskPii);revision++;onEvent({type:'backend:changed',revision});diagnostics?.status();}
  async function startCollection(id){
   const state=manager.stateOf(id);
@@ -155,7 +156,7 @@ function createBackend({dataDir,onEvent=()=>{},adapterFactory,managerFactory,aiC
   changed();
  }
  manager=managerFactory?.({registry,config,adapterFor,logger,onEvent:ingest})||{stateOf:()=>({open:false,online:false}),closeAll(){}};
- const modelClient=aiClient||new AiClient({getConfig:()=>config.all(),logger,onTrace:onModelTrace,prepareContext:prepareModelContext,secretReader:n=>secrets.get(n),fetchImpl,visionProvider:context=>({...visionSupport(),enabled:!!visionSettings.stores[context?.storeId]?.enabled}),completeKnowledge:!!knowledgeContext,contextProvider:({thread,goodsTitle,reviewContext,productContext})=>{
+ const modelClient=aiClient||new AiClient({getConfig:()=>config.all(),logger,onTrace:onModelTrace,prepareContext:prepareModelContext,secretReader:n=>secrets.get(n),fetchImpl,visionProvider:context=>({...visionSupport(),enabled:registry.list().some(store=>store.id===context?.storeId) && storeVision(context.storeId).enabled}),completeKnowledge:!!knowledgeContext,contextProvider:({thread,goodsTitle,reviewContext,productContext})=>{
   if(knowledgeContext)return knowledgeContext({thread,goodsTitle,reviewContext,productContext});
   const storeId=reviewContext?.storeId;if(!registry.get(storeId))return [];
   const question=[...(thread||[])].reverse().find(m=>m.from==='buyer')?.content||'';
@@ -181,13 +182,25 @@ function createBackend({dataDir,onEvent=()=>{},adapterFactory,managerFactory,aiC
   modelClient.onDeliveryFailure=result=>{if(disposed)return;reportConversationIssue(new ManagedSessionError(result.reason==='send_unconfirmed'?'delivery_unconfirmed':result.throttled?'delivery_blocked':'delivery_failed'),{...result,storeName:registry.get(result.storeId)?.storeName||''});};
   let managedQueue=Promise.resolve();
   const enqueueManaged=work=>{const operation=managedQueue.then(work);managedQueue=operation.catch(()=>{});return operation;};
+  const learningStarts=new Set();
+  async function enqueueModel(purpose,limit,work){
+   if(purpose!=='learning'||limit===undefined)return enqueueManaged(work);
+   if(!Number.isInteger(limit)||limit<1||limit>4)throw new ManagedSessionError('invalid_request');
+   while(learningStarts.size>=limit)await Promise.race(learningStarts);
+   // A single lane preserves the legacy account queue. A larger grant admits
+   // only learning calls in parallel; replies keep their existing FIFO.
+   const operation=limit===1?enqueueManaged(work):Promise.resolve().then(work);
+   const settled=operation.then(()=>{},()=>{});
+   learningStarts.add(settled);
+   try{return await operation;}finally{learningStarts.delete(settled);}
+  }
   // Both product rounds share the same account queue as ordinary managed replies.
   if(productReply&&!aiClient)modelClient.productReply=input=>productReply({...input,enqueueManaged:work=>enqueueManaged(()=>{
    if(disposed)throw Object.assign(Error('服务已关闭'),{code:'queued_canceled'});
    if(modelIssue)throw new ManagedSessionError(modelIssue.code);
    return work();
   })});
-  modelClient.complete=({messages,timeoutMs,reviewContext,isCurrent,traceId,signal,purpose,policyVersion,learningSource,onCompletionMetadata})=>enqueueManaged(async()=>{
+  modelClient.complete=({messages,timeoutMs,reviewContext,isCurrent,traceId,signal,purpose,policyVersion,learningSource,managedLearningConcurrency,onCompletionMetadata})=>enqueueModel(purpose,managedLearningConcurrency,async()=>{
    if(disposed)throw Error('服务已关闭');
    if(typeof isCurrent==='function'&&!isCurrent())throw Object.assign(Error('排队任务已取消'),{code:'queued_canceled'});
    if(modelIssue)throw new ManagedSessionError(modelIssue.code);
@@ -213,7 +226,11 @@ function createBackend({dataDir,onEvent=()=>{},adapterFactory,managerFactory,aiC
     // 旧服务会把完成原因归一为 stop，不能将其冒充供应商的完整性证据。
     onCompletionMetadata?.(completionMetadata(result,false));
     const content=result?.choices?.[0]?.message?.content;if(typeof content!=='string'||!content.trim())throw Error('托管模型未返回可用回复');return content;}
-   catch(e){if(!disposed && !(trainingCall.getStore() && e?.code==='rate_limited')){reportConversationIssue(e instanceof ManagedSessionError?e:new ManagedSessionError('generation_failed'),{...reviewContext,requestId,storeName:registry.get(reviewContext?.storeId)?.storeName||''});}throw e;}
+   catch(e){
+    // Job-owned, explicitly unbilled throttling must not persist an account-wide reception block.
+    const learningThrottled=purpose==='learning' && e instanceof ManagedSessionError &&
+      e.status===429 && e.code==='learning_rate_limited_unbilled' && e.knowledgeLearningNotCharged===true;
+    if(!disposed && !learningThrottled && !(trainingCall.getStore() && e?.code==='rate_limited')){reportConversationIssue(e instanceof ManagedSessionError?e:new ManagedSessionError('generation_failed'),{...reviewContext,requestId,storeName:registry.get(reviewContext?.storeId)?.storeName||''});}throw e;}
    finally{clearTimeout(timer);generations.delete(c);signal?.removeEventListener('abort',abort);}
   });
  }
@@ -268,7 +285,7 @@ function createBackend({dataDir,onEvent=()=>{},adapterFactory,managerFactory,aiC
     if(input.enabled&&!input.text)throw Error('开启兜底前请填写兜底话术。');
     config.update({reply:{fallbackAfterMs:input.enabled?input.seconds*1000:0,fallbackText:input.text}});message='自动回复兜底设置已保存，应用于全部店铺。';break;
    }
-   case 'save-vision-settings':{storeOf(command.storeId);const input=visionSetting.parse(v),old=visionSettings.stores[command.storeId]||{enabled:false,version:0};if(input.version!==old.version)throw Error('图片识别配置已更新，请重新载入');if(input.enabled&&!visionSupport().supported)throw Error(visionSupport().reason);const next=visionSchema.parse({version:1,stores:{...visionSettings.stores,[command.storeId]:{...input,version:old.version+1}}});writeJson(visionFile,next);visionSettings=next;data=next.stores[command.storeId];message='本店图片识别设置已保存，AI接待开关未改变。';break;}
+   case 'save-vision-settings':{storeOf(command.storeId);const input=visionSetting.parse(v),old=storeVision(command.storeId);if(input.version!==old.version)throw Error('图片识别配置已更新，请重新载入');if(input.enabled&&!visionSupport().supported)throw Error(visionSupport().reason);const next=visionSchema.parse({version:1,stores:{...visionSettings.stores,[command.storeId]:{...input,version:old.version+1}}});writeJson(visionFile,next);visionSettings=next;data=next.stores[command.storeId];message='本店图片识别设置已保存，AI接待开关未改变。';break;}
    case 'save-welcome':storeOf(command.storeId);data=welcome.save(command.storeId,v);message='本店新会话欢迎已保存，AI接待开关未改变。';break;
    case 'list-model-profiles':data={...modelProfiles.snapshot(),globalPrompt:config.all().ai.systemPrompt,globalMaxReplyChars:config.all().reply.maxReplyChars};break;
    case 'save-model-profile':data=modelProfiles.save(v);message='模型规则方案已保存，绑定店铺后生效。';break;

@@ -401,11 +401,11 @@ test('已回复的同一消息不重复回复', async () => {
 });
 
 test('D-04：AI 自己发出的回环（有 msgId）不触发手动回复抑制', async () => {
-  const ai = makeAi({ reply: '您好' });
+  const ai = makeAi({ reply: '我看下' });
   const { worker, state } = workerFor({
     rows: [buyerRow('u1', 'm1')],
     ai,
-    config: baseConfig({ reply: { perUidMinIntervalMs: 0 }, safety: { manualReplyKeywords: ['您好'] } }),
+    config: baseConfig({ reply: { perUidMinIntervalMs: 0 }, safety: { manualReplyKeywords: ['我看下'] } }),
   });
   await worker.tick();
   await worker.settle();
@@ -414,7 +414,7 @@ test('D-04：AI 自己发出的回环（有 msgId）不触发手动回复抑制'
 
   // 回环消息：与发送台账 msgId 一致，必须被识别为自发送
   state.merchant = [
-    { uid: 'u1', message: { msgId: 's-1', from: 'seller', content: '您好', ts: NOW + 100 } },
+    { uid: 'u1', message: { msgId: 's-1', from: 'seller', content: '我看下', ts: NOW + 100 } },
   ];
   state.queue.push(buyerRow('u1', 'm2', '另一个问题', NOW + 200));
   await worker.tick();
@@ -485,6 +485,25 @@ test('D-07：卖家侧消息命中 manualReplyKeywords，取消该会话 AI 并�
   await worker.tick();
   await worker.settle();
   assert.equal(ai.calls, 1);
+});
+
+test('D-07：推荐短语只在人工单独发送时接管，旧的自定义短语仍可包含匹配', async () => {
+  const { worker, state, events } = workerFor({
+    rows: [],
+    ai: makeAi(),
+    config: baseConfig({ safety: { manualReplyKeywords: ['在', '我看下', '您好'] } }),
+  });
+  state.merchant = [
+    { uid: 'ordinary', message: { msgId: 'n1', from: 'seller', content: '货现在有库存，我看下规格', ts: NOW } },
+    { uid: 'short', message: { msgId: 's1', from: 'seller', content: ' 在。 ', ts: NOW } },
+    { uid: 'phrase', message: { msgId: 's2', from: 'seller', content: '我看下～', ts: NOW } },
+    { uid: 'legacy', message: { msgId: 's3', from: 'seller', content: '您好，有货', ts: NOW } },
+    { uid: 'buyer', message: { msgId: 'b1', from: 'buyer', content: '在', ts: NOW } },
+  ];
+  await worker.tick();
+  await worker.settle();
+  assert.deepEqual(events.filter((event) => event.type === 'reply:manual_suppress')
+    .map(({ uid, keyword }) => [uid, keyword]), [['short', '在'], ['phrase', '我看下'], ['legacy', '您好']]);
 });
 
 test('D-07：pending 行里的卖家侧消息同样能取消 AI', async () => {

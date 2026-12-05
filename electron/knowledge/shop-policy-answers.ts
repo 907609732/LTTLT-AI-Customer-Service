@@ -191,9 +191,14 @@ export function syncShopPolicyAnswers(
         continue
       }
       const previousEdit = own?.status === 'withdrawn' ? repo.previousPolicyEdit(own.id) : null
-      const custom = own && edited.has(own.id) ? own.approved :
-        previousEdit?.origin === 'setup' && owns(previousEdit) &&
-        previousEdit.conflictKey === questionConflictKey(item.question) ? previousEdit : null
+      const custom =
+        own && edited.has(own.id)
+          ? own.approved
+          : previousEdit?.origin === 'setup' &&
+              owns(previousEdit) &&
+              previousEdit.conflictKey === questionConflictKey(item.question)
+            ? previousEdit
+            : null
       const draft = repo.saveDraft({
         ...(own ? { id: own.id, expectedRevision: own.revision } : {}),
         scope: { kind: 'store', storeId },

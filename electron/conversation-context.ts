@@ -18,6 +18,20 @@ interface ConversationIdentityMessage {
   ts?: number
 }
 
+/** 老归档没有原生模板字段，只匹配已经确认的两条完整平台提示。 */
+export function isPddPlatformNotice(
+  message: Pick<ConversationIdentityMessage, 'from' | 'content'>,
+) {
+  if (message.from === 'system') return true
+  const text = message.content.replace(/\s+/g, '')
+  return (
+    /^(?:\[商品\])?\[?当前用户来自商品详情页\]?$/.test(text) ||
+    /^您接待过此消费者[，,]为避免插嘴[、，,]抢答[，,]机器人已暂停接待[，,](?:(?:&gt;|>){2})?点此【立即恢复接待】(?:(?:&lt;|<){2})?$/.test(
+      text,
+    )
+  )
+}
+
 /** A buyer message already read from platform history may reach the local archive after generation starts. */
 export function unobservedConversationMessages(
   archive: ConversationIdentityMessage[],
@@ -48,13 +62,18 @@ export function unobservedConversationMessages(
     .map((row) => [row.from, row.type || 'text', content(row)])
 }
 
-export function createConversationThread(read: () => Conversation[]) {
+export function createConversationThread(
+  read: () => Conversation[],
+  isPddStore: (storeId: string) => boolean = () => false,
+) {
   return ({ storeId, uid, rowMessages, history }: ThreadInput): ConversationThreadMessage[] => {
     const archived = read().find((c) => c.storeId === storeId && c.uid === String(uid))
+    const isPdd = isPddStore(storeId)
     const output: ConversationThreadMessage[] = []
     for (const raw of [...(archived?.messages ?? []), ...history, ...rowMessages]) {
       const parsed = messageSchema.safeParse(raw)
       if (!parsed.success || !['buyer', 'seller'].includes(parsed.data.from)) continue
+      if (isPdd && isPddPlatformNotice(parsed.data)) continue
       const rawImageUrl =
         raw && typeof raw === 'object' && !Array.isArray(raw)
           ? Reflect.get(raw, 'imageUrl')

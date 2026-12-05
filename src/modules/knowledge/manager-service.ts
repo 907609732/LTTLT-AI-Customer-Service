@@ -5,7 +5,6 @@ import { getBackendBridge } from '@/shared/platform/backend'
 import type {
   ProductPackageRequest,
   ProductPackageView,
-  ProductKnowledgeVersion,
   ProductImageLearningView,
 } from '@/shared/contracts/product-knowledge'
 import type {
@@ -25,11 +24,9 @@ import type {
   KnowledgePipelineResults,
 } from '@/shared/contracts/knowledge-pipeline'
 import type {
-  KnowledgeProductImageStageInput,
   KnowledgeProductProfile,
   KnowledgeProductProfileSave,
   KnowledgeProductProfileSaveInput,
-  KnowledgeStagedProductImage,
 } from '@/shared/contracts/knowledge-product-profile'
 export async function openKnowledgeManager(
   storeId: string,
@@ -58,7 +55,7 @@ export function createKnowledgeClient(workspaceId: string) {
   }
   return {
     /** 包操作仍走受信知识桥，审核身份和证书只由主进程产生。 */
-    productPackage(input: Exclude<ProductPackageRequest, { action: 'history' | 'images' }>) {
+    productPackage(input: Exclude<ProductPackageRequest, { action: 'images' }>) {
       return request({
         workspaceId,
         operation: 'product-package',
@@ -72,13 +69,6 @@ export function createKnowledgeClient(workspaceId: string) {
         input: { action: 'images', storeId, bindingId },
       }) as Promise<ProductImageLearningView[]>
     },
-    productPackageHistory(storeId: string, bindingId: string) {
-      return request({
-        workspaceId,
-        operation: 'product-package',
-        input: { action: 'history', storeId, bindingId },
-      }) as Promise<ProductKnowledgeVersion[]>
-    },
     recommendations(bindingId: string) {
       return request({ workspaceId, operation: 'recommendations', bindingId }) as Promise<
         {
@@ -88,17 +78,25 @@ export function createKnowledgeClient(workspaceId: string) {
         }[]
       >
     },
-    entryHistory(entryId: string) {
-      return request({ workspaceId, operation: 'entry-history', entryId }) as Promise<
-        { version: KnowledgeVersion; reviewed: boolean }[]
-      >
-    },
     deleteFamily(input: {
       canonicalId: string
       expectedRevision: number
       bindings: { id: string; expectedRevision: number }[]
     }) {
       return request({ workspaceId, operation: 'delete-family', ...input })
+    },
+    associateTitlePairs(
+      storeId: string,
+      targetStoreId: string,
+      pairs: import('@/shared/contracts/knowledge-client').TitlePairInput[],
+    ) {
+      return request({
+        workspaceId,
+        operation: 'associate-title-pairs',
+        storeId,
+        targetStoreId,
+        pairs,
+      })
     },
     reassociate(input: import('@/shared/contracts/knowledge-client').KnowledgeReassociateInput) {
       return request({ workspaceId, operation: 'reassociate-product', input }) as Promise<{
@@ -110,7 +108,10 @@ export function createKnowledgeClient(workspaceId: string) {
         KnowledgeQueryResults[T['type']]
       >
     },
-    general(page: import('@/shared/contracts/knowledge').KnowledgePageInput, kind: 'setup' | 'custom') {
+    general(
+      page: import('@/shared/contracts/knowledge').KnowledgePageInput,
+      kind: 'setup' | 'custom',
+    ) {
       return request({ workspaceId, operation: 'general-entries', page, kind }) as Promise<
         import('@/shared/contracts/knowledge').KnowledgePage<KnowledgeEntry>
       >
@@ -118,11 +119,11 @@ export function createKnowledgeClient(workspaceId: string) {
     command(command: KnowledgeCommand) {
       return request({ workspaceId, operation: 'command', command })
     },
-    saveDraft(draft: KnowledgeDraftInput) {
+    saveDraft(draft: KnowledgeDraftInput, missId?: string) {
       return request({
         workspaceId,
         operation: 'command',
-        command: { type: 'save-draft', draft },
+        command: { type: 'save-draft', draft, ...(missId ? { missId } : {}) },
       }) as Promise<KnowledgeVersion>
     },
     publish(entry: KnowledgeVersion) {
@@ -140,6 +141,11 @@ export function createKnowledgeClient(workspaceId: string) {
           },
         },
       }) as Promise<KnowledgeEntry & { affectedBindings: unknown[] }>
+    },
+    productReplyRequests(bindingId: string) {
+      return request({ workspaceId, operation: 'product-reply-requests', bindingId }) as Promise<
+        import('@/shared/contracts/knowledge-client').ProductReplyRequestPreview[]
+      >
     },
     trial(input: KnowledgeResolveInput) {
       return request({ workspaceId, operation: 'trial', input }) as Promise<KnowledgeTrial>
@@ -161,11 +167,6 @@ export function createKnowledgeClient(workspaceId: string) {
     asset(assetId: string) {
       return request({ workspaceId, operation: 'asset', assetId }) as Promise<string>
     },
-    sourceHistory(sourceId: string) {
-      return request({ workspaceId, operation: 'source-history', sourceId }) as Promise<
-        import('@/shared/contracts/knowledge').KnowledgeSource[]
-      >
-    },
     pipeline<T extends KnowledgePipelineInput>(
       // product-estimate的调用/重试选择由共享契约携带，不在service补默认授权。
       input: T,
@@ -176,9 +177,16 @@ export function createKnowledgeClient(workspaceId: string) {
         input: knowledgePipelineInputSchema.parse(input),
       }) as Promise<KnowledgePipelineResults[T['action']]>
     },
-    backup(canonicalId?: string, storeId?: string) {
-      return request({ workspaceId, operation: 'backup', canonicalId, storeId }) as Promise<
-        import('@/shared/contracts/knowledge').KnowledgeBackupManifest & { directory: string }
+    backup(canonicalId?: string, storeId?: string, bindingId?: string) {
+      return request({
+        workspaceId,
+        operation: 'backup',
+        canonicalId,
+        storeId,
+        bindingId,
+      }) as Promise<
+        | (import('@/shared/contracts/knowledge').KnowledgeBackupManifest & { directory: string })
+        | null
       >
     },
     restorePreview(storeId?: string) {
@@ -214,20 +222,6 @@ export function createKnowledgeClient(workspaceId: string) {
         storeId,
         bindingId,
       }) as Promise<KnowledgeProductProfile>
-    },
-    stageProductImages(input: KnowledgeProductImageStageInput) {
-      return request({
-        workspaceId,
-        operation: 'product-image-stage',
-        ...input,
-      }) as Promise<KnowledgeStagedProductImage[]>
-    },
-    discardProductImages(tokens: string[]) {
-      return request({
-        workspaceId,
-        operation: 'product-image-discard',
-        tokens,
-      }) as Promise<{ discarded: number }>
     },
     saveProductProfile(input: KnowledgeProductProfileSaveInput) {
       return request({

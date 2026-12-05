@@ -10,11 +10,8 @@ import type {
   KnowledgeVersion,
 } from '../../src/shared/contracts/knowledge'
 import { knowledgeResolveSchema } from '../../src/shared/contracts/knowledge'
-const segmenter = new Intl.Segmenter('zh-CN', { granularity: 'word' })
-export const tokenizeKnowledge = (text: string) =>
-  [...segmenter.segment(text.toLowerCase())]
-    .filter((part) => part.isWordLike)
-    .map((part) => part.segment)
+import { tokenizeKnowledge } from '../../src/shared/knowledge-title-words'
+export { tokenizeKnowledge }
 export function eligibleKnowledge(
   bindings: ProductBinding[],
   entries: KnowledgeEntry[],
@@ -46,8 +43,11 @@ export function eligibleKnowledge(
       if (!version || entry.status === 'withdrawn' || entry.status === 'stale') return false
       // A legacy editor could re-scope the draft while leaving its generated answer behind.
       if (version.origin === 'setup')
-        return version.scope.kind === 'store' && entry.draft.scope.kind === 'store' &&
+        return (
+          version.scope.kind === 'store' &&
+          entry.draft.scope.kind === 'store' &&
           version.scope.storeId === entry.draft.scope.storeId
+        )
       return true
     })
     .map((entry) => entry.approved!)

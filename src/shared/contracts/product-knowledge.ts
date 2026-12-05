@@ -407,7 +407,6 @@ export type ProductPackageDraftInput = z.infer<typeof productPackageDraftInputSc
 /** 仅通过既有知识库请求桥使用；审核身份、时间和证书不接受渲染层或模型传入。 */
 export const productPackageRequestSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('read'), storeId: id, bindingId: id }).strict(),
-  z.object({ action: z.literal('history'), storeId: id, bindingId: id }).strict(),
   z.object({ action: z.literal('images'), storeId: id, bindingId: id }).strict(),
   z
     .object({ action: z.literal('save'), storeId: id, draft: productPackageDraftInputSchema })
@@ -427,15 +426,6 @@ export const productPackageRequestSchema = z.discriminatedUnion('action', [
       action: z.literal('withdraw'),
       storeId: id,
       bindingId: id,
-      expectedRevision: z.number().int().nonnegative(),
-    })
-    .strict(),
-  z
-    .object({
-      action: z.literal('rollback'),
-      storeId: id,
-      bindingId: id,
-      versionId: id,
       expectedRevision: z.number().int().nonnegative(),
     })
     .strict(),

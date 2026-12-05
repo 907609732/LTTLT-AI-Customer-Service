@@ -3,9 +3,14 @@ import { sameReplyPacing } from '@/shared/reply-pacing'
 import { defaultReplyPacing, replyPacingSchema, type ReplyPacing } from '@/shared/contracts/backend'
 import { defineStore } from 'pinia'
 import { useRuntimeStore } from '@/shared/state/runtime'
+import { isMerchantWebPlatform } from '@/shared/contracts/merchant-web'
 import { SIM_PLATFORM_ID } from '@/shared/contracts/simulation'
 import { setupStepFor, type SetupTopic } from '@/shared/knowledge/setup-questions'
-import { createSetupFaqDrafts, useKnowledgeOnboarding } from '@/modules/knowledge'
+import {
+  createKnowledgeClient,
+  createSetupFaqDrafts,
+  useKnowledgeOnboarding,
+} from '@/modules/knowledge'
 import {
   createReceptionSetupSaver,
   copyHandoff,
@@ -137,26 +142,42 @@ export const useShopSetupStore = defineStore('shop-setup', () => {
     visible = ref(false),
     keepKnowledgeOpen = ref(false),
     step = ref(0)
+  const settingsNavigationBusy = ref(false)
+  const onboardingShippingBlocked = ref(false)
+  const reviewingOnboardingProducts = ref(false)
+  const onboardingProductsPending = ref(false)
   const focusTopic = ref<SetupTopic>()
   const faq = createSetupFaqDrafts()
   const onboardingPhase = ref<'login' | 'import' | 'settings' | 'complete' | null>(null)
   const onboarding = useKnowledgeOnboarding({ storeId, workspaceId })
+  const backgroundJobId = ref<string | null>('')
+  const returnToJobRequested = ref(false)
+  const hasBackgroundJob = computed(
+    () => Boolean(backgroundJobId.value) && backgroundJobId.value === onboarding.jobId.value,
+  )
+  // Progress is a separate view so reopening a background task does not reset settings.
+  const viewingOnboardingJob = computed(
+    () =>
+      onboardingPhase.value === 'settings' && returnToJobRequested.value && hasBackgroundJob.value,
+  )
+  const viewingOnboardingProducts = computed(
+    () => reviewingOnboardingProducts.value || viewingOnboardingJob.value,
+  )
   const onboardingIndex = computed(() =>
     onboardingPhase.value === 'login'
       ? 0
-      : onboardingPhase.value === 'import'
+      : onboardingPhase.value === 'import' || viewingOnboardingProducts.value
         ? 1
         : onboardingPhase.value === 'complete'
-          ? 7
-          : Math.min(6, step.value + 1),
+          ? 8
+          : Math.min(7, step.value + 2),
   )
-  const onboardingImportNote = computed(() => {
-    if (!onboardingPhase.value || onboardingIndex.value < 2) return ''
-    if (onboarding.activeJob.value) return '任务正在后台执行'
-    if (!onboarding.imported.value) return '商品与学习稍后补充'
-    return onboarding.job.value?.kind === 'learn' && onboarding.job.value.status === 'succeeded'
-      ? '学习结果待审核'
-      : '资料已导入，学习稍后进行'
+  const onboardingCatalogReviewed = computed(() => {
+    const catalog = onboarding.catalog.value
+    return Boolean(
+      catalog?.complete &&
+        (!onboarding.canCollect.value || catalog.items.every((item) => item.imported)),
+    )
   })
   const returnAvailable = ref(false),
     awaitingLogin = ref(false),
@@ -312,6 +333,12 @@ export const useShopSetupStore = defineStore('shop-setup', () => {
     returnAvailable.value = false
     awaitingLogin.value = false
     onboardingPhase.value = null
+    settingsNavigationBusy.value = false
+    onboardingShippingBlocked.value = false
+    reviewingOnboardingProducts.value = false
+    onboardingProductsPending.value = false
+    backgroundJobId.value = ''
+    returnToJobRequested.value = false
     pending.value = false
     error.value = ''
     loading.value = false
@@ -327,7 +354,7 @@ export const useShopSetupStore = defineStore('shop-setup', () => {
     resetSession()
   }
   function cacheCurrentDraft() {
-    if (valid() && !saved.value && (loaded.value || !runtime.available)) {
+    if (!focusTopic.value && valid() && !saved.value && (loaded.value || !runtime.available)) {
       sessionDrafts.set(storeId.value, {
         faq: faq.pending(),
         baseline: cloneSetupDraft(policyBaseline),
@@ -355,7 +382,7 @@ export const useShopSetupStore = defineStore('shop-setup', () => {
       return
     workspaceId.value = runtime.snapshot.workspaceId
     storeId.value = id
-    const previous = sessionDrafts.get(id)
+    const previous = options.topic ? undefined : sessionDrafts.get(id)
     focusTopic.value = options.topic
     faq.reset(previous?.faq)
     step.value = options.topic ? setupStepFor(options.topic) : (previous?.step ?? 0)
@@ -367,14 +394,223 @@ export const useShopSetupStore = defineStore('shop-setup', () => {
     keepKnowledgeOpen.value = Boolean(options.keepKnowledgeOpen)
     visible.value = true
   }
-  function queueAfterLogin(id: string) {
+  const legacyJobPrefix = 'shop-onboarding:'
+  const legacyProgressPrefix = 'shop-onboarding-progress:'
+  const checkpointPhases = ['login', 'import', 'settings', 'complete'] as const
+  const progressRevision = ref(0)
+  function taskScope(id: string) {
+    const { active, session } = runtime.snapshot.managed
+    return [active.mode, active.apiOrigin, session.account?.userId ?? null, id]
+  }
+  // 本机 Chromium 用户资料隔离各客户端，店铺 ID 随本机店铺记录持久化。
+  // workspaceId 每次服务启动都会重建，只用于校验当前操作，不能作为恢复引导的键。
+  function progressKey(id: string) {
+    return 'shop-onboarding-progress:v2:' + JSON.stringify(id)
+  }
+  function checkpointKey(id: string) {
+    // 学习任务包含账号/模型用量上下文，保持与仅用于界面导航的店铺进度独立。
+    return 'shop-onboarding-task:v2:' + JSON.stringify(taskScope(id))
+  }
+  function readCheckpoint(key: string) {
+    try {
+      const value = JSON.parse(localStorage.getItem(key) || 'null')
+      const phase = checkpointPhases.find((entry) => entry === value?.phase)
+      if (phase) {
+        const position = Number.isInteger(value.position)
+          ? Math.max(0, Math.min(5, value.position))
+          : 0
+        return {
+          phase,
+          position,
+          productsPending: value.productsPending === true,
+          jobId: typeof value.jobId === 'string' ? value.jobId : '',
+          backgroundJobId: typeof value.backgroundJobId === 'string' ? value.backgroundJobId : null,
+          unknown: value.unknown === true,
+        }
+      }
+    } catch {
+      // A malformed or unavailable checkpoint cannot resume a wizard.
+    }
+  }
+  function readLegacyCheckpoints(id: string) {
+    const rows: {
+      key: string
+      scope: unknown[]
+      value: NonNullable<ReturnType<typeof readCheckpoint>>
+    }[] = []
+    try {
+      for (let index = 0; index < localStorage.length; index++) {
+        const key = localStorage.key(index)
+        if (!key) continue
+        const prefix = key.startsWith(legacyJobPrefix)
+          ? legacyJobPrefix
+          : key.startsWith(legacyProgressPrefix + '[')
+            ? legacyProgressPrefix
+            : ''
+        if (!prefix) continue
+        try {
+          const scope = JSON.parse(key.slice(prefix.length))
+          if (!Array.isArray(scope) || (scope.length === 5 ? scope[4] : scope[1]) !== id) continue
+          const value = readCheckpoint(key)
+          if (value) rows.push({ key, scope, value })
+        } catch {
+          // A malformed legacy entry cannot hide other valid checkpoints.
+        }
+      }
+    } catch {
+      // Storage can be unavailable in a restricted profile.
+    }
+    return rows
+  }
+  function readProgress(id: string, legacy?: ReturnType<typeof readLegacyCheckpoints>) {
+    const saved = readCheckpoint(progressKey(id))
+    if (saved) return saved
+    // Upgrade older records even when their runtime ID is no longer active.
+    return (legacy ?? readLegacyCheckpoints(id))
+      .map(({ value }) => value)
+      .sort(
+        (a, b) =>
+          checkpointPhases.indexOf(b.phase) - checkpointPhases.indexOf(a.phase) ||
+          b.position - a.position,
+      )[0]
+  }
+  function registerOnboarding(id: string) {
+    if (!runtime.onboardingSupported || readProgress(id)) return
+    try {
+      // 成功取得店铺 ID 后立刻写入，即使尚未打开平台窗口也能在下次启动继续。
+      localStorage.setItem(progressKey(id), JSON.stringify({ phase: 'login', position: 0 }))
+      progressRevision.value++
+    } catch {
+      // Storage can be unavailable in a restricted profile.
+    }
+  }
+  watch(
+    [
+      onboardingPhase,
+      step,
+      onboarding.jobId,
+      onboarding.submissionUnknown,
+      backgroundJobId,
+      onboardingProductsPending,
+    ],
+    ([phase, position, jobId, unknown, backgroundJobId, productsPending]) => {
+      if (!phase || !storeId.value) return
+      try {
+        const key = checkpointKey(storeId.value)
+        // 重新打开已完成店铺的基础设置时，保留首次引导完成记录。
+        if (readCheckpoint(progressKey(storeId.value))?.phase !== 'complete')
+          localStorage.setItem(
+            progressKey(storeId.value),
+            JSON.stringify({ phase, position, productsPending }),
+          )
+        // 完成也留存阶段，避免重启后从旧版检查点或未登录状态重新出现提醒。
+        if (phase === 'complete') localStorage.removeItem(key)
+        else
+          localStorage.setItem(
+            key,
+            JSON.stringify({ phase, position, jobId, unknown, backgroundJobId }),
+          )
+      } catch {
+        // Storage can be unavailable in a restricted profile.
+      }
+    },
+    { flush: 'sync' },
+  )
+  function hasPendingOnboarding(id: string) {
+    if (!runtime.onboardingSupported) return false
+    const target = runtime.snapshot.stores.find((item) => item.id === id)
+    if (!target) return false
+    // Depend on explicit registration, even when platform authentication has not changed yet.
+    void progressRevision.value
+    // 基础设置复用引导步骤，但浏览步骤不能撤销已保存的首次完成状态。
+    const progress = readProgress(id)
+    if (progress?.phase === 'complete') return false
+    const phase =
+      storeId.value === id && onboardingPhase.value ? onboardingPhase.value : progress?.phase
+    if (phase) return phase !== 'complete'
+    // 旧版本在打开平台失败时可能漏记检查点，仅为尚无平台身份的旧店补上入口。
+    const name = (target.platformStoreName ?? target.storeName).trim()
+    return (
+      !isMerchantWebPlatform(target.platform) &&
+      target.runtime.authenticated !== true &&
+      (!name || (target.platform === 'xianyu' && name === '闲鱼店铺'))
+    )
+  }
+  function openBasicSettings(id: string) {
+    if (!runtime.onboardingSupported) return open(id)
+    if (hasPendingOnboarding(id)) return resumeOnboarding(id)
     open(id)
     if (!valid()) return
-    // 建立平台窗口不是登录完成。自动引导只等待当前店铺的真实认证结果。
+    const verified =
+      loginReady.value &&
+      Boolean((shop.value?.platformStoreName ?? shop.value?.storeName)?.trim()) &&
+      !(
+        shop.value?.platform === 'xianyu' &&
+        (shop.value.platformStoreName ?? shop.value.storeName) === '闲鱼店铺'
+      )
+    onboardingPhase.value = verified ? 'import' : 'login'
+    resume()
+  }
+  function resumeOnboarding(id: string) {
+    if (id !== storeId.value || !onboardingPhase.value || onboardingPhase.value === 'complete')
+      queueAfterLogin(id)
+    returnToJobRequested.value = onboardingPhase.value === 'settings'
+    resume()
+  }
+  watch(
+    () => [returnToJobRequested.value, onboarding.job.value] as const,
+    ([requested, job]) => {
+      // 旧版没有标记是否转过后台，首次恢复时允许查看这个学习任务的最后状态。
+      if (
+        requested &&
+        job?.kind === 'learn' &&
+        backgroundJobId.value === null &&
+        job.id === onboarding.jobId.value &&
+        job.storeId === storeId.value
+      )
+        backgroundJobId.value = job.id
+    },
+  )
+  function queueAfterLogin(id: string) {
+    const saved = readCheckpoint(progressKey(id))
+    const savedTask = readCheckpoint(checkpointKey(id))
+    const legacy = saved && savedTask ? [] : readLegacyCheckpoints(id)
+    const progress = saved ?? readProgress(id, legacy)
+    const scope = JSON.stringify(taskScope(id))
+    const compatible = new Map(
+      legacy
+        .filter(
+          (row) =>
+            row.key.startsWith(legacyJobPrefix) &&
+            JSON.stringify(row.scope.slice(1)) === scope &&
+            row.value.phase === progress?.phase &&
+            (row.value.jobId || row.value.unknown),
+        )
+        .map(({ value }) => [JSON.stringify([value.jobId, value.unknown]), value]),
+    )
+    // Multiple legacy runs may disagree. Recover only an unambiguous matching task.
+    const checkpoint =
+      savedTask ?? (compatible.size === 1 ? compatible.values().next().value : undefined)
+    open(id)
+    if (!valid()) return
+    // Establishing a platform window does not confirm a new store's login.
     visible.value = false
     awaitingLogin.value = true
     // Old main/preload builds cannot reserve native view space. Keep their original flow.
-    onboardingPhase.value = runtime.onboardingSupported ? 'login' : null
+    if (runtime.onboardingSupported) {
+      if (progress && progress.phase !== 'complete') {
+        step.value = progress.position
+        onboardingProductsPending.value = progress.productsPending
+        if (checkpoint?.phase === progress.phase) {
+          onboarding.jobId.value = checkpoint.jobId
+          onboarding.submissionUnknown.value = checkpoint.unknown
+          backgroundJobId.value = checkpoint.backgroundJobId
+        }
+        onboardingPhase.value = progress.phase
+        resume()
+        if (onboarding.jobId.value) void onboarding.refreshJob()
+      } else onboardingPhase.value = 'login'
+    }
     returnAvailable.value = false
     if (!runtime.onboardingSupported && loginReady.value && runtime.selectedStoreId === id) resume()
   }
@@ -386,15 +622,27 @@ export const useShopSetupStore = defineStore('shop-setup', () => {
     pending.value = true
     error.value = ''
     try {
-      await runtime.run({ action: 'open-store', storeId: id })
-      if (!current()) return
-      // run refreshes the snapshot; an open page or online connection alone is insufficient.
-      if (
-        !loginReady.value ||
-        !shop.value?.storeName.trim() ||
-        (shop.value.platform === 'xianyu' && shop.value.storeName === '闲鱼店铺')
-      )
-        throw Error('尚未确认登录和店铺身份，请在下方完成登录后重试')
+      if (isMerchantWebPlatform(shop.value?.platform ?? '')) {
+        // Standalone backends have no login probe. Opening the window and operator
+        // confirmation are separate actions. Neither changes platform authentication.
+        await runtime.refresh()
+        if (!current()) return
+        if (runtime.error) throw Error('暂时无法确认商家后台状态，请重试')
+        if (!shop.value?.runtime.open) {
+          await runtime.run({ action: 'open-store', storeId: id })
+          return
+        }
+      } else {
+        await runtime.run({ action: 'open-store', storeId: id })
+        if (!current()) return
+        const platformName = shop.value?.platformStoreName ?? shop.value?.storeName
+        if (
+          !loginReady.value ||
+          !platformName?.trim() ||
+          (shop.value?.platform === 'xianyu' && platformName === '闲鱼店铺')
+        )
+          throw Error('尚未确认登录和店铺身份，请在下方完成登录后重试')
+      }
       awaitingLogin.value = false
       onboardingPhase.value = 'import'
       visible.value = true
@@ -404,14 +652,153 @@ export const useShopSetupStore = defineStore('shop-setup', () => {
       if (current()) pending.value = false
     }
   }
-  function startOnboardingSettings(backgroundConfirmed = false) {
-    if (!valid() || onboarding.busy.value || (onboarding.activeJob.value && !backgroundConfirmed))
+  function onboardingProductsReady() {
+    const job = onboarding.job.value
+    return (
+      onboardingCatalogReviewed.value ||
+      onboarding.canStartLearning.value ||
+      (job?.storeId === storeId.value && job.kind === 'learn' && job.status === 'succeeded')
+    )
+  }
+  async function hasSavedOnboardingProducts(id: string) {
+    const result = await createKnowledgeClient(workspaceId.value).query({
+      type: 'products',
+      page: { storeId: id, offset: 0, limit: 1 },
+    })
+    return result.items.some((item) => item.binding?.storeId === id)
+  }
+  async function startOnboardingSettings(verifySavedProducts = false) {
+    const id = storeId.value
+    const lease = version
+    const current = () =>
+      version === lease && storeId.value === id && valid() && onboardingPhase.value === 'import'
+    if (
+      !current() ||
+      pending.value ||
+      onboarding.busy.value ||
+      onboarding.activeJob.value ||
+      onboarding.submissionUnknown.value
+    )
       return
+    if (!onboardingProductsReady()) {
+      if (!verifySavedProducts) return
+      pending.value = true
+      error.value = ''
+      try {
+        const savedProducts = await hasSavedOnboardingProducts(id)
+        if (!current()) return
+        if (!savedProducts) throw Error('本店暂无已入库的商品资料，请先完成读取或导入')
+      } catch (cause) {
+        if (current()) error.value = message(cause)
+        return
+      } finally {
+        if (current()) pending.value = false
+      }
+    }
+    if (!onboardingProductsPending.value) step.value = 0
+    onboardingProductsPending.value = false
     onboardingPhase.value = 'settings'
-    step.value = 1
     visible.value = true
   }
+  function shippingValidationMessage() {
+    const shipping = draft.value
+    if (!shipping.origins.length) return '请至少选择一个发货地'
+    if (!shipping.carriers.length) return '请至少选择一家快递公司'
+    if (shipping.designatedCourier === null) return '请选择是否支持客户指定快递'
+    if (!shipping.dispatchTime.trim()) return '请选择或填写通常的发货时间'
+    if (shipping.freightInsurance === null) return '请选择是否提供运费险'
+    if (shipping.freightInsurance && !shipping.insuranceExcessPayer)
+      return '请选择运费险超额部分承担方'
+    return ''
+  }
+  function canNavigateOnboardingSettings() {
+    return (
+      valid() &&
+      (onboardingPhase.value === 'settings' ||
+        (onboardingPhase.value === 'import' &&
+          !onboarding.activeJob.value &&
+          !onboarding.submissionUnknown.value)) &&
+      visible.value &&
+      !pending.value &&
+      !loading.value &&
+      !saving.value &&
+      !settingsNavigationBusy.value &&
+      !reuse.dialog &&
+      !onboarding.busy.value
+    )
+  }
+  function canSelectOnboardingStep(index: number) {
+    return (
+      canNavigateOnboardingSettings() && index >= 1 && index <= 7 && index !== onboardingIndex.value
+    )
+  }
+  function selectOnboardingStep(index: number) {
+    if (!canSelectOnboardingStep(index)) return
+    if (index === 1) {
+      if (onboardingProductsPending.value) onboardingPhase.value = 'import'
+      else reviewingOnboardingProducts.value = true
+      return
+    }
+    if (onboardingPhase.value === 'import') {
+      // Configuration can open before collection finishes. Keep the import page editable
+      // and recheck its prerequisite before marking the guide complete.
+      onboardingProductsPending.value =
+        !onboardingProductsReady() && readProgress(storeId.value)?.phase !== 'complete'
+      error.value = ''
+      onboardingPhase.value = 'settings'
+    }
+    returnToOnboardingSettings()
+    onboardingShippingBlocked.value = false
+    step.value = index - 2
+  }
+  function returnToOnboardingSettings() {
+    reviewingOnboardingProducts.value = false
+    returnToJobRequested.value = false
+    if (!onboarding.activeJob.value) backgroundJobId.value = ''
+  }
   async function completeOnboarding() {
+    if (
+      onboardingPhase.value !== 'settings' ||
+      !canNavigateOnboardingSettings() ||
+      step.value !== 5
+    )
+      return
+    if (!rules) {
+      error.value = '请先载入店铺设置后再保存'
+      return
+    }
+    if (shippingValidationMessage()) {
+      onboardingShippingBlocked.value = true
+      step.value = 2
+      return
+    }
+    if (onboardingProductsPending.value && !onboardingProductsReady()) {
+      const id = storeId.value
+      const lease = version
+      const current = () =>
+        version === lease &&
+        valid() &&
+        visible.value &&
+        onboardingPhase.value === 'settings' &&
+        step.value === 5
+      pending.value = true
+      error.value = ''
+      try {
+        const savedProducts = await hasSavedOnboardingProducts(id)
+        if (!current()) return
+        if (!savedProducts) {
+          error.value = '请先完成商品读取或导入，再确认保存'
+          onboardingPhase.value = 'import'
+          return
+        }
+      } catch (cause) {
+        if (current()) error.value = message(cause)
+        return
+      } finally {
+        if (version === lease) pending.value = false
+      }
+    }
+    onboardingProductsPending.value = false
     if (await saveRules()) onboardingPhase.value = 'complete'
   }
   async function loadRules() {
@@ -744,6 +1131,7 @@ export const useShopSetupStore = defineStore('shop-setup', () => {
     error.value = ''
     let policyWritten = false
     try {
+      faq.validate(topic)
       const fields = topicFields[topic]
       if (
         fields.some(
@@ -1043,7 +1431,16 @@ export const useShopSetupStore = defineStore('shop-setup', () => {
     faq,
     onboardingPhase,
     onboardingIndex,
-    onboardingImportNote,
+    onboardingCatalogReviewed,
+    viewingOnboardingJob,
+    viewingOnboardingProducts,
+    onboardingProductsPending,
+    settingsNavigationBusy,
+    onboardingShippingBlocked,
+    shippingValidationMessage,
+    canSelectOnboardingStep,
+    selectOnboardingStep,
+    returnToOnboardingSettings,
     onboarding,
     confirmLogin,
     startOnboardingSettings,
@@ -1077,6 +1474,10 @@ export const useShopSetupStore = defineStore('shop-setup', () => {
     saveReplyStyle,
     shop,
     open,
+    registerOnboarding,
+    hasPendingOnboarding,
+    openBasicSettings,
+    resumeOnboarding,
     queueAfterLogin,
     resume,
     pauseForConfiguration,

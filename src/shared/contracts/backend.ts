@@ -23,9 +23,11 @@ export const actions = [
   'open-runtime-logs',
   'clear-runtime-logs',
   'open-reply-monitor',
+  'read-monitor-robot-messages',
   'set-store-send-mode',
   'review-reply',
   'set-store-group',
+  'set-store-note',
   'remove-store',
   'select-store',
   'open-store',
@@ -111,6 +113,8 @@ export type BackendCommand = z.infer<typeof commandSchema>
  */
 export const replyPacingModeSchema = z.enum([
   'random-1-3',
+  'random-2-4',
+  'random-3-5',
   'random-2-3',
   'random-3-6',
   'custom',
@@ -130,9 +134,9 @@ export const replyPacingSchema = z
   })
 export type ReplyPacing = z.infer<typeof replyPacingSchema>
 export const defaultReplyPacing: ReplyPacing = {
-  mode: 'random-1-3',
-  customMinSeconds: 1,
-  customMaxSeconds: 3,
+  mode: 'random-2-4',
+  customMinSeconds: 2,
+  customMaxSeconds: 4,
 }
 export type Action = (typeof actions)[number]
 export type CommandInput = Omit<BackendCommand, 'workspaceId' | 'values'> & {
@@ -142,6 +146,8 @@ export type CommandInput = Omit<BackendCommand, 'workspaceId' | 'values'> & {
 export const storeSchema = z.object({
   id: z.string(),
   storeName: z.string(),
+  note: z.string().max(200).optional(),
+  platformStoreName: z.string().optional(),
   platform: z.string(),
   group: z.string().default(''),
   aiEnabled: z.boolean(),
@@ -231,6 +237,17 @@ export const profilesSchema = z.object({
   globalPrompt: z.string(),
   globalMaxReplyChars: z.number(),
 })
+export const monitorRobotMessagesSchema = z
+  .array(
+    z.object({
+      msgId: z.string().min(1).max(200),
+      content: z.string().min(1).max(10000),
+      ts: z.number().positive().finite(),
+    }),
+  )
+  .max(100)
+export type MonitorRobotMessage = z.infer<typeof monitorRobotMessagesSchema>[number]
+
 export const messageSchema = z.object({
   qcEvidence: qcEvidenceSchema.optional(),
   replySource: z.enum(['ai', 'human', 'unknown']).optional(),
@@ -241,6 +258,7 @@ export const messageSchema = z.object({
   msgId: z.string().optional(),
 })
 export const conversationSchema = z.object({
+  handoffAlert: z.enum(['pending', 'replied']).optional(),
   handoffAcceptedAt: z.number().optional(),
   storeId: z.string(),
   uid: z.string(),
@@ -270,6 +288,7 @@ export const qualitySchema = z.object({
   events: z.array(
     z.object({
       code: z.string(),
+      at: z.number().optional(),
       buyerMessage: z.string(),
       reply: z.string(),
       delivery: z.string(),

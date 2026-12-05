@@ -18,6 +18,7 @@ import { developerDebugChecks } from './developer-debug-checks'
 import { simulationOnboardingChecks } from './simulation-onboarding-checks'
 import { businessChecks } from './business-checks'
 import { domSendChecks } from './dom-send-checks'
+import { pddManualReplyCheck } from './pdd-manual-reply-check'
 import { productReplyCheck } from './product-reply-check'
 import { simChecks } from './sim-checks'
 import { genericPhraseChecks } from './generic-phrase-checks'
@@ -33,21 +34,14 @@ const output = path.resolve(
   selectedChecks.length ? `desktop-selected-${Date.now()}` : 'desktop',
 )
 const routes = [
-  ['login', '/login'],
   ['dashboard', '/'],
   ['settings', '/settings'],
   ['runtime-logs', '/logs'],
   ['shop-manage', '/shop/manage'],
   ['shop-recharge', '/shop/recharge'],
-  ['shop-login', '/shop/login'],
-  ['shop-forgot', '/shop/forgot-password'],
   ['shop-home', '/shop/home'],
-  ['shop-aftersale', '/shop/aftersale-warning'],
   ['sim-console', '/sim'],
-  ['hub', '/hub'],
-  ['snap-overlay', '/snap-overlay'],
   ['float-assist', '/float/assist'],
-  ['float-mascot', '/float/mascot'],
 ] as const
 const panels = [
   'home',
@@ -151,6 +145,13 @@ app
       }
       fs.writeFileSync(path.join(output, 'report-progress.json'), JSON.stringify(report, null, 2))
     }
+    const waitFor = async (condition: () => Promise<boolean> | boolean, message: string) => {
+      for (let attempt = 0; attempt < 400; attempt++) {
+        if (await condition()) return
+        await new Promise((resolve) => setTimeout(resolve, 50))
+      }
+      throw new Error(message)
+    }
     const ready = (contents = win.webContents) =>
       contents.executeJavaScript(
         // 遮挡窗口可能停止合成帧；内容就绪仍由下方 DOM 和错误断言验证。
@@ -176,9 +177,12 @@ app
           `({ nodes: document.querySelectorAll('#app *').length, text: document.body.innerText, errors: window.__vueErrors || [] })`,
         ) as Promise<PageInfo>
       let info = await inspectPage()
-      // Lazy route chunks can mount after did-finish-load, especially during parallel native builds.
-      // Wait for actual app content within a bound; retain all original error/empty-page assertions.
-      for (let attempt = 0; attempt < 100 && info.nodes === 0; attempt++) {
+      // The layout can mount before a redirected lazy route has any visible content.
+      for (
+        let attempt = 0;
+        attempt < 100 && (info.nodes === 0 || info.text.trim().length <= 2);
+        attempt++
+      ) {
         await new Promise((resolve) => setTimeout(resolve, 50))
         await ready()
         info = await inspectPage()
@@ -186,8 +190,7 @@ app
       assert.deepEqual(info.errors, [], `${route} Vue 渲染错误`)
       assert.deepEqual(consoleErrors, [], `${route} 控制台错误`)
       assert.ok(info.nodes > 0, `${route} 缺少主体`)
-      if (!['/snap-overlay', '/float/mascot'].includes(route))
-        assert.ok(info.text.trim().length > 2, `${route} 空白页面`)
+      assert.ok(info.text.trim().length > 2, `${route} 空白页面`)
     }
     for (const [name, route] of routes)
       await check(name, route, async () => {
@@ -198,13 +201,6 @@ app
           )
           assert.equal(brand.title, '工作台 · 灵兔AI电商客服')
           assert.equal(brand.name, '灵兔AI电商客服')
-        }
-        if (route === '/login') {
-          const artwork = await win.webContents.executeJavaScript(
-            `(() => { const image = document.querySelector('.login-promo-artwork'); return { source: image?.getAttribute('src'), loaded: image?.complete && image?.naturalWidth > 0 }; })()`,
-          )
-          assert.ok(artwork.source?.includes('lingtu-ai-login-promo'))
-          assert.equal(artwork.loaded, true)
         }
         if (route === '/shop/home') {
           // 旧营销首页已删除，只保留 URL 兼容；必须落到配置中心数据看板面板。
@@ -252,39 +248,29 @@ app
       })
       const fixtureStoreId = String(fixture.data.id)
       try {
-        await load('/shop/manage')
-        for (let i = 0; i < 80; i++) {
-          if (
-            await win.webContents.executeJavaScript(
-              `Boolean(document.querySelector('[data-action="basic-settings"]'))`,
-            )
-          )
-            break
-          await new Promise((resolve) => setTimeout(resolve, 50))
-        }
+        const key = 'shop-onboarding-progress:v2:' + JSON.stringify(fixtureStoreId)
         await win.webContents.executeJavaScript(
-          `document.querySelector('[data-action="basic-settings"]').click()`,
+          `localStorage.setItem(${JSON.stringify(key)}, JSON.stringify({ phase: 'settings', position: 0 }))`,
         )
-        for (let i = 0; i < 80; i++) {
-          const started = await win.webContents.executeJavaScript(
-            `(() => { const start = document.querySelector('[data-start]:not([disabled])'); start?.click(); return Boolean(start) })()`,
-          )
-          if (started) break
-          await new Promise((resolve) => setTimeout(resolve, 50))
-        }
-        for (let i = 0; i < 80; i++) {
-          if (
-            await win.webContents.executeJavaScript(
+        await load('/shop/manage')
+        const resume = `document.querySelector('[data-action="resume-onboarding"][aria-label^="隔离风格测试店"]:enabled')`
+        await waitFor(
+          () => win.webContents.executeJavaScript(`Boolean(${resume})`),
+          '未找到隔离店的继续引导按钮',
+        )
+        await win.webContents.executeJavaScript(`${resume}.click()`)
+        const start = `document.querySelector('[data-start]:enabled')`
+        await waitFor(
+          () => win.webContents.executeJavaScript(`Boolean(${start})`),
+          '未找到开始配置按钮',
+        )
+        await win.webContents.executeJavaScript(`${start}.click()`)
+        await waitFor(
+          () =>
+            win.webContents.executeJavaScript(
               `Boolean(document.querySelector('textarea[aria-label="客服回复要求"]'))`,
-            )
-          )
-            break
-          await new Promise((resolve) => setTimeout(resolve, 50))
-        }
-        assert.ok(
-          await win.webContents.executeJavaScript(
-            `Boolean(document.querySelector('textarea[aria-label="客服回复要求"]'))`,
-          ),
+            ),
+          '进入客服风格后未找到客服回复要求',
         )
         assert.ok(
           await win.webContents.executeJavaScript(
@@ -316,24 +302,6 @@ app
       await load('/unknown')
       assert.equal(await win.webContents.executeJavaScript('location.hash'), '#/')
     })
-    await check('login-preview', '/login', async () => {
-      await load('/login')
-      assert.equal(
-        await win.webContents.executeJavaScript(
-          `document.querySelector('[data-testid="managed-login"]')?.textContent.trim()`,
-        ),
-        '浏览器登录',
-      )
-      assert.equal(
-        await win.webContents.executeJavaScript(
-          `document.querySelector('input[type="password"]') === null`,
-        ),
-        true,
-      )
-      await win.webContents.executeJavaScript(`document.querySelector('.local-workbench').click()`)
-      await ready()
-      assert.equal(await win.webContents.executeJavaScript('location.hash'), '#/')
-    })
     await check('dialogs-and-navigation', '/', async () => {
       await load('/')
       assert.equal(
@@ -346,6 +314,11 @@ app
         `document.querySelector('[aria-label="添加店铺"]').click()`,
       )
       await ready()
+      const qianniuAvailability = runtime
+        .snapshot()
+        .capabilities.platforms.find((item) => item.id === 'qianniu')?.availability
+      assert.ok(qianniuAvailability === 'ready' || qianniuAvailability === 'addon-missing')
+      const qianniuStatus = qianniuAvailability === 'ready' ? '已开通' : '缺少加载项'
       assert.ok(
         await win.webContents.executeJavaScript(
           `(() => {
@@ -355,7 +328,8 @@ app
               && card('pdd-web').textContent.includes('已开通') && !card('pdd-web').disabled
               && !card('doudian-client') && !card('pdd-client')
               && card('xianyu').textContent.includes('已开通') && !card('xianyu').disabled
-              && card('qianniu').textContent.includes('千牛客户端') && card('qianniu').disabled
+              && card('qianniu').textContent.includes('千牛客户端')
+              && card('qianniu').textContent.includes(${JSON.stringify(qianniuStatus)}) && !card('qianniu').disabled
               && card('doudian-web').textContent.includes('网页后台') && !card('doudian-web').disabled
               && dialog.querySelector('button[type="submit"]').disabled
               && !dialog.querySelector('[aria-pressed="true"]')
@@ -405,6 +379,13 @@ app
         `globalThis.__configHeader = document.querySelector('.workbench-titlebar'); document.querySelectorAll('.top-navigation button')[1].click()`,
       )
       await ready()
+      await waitFor(
+        () =>
+          win.webContents.executeJavaScript(
+            "Boolean(document.querySelector('.shop-manage .shell'))",
+          ),
+        '配置中心页面未挂载',
+      )
       assert.equal(
         await win.webContents.executeJavaScript(`(() => {
         const header = document.querySelector('.workbench-titlebar');
@@ -429,7 +410,10 @@ app
       await win.webContents.executeJavaScript(
         `document.querySelectorAll('.top-navigation button')[0].click()`,
       )
-      await ready()
+      await waitFor(
+        () => win.webContents.executeJavaScript("!document.querySelector('.shop-manage')"),
+        '配置中心页面未退出',
+      )
       assert.equal(
         await win.webContents.executeJavaScript(
           `document.querySelector('.workbench-titlebar') === globalThis.__configHeader && !document.querySelector('.shop-manage') && getComputedStyle(document.querySelector('.store-sidebar')).display !== 'none'`,
@@ -437,6 +421,13 @@ app
         true,
       )
       await load('/shop/manage?panel=shops')
+      await waitFor(
+        () =>
+          win.webContents.executeJavaScript(
+            "Boolean(document.querySelector('.shop-manage .sider'))",
+          ),
+        '配置中心侧栏未挂载',
+      )
       assert.equal(
         await win.webContents.executeJavaScript(
           `document.querySelectorAll('.workbench-titlebar').length === 1 && Boolean(document.querySelector('.shop-manage .sider'))`,
@@ -447,6 +438,7 @@ app
     })
     await check('add-store-direct-login', '/', async () => {
       await load('/')
+      const [originalWidth, originalHeight] = win.getContentSize()
       const sessions = new Set<Session>()
       let storeId = ''
       const onSession = (ses: Session) => {
@@ -465,13 +457,6 @@ app
         win.webContents.executeJavaScript(
           'window.yunduoDesktop.backendSnapshot()',
         ) as Promise<BackendSnapshot>
-      const waitFor = async (condition: () => Promise<boolean> | boolean, message: string) => {
-        for (let attempt = 0; attempt < 400; attempt++) {
-          if (await condition()) return
-          await new Promise((resolve) => setTimeout(resolve, 50))
-        }
-        throw new Error(message)
-      }
       const execute = async (action: 'close-store' | 'remove-store') => {
         const s = await snapshot()
         await win.webContents.executeJavaScript(
@@ -481,6 +466,7 @@ app
       const before = new Set((await snapshot()).stores.map((store) => store.id))
       app.on('session-created', onSession)
       try {
+        win.setContentSize(Math.min(originalWidth, 1160), originalHeight)
         await win.webContents.executeJavaScript(
           `document.querySelector('[aria-label="添加店铺"]').click()`,
         )
@@ -529,12 +515,12 @@ app
           () => view.getBounds().width > 0 && view.getBounds().height > 0,
           '登录视图未铺排',
         )
-        // 新店八步引导在顶栏下方固定预留 144px 步骤条；登录页顶边因此是 216 而不是旧的 72。
+        // 新店九步引导在顶栏下方固定预留 144px 步骤条；登录页顶边因此是 216 而不是旧的 72。
         const [contentWidth, contentHeight] = win.getContentSize()
         assert.deepEqual(
           view.getBounds(),
           { x: 300, y: 216, width: contentWidth - 300, height: contentHeight - 216 },
-          '八步引导应为登录页让出步骤条高度',
+          '九步引导应为登录页让出步骤条高度',
         )
         assert.ok(view.webContents.getURL().startsWith('https://'), '平台入口地址未加载')
         assert.ok(
@@ -548,9 +534,12 @@ app
           const header = document.querySelector('.new-store-header');
           if (!header) return null;
           const rect = header.getBoundingClientRect();
-          const steps = Array.from(header.querySelectorAll('.new-store-steps li'));
+          const style = getComputedStyle(header);
+          const steps = Array.from(header.querySelectorAll('.new-store-steps .wizard-step'));
           return {
             rect: { x: Math.round(rect.x), y: Math.round(rect.y), width: Math.round(rect.width), height: Math.round(rect.height) },
+            sidebarWidth: parseFloat(style.getPropertyValue('--sidebar-width')),
+            titlebarHeight: parseFloat(style.getPropertyValue('--titlebar-height')),
             steps: steps.map((node) => node.textContent.replace(/[0-9✓—\\s]/g, '')),
             current: steps.findIndex((node) => node.getAttribute('aria-current') === 'step'),
             confirm: header.querySelector('.login-confirm')?.textContent || '',
@@ -560,6 +549,8 @@ app
           };
         })()`)) as {
           rect: { x: number; y: number; width: number; height: number }
+          sidebarWidth: number
+          titlebarHeight: number
           steps: string[]
           current: number
           confirm: string
@@ -567,16 +558,21 @@ app
           sidebarActive: boolean
           headerActive: boolean
         }
-        assert.ok(guide, '添加店铺后没有显示八步引导')
-        assert.deepEqual(guide.rect, {
-          x: 300,
-          y: 72,
-          width: contentWidth - 300,
-          height: 144,
-        })
+        assert.ok(guide, '添加店铺后没有显示九步引导')
+        assert.deepEqual(
+          guide.rect,
+          {
+            x: guide.sidebarWidth,
+            y: guide.titlebarHeight,
+            width: contentWidth - guide.sidebarWidth,
+            height: view.getBounds().y - guide.titlebarHeight,
+          },
+          '引导应贴合当前窗口的顶栏、侧栏和原生登录区域',
+        )
         assert.deepEqual(guide.steps, [
           '登录',
-          '导入商品与学习',
+          '读取商品',
+          '开始配置',
           '客服风格',
           '物流与发货',
           '接待设置',
@@ -586,7 +582,7 @@ app
         ])
         assert.equal(guide.current, 0, '登录应为当前步骤')
         assert.ok(guide.confirm.includes('请在下方完成平台登录'))
-        assert.equal(guide.setupPage, false, '八步引导期间不能显示旧基础设置页')
+        assert.equal(guide.setupPage, false, '九步引导期间不能显示旧基础设置页')
         assert.equal(guide.sidebarActive, true, '引导应保留左侧店铺栏')
         assert.equal(guide.headerActive, true, '引导应保留顶部导航')
         await ready(view.webContents)
@@ -598,34 +594,56 @@ app
           path.join(output, 'add-store-direct-login.png'),
           (await win.capturePage()).toPNG(),
         )
-        // “稍后继续”只收起引导，必须把原生登录页恢复到普通布局 72 顶边并保留继续入口。
-        await win.webContents.executeJavaScript(
-          `document.querySelector('.new-store-header .new-store-title button').click()`,
-        )
-        await waitFor(
-          async () =>
-            !(await win.webContents.executeJavaScript(
-              `Boolean(document.querySelector('.new-store-header'))`,
-            )),
-          '稍后继续后步骤条未收起',
-        )
-        await waitFor(() => view.getBounds().y === 72, '退出引导后普通布局未恢复')
-        assert.deepEqual(
-          view.getBounds(),
-          { x: 300, y: 72, width: contentWidth - 300, height: contentHeight - 72 },
-          '退出引导后登录页应恢复普通布局',
-        )
         assert.equal(
           await win.webContents.executeJavaScript(
-            `document.querySelector('.shop-setup-resume')?.textContent.includes('继续店铺引导') === true`,
+            `document.querySelectorAll('.new-store-header button.wizard-step:enabled, .new-store-title button:enabled').length`,
           ),
-          true,
-          '退出引导后应保留继续店铺引导入口',
+          0,
+          '登录引导不应允许跳转或跳过',
         )
-        await win.webContents.executeJavaScript(
-          `document.querySelector('.shop-setup-resume').click()`,
+        assert.equal(view.getBounds().y, 216, '登录步骤应继续为平台页预留位置')
+        const zoomTrigger = "document.querySelector('.platform-zoom-trigger')"
+        const zoomItems = "document.querySelectorAll('.platform-zoom-menu [role=menuitem]')"
+        assert.equal(
+          await win.webContents.executeJavaScript(
+            `${zoomTrigger}.querySelector('.platform-zoom-label').innerText`,
+          ),
+          '网页缩放',
         )
-        await waitFor(() => view.getBounds().y === 216, '继续引导后八步布局未恢复')
+        const chooseZoom = async (percent: number) => {
+          await win.webContents.executeJavaScript(`${zoomTrigger}.click()`)
+          await waitFor(
+            () =>
+              win.webContents.executeJavaScript(
+                `Array.from(${zoomItems}).some(item => item.getBoundingClientRect().height > 0)`,
+              ),
+            '网页缩放菜单未打开',
+          )
+          assert.equal(await win.webContents.executeJavaScript(`${zoomItems}.length`), 6)
+          if (percent === 125) {
+            await new Promise((resolve) => setTimeout(resolve, 200))
+            fs.writeFileSync(
+              path.join(output, 'platform-zoom.png'),
+              (await win.capturePage()).toPNG(),
+            )
+          }
+          await win.webContents.executeJavaScript(
+            `Array.from(${zoomItems}).find(item => item.firstElementChild.textContent === '${percent}%').click()`,
+          )
+          await waitFor(
+            () => Math.round(view.webContents.getZoomFactor() * 100) === percent,
+            '店铺原生页面未应用所选缩放',
+          )
+          await waitFor(
+            () =>
+              win.webContents.executeJavaScript(
+                `${zoomTrigger}.getAttribute('aria-label').endsWith('${percent}%')`,
+              ),
+            '缩放按钮未显示所选比例',
+          )
+        }
+        await chooseZoom(125)
+        await chooseZoom(100)
       } finally {
         app.removeListener('session-created', onSession)
         if (!storeId)
@@ -637,6 +655,7 @@ app
           }
         } finally {
           for (const ses of sessions) ses.protocol.unhandle('https')
+          win.setContentSize(originalWidth, originalHeight)
         }
       }
     })
@@ -671,7 +690,7 @@ app
         const bounds = monitor.getBounds(),
           parent = win.getContentBounds()
         assert.equal(bounds.width, 340)
-        assert.equal(bounds.height, 300)
+        assert.equal(bounds.height, Math.min(600, parent.height - 24))
         assert.ok(Math.abs(bounds.x - parent.x - 12) <= 2)
         assert.ok(Math.abs(bounds.y + bounds.height - parent.y - parent.height + 12) <= 2)
         const image = await monitor.webContents.capturePage()
@@ -753,6 +772,7 @@ app
         },
       })
     await domSendChecks(check)
+    await check('pdd:manual-reply-source', '/fixture/pdd', () => pddManualReplyCheck(output))
     await simChecks({ win, check, load })
     await check('product:training-and-approved-reply', '/shop/manage?panel=training', () =>
       productReplyCheck({

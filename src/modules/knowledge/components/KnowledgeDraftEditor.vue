@@ -7,6 +7,8 @@ const props = defineProps<{
   bindings: ProductBinding[]
   stores: { id: string; storeName: string }[]
   hasCanonical: boolean
+  productEditor?: boolean
+  requireReview?: boolean
   scopeValue?: string
   loadAsset?: (id: string) => Promise<string>
 }>()
@@ -46,14 +48,14 @@ const minDate = computed(() => new Date().toISOString().slice(0, 16))
         rows="7"
         maxlength="30000"
       /></label
-    ><label
+    ><label v-if="!productEditor"
       >生效范围<select :value="scopeValue" @change="emit('scope', value($event))">
         <option v-if="hasCanonical" value="canonical">共享商品（影响所有关联店铺）</option>
         <option v-for="binding in bindings" :key="binding.id" :value="'binding:' + binding.id">
           本店 {{ binding.skuId ? 'SKU ' + binding.skuId : '商品覆盖' }}
         </option>
         <option value="store">本店通用问答</option>
-        <option value="template">公共模板（选择应用店铺）</option>
+        <option v-if="!requireReview" value="template">公共模板（选择应用店铺）</option>
       </select></label
     >
     <fieldset v-if="draft.scope.kind === 'template'">
@@ -66,7 +68,7 @@ const minDate = computed(() => new Date().toISOString().slice(0, 16))
         />{{ shop.storeName }}</label
       >
     </fieldset>
-    <label
+    <label v-if="!productEditor"
       >资料类型<select
         :value="draft.field"
         @change="emit('patch', { field: value($event) as KnowledgeDraftInput['field'] })"
@@ -98,7 +100,7 @@ const minDate = computed(() => new Date().toISOString().slice(0, 16))
         "
     /></label>
     <p class="knowledge-muted">
-      {{ draft.sourceRefs?.length || 0 }} 个精确来源版本；手写修改不会自动审核。
+      {{ draft.sourceRefs?.length || 0 }} 条来源；手写修改须审核后生效。
     </p>
     <KnowledgeVisualEvidence
       v-if="draft.modelEvidence && loadAsset"
@@ -106,9 +108,16 @@ const minDate = computed(() => new Date().toISOString().slice(0, 16))
       :load="loadAsset"
     />
     <div class="knowledge-editor-actions">
-      <button data-testid="save-draft" type="submit">{{ draft.scope.kind === 'store' ? '保存并生效' : '保存草稿' }}</button
-      ><button v-if="draft.scope.kind !== 'store'" type="button" class="primary" @click="emit('review')">审核并发布…</button
-      ><button type="button" @click="emit('discard')">放弃未保存编辑</button>
+      <button data-testid="save-draft" type="submit">
+        {{ draft.scope.kind === 'store' && !requireReview ? '保存并生效' : '保存草稿' }}</button
+      ><button
+        v-if="draft.scope.kind !== 'store' || requireReview"
+        type="button"
+        class="primary"
+        @click="emit('review')"
+      >
+        审核并发布…</button
+      ><button v-if="!productEditor" type="button" @click="emit('discard')">放弃未保存编辑</button>
     </div>
   </form>
 </template>

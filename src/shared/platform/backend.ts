@@ -1,3 +1,4 @@
+import { withStoreLabels } from './store-labels'
 import { getDesktop } from './desktop'
 import type { BackendBridge } from '../contracts/backend'
 
@@ -14,7 +15,7 @@ export function getBackendBridge(): BackendBridge | undefined {
     return undefined
   return {
     onboardingPresentation: desktop.onboardingPresentation === true,
-    snapshot: desktop.backendSnapshot,
+    snapshot: async () => withStoreLabels(await desktop.backendSnapshot!()),
     execute: desktop.backendExecute,
     subscribe: desktop.onBackendEvent,
     presentStore: desktop.presentStore,

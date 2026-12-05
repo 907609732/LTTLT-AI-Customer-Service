@@ -180,7 +180,14 @@ export function productLearningJobView(
   const publicJob =
     job.payload.productLearning === true
       ? { ...job, payload: publicPayload, checkpoint: publicCheckpoint }
-      : job
+      : 'ahead' in job.checkpoint
+        ? {
+            ...job,
+            checkpoint: Object.fromEntries(
+              Object.entries(job.checkpoint).filter(([key]) => key !== 'ahead'),
+            ),
+          }
+        : job
   const id = job.payload.bindingId
   if (typeof id !== 'string' || job.payload.productLearning !== true) return publicJob
   const root = repo.getBinding(id)

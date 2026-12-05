@@ -391,11 +391,20 @@ function nativeDetail(
 }
 
 /** Owns only independent collection windows; chat reads reuse the fixed vendor platform-history call. */
-// 真实店铺须正常启动并沿用原登录资料，禁止调试启动或附加调试器。见 docs/PDD_COLLECTION.md。
+// 真实店铺须正常启动并沿用原登录资料，禁止调试启动或附加调试器。见 docs/拼多多商品采集.md。
 export function createPddLearningProvider(options: PddLearningProviderOptions) {
   const windows = new Map<string, PddLearningWindow>()
   const historyObservers = new Map<LearningPage, NativeHistoryObserver>()
   const imageSources = new Map<string, Set<string>>()
+  let previousDetailList:
+    | {
+        page: LearningPage
+        signal: AbortSignal
+        identity: string
+        range: string
+        total: number | null
+      }
+    | undefined
   const shutdown = new AbortController()
   const diagnosticLogs = new WeakMap<AbortSignal, (entry: KnowledgeCollectionDiagnostic) => void>()
   const queries = createAssistQueryMonitor()
@@ -1020,13 +1029,26 @@ export function createPddLearningProvider(options: PddLearningProviderOptions) {
       await verify(input.identity, input.signal)
       const win = await windowFor(input.identity.storeId, 'products', input.signal, false),
         page = win.webContents
+      const key = fingerprint(input.identity)
+      const rangeKey = fingerprint(input.range)
+      const currentUrl = new URL(page.getURL() || 'about:blank')
+      const reused =
+        !input.catalogOnly &&
+        previousDetailList?.page === page &&
+        previousDetailList.signal === input.signal &&
+        previousDetailList.identity === key &&
+        previousDetailList.range === rangeKey &&
+        currentUrl.origin + currentUrl.pathname === urls.products
+          ? previousDetailList
+          : undefined
+      previousDetailList = undefined
       const abort = () => {
         if (!win.isDestroyed()) win.destroy()
       }
       input.signal.addEventListener('abort', abort, { once: true })
       if (input.onDiagnostic) diagnosticLogs.set(input.signal, input.onDiagnostic)
       try {
-        if (!saved || page.getURL() !== urls.products) {
+        if (!reused && (!saved || page.getURL() !== urls.products)) {
           await runQuery(
             page,
             () => bounded(win.loadURL(urls.products), input.signal),
@@ -1118,7 +1140,8 @@ export function createPddLearningProvider(options: PddLearningProviderOptions) {
           await verify(input.identity, input.signal, page)
         }
         if (target > 1 && dom.page !== target) throw Error('商品页码尚未验证，无法恢复此游标')
-        if (saved?.total !== undefined && dom.total !== saved.total)
+        const expectedTotal = saved?.total ?? reused?.total
+        if (expectedTotal != null && dom.total !== expectedTotal)
           throw Error('平台商品总数已变化，请重新建立采集范围')
         await verify(input.identity, input.signal, page)
         const items: PlatformLearningProduct[] = []
@@ -1145,18 +1168,33 @@ export function createPddLearningProvider(options: PddLearningProviderOptions) {
           items.push({ ...item, ...(detail ? { platformDetail: detail } : {}) })
         }
         await verify(input.identity, input.signal, page)
-        const key = fingerprint(input.identity),
-          sources = imageSources.get(key) ?? new Set<string>()
+        const sources = imageSources.get(key) ?? new Set<string>()
         const currentUrls = new Set(
           items.flatMap((item) => [
             ...(item.platformDetail?.images ?? []),
             ...(item.thumbnailUrl ? [item.thumbnailUrl] : []),
           ]),
         )
-        // Evict earlier pages before registering this page; never revoke freshly verified images.
-        if (sources.size + currentUrls.size > 20000) sources.clear()
-        for (const url of currentUrls) sources.add(url)
+        // Preserve recent sources while the next detail read overlaps the current downloads.
+        for (const url of currentUrls) {
+          sources.delete(url)
+          sources.add(url)
+        }
+        const oldest = sources.values()
+        while (sources.size > 20000) {
+          const entry = oldest.next()
+          if (entry.done) break
+          sources.delete(entry.value)
+        }
         imageSources.set(key, sources)
+        if (!input.catalogOnly && dom.page !== null)
+          previousDetailList = {
+            page,
+            signal: input.signal,
+            identity: key,
+            range: rangeKey,
+            total: dom.total,
+          }
         const next =
           dom.hasNext === true && dom.page !== null
             ? JSON.stringify({
@@ -1521,6 +1559,7 @@ export function createPddLearningProvider(options: PddLearningProviderOptions) {
     for (const win of windows.values()) if (!win.isDestroyed()) win.destroy()
     windows.clear()
     imageSources.clear()
+    previousDetailList = undefined
   }
   return {
     identity,

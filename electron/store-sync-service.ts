@@ -170,7 +170,7 @@ export function createStoreSync({ directory, port }: { directory: string; port: 
     return {
       products,
       welcome: normalizeWelcomeSetting(snap.welcomeByStore[storeId]),
-      vision: { ...(snap.visionByStore[storeId] || { enabled: false, version: 0 }) },
+      vision: { ...(snap.visionByStore[storeId] || { enabled: true, version: 0 }) },
       handoff: snap.receptionKeywordsByStore?.[storeId]
         ? {
             mode: 'custom',

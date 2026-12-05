@@ -19,9 +19,14 @@ export type {
 export { default as KnowledgeManagerView } from './components/KnowledgeManagerView.vue'
 export { openKnowledgeManager, createKnowledgeClient } from './manager-service'
 export { useKnowledgeOnboarding } from './onboarding'
+export { collectionIssueLabel } from './collection-issue'
 
 export { default as MediaLibrary } from './components/MediaLibrary.vue'
 
 export { default as KnowledgeCatalogTable } from './components/KnowledgeCatalogTable.vue'
 export { createSetupFaqDrafts, type SetupFaqFields } from './setup-faq-drafts'
 export { default as SetupFaqFieldGroup } from './components/SetupFaqFields.vue'
+export { default as SetupAnswerImages } from './components/SetupAnswerImages.vue'
+
+export { default as LearningRateLimitWait } from './components/LearningRateLimitWait.vue'
+export { default as KnowledgeThumbnail } from './components/KnowledgeThumbnail.vue'

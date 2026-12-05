@@ -167,10 +167,10 @@ export function createWorkspaceRuntime(options: {
     restoreKnowledge: (workspaceId, token) => replaceKnowledge(workspaceId, token),
     clearKnowledge: (workspaceId, token, confirmation) =>
       replaceKnowledge(workspaceId, token, confirmation),
-    start: () =>
+    start: (options) =>
       enqueue(async () => {
         requireAvailable()
-        await current.start()
+        await current.start(options)
       }),
     snapshot: () => structuredClone(snapshot()),
     dataDirectory() {

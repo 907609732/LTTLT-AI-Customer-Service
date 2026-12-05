@@ -16,6 +16,7 @@ export interface WorkerObservation {
   cfg: { perUidMinIntervalMs?: number; perStorePerMinuteMax?: number; maxInflight?: number }
   /** 引擎已确定的本次买家间隔（随机节奏只抽取一次）；缺失时回退旧版固定值。 */
   pacingIntervalMs?: (uid: string) => number
+  receivedPacing?: (uid: string) => { retryAfterMs: number; intervalMs: number } | null
 }
 interface Ref {
   msgId?: string
@@ -108,7 +109,15 @@ export class MessageDiagnostics {
         'adapter_unavailable',
         '尚未交给 AI：平台页面/队列适配器暂时不可用。',
       )
-    if (worker.lastSentAt.has(uid)) {
+    if (worker.receivedPacing) {
+      const pacing = worker.receivedPacing(uid)
+      if (pacing && pacing.retryAfterMs > 0)
+        return aiState(
+          'waiting',
+          'uid_interval',
+          `尚未交给 AI：等待本次买家消息的回复间隔，约 ${Math.ceil(pacing.retryAfterMs / 1000)} 秒后重试。`,
+        )
+    } else if (worker.lastSentAt.has(uid)) {
       let intervalMs = worker.cfg.perUidMinIntervalMs ?? 1000
       try {
         intervalMs = worker.pacingIntervalMs?.(uid) ?? intervalMs

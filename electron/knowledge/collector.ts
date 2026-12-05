@@ -36,6 +36,9 @@ export interface KnowledgeCollectorOptions {
   changed?(): void
 }
 const range = { maxPages: 1000, maxRecords: 10000, productStatus: 'on-sale' as const }
+const imageDownloadConcurrency = 3
+const maxImageBytes = 10 * 1024 * 1024
+const maxProductImageBytes = 50 * 1024 * 1024
 const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
 const leaseSchema = z.object({ id: z.string(), revision: z.number().int().positive() }).strict()
 const recordSchema = z
@@ -389,7 +392,12 @@ export function createKnowledgeCollector(
       let job = repo.getJob(id)!
       if (!job || job.status !== 'queued') return
       check(job.storeId, controller.signal)
-      job = writeJob(job, { expectedRevision: job.revision, status: 'running', error: '' })
+      job = writeJob(job, {
+        expectedRevision: job.revision,
+        status: 'running',
+        error: '',
+        checkpoint: { readingProduct: null },
+      })
       const payload = payloadSchema.parse(job.payload)
       const log = (entry: KnowledgeCollectionDiagnostic) => {
         // 取消、换店或关闭后不接收迟到日志；每条更新都读取最新任务版本，避免覆盖检查点。
@@ -461,8 +469,8 @@ export function createKnowledgeCollector(
         .array(z.string())
         .parse(job.checkpoint.completedIds ?? [])
         .filter((productId) => !issues.some((issue) => issue.startsWith(`${productId}：`)))
-      for (const record of records) {
-        if (done.includes(record.item.id)) continue
+      const pendingRecords = records.filter((record) => !done.includes(record.item.id))
+      async function readDetails(record: RecordItem) {
         currentJob(id, controller)
         assertSelectionLease(job, payload)
         log({
@@ -484,6 +492,20 @@ export function createKnowledgeCollector(
         assertSelectionLease(job, payload)
         if (page.items.length !== 1 || page.items[0]?.id !== record.item.id)
           throw Error('所选目录商品已变化')
+        return page
+      }
+      let nextPage: ReturnType<typeof readDetails> | undefined
+      for (const [index, record] of pendingRecords.entries()) {
+        job = currentJob(id, controller)
+        assertSelectionLease(job, payload)
+        job = writeJob(job, {
+          expectedRevision: job.revision,
+          checkpoint: { readingProduct: { id: record.item.id, title: record.item.title } },
+        })
+        const page = await (nextPage ?? readDetails(record))
+        nextPage = undefined
+        currentJob(id, controller)
+        assertSelectionLease(job, payload)
         const item = page.items[0],
           images: CollectedImage[] = [],
           assets: { url: string; bytes: Uint8Array; mimeType: string }[] = []
@@ -496,40 +518,63 @@ export function createKnowledgeCollector(
               ...(item.platformDetail?.images ?? []),
             ]),
           ]
-          for (const url of urls) {
+          if (urls.length)
+            log({
+              at: Date.now(),
+              step: '读取商品图片',
+              status: 'started',
+              path: '',
+              message: `共 ${urls.length} 张`,
+            })
+          const nextRecord = pendingRecords[index + 1]
+          if (nextRecord && urls.length && options.readImage) {
+            // Keep one detail read in flight. Report a failure only after committing this product.
+            nextPage = readDetails(nextRecord)
+            void nextPage.catch(() => undefined)
+          }
+          for (let offset = 0; offset < urls.length; offset += imageDownloadConcurrency) {
             currentJob(id, controller)
             assertSelectionLease(job, payload)
-            try {
-              if (!options.readImage) throw Error('图片字节采集尚未接入')
-              if (imageBytes >= 50 * 1024 * 1024)
-                throw Error('本商品图片累计达到50MB，本次保留未覆盖证据')
-              const image = await options.readImage({
-                identity: payload.identity,
-                url,
-                signal: controller.signal,
-              })
-              currentJob(id, controller)
-              assertSelectionLease(job, payload)
-              if (
-                image.bytes.byteLength > 10 * 1024 * 1024 ||
-                imageBytes + image.bytes.byteLength > 50 * 1024 * 1024
-              )
-                throw Error('图片累计大小超过本次采集边界')
-              imageBytes += image.bytes.byteLength
-              assets.push({ url, ...image })
-            } catch (cause) {
-              currentJob(id, controller)
-              assertSelectionLease(job, payload)
-              images.push({
-                url,
-                error: cause instanceof Error ? cause.message.slice(0, 200) : '图片读取失败',
-              })
+            const batch = urls.slice(offset, offset + imageDownloadConcurrency)
+            // Keep request batches bounded and consume results in platform image order.
+            const downloads = await Promise.allSettled(
+              batch.map(async (url) => {
+                if (!options.readImage) throw Error('图片字节采集尚未接入')
+                if (imageBytes >= maxProductImageBytes)
+                  throw Error('本商品图片累计达到50MB，本次保留未覆盖证据')
+                return options.readImage({
+                  identity: payload.identity,
+                  url,
+                  signal: controller.signal,
+                })
+              }),
+            )
+            currentJob(id, controller)
+            assertSelectionLease(job, payload)
+            for (const [index, download] of downloads.entries()) {
+              const url = batch[index]!
+              let reason: string
+              if (download.status === 'fulfilled') {
+                const image = download.value
+                if (
+                  image.bytes.byteLength <= maxImageBytes &&
+                  imageBytes + image.bytes.byteLength <= maxProductImageBytes
+                ) {
+                  imageBytes += image.bytes.byteLength
+                  assets.push({ url, ...image })
+                  continue
+                }
+                reason = '图片累计大小超过本次采集边界'
+              } else {
+                reason = download.reason instanceof Error ? download.reason.message : '图片读取失败'
+              }
+              images.push({ url, error: reason.slice(0, 200) })
               log({
                 at: Date.now(),
                 step: '下载商品图片',
                 status: 'failed',
                 path: '',
-                message: cause instanceof Error ? cause.message : '图片读取失败',
+                message: reason,
               })
             }
           }
@@ -591,7 +636,11 @@ export function createKnowledgeCollector(
           issues.push(...limitations)
           // Record what this attempt actually obtained, even when older source bytes remain available.
           const detail = item.platformDetail
+          const thumbnailAssetId =
+            images.find((image) => image.assetId && image.url === item.thumbnailUrl)?.assetId ??
+            images.find((image) => image.assetId)?.assetId
           results.set(item.id, {
+            ...(thumbnailAssetId ? { thumbnailAssetId } : {}),
             productId: item.id,
             title: item.title,
             detail: detail?.detailStatus ?? 'unavailable',
@@ -615,6 +664,7 @@ export function createKnowledgeCollector(
           writeJob(job, {
             expectedRevision: job.revision,
             checkpoint: {
+              readingProduct: null,
               completedIds: done,
               issues,
               results: [...results.values()],
@@ -655,6 +705,9 @@ export function createKnowledgeCollector(
       } catch {
         /* Account disposal may already have closed the writer. No late mutation is allowed. */
       }
+    } finally {
+      // Stop read-ahead when the current product fails or this task leaves the running state.
+      controller.abort()
     }
   }
   async function start(input: Extract<KnowledgePipelineInput, { action: 'start' }>) {

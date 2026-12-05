@@ -3,13 +3,70 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRuntimeStore } from '@/shared/state/runtime'
 import { getDesktop } from '@/shared/platform/desktop'
 import { useTask } from '@/shared/ui/use-task'
-import { selectReplyMonitor } from '../reply-monitor'
+import type { MonitorRobotMessage } from '@/shared/contracts/backend'
+import { useStoreProductCatalog } from '@/modules/shops'
+import MessageLinkCard from '@/shared/ui/MessageLinkCard.vue'
+import { describeMessageLinkCard, indexMessageLinkProducts } from '@/shared/ui/message-link'
+import { readMonitorRobotMessages, selectReplyMonitor } from '../reply-monitor'
 
 const runtime = useRuntimeStore(),
   task = useTask(),
   desktop = getDesktop()
 const bubbleZone = ref<HTMLElement>()
-const monitor = computed(() => selectReplyMonitor(runtime.snapshot))
+const selected = computed(() => selectReplyMonitor(runtime.snapshot))
+const robots = ref<MonitorRobotMessage[]>([])
+const monitor = computed(() =>
+  robots.value.length ? selectReplyMonitor(runtime.snapshot, robots.value) : selected.value,
+)
+const linkedStoreId = computed(() => {
+  const { store, conversation, log, bubbles } = monitor.value
+  if (store?.id !== (conversation?.storeId ?? log?.storeId)) return ''
+  return store && bubbles.some(({ link }) => link?.productId && link.platform === store.platform)
+    ? store.id
+    : ''
+})
+const catalog = useStoreProductCatalog(linkedStoreId)
+const bubblesWithCards = computed(() => {
+  const { bubbles, conversation, product, store } = monitor.value
+  const products = indexMessageLinkProducts(catalog.products.value)
+  const evidence = indexMessageLinkProducts([
+    product,
+    ...(conversation?.messages.map((message) => message.qcEvidence?.product) ?? []),
+  ])
+  return bubbles.map((bubble) => ({
+    ...bubble,
+    card: bubble.link && describeMessageLinkCard(bubble.link, store?.platform, products, evidence),
+  }))
+})
+watch(
+  [
+    () => runtime.snapshot.workspaceId,
+    () => selected.value.store?.platform,
+    () => selected.value.conversation?.storeId,
+    () => selected.value.conversation?.uid,
+  ] as const,
+  ([workspace, platform, store, uid], _, cleanup) => {
+    robots.value = []
+    if (!workspace || !store || !uid || platform !== 'pdd-web' || !runtime.available) return
+    let active = true
+    let timer: ReturnType<typeof setTimeout> | undefined
+    cleanup(() => {
+      active = false
+      clearTimeout(timer)
+    })
+    async function refresh() {
+      try {
+        const rows = await readMonitorRobotMessages(workspace!, store!, uid!)
+        if (active && JSON.stringify(rows) !== JSON.stringify(robots.value)) robots.value = rows
+      } catch {
+        /* The store page may be closed or reloading. */
+      }
+      if (active) timer = setTimeout(refresh, 4000)
+    }
+    void refresh()
+  },
+  { immediate: true },
+)
 const status = computed(() => monitor.value.status),
   pendingCount = computed(() => monitor.value.pendingCount)
 const storeName = computed(
@@ -57,7 +114,7 @@ async function scrollLatest() {
   const element = bubbleZone.value
   if (element) element.scrollTop = element.scrollHeight
 }
-watch(() => monitor.value.bubbles, scrollLatest, { flush: 'post' })
+watch(bubblesWithCards, scrollLatest, { flush: 'post' })
 onMounted(scrollLatest)
 async function decide(approve: boolean) {
   const id = monitor.value.reply?.id
@@ -83,7 +140,6 @@ async function close() {
     <header data-window-drag>
       <b>回复监控</b>
       <span class="mode">{{ mode }}</span>
-      <span class="resize-tip" data-no-drag>拖动上边缘调高度</span>
       <button data-no-drag class="close" aria-label="关闭监控" @click="close">×</button>
     </header>
     <div class="monitor-body">
@@ -125,14 +181,19 @@ async function close() {
             aria-live="polite"
           >
             <article
-              v-for="bubble in monitor.bubbles"
+              v-for="bubble in bubblesWithCards"
               :key="bubble.key"
               class="bubble"
-              :class="[`from-${bubble.side}`, bubble.status ? `candidate-${bubble.status}` : '']"
+              :class="[
+                `from-${bubble.side}`,
+                bubble.status ? `candidate-${bubble.status}` : '',
+                { 'link-bubble': bubble.card },
+              ]"
               :data-side="bubble.side"
             >
               <span class="bubble-label">{{ bubble.label }}</span>
-              <p>{{ bubble.text }}</p>
+              <MessageLinkCard v-if="bubble.card" :card="bubble.card" />
+              <p v-else>{{ bubble.text }}</p>
             </article>
             <p v-if="!monitor.bubbles.length" class="bubble-empty">
               {{ monitor.conversation ? '本会话暂无消息' : '等待买家消息' }}
@@ -195,11 +256,6 @@ header {
 }
 header b {
   font-size: 13px;
-}
-.resize-tip {
-  color: #596a80;
-  font-size: 10px;
-  white-space: nowrap;
 }
 .mode {
   border-radius: 4px;
@@ -335,6 +391,15 @@ button:disabled {
   display: block;
   color: #8a95a5;
   font-size: 9px;
+}
+.bubble.link-bubble {
+  max-width: 94%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.link-bubble .bubble-label {
+  margin: 0 0 2px 2px;
 }
 .from-buyer {
   align-self: flex-start;

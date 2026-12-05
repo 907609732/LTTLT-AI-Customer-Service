@@ -6,6 +6,7 @@ import type {
   ProductOrganizeThinking,
 } from '@/shared/contracts/knowledge-pipeline'
 import { jobKindLabel, jobStatusLabel } from '../manager-labels'
+import LearningRateLimitWait from './LearningRateLimitWait.vue'
 import KnowledgeUncertainCall from './KnowledgeUncertainCall.vue'
 import { knowledgeCollectionDiagnosticsSchema } from '@/shared/contracts/knowledge-pipeline'
 import { productLearningProgressSchema } from '@/shared/contracts/product-knowledge'
@@ -311,6 +312,7 @@ function resolve(decision: 'retry' | 'skip') {
     >
       资料已处理完但没有有效候选，请重新点击本商品的“开始学习”预览后再试。
     </p>
+    <LearningRateLimitWait :job="job" />
     <div class="progress-heading" role="status">
       <span v-if="active" class="progress-spinner" aria-hidden="true" />
       <strong
@@ -383,10 +385,8 @@ function resolve(decision: 'retry' | 'skip') {
           <div>
             <strong>独立校验</strong>
             <template v-if="reusedVersion"
-              ><span>复用版本，本任务未重新校验</span
-              ><small
-                >原版本独立校验 {{ reusedVersion.independentChecks }} 次（历史记录）</small
-              ></template
+              ><span>本任务复用了已有校验</span
+              ><small>此前独立校验 {{ reusedVersion.independentChecks }} 次</small></template
             >
             <span v-else-if="payload.mode === 'quick'">快速模式未作独立校验</span>
             <template v-else>

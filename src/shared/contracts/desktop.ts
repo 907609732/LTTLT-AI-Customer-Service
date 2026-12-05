@@ -28,6 +28,7 @@ export interface ScreenPoint {
 }
 
 export interface DesktopApi extends Partial<ReceptionBridge> {
+  decideStartupAgreement?(version: string, accept: boolean): Promise<void>
   checkForUpdates?(manual: boolean): Promise<import('./app-update').AppUpdateResult>
   managedBusinessRequest?(input: ManagedBusinessRequest): Promise<ManagedServiceResponse>
   platformLearning?: PlatformLearningTransport
@@ -42,6 +43,7 @@ export interface DesktopApi extends Partial<ReceptionBridge> {
   schedulerExecute?(command: SchedulerCommand): Promise<SchedulerSnapshot>
   knowledge?: import('./knowledge-client').KnowledgeBridge
   readonly isElectron: boolean
+  readonly isPackaged?: boolean
   readonly onboardingPresentation?: boolean
   minimize(): Promise<void>
   toggleMaximize(): Promise<boolean>

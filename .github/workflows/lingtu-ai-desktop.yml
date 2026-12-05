@@ -6,61 +6,226 @@ on:
   workflow_dispatch:
   pull_request:
   push:
-    branches: [main]
+    branches: [cyc, trunk, main]
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: lingtu-ai-desktop-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  windows:
+  stable-source:
+    if: github.event_name == 'pull_request' && github.base_ref == 'main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require promotion from this repository's trunk
+        env:
+          HEAD_BRANCH: ${{ github.head_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: test "$HEAD_BRANCH" = trunk && test "$HEAD_REPO" = "$GITHUB_REPOSITORY"
+  scope:
+    name: scope（确定检查范围）
+    outputs:
+      tier: ${{ steps.impact.outputs.tier }}
+      desktop: ${{ steps.impact.outputs.desktop }}
+      audio: ${{ steps.impact.outputs.audio }}
     runs-on: windows-latest
     timeout-minutes: 60
-    defaults:
-      run:
-        shell: pwsh
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+          fetch-depth: 0
+      - uses: ./.github/actions/desktop-toolchain
+      - name: Test desktop validation rules
+        id: rules
+        run: node --test .github/desktop-baseline.test.mjs .github/desktop-impact.test.mjs .github/desktop-ci.test.mjs
+      - name: Select validation scope
+        id: impact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/desktop-ci.mjs select
+      - uses: actions/upload-artifact@v7.0.2
+        if: success()
         with:
-          node-version: '24'
-          cache: npm
-          cache-dependency-path: package-lock.json
-      - name: Install locked toolchain
-        run: npm ci
-      - name: Verify source, contracts, regressions and build
-        run: npm run check
+          name: desktop-plan-${{ github.run_id }}
+          path: |
+            .local/artifacts/desktop-impact/plan.json
+          include-hidden-files: true
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 30
+
+  source:
+    name: source（检查源码）
+    needs: scope
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/desktop-toolchain
+      - run: npm run typecheck
+      - name: Full source and upstream checks
+        if: needs.scope.outputs.tier == 'full'
+        run: npm run lint && npm run format:check && npm run check:vendor && npm run test:upstream
+      - name: Restore selected suites
+        if: needs.scope.outputs.tier == 'targeted'
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: desktop-plan-${{ github.run_id }}
+          path: .local/artifacts/desktop-impact
+      - name: Check changed files and selected suites
+        if: needs.scope.outputs.tier == 'targeted'
+        run: node .github/desktop-ci.mjs targeted
+      - uses: actions/upload-artifact@v7.0.2
+        if: always() && needs.scope.outputs.tier == 'targeted'
+        with:
+          name: lingtu-ai-targeted-${{ github.sha }}
+          path: |
+            .local/artifacts/desktop-impact/vitest.json
+          include-hidden-files: true
+          if-no-files-found: warn
+          overwrite: true
+          retention-days: 30
+
+  vitest:
+    name: vitest（自动化测试 ${{ matrix.shard }}/3）
+    needs: scope
+    if: needs.scope.outputs.tier == 'full'
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        shard: [1, 2, 3]
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/desktop-toolchain
+        with:
+          electron: 'true'
+      - name: Run Vitest shard ${{ matrix.shard }}/3
+        env:
+          LINGTU_CI_VITEST_REPORT: .local/artifacts/desktop-impact/vitest.json
+        run: node .github/desktop-ci.mjs full ${{ matrix.shard }}/3
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: lingtu-ai-vitest-${{ github.sha }}-${{ matrix.shard }}-of-3
+          path: |
+            .local/artifacts/desktop-impact/vitest.json
+          include-hidden-files: true
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 30
+
+  desktop:
+    name: desktop（验证 Electron 桌面功能）
+    needs: scope
+    if: needs.scope.outputs.tier == 'full' || needs.scope.outputs.desktop == 'true' || needs.scope.outputs.audio == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/desktop-toolchain
+        with:
+          electron: 'true'
+      - run: npm run build
       - name: Verify actual Electron desktop
+        id: desktop
+        if: needs.scope.outputs.tier == 'full'
         env:
           LINGTU_DESKTOP_TIMEOUT_MS: '600000'
-        run: npm run test:desktop
+        run: node scripts/run-desktop.mjs
+      - name: Verify assist window and preferences through Electron
+        id: assist
+        if: needs.scope.outputs.desktop == 'true'
+        run: node scripts/verify-assist-integration.mjs
+      - name: Verify alert playback and volume
+        id: audio
+        if: needs.scope.outputs.audio == 'true'
+        run: node scripts/verify-assist-audio.mjs
       - name: Verify knowledge manager and source learning
+        id: knowledge
+        if: needs.scope.outputs.tier == 'full'
         run: |
           node scripts/verify-knowledge-manager.mjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node scripts/verify-knowledge-ingestion.mjs
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: lingtu-ai-desktop-checks-${{ github.sha }}
+          path: |
+            .local/artifacts/assist-integration/report.json
+            .local/artifacts/desktop/report.json
+            .local/artifacts/desktop/managed-account-settings.png
+            .local/artifacts/knowledge-manager-check/evidence/
+            .local/artifacts/knowledge-ingestion-check/evidence/
+          include-hidden-files: true
+          if-no-files-found: warn
+          overwrite: true
+          retention-days: 30
+
+  windows:
+    needs: [scope, source, vitest, desktop, stable-source]
+    if: ${{ !cancelled() }}
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Require successful verification for the selected tier
+        env:
+          JOB_RESULTS: ${{ toJSON(needs) }}
+        run: node .github/desktop-ci.mjs gate
+      - uses: ./.github/actions/desktop-toolchain
+        with:
+          electron: 'true'
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: desktop-plan-${{ github.run_id }}
+          path: .local/artifacts/desktop-impact
       - name: Verify private dependency contract
         run: node scripts/prepare-private-deps.mjs --stage
       - name: Package NSIS installer and ZIP in the cloud
+        id: package
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-        run: npx electron-builder --config config/electron-builder.json --win nsis zip --x64 --publish never --config.electronDist=node_modules/electron/dist
+          VITE_TEST_BUILD: ${{ github.ref == 'refs/heads/main' && '0' || '1' }}
+        run: |
+          npm run build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npx electron-builder --config config/electron-builder.json --win nsis zip --x64 --publish never "--config.electronDist=$env:CI_ELECTRON_DIST"
       - name: Inspect archive and launch the real packaged application
+        id: smoke
+        env:
+          VITE_TEST_BUILD: ${{ github.ref == 'refs/heads/main' && '0' || '1' }}
         run: npm run test:packaged
       - name: Record exact source and checksums
+        id: manifest
         env:
           SOURCE_SHA: ${{ github.sha }}
           BUILD_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           $ErrorActionPreference = 'Stop'
+          if ((git rev-parse HEAD) -ne $env:SOURCE_SHA) { throw 'Package source commit mismatch' }
           $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
           $manifest = [ordered]@{
             product = '灵兔 AI'; version = $version; platform = 'windows-x64'
+            sourceRef = $env:GITHUB_REF
+            channel = if ($env:GITHUB_REF -eq 'refs/heads/main') { 'stable' } else { 'test' }
+            validationTier = '${{ needs.scope.outputs.tier }}'
             sourceCommit = $env:SOURCE_SHA; workflow = $env:BUILD_URL
             signed = $false; serverBundled = $false
           }
@@ -71,7 +236,8 @@ jobs:
           $lines = $files | ForEach-Object { '{0}  {1}' -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(), $_.Name }
           $lines | Set-Content .local/release/SHA256SUMS.txt -Encoding ascii
       - name: Keep build artifacts
-        uses: actions/upload-artifact@v4
+        id: upload
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: lingtu-ai-windows-${{ github.sha }}
           path: |
@@ -82,17 +248,20 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 30
-      - name: Preserve verification evidence
+      - uses: actions/upload-artifact@v7.0.2
         if: always()
-        uses: actions/upload-artifact@v4
         with:
           name: lingtu-ai-verification-${{ github.sha }}
           path: |
-            .local/artifacts/desktop/report.json
-            .local/artifacts/desktop/managed-account-settings.png
+            .local/artifacts/desktop-impact/
             .local/artifacts/packaged/
-            .local/artifacts/knowledge-manager-check/evidence/
-            .local/artifacts/knowledge-ingestion-check/evidence/
           include-hidden-files: true
           if-no-files-found: warn
+          overwrite: true
           retention-days: 30
+      - name: Summarize validation and delivery
+        if: always()
+        env:
+          JOB_RESULTS: ${{ toJSON(needs) }}
+          STEP_RESULTS: ${{ toJSON(steps) }}
+        run: node .github/desktop-ci.mjs summary

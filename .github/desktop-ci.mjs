@@ -1,0 +1,166 @@
+import { execFileSync } from 'node:child_process'
+import fs from 'node:fs'
+import path from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { findBaseline } from './desktop-baseline.mjs'
+import { selectImpact } from './desktop-impact.mjs'
+
+const output = '.local/artifacts/desktop-impact'
+const planFile = path.join(output, 'plan.json')
+const run = (args) => execFileSync(process.execPath, args, { stdio: 'inherit' })
+
+// Use Vitest's related dependency graph, then run its union with the explicit owning suites once.
+export async function resolveSuites(plan) {
+  const suites = new Set(plan.tests)
+  if (
+    !suites.size ||
+    [...suites].some((file) => !fs.statSync(file, { throwIfNoEntry: false })?.isFile())
+  )
+    throw Error('所属测试文件缺失')
+  if (plan.related.length) {
+    const { createVitest } = await import('vitest/node')
+    const ctx = await createVitest('test', { watch: false, related: plan.related })
+    try {
+      // Lazy route registries import every page. For isolated visual assets, search
+      // the owning suites only; unrelated navigation tests also load that registry.
+      const visualOnly = plan.files.every((file) =>
+        /^(src\/UI\/(icons|images)\/|src\/modules\/auxiliary\/assist-center\.css$|package(-lock)?\.json$)/.test(
+          file,
+        ),
+      )
+      const candidates = await ctx.globTestSpecs(visualOnly ? plan.tests : undefined)
+      for (const spec of await ctx.filterTestsBySource(candidates))
+        suites.add(path.relative(process.cwd(), spec.moduleId).split(path.sep).join('/'))
+    } finally {
+      await ctx.close()
+    }
+  }
+  return [...suites].sort()
+}
+
+export async function resolvePlan(plan) {
+  if (plan.tier !== 'targeted') return plan
+  try {
+    return { ...plan, tests: await resolveSuites(plan) }
+  } catch (error) {
+    console.warn('Vitest 相关测试解析失败', error.message)
+    return { ...selectImpact({}), reason: '测试映射或依赖图不可用，执行全量' }
+  }
+}
+
+export function verifyGate(jobs, release, promotion) {
+  const { tier, desktop, audio } = jobs.scope?.outputs ?? {}
+  if (!['full', 'targeted'].includes(tier) || ((release || promotion) && tier !== 'full'))
+    throw Error('构建档位无效')
+  if (![desktop, audio].every((flag) => ['true', 'false'].includes(flag)))
+    throw Error('缺少桌面验证范围')
+  if (tier === 'full' && (audio !== 'true' || desktop !== 'true')) throw Error('全量验证缺少专项')
+  const required = {
+    scope: true,
+    source: true,
+    vitest: tier === 'full',
+    desktop: tier === 'full' || desktop === 'true' || audio === 'true',
+    'stable-source': promotion,
+  }
+  for (const [id, needed] of Object.entries(required)) {
+    const result = jobs[id]?.result
+    if (result !== 'success' && (needed || result !== 'skipped')) throw Error('缺少成功验证：' + id)
+  }
+}
+
+export function fullVitestArgs(shard) {
+  const args = ['node_modules/vitest/vitest.mjs', 'run']
+  if (shard === undefined) return args
+  if (!/^[1-3]\/3$/.test(shard)) throw Error('全量 Vitest 分片必须是 1/3、2/3 或 3/3')
+  return [...args, '--shard=' + shard]
+}
+
+async function main() {
+  if (process.argv[2] === 'select') {
+    const current = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
+    if (current !== process.env.GITHUB_SHA) throw Error('检出的提交与本次构建 SHA 不一致')
+    const release = process.env.GITHUB_REF === 'refs/heads/main'
+    const baseline = await findBaseline()
+    const plan = await resolvePlan(selectImpact({ baseline: baseline.sha, current, release }))
+    const report = { ...plan, current, baseline: baseline.sha, baselineReason: baseline.reason }
+    fs.mkdirSync(output, { recursive: true })
+    fs.writeFileSync(planFile, JSON.stringify(report, null, 2))
+    console.log(report)
+    fs.appendFileSync(
+      process.env.GITHUB_OUTPUT,
+      ['tier', 'audio', 'desktop'].map((name) => name + '=' + plan[name]).join('\n') + '\n',
+    )
+  } else if (process.argv[2] === 'full') {
+    fs.mkdirSync(output, { recursive: true })
+    run(fullVitestArgs(process.argv[3]))
+  } else if (process.argv[2] === 'targeted') {
+    const plan = JSON.parse(fs.readFileSync(planFile, 'utf8'))
+    if (plan.tier !== 'targeted' || !plan.tests.length) throw Error('缺少定向验证范围')
+    const format = plan.files.filter((file) => /\.(ts|vue|css|json)$/.test(file))
+    if (format.length)
+      run([
+        'node_modules/prettier/bin/prettier.cjs',
+        '--check',
+        '--config',
+        'config/prettier.json',
+        ...format,
+      ])
+    const lint = plan.files.filter((file) => /\.(ts|vue)$/.test(file))
+    if (lint.length)
+      run(['node_modules/eslint/bin/eslint.js', '--config', 'config/eslint.config.mjs', ...lint])
+    run(['scripts/check-boundaries.mjs'])
+    const resultFile = path.join(output, 'vitest.json')
+    run([
+      'node_modules/vitest/vitest.mjs',
+      'run',
+      ...plan.tests,
+      '--reporter=default',
+      '--reporter=json',
+      '--outputFile.json=' + resultFile,
+    ])
+    const results = JSON.parse(fs.readFileSync(resultFile, 'utf8')).testResults
+    const executed = new Set(
+      results
+        .filter((row) => row.assertionResults.some((test) => test.status === 'passed'))
+        .map((row) => path.relative(process.cwd(), row.name).split(path.sep).join('/')),
+    )
+    if (plan.tests.some((file) => !executed.has(file)))
+      throw Error('至少一个选定测试文件未实际通过测试')
+  } else if (process.argv[2] === 'gate') {
+    verifyGate(
+      JSON.parse(process.env.JOB_RESULTS),
+      process.env.GITHUB_REF === 'refs/heads/main',
+      process.env.GITHUB_EVENT_NAME === 'pull_request' && process.env.GITHUB_BASE_REF === 'main',
+    )
+  } else if (process.argv[2] === 'summary') {
+    const steps = JSON.parse(process.env.STEP_RESULTS)
+    const plan = fs.existsSync(planFile) ? JSON.parse(fs.readFileSync(planFile, 'utf8')) : {}
+    const rows = [
+      '## Windows 桌面验证',
+      '',
+      '当前提交 ' + process.env.GITHUB_SHA,
+      '基线 ' + (plan.baseline || '无'),
+      '档位 ' + (plan.tier || '选择未完成'),
+      '原因 ' +
+        [plan.baselineReason, plan.reason]
+          .filter(Boolean)
+          .join('；')
+          .replace(/[\r\n<>]/g, ' '),
+      '',
+      '| 验证 | 结果 |',
+      '| --- | --- |',
+      ...Object.entries(JSON.parse(process.env.JOB_RESULTS)).map(
+        ([name, job]) => '| ' + name + ' | ' + job.result + ' |',
+      ),
+      ...Object.entries(steps).map(([name, value]) => '| ' + name + ' | ' + value.outcome + ' |'),
+    ]
+    rows.push('成品验收 npm run test:packaged：' + (steps.smoke?.outcome || '未执行'))
+    fs.appendFileSync(
+      process.env.GITHUB_STEP_SUMMARY,
+      rows.join('\n\n').replace(/\|\n\n\|/g, '|\n|') + '\n',
+    )
+  } else {
+    throw Error('Unknown desktop CI command')
+  }
+}
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main()

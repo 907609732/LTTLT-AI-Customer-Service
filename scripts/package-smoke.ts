@@ -5,14 +5,21 @@ import net from 'node:net'
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { z } from 'zod'
+import { currentDesktopBuildChannel } from './desktop-build-channel.ts'
+import { startupAgreementVersion } from '../src/shared/contracts/startup-agreement.ts'
+
+process.env.VITE_TEST_BUILD = currentDesktopBuildChannel() === 'test' ? '1' : '0'
 
 const output = path.resolve('.local/artifacts/packaged')
 fs.mkdirSync(output, { recursive: true })
 const expectedVersion = z
   .object({ version: z.string().min(1) })
   .parse(JSON.parse(fs.readFileSync(path.resolve('package.json'), 'utf8'))).version
-const expectedFooterVersion =
-  '当前版本 v' + expectedVersion + (process.env.VITE_TEST_BUILD === '1' ? ' · 测试版本' : '')
+const expectedChannel =
+  process.env.VITE_TEST_BUILD === '1' || /^\d+\.\d+\.\d+-/.test(expectedVersion)
+    ? '测试版'
+    : '正式版'
+const expectedFooterVersion = `${expectedChannel} v${expectedVersion}`
 const executable = path.resolve(
   process.env.LINGTU_PACKAGED_EXE ||
     process.env.YUNDUO_PACKAGED_EXE ||
@@ -41,7 +48,7 @@ for (const required of [
 ]) {
   if (!members.includes(required)) throw new Error('Missing packaged file: ' + required)
 }
-// 混合许可交付必须保留各组件原文，不能只检查根Apache声明而漏掉AGPL运行时。
+// 混合许可交付必须保留各组件原文，不能只检查根 Apache 声明而漏掉运行时自身的许可文本（2026-12-04 起同为 Apache-2.0，但仍须与源字节一致）。
 for (const member of [
   'LICENSE',
   'NOTICE',
@@ -67,6 +74,11 @@ const excluded = members.filter(
 if (excluded.length) throw new Error('Private/development files in package: ' + excluded.join(', '))
 
 const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'yunduo-packaged-'))
+// This check enters the workbench. The consent screen has its own fresh-profile verification.
+fs.writeFileSync(
+  path.join(temporary, 'startup-agreement.json'),
+  JSON.stringify({ version: startupAgreementVersion, acceptedAt: new Date().toISOString() }),
+)
 const reservation = net.createServer()
 await new Promise<void>((resolve, reject) => {
   reservation.once('error', reject)
@@ -304,17 +316,35 @@ try {
       && gap >= 0 && gap <= 12 && footer.innerText.includes(${JSON.stringify(expectedVersion)})
   })()`)
   if (!footerLayout) throw new Error('Configuration sidebar footer layout mismatch')
+  // Embedded conversation quality requires a selected shop. Use the same isolated
+  // simulation shop for this route and the later file-ingestion check.
+  const qualityStoreId = z
+    .string()
+    .min(1)
+    .parse(
+      await evaluate(`(async () => {
+      const desktop = window.yunduoDesktop;
+      const before = await desktop.backendSnapshot();
+      const added = await desktop.backendExecute({ workspaceId: before.workspaceId,
+        action: 'add-store', values: { platform: 'sim-local', storeName: '隔离安装包验收店' } });
+      return added.data.id;
+    })()`),
+    )
   await evaluate("location.hash = '/shop/manage?panel=qc'")
   let qcReady = false
   for (let attempt = 0; attempt < 80; attempt++) {
     qcReady =
       (await evaluate(
-        "document.body.innerText.includes('还没有店铺') && document.body.innerText.includes('添加店铺')",
+        `location.hash === '#/knowledge?view=problems' &&
+          Boolean(document.querySelector('.qc-workspace [aria-label="筛选对话"]'))`,
       )) === true
     if (qcReady) break
     await delay(250)
   }
-  if (!qcReady) throw new Error('Packaged conversation quality panel unavailable')
+  if (!qcReady)
+    throw new Error(
+      'Packaged conversation quality panel unavailable: ' + (await evaluate('location.hash')),
+    )
   await evaluate(`location.hash = '/'`)
   interface PackagedSidebar {
     ok: boolean
@@ -340,7 +370,7 @@ try {
       const update = footer?.querySelector('button.app-update-check');
       const visible = (node) => Boolean(node && node.getClientRects().length);
       // 自动检查完成后停在明确的最终状态；更新提示自带的关闭/下载按钮属于同一流程。
-      const settled = ['检查更新','检查失败，点击重试','已是最新版本 · 再次检查','暂无正式版本 · 再次检查','发现新版本'];
+      const settled = ['检查更新','检查失败，点击重试','已是最新版本 · 再次检查','暂无正式版本 · 再次检查','发现新版本','重试更新','有新版本'];
       const allowed = new Set([monitor, contact, update, ...(footer?.querySelectorAll('.app-update-notice button') || [])]);
       return {
         ok: Boolean(footer && !quick && visible(monitor) && visible(contact) && !tutorial &&
@@ -367,13 +397,14 @@ try {
         JSON.stringify(sidebar),
     )
   await evaluate(`document.querySelector('button[aria-label="添加店铺"]').click()`)
-  const guideIds = ['jd', 'qianniu']
-  for (const id of guideIds) {
-    await evaluate(
-      `document.querySelector('[data-platform="${id}"]').parentElement.querySelector('a').click()`,
-    )
-  }
-  const expectedUrls = guideIds.map((id) => 'https://lttlt.top/guides/store/' + id + '/')
+  const qianniuGuide = '.add-platform-dialog [data-platform="qianniu"] + a'
+  const expectedUrls = ['https://lttlt.top/guides/store/qianniu/']
+  const visibleGuides = await evaluate(
+    `[...document.querySelectorAll('.add-platform-dialog .platform-guide-card a')].map(link => link.href)`,
+  )
+  if (JSON.stringify(visibleGuides) !== JSON.stringify(expectedUrls))
+    throw new Error('平台教程入口不匹配: ' + JSON.stringify(visibleGuides))
+  await evaluate(`document.querySelector(${JSON.stringify(qianniuGuide)}).click()`)
   let received: unknown
   for (let attempt = 0; attempt < 30; attempt++) {
     received = await mainEvaluate('globalThis.__lingtuGuideUrls')
@@ -445,9 +476,7 @@ try {
   const knowledge = await evaluate(`(async () => {
     const desktop = window.yunduoDesktop;
     const before = await desktop.backendSnapshot();
-    const added = await desktop.backendExecute({workspaceId: before.workspaceId,
-      action:'add-store', values:{platform:'sim-local',storeName:'隔离安装包知识验收'}});
-    const storeId = added.data.id;
+    const storeId = ${JSON.stringify(qualityStoreId)};
     const request = input => desktop.knowledge.request({workspaceId:before.workspaceId,
       operation:'pipeline', input});
     const selected = await request({action:'choose-sources',storeId});
@@ -534,7 +563,7 @@ try {
     checks: [
       'ASAR required runtime/license',
       'No packaged GM/CMD bridge or tab in advanced logs',
-      'ASAR Apache/AGPL license texts and scope match source bytes',
+      'ASAR Apache-2.0 license texts and scope match source bytes',
       'ASAR private/development exclusion',
       'real packaged window/preload',
       'no developer bridge, source preload or node-pty in packaged application',

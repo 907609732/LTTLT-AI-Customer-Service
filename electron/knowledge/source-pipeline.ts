@@ -125,10 +125,21 @@ export function createKnowledgeSourcePipeline(options: {
         if (!options.imageOcr) throw Error('本机图片文字识别尚未接入')
         return options.imageOcr.recognize(input.storeId, input.bindingIds, input.sourceIds)
       }
-      if (input.action === 'save-image-descriptions')
+      if (input.action === 'save-image-descriptions') {
+        if (options.repository.getBinding(input.bindingId)?.storeId !== input.storeId)
+          throw Error('商品不属于当前店铺')
         return imageTraining.save(input.bindingId, input.items)
+      }
       if (input.action === 'train-image-description') {
         const binding = options.repository.getBinding(input.bindingId)
+        if (binding?.storeId !== input.storeId) throw Error('商品不属于当前店铺')
+        const material = options.repository.imageTrainingMaterial(input.bindingId, input.sourceId)
+        if (
+          (input.expectedSourceRevision !== undefined &&
+            input.expectedSourceRevision !== material.revision) ||
+          (input.expectedAssetId !== undefined && input.expectedAssetId !== material.assetId)
+        )
+          throw Error('平台图片已更新，请重新核对后训练')
         // 首期本机拼多多统一进入持久图片任务；其他已存在的学习路径保持兼容及审核边界。
         if (
           binding &&

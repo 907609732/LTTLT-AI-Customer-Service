@@ -353,6 +353,11 @@ export function useBilling() {
       const result = await client.order(order.id)
       if (ticket !== generation) return
       accept(result)
+      if (result.order.state === 'closed') {
+        retries.delete(`${result.order.plan.id}|${result.order.channel ?? 'stripe'}`)
+        activePayment.value = null
+        return 'closed' as const
+      }
       if (!paymentOpen(result.order)) return
       deadline = Date.now() + PAYMENT_POLL_WINDOW_MS
       pollingExpired.value = false

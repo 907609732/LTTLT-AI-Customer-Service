@@ -1,16 +1,16 @@
 # auxiliary 模块
 
-职责：辅助中心、会话预览、后台聚合、助手与弹层。
+职责：辅助中心、会话预览、回复监控与实时日志。
 
-买家消息日志附带逐条 AI 处理状态、调用事实及原因，可跳转请求和显式恢复被暂停会话；历史无证据不能倒推。处理规则见 docs/MESSAGE_AI_STATUS.md。
+买家消息日志附带逐条 AI 处理状态、调用事实及原因，可跳转请求和显式恢复被暂停会话；历史无证据不能倒推。处理规则见 docs/消息AI状态.md。
 
-RuntimeLogsView 是独立日志窗口：已采集的店铺/买家/客服消息、实际模型上下文及候选确认。经模块入口导出，由主进程窗口加载 /logs；状态机、失效和发送闸门在主进程，不允许 UI 自行发送候选文字。见 docs/RUNTIME_LOGS.md。
+RuntimeLogsView 是独立日志窗口：已采集的店铺/买家/客服消息、实际模型上下文及候选确认。经模块入口导出，由主进程窗口加载 /logs；状态机、失效和发送闸门在主进程，不允许 UI 自行发送候选文字。见 docs/运行日志.md。
 
 公开入口：index.ts。跨模块必须从该入口引用，禁止访问 components 或 demo 的内部路径。
 
-界面入口：AiAssistCenterView、MascotFloatView、SnapOverlayView、ConsultPanel、BackendHubView、HubTabBar、HubWebStage。
+界面入口：AiAssistCenterView、ConsultPanel、ReplyMonitorView、RuntimeLogsView。
 
-当前业务状态：AiAssistCenterView 已接采集会话、选择/定位、人工发送、草稿和恢复本会话 AI。其他聚合/助手还原组件尚未承担真实业务；平台真实性需用户验收。
+当前业务状态：AiAssistCenterView 已接采集会话、选择/定位、人工发送、草稿和恢复本会话 AI。平台真实性需用户验收。
 
 2026-11-18 第二轮清理删除无消费者的 `demo/AiAssistCenterView.ts`；该组件自身仍由路由使用，其他仍被组件回退使用的 demo 保留。
 
@@ -22,12 +22,14 @@ RuntimeLogsView 是独立日志窗口：已采集的店铺/买家/客服消息�
 
 本轮优先复用项目已有平台图片和图标、Element Plus、话术库，不引入新依赖。提示音使用本机 Figma 原图导出的 `src/UI/images/assist-sound-icon.png`（UX26、声音图层8801:2841、25×26），不是截图裁切；临时导出设置已移除。MCP额度限制仍影响完整结构化设计导出，不能因此宣称所有状态已像素级验收。日常仅跑辅助中心及直接影响的测试/类型/文件静态检查，Release 才做全量。
 
-接入流程见根目录 docs/LOCAL_INTEGRATION.md。demo 是旧视图数据，不是 API DTO；新增能力在所属模块建立服务与类型，经过本地运行时契约，不直接访问 IPC、网络或文件系统。
+接入流程见根目录 docs/本机模式接入.md。demo 是旧视图数据，不是 API DTO；新增能力在所属模块建立服务与类型，经过本地运行时契约，不直接访问 IPC、网络或文件系统。
 
-修改前阅读根目录 AGENTS.md 和 docs/CONSTRAINTS.md。修改后运行相关类型、构建、单元与桌面检查，并更新 docs/HANDOFF.md。
+修改前阅读根目录 AGENTS.md 和 docs/项目约束.md。修改后运行相关类型、构建、单元与桌面检查，并更新 docs/项目交接.md。
 
-ReplyMonitorView 通过 /reply-monitor 展示紧凑白色回复监控：店铺/买家、店铺发送模式、上方当前咨询商品摘要、当前会话左侧买家/右侧我方气泡、系统与未知来源、候选状态、最新原因及待确认动作。气泡区独立滚动并默认看最新一条；候选（未发送/发送中/失败/平台回执）不冒充真实卖家回显。会话严格按店铺+UID匹配，商品只来自同店同买家真实 trace，缺失明确未识别，不回退推荐商品。所有 pending 候选保留显式确认/取消（包括切换模式前的审核候选与自动复核暂时不可读的候选），复用 review-reply，UI 不自行批准；高级日志手动打开原 /logs。完整规则见 docs/REPLY_MONITOR.md。
+ReplyMonitorView 通过 /reply-monitor 展示紧凑白色回复监控：店铺/买家、店铺发送模式、上方当前咨询商品摘要、当前会话左侧买家/右侧我方气泡、系统与未知来源、候选状态、最新原因及待确认动作。气泡区独立滚动并默认看最新一条；候选（未发送/发送中/失败/平台回执）不冒充真实卖家回显。会话严格按店铺+UID匹配，商品只来自同店同买家真实 trace，缺失明确未识别，不回退推荐商品。所有 pending 候选保留显式确认/取消（包括切换模式前的审核候选与自动复核暂时不可读的候选），复用 review-reply，UI 不自行批准；高级日志手动打开原 /logs。完整规则见 docs/回复监控.md。
 
-源码版 GM/CMD 位于高级日志的「GM / CMD」标签。开发终端仅在首次打开 CMD 时异步加载，切换标签保留 shell，关闭日志窗口由主进程结束会话。详细窗口和权限规则见 docs/DEVELOPER_DEBUG.md。
+源码版 GM/CMD 位于高级日志的「GM / CMD」标签。开发终端仅在首次打开 CMD 时异步加载，切换标签保留 shell，关闭日志窗口由主进程结束会话。详细窗口和权限规则见 docs/源码开发调试.md。
 
-2026-11-16：RuntimeLogsView 新增清除本次日志及当前窗置顶切换；通过现有运行时命令和 Desktop 平台接口访问。详细日志标题栏改用 Electron 原生拖动区域，操作按钮排除拖动。清除保留待确认/发送中及活动请求，完整约束见 docs/RUNTIME_LOGS.md。
+2026-11-16：RuntimeLogsView 新增清除本次日志及当前窗置顶切换；通过现有运行时命令和 Desktop 平台接口访问。详细日志标题栏改用 Electron 原生拖动区域，操作按钮排除拖动。清除保留待确认/发送中及活动请求，完整约束见 docs/运行日志.md。
+
+2026-12-03：辅助中心整合为预警、工单、售后三个入口。旧咨询导航进入预警待回复。预警状态独立于 AI 接管状态，按店铺 ID 和会话 UID 保存在工作区。列表项直接联动主工作台，主入口角标统计全部店铺待回复预警。

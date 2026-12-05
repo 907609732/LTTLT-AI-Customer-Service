@@ -1,11 +1,7 @@
 import { z } from 'zod'
 import { knowledgePipelineInputSchema } from './knowledge-pipeline'
 import { productPackageRequestSchema } from './product-knowledge'
-import {
-  knowledgeProductImageDiscardSchema,
-  knowledgeProductImageStageSchema,
-  knowledgeProductProfileSaveSchema,
-} from './knowledge-product-profile'
+import { knowledgeProductProfileSaveSchema } from './knowledge-product-profile'
 import {
   knowledgeCommandSchema,
   knowledgeQuerySchema,
@@ -24,6 +20,15 @@ import {
   type KnowledgeCommand,
   type KnowledgeQuery,
 } from './knowledge'
+
+export interface ProductReplyRequestPreview {
+  id: number
+  at: number
+  endpoint: string
+  model: string
+  body: string
+  truncated: boolean
+}
 
 export interface LibraryAsset {
   id: string
@@ -58,6 +63,7 @@ export interface KnowledgeQueryResults {
   resolve: KnowledgeResolution
   jobs: KnowledgePage<KnowledgeJob>
   misses: KnowledgePage<KnowledgeMiss>
+  'miss-answer-target': ProductBinding | null
   settings: KnowledgeSettings
 }
 export const knowledgeExportFormatSchema = z.enum([
@@ -66,7 +72,6 @@ export const knowledgeExportFormatSchema = z.enum([
   'image-training-jsonl',
   'source-current-json',
   'source-materials-json',
-  'source-history-json',
 ])
 export type KnowledgeExportFormat = z.infer<typeof knowledgeExportFormatSchema>
 export const knowledgeReassociateSchema = z
@@ -85,6 +90,11 @@ export const knowledgeReassociateSchema = z
   })
   .strict()
 export type KnowledgeReassociateInput = z.input<typeof knowledgeReassociateSchema>
+const titlePairSchema = knowledgeReassociateSchema.extend({
+  targetBindingId: z.string().min(1).max(200),
+  targetBindingRevision: z.number().int().positive(),
+})
+export type TitlePairInput = z.input<typeof titlePairSchema>
 export const knowledgeClearScopeSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('store'), storeId: z.string().min(1).max(200) }).strict(),
   z.object({ kind: z.literal('account') }).strict(),
@@ -128,8 +138,8 @@ export const knowledgeRequestSchema = z
     z
       .object({
         workspaceId: z.string().min(1),
-        operation: z.literal('entry-history'),
-        entryId: z.string().min(1).max(200),
+        operation: z.literal('product-reply-requests'),
+        bindingId: z.string().min(1).max(200),
       })
       .strict(),
     z
@@ -165,6 +175,15 @@ export const knowledgeRequestSchema = z
     z
       .object({
         workspaceId: z.string().min(1),
+        operation: z.literal('associate-title-pairs'),
+        storeId: z.string().min(1),
+        targetStoreId: z.string().min(1),
+        pairs: z.array(titlePairSchema).min(1),
+      })
+      .strict(),
+    z
+      .object({
+        workspaceId: z.string().min(1),
         operation: z.literal('reassociate-product'),
         input: knowledgeReassociateSchema,
       })
@@ -182,13 +201,6 @@ export const knowledgeRequestSchema = z
         workspaceId: z.string().min(1),
         operation: z.literal('pipeline'),
         input: knowledgePipelineInputSchema,
-      })
-      .strict(),
-    z
-      .object({
-        workspaceId: z.string().min(1),
-        operation: z.literal('source-history'),
-        sourceId: z.string().min(1).max(200),
       })
       .strict(),
     z
@@ -233,6 +245,7 @@ export const knowledgeRequestSchema = z
       .object({
         workspaceId: z.string().min(1),
         operation: z.literal('backup'),
+        bindingId: z.string().min(1).max(200).optional(),
         canonicalId: z.string().min(1).max(200).optional(),
         storeId: z.string().min(1).max(200).optional(),
       })
@@ -243,20 +256,6 @@ export const knowledgeRequestSchema = z
         operation: z.literal('product-profile'),
         storeId: z.string().trim().min(1).max(200),
         bindingId: z.string().trim().min(1).max(200),
-      })
-      .strict(),
-    z
-      .object({
-        workspaceId: z.string().min(1),
-        operation: z.literal('product-image-stage'),
-        ...knowledgeProductImageStageSchema.shape,
-      })
-      .strict(),
-    z
-      .object({
-        workspaceId: z.string().min(1),
-        operation: z.literal('product-image-discard'),
-        ...knowledgeProductImageDiscardSchema.shape,
       })
       .strict(),
     z
@@ -280,7 +279,9 @@ export interface KnowledgeRestorePreview {
   originalFiles: string[]
   message: string
 }
-export const knowledgeManagerTabSchema = z.enum(['products', 'general', 'custom', 'training']).transform(tab => tab === 'custom' ? 'general' : tab)
+export const knowledgeManagerTabSchema = z
+  .enum(['products', 'general', 'custom', 'training'])
+  .transform((tab) => (tab === 'custom' ? 'general' : tab))
 export type KnowledgeManagerTab = z.infer<typeof knowledgeManagerTabSchema>
 /** The owner may request a tab and product preset; the renderer still resolves both against the shop. */
 export const knowledgeOpenSchema = z

@@ -4,12 +4,10 @@ import type { createKnowledgeClient } from './manager-service'
 type PackageActions = Pick<
   InstanceType<typeof KnowledgeProductPackage>['$props'],
   | 'load'
-  | 'history'
   | 'images'
   | 'save'
   | 'publish'
   | 'withdraw'
-  | 'rollback'
   | 'estimate'
   | 'start'
   | 'reviewRead'
@@ -26,14 +24,13 @@ type PackageActions = Pick<
 export function createProductPackageActions(
   service: Pick<
     ReturnType<typeof createKnowledgeClient>,
-    'productPackage' | 'productPackageHistory' | 'productPackageImages' | 'pipeline'
+    'productPackage' | 'productPackageImages' | 'pipeline'
   >,
   storeId: string,
   bindingId: string,
 ): Required<PackageActions> {
   return {
     load: () => service.productPackage({ action: 'read', storeId, bindingId }),
-    history: () => service.productPackageHistory(storeId, bindingId),
     images: () => service.productPackageImages(storeId, bindingId),
     save: (input) => service.productPackage({ action: 'save', storeId, draft: input }),
     publish: (draftId, expectedRevision, manualReviewEdits) =>
@@ -50,14 +47,6 @@ export function createProductPackageActions(
         action: 'withdraw',
         storeId,
         bindingId,
-        expectedRevision,
-      }),
-    rollback: (versionId, expectedRevision) =>
-      service.productPackage({
-        action: 'rollback',
-        storeId,
-        bindingId,
-        versionId,
         expectedRevision,
       }),
     estimate: (mode, force, options) =>

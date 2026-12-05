@@ -1,15 +1,14 @@
 <script setup lang="ts">
+import { ref, watch } from 'vue'
+import AssistStoreFilter from './AssistStoreFilter.vue'
 import IconMonitor from '@/UI/icons/IconMonitor.vue'
 import IconSetting from '@/UI/icons/IconSetting.vue'
 import IconLink from '@/UI/icons/IconLink.vue'
-import IconTop from '@/UI/icons/IconTop.vue'
+import IconPushpin from '@/UI/icons/IconPushpin.vue'
 import IconMinus from '@/UI/icons/IconMinus.vue'
 import IconClose from '@/UI/icons/IconClose.vue'
-import assistSoundIcon from '@/UI/images/assist-sound-icon.png'
-import IconChatDotRound from '@/UI/icons/IconChatDotRound.vue'
 import IconWarning from '@/UI/icons/IconWarning.vue'
-import pddIcon from '@/UI/images/workbench-platform-pdd.png'
-import douyinIcon from '@/UI/images/workbench-platform-doudian.png'
+import { platformBrand } from '@/shared/ui/platform-brand'
 import { useAssistCenter } from '../use-assist-center'
 import { conversationKey, conversationTime, relativeTime, type AssistTab } from '../assist-model'
 const {
@@ -23,7 +22,6 @@ const {
   text,
   preferences,
   settingsOpen,
-  soundOpen,
   closeOpen,
   phrasesOpen,
   correctionOpen,
@@ -43,7 +41,6 @@ const {
   ticketCount,
   pending,
   replied,
-  handoffs,
   rows,
   current,
   currentStore,
@@ -60,6 +57,7 @@ const {
   selectTab,
   focusCurrent,
   acceptHandoff,
+  canResume,
   resume,
   updatePreferences,
   soundTest,
@@ -69,35 +67,40 @@ const {
   correct,
   setOrderStatus,
   addOrderNote,
-  openMain,
   syncPlatform,
   openPlatform,
   confirmClose,
   minimize,
 } = useAssistCenter()
+const volumePercent = ref(50)
+watch(
+  () => preferences.value.volume,
+  (level) => {
+    volumePercent.value = Math.round(level * 100)
+  },
+  { immediate: true },
+)
+const alertTypes = [
+  { id: 'handoff', label: '转人工提醒' },
+  { id: 'ticket', label: '工单提醒' },
+  { id: 'aftersale', label: '售后提醒' },
+] as const
 const tabs: { id: AssistTab; label: string }[] = [
-  { id: 'consult', label: '咨询' },
   { id: 'handoff', label: '预警' },
   { id: 'ticket', label: '工单' },
   { id: 'aftersale', label: '售后' },
 ]
-const iconFor = (platform: string) =>
-  platform === 'pdd-web' ? pddIcon : platform === 'doudian-client' ? douyinIcon : ''
+const storeBrand = (storeId: string) => platformBrand(storePlatform(storeId))
 const orderLabels = { pending: '待处理', working: '处理中', waiting: '等待跟进', done: '已完成' }
 </script>
 <template>
   <section class="assist-center" aria-label="AI 辅助中心" tabindex="-1" @keydown="keydown">
-    <header class="assist-titlebar">
+    <header
+      class="assist-titlebar"
+      :class="{ 'assist-window-titlebar': preferences.isAssistWindow }"
+    >
       <span class="assist-brand"><IconMonitor /><b>AI 辅助中心</b></span>
       <div class="assist-window-actions" data-no-drag>
-        <button
-          aria-label="提示音"
-          class="assist-sound-button"
-          :class="{ active: preferences.soundEnabled }"
-          @click="soundOpen = !soundOpen"
-        >
-          <img :src="assistSoundIcon" alt="" width="25" height="26" />
-        </button>
         <button aria-label="辅助中心设置" @click="settingsOpen = true"><IconSetting /></button>
         <button
           aria-label="吸附主窗口"
@@ -113,35 +116,12 @@ const orderLabels = { pending: '待处理', working: '处理中', waiting: '等�
           :class="{ active: preferences.pinned }"
           @click="updatePreferences({ pinned: !preferences.pinned })"
         >
-          <IconTop />
+          <IconPushpin />
         </button>
-        <template v-if="!preferences.isAssistWindow">
-          <button aria-label="最小化辅助中心" @click="minimize"><IconMinus /></button>
-          <button aria-label="关闭辅助中心" @click="closeOpen = true"><IconClose /></button>
-        </template>
+        <button aria-label="最小化辅助中心" @click="minimize"><IconMinus /></button>
+        <button aria-label="关闭辅助中心" @click="closeOpen = true"><IconClose /></button>
       </div>
     </header>
-    <div v-if="soundOpen" class="assist-sound-panel">
-      <label
-        ><input
-          type="checkbox"
-          :checked="preferences.soundEnabled"
-          @change="updatePreferences({ soundEnabled: ($event.target as HTMLInputElement).checked })"
-        />声音提醒</label
-      >
-      <label
-        >音量<input
-          type="range"
-          min="0"
-          max="1"
-          step="0.05"
-          :value="preferences.volume"
-          aria-label="提示音音量"
-          @change="
-            updatePreferences({ volume: Number(($event.target as HTMLInputElement).value) })
-          " /></label
-      ><button @click="soundTest">试听</button>
-    </div>
     <nav class="assist-tabs" aria-label="辅助功能">
       <button
         v-for="item in tabs"
@@ -153,13 +133,11 @@ const orderLabels = { pending: '待处理', working: '处理中', waiting: '等�
       >
         {{ item.label
         }}<small>{{
-          item.id === 'consult'
+          item.id === 'handoff'
             ? pending.length
-            : item.id === 'handoff'
-              ? handoffs.length
-              : item.id === 'ticket'
-                ? ticketCount
-                : platformCount('aftersale')
+            : item.id === 'ticket'
+              ? ticketCount
+              : platformCount('aftersale')
         }}</small>
       </button>
     </nav>
@@ -170,91 +148,76 @@ const orderLabels = { pending: '待处理', working: '处理中', waiting: '等�
     <div v-else-if="task.message.value" class="assist-feedback" role="status">
       {{ task.message.value }}
     </div>
-    <template v-if="tab === 'consult' || tab === 'handoff'">
+    <template v-if="tab === 'handoff'">
       <div class="assist-toolbar">
-        <template v-if="tab === 'consult'"
-          ><button
-            data-consult-status="pending"
-            :class="{ active: consultStatus === 'pending' }"
-            @click="consultStatus = 'pending'"
-          >
-            待回复 <small>{{ pending.length }}</small></button
-          ><button
-            data-consult-status="replied"
-            :class="{ active: consultStatus === 'replied' }"
-            @click="consultStatus = 'replied'"
-          >
-            已回复 <small>{{ replied.length }}</small>
-          </button></template
-        ><span v-else>需转人工</span><span class="assist-spacer"></span
+        <button
+          data-consult-status="pending"
+          :class="{ active: consultStatus === 'pending' }"
+          @click="consultStatus = 'pending'"
+        >
+          待回复 <small>{{ pending.length }}</small></button
         ><button
-          v-if="tab === 'consult' && consultStatus === 'replied'"
+          data-consult-status="replied"
+          :class="{ active: consultStatus === 'replied' }"
+          @click="consultStatus = 'replied'"
+        >
+          已回复 <small>{{ replied.length }}</small></button
+        ><span class="assist-spacer"></span
+        ><AssistStoreFilter
+          v-model="storeFilter"
+          :stores="runtime.snapshot.stores"
+          :disabled="task.pending.value"
+        /><button
+          v-if="consultStatus === 'replied'"
           aria-label="清除已回复显示"
           @click="clearReplied"
         >
-          清除</button
-        ><button v-else-if="tab === 'consult'" :disabled="!current" @click="openCorrection">
-          纠错</button
-        ><select
-          v-if="tab === 'handoff'"
-          v-model="storeFilter"
-          class="assist-inline-filter"
-          aria-label="辅助中心店铺筛选"
-          :disabled="task.pending.value"
-        >
-          <option value="">全部店铺</option>
-          <option v-for="shop in runtime.snapshot.stores" :key="shop.id" :value="shop.id">
-            {{ shop.storeName || '待识别店铺' }}
-          </option></select
-        ><button
-          v-if="tab === 'consult'"
-          aria-label="切换会话排序"
-          @click="updatePreferences({ sort: preferences.sort === 'newest' ? 'oldest' : 'newest' })"
-        >
-          {{ preferences.sort === 'newest' ? '最新优先' : '最早优先' }}
+          清除
         </button>
       </div>
       <div class="assist-feed">
-        <button
-          v-for="row in rows"
-          :key="conversationKey(row)"
-          :data-conversation="conversationKey(row)"
-          :class="['assist-conversation', { selected: chosen === conversationKey(row) }]"
-          :disabled="task.pending.value"
-          @click="select(row)"
-        >
-          <img
-            v-if="iconFor(storePlatform(row.storeId))"
-            :src="iconFor(storePlatform(row.storeId))"
-            alt=""
-          /><span v-else class="assist-platform-fallback">店</span
-          ><span class="assist-conversation-main"
-            ><span class="assist-conversation-top"
-              ><b>{{ row.name || row.uid }}</b
-              ><span class="assist-shop">{{ storeName(row.storeId) }}</span
-              ><span :class="['assist-state', { warning: row.status === 'handoff' }]">{{
-                receptionState(row)
-              }}</span></span
-            ><span class="assist-preview">{{
-              row.messages.at(-1)?.content || '暂无保留消息'
-            }}</span></span
-          ><span class="assist-conversation-side"
-            ><time>{{ relativeTime(conversationTime(row)) }}</time
-            ><span v-if="row.status === 'replied'" class="assist-check">✓</span></span
+        <div v-for="row in rows" :key="conversationKey(row)" class="assist-row">
+          <button
+            :data-conversation="conversationKey(row)"
+            :class="['assist-conversation', { selected: chosen === conversationKey(row) }]"
+            :disabled="task.pending.value"
+            @click="select(row)"
           >
-        </button>
+            <img
+              v-if="storeBrand(row.storeId).icon"
+              :src="storeBrand(row.storeId).icon"
+              :alt="storeBrand(row.storeId).label"
+            /><span v-else class="assist-platform-fallback">店</span
+            ><span class="assist-conversation-main"
+              ><span class="assist-conversation-top"
+                ><b>{{ row.name || row.uid }}</b
+                ><span class="assist-shop">{{ storeName(row.storeId) }}</span
+                ><span :class="['assist-state', { warning: consultStatus === 'pending' }]">{{
+                  receptionState(row)
+                }}</span></span
+              ><span class="assist-preview">{{
+                row.messages.at(-1)?.content || '暂无保留消息'
+              }}</span></span
+            ><span class="assist-conversation-side"
+              ><time>{{ relativeTime(conversationTime(row)) }}</time
+              ><span v-if="consultStatus === 'replied'" class="assist-check">✓</span></span
+            >
+          </button>
+          <button
+            v-if="canResume(row)"
+            class="assist-resume"
+            :disabled="task.pending.value"
+            @click="resume(row)"
+          >
+            转回 AI
+          </button>
+        </div>
         <div v-if="!rows.length" class="assist-empty">
           <div class="assist-empty-card">
-            <span class="assist-empty-icon" :class="{ soft: tab !== 'consult' }"
-              ><IconWarning v-if="tab === 'handoff'" /><IconChatDotRound v-else /></span
+            <span class="assist-empty-icon soft"><IconWarning /></span
             ><strong>{{
-              tab === 'handoff'
-                ? '暂无人工预警'
-                : consultStatus === 'replied'
-                  ? '暂无已回复会话'
-                  : '暂无待回复'
+              consultStatus === 'replied' ? '暂无已回复的转人工会话' : '暂无待回复的转人工会话'
             }}</strong>
-            <p>{{ runtime.available ? '登录店铺后开始接待' : '浏览器仅提供界面预览' }}</p>
           </div>
         </div>
       </div>
@@ -269,7 +232,13 @@ const orderLabels = { pending: '待处理', working: '处理中', waiting: '等�
             @click="acceptHandoff"
           >
             {{ current.handoffAcceptedAt ? '已接手' : '接手' }}</button
-          ><button v-if="current.status === 'handoff'" @click="resume">恢复 AI</button>
+          ><button
+            v-if="canResume(current)"
+            :disabled="task.pending.value"
+            @click="resume(current)"
+          >
+            转回 AI
+          </button>
         </div>
         <div class="assist-current-message">
           <span>最新</span
@@ -372,17 +341,11 @@ const orderLabels = { pending: '待处理', working: '处理中', waiting: '等�
           ><span class="assist-spacer"></span
           ><button :disabled="platformBusy" @click="syncPlatform(true)">
             {{ platformBusy ? '同步中' : '刷新' }}</button
-          ><select
+          ><AssistStoreFilter
             v-model="storeFilter"
-            class="assist-inline-filter"
-            aria-label="辅助中心店铺筛选"
+            :stores="runtime.snapshot.stores"
             :disabled="task.pending.value"
-          >
-            <option value="">全部店铺</option>
-            <option v-for="shop in runtime.snapshot.stores" :key="shop.id" :value="shop.id">
-              {{ shop.storeName || '待识别店铺' }}
-            </option>
-          </select>
+          />
         </div>
         <div class="assist-feed assist-platform-feed">
           <article
@@ -391,7 +354,7 @@ const orderLabels = { pending: '待处理', working: '处理中', waiting: '等�
             class="assist-sync-store"
           >
             <header>
-              <b>{{ record.storeName || '待识别店铺' }}</b
+              <b>{{ storeName(record.storeId, record.storeName || '待识别店铺') }}</b
               ><button :disabled="task.pending.value" @click="openPlatform(record)">
                 {{ record.status === 'login_required' ? '登录后台' : '打开后台' }}
               </button>
@@ -450,18 +413,6 @@ const orderLabels = { pending: '待处理', working: '处理中', waiting: '等�
           {{ task.error.value }}
         </p>
         <label
-          >店铺筛选<select
-            v-model="storeFilter"
-            aria-label="辅助中心店铺筛选"
-            :disabled="task.pending.value"
-          >
-            <option value="">全部店铺</option>
-            <option v-for="shop in runtime.snapshot.stores" :key="shop.id" :value="shop.id">
-              {{ shop.storeName || '待识别店铺' }}
-            </option>
-          </select></label
-        >
-        <label
           >会话排序<select
             :value="preferences.sort"
             aria-label="辅助中心排序"
@@ -483,32 +434,55 @@ const orderLabels = { pending: '待处理', working: '处理中', waiting: '等�
               updatePreferences({ soundEnabled: ($event.target as HTMLInputElement).checked })
             "
           />声音提醒</label
-        ><label
-          >音量<input
+        >
+        <label class="assist-volume"
+          >音量
+          <input
             type="range"
+            aria-label="提示音音量"
             min="0"
-            max="1"
-            step="0.05"
-            :value="preferences.volume"
+            max="100"
+            step="1"
+            v-model.number="volumePercent"
             @change="
-              updatePreferences({ volume: Number(($event.target as HTMLInputElement).value) })
-            " /></label
-        ><button @click="soundTest">试听</button
-        ><label v-for="kind in tabs" :key="kind.id"
-          ><input
-            type="checkbox"
-            :checked="preferences.alertKinds.includes(kind.id)"
+              updatePreferences({ volume: Number(($event.target as HTMLInputElement).value) / 100 })
+            "
+          />
+          <output>{{ volumePercent }}%</output>
+        </label>
+        <div v-for="kind in alertTypes" :key="kind.id" class="assist-alert-row">
+          <label
+            ><input
+              type="checkbox"
+              :checked="preferences.alertKinds.includes(kind.id)"
+              @change="
+                updatePreferences({
+                  alertKinds: ($event.target as HTMLInputElement).checked
+                    ? [...preferences.alertKinds.filter((value) => value !== kind.id), kind.id]
+                    : preferences.alertKinds.filter((value) => value !== kind.id),
+                })
+              "
+            />
+            {{ kind.label }}</label
+          >
+          <select
+            v-if="kind.id === 'handoff'"
+            aria-label="转人工提醒方式"
+            :value="preferences.handoffSound"
             @change="
               updatePreferences({
-                alertKinds: ($event.target as HTMLInputElement).checked
-                  ? [...preferences.alertKinds.filter((value) => value !== kind.id), kind.id]
-                  : preferences.alertKinds.filter((value) => value !== kind.id),
+                handoffSound:
+                  ($event.target as HTMLSelectElement).value === 'effect' ? 'effect' : 'voice',
               })
             "
-          />{{ kind.label }}提醒</label
-        ><small>最小化继续提醒，关闭辅助中心停止提醒。AI 回复间隔在基础设置的客服风格中调整。</small
-        ><button @click="openMain('settings')">打开软件设置</button>
-        <button @click="settingsOpen = false">完成</button>
+          >
+            <option value="voice">语音「转人工」</option>
+            <option value="effect">音效</option>
+          </select>
+          <button type="button" :aria-label="'试听' + kind.label" @click="soundTest(kind.id)">
+            试听
+          </button>
+        </div>
       </div></el-dialog
     >
     <el-dialog
