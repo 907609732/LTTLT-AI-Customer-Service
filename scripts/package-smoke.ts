@@ -316,17 +316,35 @@ try {
       && gap >= 0 && gap <= 12 && footer.innerText.includes(${JSON.stringify(expectedVersion)})
   })()`)
   if (!footerLayout) throw new Error('Configuration sidebar footer layout mismatch')
+  // Embedded conversation quality requires a selected shop. Use the same isolated
+  // simulation shop for this route and the later file-ingestion check.
+  const qualityStoreId = z
+    .string()
+    .min(1)
+    .parse(
+      await evaluate(`(async () => {
+      const desktop = window.yunduoDesktop;
+      const before = await desktop.backendSnapshot();
+      const added = await desktop.backendExecute({ workspaceId: before.workspaceId,
+        action: 'add-store', values: { platform: 'sim-local', storeName: '隔离安装包验收店' } });
+      return added.data.id;
+    })()`),
+    )
   await evaluate("location.hash = '/shop/manage?panel=qc'")
   let qcReady = false
   for (let attempt = 0; attempt < 80; attempt++) {
     qcReady =
       (await evaluate(
-        "document.body.innerText.includes('还没有店铺') && document.body.innerText.includes('添加店铺')",
+        `location.hash === '#/knowledge?view=problems' &&
+          Boolean(document.querySelector('.qc-workspace [aria-label="筛选对话"]'))`,
       )) === true
     if (qcReady) break
     await delay(250)
   }
-  if (!qcReady) throw new Error('Packaged conversation quality panel unavailable')
+  if (!qcReady)
+    throw new Error(
+      'Packaged conversation quality panel unavailable: ' + (await evaluate('location.hash')),
+    )
   await evaluate(`location.hash = '/'`)
   interface PackagedSidebar {
     ok: boolean
@@ -458,9 +476,7 @@ try {
   const knowledge = await evaluate(`(async () => {
     const desktop = window.yunduoDesktop;
     const before = await desktop.backendSnapshot();
-    const added = await desktop.backendExecute({workspaceId: before.workspaceId,
-      action:'add-store', values:{platform:'sim-local',storeName:'隔离安装包知识验收'}});
-    const storeId = added.data.id;
+    const storeId = ${JSON.stringify(qualityStoreId)};
     const request = input => desktop.knowledge.request({workspaceId:before.workspaceId,
       operation:'pipeline', input});
     const selected = await request({action:'choose-sources',storeId});
