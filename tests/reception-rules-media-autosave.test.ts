@@ -1,3 +1,6 @@
+import { enableAutoUnmount } from '@vue/test-utils'
+import { afterEach as disposePlatformView } from 'vitest'
+import { isolatePlatformCases } from './helpers/platform-isolation'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { ElMessage } from 'element-plus'
@@ -166,8 +169,14 @@ it('媒体类型切换与平台审核视频选择立即保存，视频只能来�
   })
 })
 
-it('保存失败或未确认快照时显示错误、不提示成功', async () => {
-  const save = vi.fn(async () => undefined)
+it.each([
+  { reason: '未确认快照', reject: false, error: '无法确认媒体保存结果' },
+  { reason: '服务拒绝保存', reject: true, error: 'media-save-failed' },
+])('$reason 保留草稿并显示错误，不提示成功', async ({ reject, error }) => {
+  const save = vi.fn(async () => {
+    if (reject) throw Error(error)
+    return undefined
+  })
   const wrapper = mounted(snapshot(), save)
   await wrapper
     .findAll('button')
@@ -178,7 +187,8 @@ it('保存失败或未确认快照时显示错误、不提示成功', async () =
   await url.trigger('blur')
   await flushPromises()
   expect(save).toHaveBeenCalledTimes(1)
-  expect(wrapper.text()).toContain('无法确认媒体保存结果')
+  expect(wrapper.text()).toContain(error)
+  expect(wrapper.get<HTMLInputElement>('input[type="url"]').element.value).toBe(image.url)
   expect(ElMessage.success).not.toHaveBeenCalled()
 })
 
@@ -236,3 +246,7 @@ it('保存期间继续编辑的媒体草稿在确认回执后保留，并用推�
     rule: { revision: 1, actions: [{ kind: 'welcome-image', url: 'https://example.com/b.png' }] },
   })
 })
+
+isolatePlatformCases()
+
+enableAutoUnmount(disposePlatformView)

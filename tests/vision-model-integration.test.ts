@@ -1,8 +1,8 @@
 // @vitest-environment node
+import { coreTempRoot } from './helpers/core-temp'
 import { afterEach, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import http from 'node:http'
-import os from 'node:os'
 import path from 'node:path'
 import type { AddressInfo } from 'node:net'
 import { createVisionModelAssembly } from '../electron/vision-model-assembly'
@@ -61,7 +61,7 @@ function basePort(url: string): KnowledgeModelPort {
 
 describe('local vision public assembly', () => {
   it('exposes get/save/probe/verify/clear and splits text/image across two real loopback endpoints', async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vision-assembly-'))
+    const dir = fs.mkdtempSync(path.join(coreTempRoot(), 'vision-assembly-'))
     cleanup.push(() => fs.rmSync(dir, { recursive: true, force: true }))
     let visionAuth = ''
     let imageBody = ''
@@ -183,7 +183,7 @@ describe('local vision public assembly', () => {
   })
 
   it('contains corrupt local vision files and leaves text plus managed mode on the base port', async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vision-corrupt-'))
+    const dir = fs.mkdtempSync(path.join(coreTempRoot(), 'vision-corrupt-'))
     cleanup.push(() => fs.rmSync(dir, { recursive: true, force: true }))
     fs.writeFileSync(path.join(dir, 'vision-model.json'), '{broken')
     const assembly = createVisionModelAssembly({
@@ -194,6 +194,7 @@ describe('local vision public assembly', () => {
     })
     expect(assembly.error).toMatch(/损坏|无效|原文件/)
     expect(assembly.snapshot().status).toBe('stale')
+    expect(fs.readFileSync(path.join(dir, 'vision-model.json'), 'utf8')).toBe('{broken')
     const base: KnowledgeModelPort = {
       complete: async () => 'base text',
       vision: () => ({ supported: true, maxImages: 4, reason: 'base' }),

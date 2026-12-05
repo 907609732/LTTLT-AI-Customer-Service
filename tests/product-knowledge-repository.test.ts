@@ -1,7 +1,12 @@
+import {
+  disposeKnowledgeResources,
+  createKnowledgeTestDirectory,
+  storedKnowledgePackageIds,
+} from './helpers/knowledge-harness'
 import { afterEach, expect, it, vi } from 'vitest'
 import { createHash } from 'node:crypto'
-import { mkdtempSync, rmSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { rmSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+
 import { join } from 'node:path'
 import { createKnowledgeRepository, KnowledgeRepository } from '../electron/knowledge/repository'
 import { inspectKnowledgeBackup, restoreKnowledgeBackup } from '../electron/knowledge/backup'
@@ -26,7 +31,7 @@ const { DatabaseSync } = knowledgeRequire('node:sqlite') as typeof import('node:
 
 const cleanup: (() => void)[] = []
 afterEach(() => {
-  for (const close of cleanup.splice(0).reverse()) close()
+  disposeKnowledgeResources(cleanup)
 })
 function updateSource(
   repo: ReturnType<typeof createKnowledgeRepository>,
@@ -47,7 +52,7 @@ function updateSource(
   })
 }
 function fixture() {
-  const directory = mkdtempSync(join(tmpdir(), 'product-package-'))
+  const directory = createKnowledgeTestDirectory('product-package-')
   cleanup.push(() => rmSync(directory, { recursive: true, force: true }))
   let time = 1000
   const repo = createKnowledgeRepository({ directory, workspaceId: 'test', now: () => time })
@@ -161,7 +166,7 @@ it('正式快照不可变，来源某字段变更仅停对应事实，草稿保�
   expect(JSON.stringify(f.repo.productPacks.read(f.root.id).published)).toBe(before)
 })
 
-it('审核CAS、撤回权威标记与回滚全部通过同一事务保护', () => {
+it('审核使用当前草稿，撤回正式包后禁止重新发布旧版', () => {
   const f = fixture(),
     draft = f.save()
   expect(() => f.repo.productPacks.publish(f.root.id, draft.id, 0)).toThrow(/revision/)
@@ -173,10 +178,8 @@ it('审核CAS、撤回权威标记与回滚全部通过同一事务保护', () =
     status: 'withdrawn',
     compactText: '',
   })
-  const restored = f.repo.productPacks.rollback(f.root.id, released.id, 3)
-  expect(restored.id).not.toBe(released.id)
-  expect(restored.review?.restoredFromVersionId).toBe(released.id)
-  expect(f.repo.productPacks.project(f.root.id).status).toBe('valid')
+  expect(() => f.repo.productPacks.publish(f.root.id, released.id, 3)).toThrow(/审核草稿已变化/)
+  expect(f.repo.productPacks.project(f.root.id).status).toBe('withdrawn')
 })
 
 it('重大身份变更保守阻断，不能用未知或删除SKU越过适用范围', () => {
@@ -239,7 +242,7 @@ it('外部编辑不能伪造校验或改变依据，明确人工审校后生成�
   expect(() => f.repo.productPacks.request(malicious)).toThrow(/先通过学习|不可改变/)
 })
 
-it('像素缓存内容寻址、强制重学追加历史，图片查看排除上下文私有缓存', () => {
+it('像素缓存保留重学依据，图片查看仅显示最新结果并排除私有缓存', () => {
   const f = fixture(),
     asset = f.repo.addAsset(Buffer.from('pixels'), { name: 'a.png', mimeType: 'image/png' })
   const imageSource = f.repo.saveSource({
@@ -278,7 +281,7 @@ it('像素缓存内容寻址、强制重学追加历史，图片查看排除上�
     contextFingerprint: 'other-context',
   })
   expect(f.repo.productPacks.imageResults.get('k')?.id).toBe('r2')
-  expect(f.repo.productPacks.images(f.root.id).map((row) => row.id)).toEqual(['r2', 'r1'])
+  expect(f.repo.productPacks.images(f.root.id).map((row) => row.id)).toEqual(['r2'])
   expect(
     f.repo.productPacks.inputCurrent(
       {
@@ -348,7 +351,7 @@ it('全库与本店备份包含包历史/审核和指针，恢复后可以重新
   f.publish()
   const backup = f.repo.createBackup(f.directory, { storeId: 'a' })
   expect(inspectKnowledgeBackup(backup.directory).scope?.kind).toBe('store')
-  const target = mkdtempSync(join(tmpdir(), 'product-package-restore-'))
+  const target = createKnowledgeTestDirectory('product-package-restore-')
   cleanup.push(() => rmSync(target, { recursive: true, force: true }))
   const destination = createKnowledgeRepository({ directory: target, workspaceId: 'restored' })
   const targetRoot = destination.bindProduct({
@@ -361,7 +364,7 @@ it('全库与本店备份包含包历史/审核和指针，恢复后可以重新
   const restored = createKnowledgeRepository({ directory: target, workspaceId: 'restored' })
   cleanup.push(() => restored.dispose())
   expect(restored.productPacks.project(targetRoot.id).status).toBe('valid')
-  expect(restored.productPacks.history(targetRoot.id)).toHaveLength(2)
+  expect(storedKnowledgePackageIds(target, targetRoot.id)).toHaveLength(2)
 })
 
 it('旧三库首次升级前保存完整可恢复副本，正常重复启动不重复备份', () => {
@@ -470,7 +473,7 @@ it('本店和同款备份保留像素依据闭包，隔离恢复后不借用旧�
     ),
   ).toBe(true)
   const store = f.repo.createBackup(f.directory, { storeId: 'a' })
-  const target = mkdtempSync(join(tmpdir(), 'package-image-restore-'))
+  const target = createKnowledgeTestDirectory('package-image-restore-')
   cleanup.push(() => rmSync(target, { recursive: true, force: true }))
   const before = createKnowledgeRepository({ directory: target, workspaceId: 'before' })
   const targetRoot = before.bindProduct({
@@ -753,7 +756,7 @@ it('服务规则到期立即退出缓存，只有同值且完整的新快照能�
   expect(f.repo.getSource(source.id)?.revision).toBe(source.revision)
 })
 
-it('人工知识的精确到期时间无数据库写入也立即失效', () => {
+it('人工知识到期或删除后立即失效，删除后保留知识包备份所需的历史依据', () => {
   const f = fixture()
   const manual = f.repo.saveDraft({
     scope: { kind: 'binding', bindingId: f.root.id },
@@ -807,6 +810,11 @@ it('人工知识的精确到期时间无数据库写入也立即失效', () => {
   const draft = f.save(content)
   f.repo.productPacks.publish(f.root.id, draft.id, 1)
   const lease = f.repo.productPacks.project(f.root.id).lease!
+  expect(
+    f.repo.productPacks
+      .project(f.root.id)
+      .invalidFacts.some((fact) => fact.factId === 'expiring-fact'),
+  ).toBe(false)
   const revision = f.repo.revision
   f.setTime(2000)
   expect(f.repo.revision).toBe(revision)
@@ -816,6 +824,25 @@ it('人工知识的精确到期时间无数据库写入也立即失效', () => {
       .invalidFacts.some((fact) => fact.factId === 'expiring-fact'),
   ).toBe(true)
   expect(f.repo.productPacks.validateLease(lease).valid).toBe(false)
+  f.repo.execute({ type: 'delete-entry', entryId: manual.id, expectedRevision: manual.revision })
+  expect(f.repo.getEntry(manual.id)).toBeNull()
+  expect(f.repo.entryVersions(manual.id)).toMatchObject([
+    { reviewed: true, version: { id: manual.id } },
+  ])
+  expect(f.repo.productPacks.project(f.root.id).compactText).not.toContain(manual.answer)
+  const family = f.repo.createBackup(f.directory, { canonicalId: f.root.canonicalId })
+  expect(inspectKnowledgeBackup(family.directory).scope?.kind).toBe('family')
+  const store = f.repo.createBackup(f.directory, { storeId: 'a' })
+  expect(inspectKnowledgeBackup(store.directory).scope?.kind).toBe('store')
+  const target = createKnowledgeTestDirectory('package-deleted-entry-restore-')
+  cleanup.push(() => rmSync(target, { recursive: true, force: true }))
+  createKnowledgeRepository({ directory: target, workspaceId: 'before' }).dispose()
+  restoreKnowledgeBackup({ directory: target, backupDirectory: store.directory })
+  const restored = createKnowledgeRepository({ directory: target, workspaceId: 'restored' })
+  cleanup.push(() => restored.dispose())
+  const binding = restored.listBindings().find((item) => item.storeId === 'a' && !item.skuId)!
+  expect(restored.productKnowledgePoints(binding)).toEqual([])
+  expect(restored.productPacks.project(binding.id).compactText).not.toContain(manual.answer)
 })
 
 it('SKU按业务ID定位，新增及重排不误停原规格，删除和新增未审核规格保持关闭', () => {
@@ -968,7 +995,7 @@ it('根商品图片出现未知变化时保守停包，URL和位置变化保持�
 })
 
 it('只有店铺人工知识的旧库也先完整备份，备份失败不创建新表', () => {
-  const directory = mkdtempSync(join(tmpdir(), 'package-store-only-'))
+  const directory = createKnowledgeTestDirectory('package-store-only-')
   cleanup.push(() => rmSync(directory, { recursive: true, force: true }))
   const before = createKnowledgeRepository({ directory, workspaceId: 'before' })
   const draft = before.saveDraft({
@@ -1097,7 +1124,7 @@ it('当前正式人工保护的正文/条件/步骤变化必须另行明确人�
   expect(view).toHaveProperty('published.review.protectedChangesFromVersionId', formal.id)
 })
 
-it('正式保护事实以包证书和原始叶子保存，发布/回滚后不自失效且可范围备份', () => {
+it('正式保护事实以包证书和原始叶子保存，发布后不自失效且可范围备份', () => {
   const f = fixture(),
     content = structuredClone(f.content)
   const fact = content.sections[0]!.facts[0]!
@@ -1132,11 +1159,8 @@ it('正式保护事实以包证书和原始叶子保存，发布/回滚后不自
     factIds: [fact.id],
     reason: '',
   })
-  const next = f.save(content),
-    second = f.repo.productPacks.publish(f.root.id, next.id, 3)
-  expect(f.repo.productPacks.project(f.root.id).status).toBe('valid')
-  f.repo.productPacks.withdraw(f.root.id, 4)
-  f.repo.productPacks.rollback(f.root.id, second.id, 5)
+  const next = f.save(content)
+  f.repo.productPacks.publish(f.root.id, next.id, 3)
   expect(f.repo.productPacks.project(f.root.id).status).toBe('valid')
   expect(
     inspectKnowledgeBackup(f.repo.createBackup(f.directory, { storeId: 'a' }).directory).version,
@@ -1392,3 +1416,15 @@ it('实际结构纠正缓存可完整备份恢复，保留安全元数据并按�
   expect(restored.getMetadata(responseKey)).toBe(originalArchive)
   expect(neverComplete).not.toHaveBeenCalled()
 }, 20000)
+
+it('返回的商品包快照可供界面编辑，但不能通过引用改写持久草稿', () => {
+  const f = fixture()
+  const draft = f.save()
+  const before = f.repo.productPacks.read(f.root.id)
+  const view = f.repo.productPacks.read(f.root.id)
+  view.draft!.content.sections[0]!.facts[0]!.text = '未保存篡改'
+  view.draft!.content.inputs.splice(0)
+  expect(f.repo.productPacks.read(f.root.id)).toEqual(before)
+  expect(f.repo.productPacks.read(f.root.id).draft?.id).toBe(draft.id)
+  expect(f.repo.productPacks.read(f.root.id).published).toBeNull()
+})

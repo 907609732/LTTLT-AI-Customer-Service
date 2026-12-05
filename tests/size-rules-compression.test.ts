@@ -1,6 +1,10 @@
 // @vitest-environment node
-import { describe, expect, it } from 'vitest'
-import { createContextCompressor, estimateContextTokens } from '../electron/context-compression'
+import { describe, expect, it, vi } from 'vitest'
+import {
+  createContextCompressor,
+  estimateContextTokens,
+  modelMessagesSchema,
+} from '../electron/context-compression'
 import {
   createSizeContextPreparation,
   sizeEvidenceFromMessages,
@@ -80,4 +84,29 @@ describe('size evidence and real context compression', () => {
     expect(kept?.eligibleLabels).toEqual(['M'])
     expect(kept?.ruleVersion).toBe(1)
   })
+})
+
+it('短上下文保留尺码证据且不调用收费摘要，调用方的原始消息不被改写', async () => {
+  const complete = vi.fn(async () => '不应调用')
+  const prepare = createSizeContextPreparation(
+    { assertActive() {}, resolve: async () => structuredClone(evidence) },
+    createContextCompressor(() => undefined),
+  )
+  const input: CompressionInput = {
+    messages: [
+      { role: 'system', content: '系统规则' },
+      { role: 'user', content: '推荐什么尺码' },
+    ],
+    thread,
+    reviewContext: { storeId: 'a', productId: 'g' },
+    knowledge: [],
+    complete,
+  }
+  const before = modelMessagesSchema.parse(input.messages)
+  const result = await prepare(input)
+  expect(result.compression.triggered).toBe(false)
+  expect(complete).not.toHaveBeenCalled()
+  expect(input.messages).toEqual(before)
+  expect(sizeEvidenceFromMessages(result.messages)).toEqual(evidence)
+  expect(result.messages[0]).toEqual(before[0])
 })

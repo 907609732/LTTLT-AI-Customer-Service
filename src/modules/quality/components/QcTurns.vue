@@ -13,6 +13,8 @@ import {
 import type { z } from 'zod'
 import IconEditPen from '@/UI/icons/IconEditPen.vue'
 import IconDocument from '@/UI/icons/IconDocument.vue'
+import { Goods, Link } from '@element-plus/icons-vue'
+import { describeMessageLink, messageLinkPreview } from '@/shared/ui/message-link'
 import ProductSelect from '@/shared/ui/ProductSelect.vue'
 import QcReplyEvidence from './QcReplyEvidence.vue'
 const props = defineProps<{
@@ -55,6 +57,15 @@ const scope = ref<'store' | 'products'>('store'),
 const revision = ref(0)
 const entry = (m: TurnMessage) => view.value.turns[turnKey(m)]
 const effective = (m: TurnMessage) => entry(m)?.edit || m.content
+const transcript = computed(() => {
+  const titles = new Map(props.catalog?.map((item) => [item.productId, item.title]))
+  return props.messages.map((message) => {
+    const text = effective(message)
+    const link = describeMessageLink(text)
+    const title = link?.productId ? titles.get(link.productId) : undefined
+    return { message, text, link, title }
+  })
+})
 function open(m: TurnMessage, action: 'edit' | 'save') {
   active.value = turnKey(m)
   mode.value = action
@@ -112,7 +123,11 @@ onMounted(() => request())
 </script>
 <template>
   <section class="qc-turns" aria-label="对话内容" :aria-busy="busy">
-    <article v-for="(m, index) in messages" :key="turnKey(m) + index" :class="'turn-' + m.from">
+    <article
+      v-for="({ message: m, text, link, title }, index) in transcript"
+      :key="turnKey(m) + index"
+      :class="'turn-' + m.from"
+    >
       <header>
         <b>{{
           m.from === 'buyer'
@@ -125,10 +140,19 @@ onMounted(() => request())
         }}</b>
         <time>{{ new Date(m.ts).toLocaleString() }}</time>
       </header>
-      <p class="turn-bubble">{{ effective(m) }}</p>
+      <div v-if="link" class="turn-bubble turn-link">
+        <span class="turn-link-icon" aria-hidden="true">
+          <component :is="link.productId ? Goods : Link" />
+        </span>
+        <div class="turn-link-copy">
+          <strong>{{ title || (link.productId ? '商品链接' : '链接') }}</strong>
+          <span>{{ link.productId ? '商品编号 ' + link.productId : link.hostname }}</span>
+        </div>
+      </div>
+      <p v-else class="turn-bubble">{{ text }}</p>
       <details v-if="entry(m)?.edit">
         <summary>查看原回复</summary>
-        <p>{{ m.content }}</p>
+        <p>{{ messageLinkPreview(m.content) }}</p>
       </details>
       <QcReplyEvidence v-if="m.from === 'seller'" :evidence="m.qcEvidence" />
       <template v-if="editableTurn(m)">
@@ -269,6 +293,32 @@ onMounted(() => request())
   border-radius: 8px;
   background: #f4f6f9;
   color: #59697a;
+}
+.turn-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.turn-link-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 34px;
+  height: 34px;
+  border-radius: 8px;
+  color: #315bcc;
+  background: #eaf0ff;
+}
+.turn-link-icon svg {
+  width: 18px;
+}
+.turn-link-copy {
+  display: grid;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+.turn-link-copy span {
+  color: #59697a;
+  font-size: 12px;
 }
 .actions {
   display: flex;

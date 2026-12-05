@@ -1,7 +1,13 @@
 // @vitest-environment node
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import {
+  disposeKnowledgeResources,
+  createKnowledgeTestDirectory,
+  storedKnowledgePackageIds,
+  waitForKnowledgeJob,
+  deferredKnowledgeResult as deferred,
+} from './helpers/knowledge-harness'
+import { readFileSync, rmSync } from 'node:fs'
+
 import { afterEach, expect, it, vi } from 'vitest'
 import { createKnowledgeRepository } from '../electron/knowledge/repository'
 import { createKnowledgeSourcePipeline } from '../electron/knowledge/source-pipeline'
@@ -28,12 +34,7 @@ import type { ProductInputFact } from '../src/shared/contracts/product-knowledge
 import type { ProductOrganizeThinking } from '../src/shared/contracts/knowledge-pipeline'
 
 const cleanup: (() => void)[] = []
-afterEach(() =>
-  cleanup
-    .splice(0)
-    .reverse()
-    .forEach((dispose) => dispose()),
-)
+afterEach(() => disposeKnowledgeResources(cleanup))
 const ORGANIZE_TEXT =
   '# 商品知识库\n\n## 商品基本信息\n\n| 店铺 | 隔离店铺 |\n\n⚠️ 品牌型号原文未提及，待补充。'
 const QUICK_TRAINING_TEXT = '# 商品知识库\n\n## 商品基本信息\n\n快速训练审核样本'
@@ -42,7 +43,7 @@ async function setup(
   organize: KnowledgeModelPort['complete'] = async () => ORGANIZE_TEXT,
   questionCount = 2,
 ) {
-  const directory = mkdtempSync(join(tmpdir(), 'product-organize-'))
+  const directory = createKnowledgeTestDirectory('product-organize-')
   cleanup.push(() => rmSync(directory, { recursive: true, force: true }))
   const repo = createKnowledgeRepository({ directory, workspaceId: 'isolated' })
   cleanup.push(() => repo.dispose())
@@ -207,21 +208,17 @@ async function setup(
     autoRetry: true,
   })
   const parentId = (await learner.start('s', binding.id, preview.estimateId)).jobId
-  const base = { repo, learner, pipeline, model, binding, parentId }
+  const base = { directory, repo, learner, pipeline, model, binding, parentId }
   await settled(base, parentId)
   const review = learner.humanReview.read('s', parentId)
   expect(review.questions).toHaveLength(questionCount)
   return { ...base, review }
 }
 async function settled(f: { repo: KnowledgeRepository }, jobId: string) {
-  // 等待真实状态离开排队/运行，而不是猜一个固定等待时长。
-  await vi.waitFor(
-    () => {
-      if (['queued', 'running'].includes(f.repo.getJob(jobId)!.status)) throw Error('任务仍在运行')
-    },
-    { timeout: 20000, interval: 10 },
-  )
-  return f.repo.getJob(jobId)!
+  return waitForKnowledgeJob((jobId) => f.repo.getJob(jobId), jobId, {
+    attempts: 2000,
+    intervalMs: 10,
+  })
 }
 function request(
   f: { parentId: string; review: ProductHumanReviewView },
@@ -262,14 +259,7 @@ function organizeChildren(repo: KnowledgeRepository, parentId: string) {
     )
   })
 }
-function deferred<T>() {
-  // 受控闸门：测试自己决定何时放行一次真实异步结果，不用固定sleep猜时序。
-  let resolve!: (value: T) => void
-  const promise = new Promise<T>((promiseResolve) => {
-    resolve = promiseResolve
-  })
-  return { promise, resolve }
-}
+
 function keysOf(value: unknown, into = new Set<string>()): Set<string> {
   if (Array.isArray(value)) {
     for (const item of value) keysOf(item, into)
@@ -510,7 +500,7 @@ it('两条训练共用正式指针，旧入口撤回不能影响新版本，按�
   expect(f.repo.productPacks.getState(f.binding.id).publishedVersionId).toBe(
     trained.publishedVersionId,
   )
-  expect(f.repo.productPacks.history(f.binding.id).map((version) => version.id)).toContain(
+  expect(storedKnowledgePackageIds(f.directory, f.binding.id)).toContain(
     organized.publishedVersionId,
   )
   expect(() =>
@@ -569,7 +559,7 @@ it('两条训练共用正式指针，旧入口撤回不能影响新版本，按�
   expect(f.repo.purgeStore('s').bindings).toBe(1)
   expect(f.repo.getBinding(f.binding.id)).toBeNull()
   expect(f.repo.listSources({ storeId: 's' })).toEqual([])
-  expect(f.repo.productPacks.history(f.binding.id)).toEqual([])
+  expect(storedKnowledgePackageIds(f.directory, f.binding.id)).toEqual([])
   expect(f.repo.productPacks.getState(f.binding.id).publishedVersionId).toBeNull()
   expect(f.repo.productPacks.getState(other.id).publishedVersionId).toBe(
     otherVersion.publishedVersionId,
@@ -607,7 +597,7 @@ it('通过审核把整理稿发布为正式知识并可撤回，重复审核不�
     approved: true,
     publishedVersionId: approved.publishedVersionId,
   })
-  const versions = f.repo.productPacks.history(f.binding.id).length
+  const versions = storedKnowledgePackageIds(f.directory, f.binding.id).length
   expect(
     await f.learner.organizeApprove({
       action: 'product-review-organize-approve',
@@ -619,7 +609,7 @@ it('通过审核把整理稿发布为正式知识并可撤回，重复审核不�
     publishedVersionId: approved.publishedVersionId,
     previousPublishedVersionId: null,
   })
-  expect(f.repo.productPacks.history(f.binding.id)).toHaveLength(versions)
+  expect(storedKnowledgePackageIds(f.directory, f.binding.id)).toHaveLength(versions)
   // 整理来源不进入学习静态输入：原冻结计划仍可再次整理（成功完成，不留悬挂任务）。
   const again = f.learner.organizeReview(request(f, 'organize-after-approve'))
   expect((await settled(f, again.jobId)).status).toBe('succeeded')
@@ -712,7 +702,7 @@ it('整理发布后未落盘的自动补齐可强制创建并完成', async () =
 }, 30000)
 
 it('投影合并同标题章节、保留批次顺序与真实回答，图片结果缺失时整体停止', async () => {
-  const directory = mkdtempSync(join(tmpdir(), 'product-organize-build-'))
+  const directory = createKnowledgeTestDirectory('product-organize-build-')
   cleanup.push(() => rmSync(directory, { recursive: true, force: true }))
   const seed = createKnowledgeRepository({ directory, workspaceId: 'isolated' })
   cleanup.push(() => seed.dispose())
@@ -951,3 +941,22 @@ it('投影合并同标题章节、保留批次顺序与真实回答，图片结�
     '图片理解结果缺失或不完整',
   )
 })
+
+it.each(['wrong-store', 'stale-review', 'forged-source'] as const)(
+  '整理请求的 %s 在调用模型前闭锁，不创建子任务',
+  async (reason) => {
+    const f = await setup()
+    const before = f.repo.getJob(f.parentId)
+    const jobs = f.repo.listJobs().total
+    const calls = f.model.complete.mock.calls.length
+    const input = request(f)
+    if (reason === 'wrong-store') input.storeId = 'other'
+    if (reason === 'stale-review') input.expectedReviewRevision += 1
+    if (reason === 'forged-source') input.sourceFingerprint = 'forged'
+    expect(() => f.learner.organizeReview(input)).toThrow()
+    expect(f.repo.getJob(f.parentId)).toEqual(before)
+    expect(f.repo.listJobs().total).toBe(jobs)
+    expect(f.model.complete).toHaveBeenCalledTimes(calls)
+  },
+  30000,
+)

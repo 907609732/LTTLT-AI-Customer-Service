@@ -1,7 +1,7 @@
 // @vitest-environment node
+import { coreTempRoot } from './helpers/core-temp'
 import { randomFillSync } from 'node:crypto'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createCanvas } from '@napi-rs/canvas'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -40,7 +40,7 @@ function fixture(
     image?: { width: number; height: number; noise?: boolean }
   } = {},
 ) {
-  const directory = mkdtempSync(join(tmpdir(), 'managed-knowledge-learning-'))
+  const directory = mkdtempSync(join(coreTempRoot(), 'managed-knowledge-learning-'))
   cleanup.push(() => rmSync(directory, { recursive: true, force: true }))
   const repo = createKnowledgeRepository({ directory, workspaceId: 'managed-test' })
   cleanup.push(() => repo.dispose())
@@ -1283,6 +1283,7 @@ it('restores an already received second response after disconnection on the firs
     }),
   )
   expect(f.sent).toHaveLength(2)
+  expect(new Set(f.sent).size).toBe(2)
 }, 15000)
 
 it('requires a separate decision for each unknown call after restart, even when both were in flight', async () => {

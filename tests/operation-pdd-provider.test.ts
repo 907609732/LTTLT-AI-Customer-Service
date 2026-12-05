@@ -1,3 +1,4 @@
+import { isolatePlatformCases } from './helpers/platform-isolation'
 import { describe, it, expect } from 'vitest'
 import {
   createPddOperationsProvider,
@@ -272,13 +273,16 @@ function setup(sharedLock = false) {
   }
 }
 describe('拼多多受控操作真实适配边界', () => {
-  it('同账号下原生客服发者身份变化也使批准失效，未调用发送器', async () => {
-    const f = setup(),
-      prepared = await f.prepare()
-    f.setOwnSender('different-current-cs-uid')
-    expect((await f.provider.execute(prepared, { isCurrent: () => true })).status).toBe('failed')
-    expect(f.writes).toEqual([])
-  })
+  it.each(['different-current-cs-uid', 'service-account-other'])(
+    '同账号下原生客服发者身份变化也使批准失效，未调用发送器 %s',
+    async (sender) => {
+      const f = setup(),
+        prepared = await f.prepare()
+      f.setOwnSender(sender)
+      expect((await f.provider.execute(prepared, { isCurrent: () => true })).status).toBe('failed')
+      expect(f.writes).toEqual([])
+    },
+  )
   it.each(['other-staff', ''])(
     '异客服或未知发者%s的同内容文字与媒体回显不能确认',
     async (sender) => {
@@ -635,3 +639,5 @@ describe('拼多多只读页面投影', () => {
     }
   })
 })
+
+isolatePlatformCases()

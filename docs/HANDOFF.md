@@ -1,10 +1,117 @@
-## v1.0.227 对话质检与待学问题
+## v1.0.236 对话质检顶部商品卡
 
-配置中心和知识库的「问题处理」进入同一页面，按「对话质检」和「待学问题」切换，共用店铺选择。旧质检地址仍可打开对话视图。两处补答统一生成待审核草稿，明确发布后才生效。
+质检从买家发送的同平台商品链接补齐当前商品，按会话时间与已有商品证据对照。目录按本店及准确商品编号匹配标题、图片和价格；没有目录资料时突出显示已确认的商品编号，没有商品依据时标明未识别。上一条、下一条随对话更新顶部商品卡。
 
-主进程问题处理模块记录补答来源与审核版本。当草稿能关联到同店同范围的缺口，且缺口未再次出现，发布在同一事务中解决该问题。质检侧按原会话匹配本店通用缺口，商品和 SKU 从对应待学记录显式补充。历史质检、原对话、既有知识及待学历史继续使用原存储。
+14 项定向测试、类型检查、源码构建和隔离 Electron 商品卡验收通过。采用样例对话验证，未查询或修改真实店铺商品。
 
-定向 127 项、类型检查、改动文件 ESLint 和源码构建通过。隔离 Electron 已查看两个视图，并经真实主进程验证补答先写草稿、明确审核后才发布并解决相应待学问题。真实店铺待验收。验收条件为找到历史质检及待学问题，切换店铺后内容隔离，审核后只更新匹配问题。
+改动文件：`src/modules/quality/components/QcReplyPanel.vue`、`src/modules/quality/qc-products.ts`、`src/shared/ui/message-link.ts`、`tests/qc-message-link.test.ts`、`package.json`、`package-lock.json`、`docs/HANDOFF.md`。
+
+## 2026-12-05 测试用例重写
+
+开始时保留的 153 个客户端测试文件已逐文件改造，保留关键审批、越权、计费、恢复和证据断言；增加独立输入矩阵、跨店与版本副作用检查、受控异步推进和失败路径资源清理。原测试完整备份在 `.local/artifacts/test-rewrite-20261205/before/`，先前精简删除的文件未由本批恢复。
+
+保留同期其他任务新增的 3 个测试及 7 份同名文件更新，重叠引导测试采用三方合并。最新按文件去重为 156 文件、2214 通过、0 失败、1 原有条件跳过；类型、测试目录 ESLint 和格式检查通过。验证包括整轮、定向纠正、1.0.233 冻结状态依赖补验及同期 7 文件复核，不冒充一次 1.0.235 全量运行。实际命令、源码状态及限制见 [测试重写记录](TEST_REWRITE.md)。
+
+本批不修改生产代码或分配版本，不提交、推送、打包或抢占源码进程；后续版本和运行验收由既有整合入口继续统一处理。若并行功能候选再变，整合入口按影响复核，不覆盖本批与其他任务的测试改动。
+
+## v1.0.235 原始资料排版与移除版本历史管理
+
+原始资料按基本信息、属性、描述、服务和配送分区。配送宽行显示包邮、付费和不配送地区，付费规则分卡，窄窗口切为单列。页面只展示当前有效的商品资料，原始文件及 JSON 按需查看。
+
+移除用户可用的来源版本历史、问答版本历史、商品知识包历史与回退旧版，以及相关接口、旧版重新发布命令和历史来源导出。当前草稿、审核发布、资料引用校验和既有备份仍可用。保留这些流程所依赖的内部数据，未批量改写本机历史记录。
+
+209 项定向测试、类型检查、源码构建和隔离 Electron 宽窄窗口验收通过。本机源码验收，无云端推送。
+
+本次改动文件
+
+- 原始资料和知识库界面：`src/modules/knowledge/components/KnowledgeManagerView.vue`、`src/modules/knowledge/components/KnowledgeProductRawMetadata.vue`、`src/modules/knowledge/components/KnowledgeProductRawPanel.vue`、`src/modules/knowledge/components/KnowledgeProductPackage.vue`、`src/modules/knowledge/components/KnowledgeDraftEditor.vue`、`src/modules/knowledge/components/KnowledgeJobProgress.vue`、`src/modules/knowledge/components/xlian/xlian.vue`、`src/modules/knowledge/manager.css`
+- 历史管理调用和后端入口：`src/modules/knowledge/manager-controller.ts`、`src/modules/knowledge/manager-service.ts`、`src/modules/knowledge/product-package-actions.ts`、`src/shared/contracts/knowledge-client.ts`、`src/shared/contracts/product-knowledge.ts`、`electron/knowledge-runtime.ts`、`electron/knowledge/product-pack.ts`、`electron/knowledge/export.ts`
+- 验证：`electron/knowledge-manager-check.ts`、`electron/knowledge-ingestion-check.ts`、`tests/knowledge-manager.test.ts`、`tests/knowledge-miss-feedback.test.ts`、`tests/helpers/knowledge-harness.ts`、`tests/product-knowledge-repository.test.ts`、`tests/knowledge-storage.test.ts`、`tests/knowledge-runtime.test.ts`、`tests/product-human-review.test.ts`、`tests/product-organize-integration.test.ts`
+- 文档与版本：`src/modules/knowledge/README.md`、`docs/KNOWLEDGE_LIBRARY.md`、`docs/HANDOFF.md`、`package.json`、`package-lock.json`
+
+## v1.0.234 商品知识点删除
+
+商品资料的每条知识点可直接删除，知识问答和待审核列表复用同一确认入口。删除通过版本校验后从当前知识库移除条目，并停止接待引用。共享知识在确认时提示关联影响。旧撤回记录从日常列表、商品资料和计数中排除。
+
+当前条目及无依赖的历史版本随删除事务清理。既有商品知识包引用的审核依据仍可用于备份校验，恢复备份后也不会重新生成已删除的知识点。本机源码构建、类型检查、定向测试和隔离桌面验收通过。未删除真实店铺的知识点。
+
+本次改动文件
+
+- 界面和删除流程：`src/modules/knowledge/components/KnowledgeManagerView.vue`、`src/modules/knowledge/components/KnowledgeProductProfileDialog.vue`、`src/modules/knowledge/manager-controller.ts`
+- 数据和备份：`src/shared/contracts/knowledge.ts`、`electron/knowledge-runtime.ts`、`electron/knowledge/repository.ts`、`electron/knowledge/backup.ts`、`electron/knowledge/backup-scope.ts`、`electron/knowledge/backup-store-scope.ts`
+- 验证：`tests/knowledge-manager.test.ts`、`tests/knowledge-runtime.test.ts`、`tests/product-knowledge-repository.test.ts`、`electron/knowledge-manager-check.ts`
+- 版本和交接：`package.json`、`package-lock.json`、`docs/HANDOFF.md`
+
+## v1.0.233 对话详情的商品链接卡片
+
+对话中的单独商品网址显示为简洁卡片，展示从本店目录按商品编号匹配的名称和编号。未匹配时展示「商品链接」和编号，其他单独网址仅显示域名。原消息保留用于历史记录和质检。接待日志复用同一套识别规则。
+
+12 项相关测试、类型检查、改动文件 ESLint 和本机源码构建通过。隔离 Electron 核对了质检弹窗中的商品编号、短卡片和隐藏分享参数。真实店铺留待用户查看。
+
+## v1.0.232 本机整合对话质检与待学问题
+
+将 cyc 的 d354d12 合入本机 1.0.231 源码验收副本，保留店铺向导改动。配置中心和知识库的「问题处理」共用店铺选择，可切换「对话质检」和「待学问题」。两处补答均先生成待审核草稿，明确审核发布后才生效。
+
+具备关联的本店缺口在草稿发布时解决。历史质检、对话、知识和待学问题沿用现有存储。独立工作区验收后已同步到本机主工作区。云端分支仍保持本次同步前的状态。
+
+132 项定向测试、类型检查、源码构建及独立审查通过。隔离 Electron 用真实 IPC 与本机 SQLite 验证两个视图、店铺隔离、历史状态和草稿审核。已启动 1.0.232 本机源码工作台。真实店铺未执行补答或审核操作。
+
+本次整合涉及以下仓库文件。
+
+- `docs/ARCHITECTURE.md`
+- `docs/HANDOFF.md`
+- `electron/knowledge-manager-check.ts`
+- `electron/knowledge-runtime.ts`
+- `electron/knowledge/repository.ts`
+- `electron/local-runtime.ts`
+- `electron/qc-turns.ts`
+- `electron/question-handling.ts`
+- `package-lock.json`
+- `package.json`
+- `src/app/layouts/ShopManageView.vue`
+- `src/app/navigation.ts`
+- `src/app/router.ts`
+- `src/modules/knowledge/components/KnowledgeDraftEditor.vue`
+- `src/modules/knowledge/components/KnowledgeManagerView.vue`
+- `src/modules/knowledge/manager-controller.ts`
+- `src/modules/knowledge/manager-service.ts`
+- `src/modules/knowledge/manager.css`
+- `src/modules/quality/README.md`
+- `src/modules/quality/components/QcReplyPanel.vue`
+- `src/modules/quality/components/QcTurns.vue`
+- `src/shared/contracts/knowledge-client.ts`
+- `src/shared/contracts/knowledge.ts`
+- `src/shared/contracts/qc-turns.ts`
+- `tests/knowledge-miss-feedback.test.ts`
+- `tests/qc-turns.test.ts`
+
+## v1.0.231 店铺配置步骤和操作区
+
+标题左上对齐并复用店铺侧栏图标。「开始配置」和「确认并保存」放在卡片右下。进入配置后可用顶部步骤条回看已到达的页面，保留草稿。回看商品可查看既有资料，首次读取和最终保存仍从各自页面完成。
+
+39 项定向测试、类型检查、改动文件 ESLint、源码构建通过。隔离 Electron 检查了京麦标题与侧栏图标、两个主按钮的位置和可点击步骤。真实店铺的引导保存留待用户验收。
+
+## v1.0.230 保留网页缩放文字
+
+缩放按钮同时显示「网页缩放」和当前比例。源码构建和隔离 Electron 检查通过，核对了按钮文字和 100% → 125% → 100% 回读。
+
+## v1.0.229 标题栏网页缩放
+
+网页版缩放入口采用图标和当前百分比。菜单保留六档比例，当前档标记勾选；展开时临时隐藏店铺网页视图，让菜单可点击，收起后恢复。仍只缩放当前店铺网页。
+
+类型检查、构建、改动文件 ESLint 和隔离桌面检查通过。隔离店铺验证 100% → 125% → 100% 和按钮回读。真实店铺工作台验收条件为选中任意比例后网页及按钮同步更新。
+
+## 2026-12-05 本机源码热更新
+
+默认 Windows 源码启动脚本与 `npm run electron:dev` 共用开发启动器。Vite 处理界面热更新，Electron 依赖由 esbuild 监听，编译成功后经父进程私有通道正常关窗和重启。开发产物放在 `.local/build/source-electron/`。普通源码启动仍可用于真实店铺，`-NoBuild` 仅使用现有桌面产物。
+
+本机隔离验证覆盖界面保存时 Vite 推送更新且 Electron 进程保持不变，主进程有语法错误时旧窗口继续响应，修复后自动更换 Electron 进程并加载新代码。类型检查、改动文件 ESLint、PowerShell 脚本语法和普通主进程构建通过。已打开当前源码的独立开发预览，原接待窗口继续运行。下次可在同一开发目录保存界面或主进程改动，核对当前窗口热更新或新进程启动。
+
+## v1.0.228 新手引导配置首屏与步骤顺序
+
+开始配置页采用新的步骤区、四项设置概览和操作区域。新手引导的顶部仅显示进度，用户核对登录和商品结果后顺序推进，保存确认信息后才记录完成。原有的复用配置继续填充草稿，仍按步骤核对。
+
+42 项定向单元测试、类型检查、改动文件 ESLint、源码构建通过。隔离 Electron 验证覆盖模拟店导入、配置首屏、接待设置和复用保存。真实店铺以当前的新手引导检查步骤顺序和最终保存；本轮未操作真实店铺。效果截图在 `.local/artifacts/desktop/shop-setup-intro.png`。
 
 ## 2026-12-05 转回 AI 与发送前状态核对
 
@@ -13,6 +120,44 @@
 定向测试 56 项、全项目类型检查、改动文件 ESLint 和源码构建通过。隔离 Electron 的辅助中心集成 4 项通过。隔离模拟店使用真实主进程执行转人工、暂停和转回，确认会话回到待处理、店铺继续暂停，模拟买家没有收到回复。
 
 独立分支交付。整合时由主线聊天统一分配版本并重启源码版。真实平台未验收，验收条件为暂停店铺时转回会话能看到明确提示，并且不会发送旧候选。
+
+## v1.0.226 商品读取与学习分开页面
+
+新手引导第二步改为读取商品，保留目录预览、勾选、读取/导入和结果，不再提供开始学习按钮。读取完成或部分完成后可继续设置，或打开独立知识库商品页，学习由用户选择商品后手动发起。基础设置读取组件只恢复入库状态，不查询历史学习任务来替换读取页面。旧版已提交的学习任务保留原恢复/查看路径，不自动重提。
+
+验证：最新 60 项读取/导入、基础设置界面及读取组件测试通过；另 17 项状态测试复用此前同范围有效结果。只读审查发现进入商品页前未收起根级引导，已复用 pauseForConfiguration 修复，并补点击入口、目标店铺及引导隐藏断言。未操作真实商品、未学习、未审核或发送。后续真实店铺验收：第二步显示读取商品，读取后无开始学习按钮，进入独立商品页后由用户手动选择学习。
+
+## v1.0.225 待审核草稿删除不闪动
+
+审核列表记录已加载的工作区、店铺和搜索范围。同范围后台刷新及删除末页最后一条回退分页时保留当前列表，数据返回后更新条目和数量；首次读取、切换范围仍显示加载状态，工作区变化清除范围缓存。保留原删除确认、revision 校验和查询失败处理。83 项知识库相关测试通过，新增延迟查询保留内容及末页回退断言，修改前已复现旧逻辑隐藏列表。未删除真实草稿；下一步可在待审核列表确认单条删除时内容区不闪动。
+
+## v1.0.224 已完成引导状态保护
+
+已完成首次引导的店铺，重新打开基础设置或切换导入商品与学习等步骤时，侧栏不再误报新手引导未完成。hasPendingOnboarding 优先读取已保存完成记录，保留基础设置共用九步流程与未完成店铺续接。新增回归先复现失败，修复后相关 40 项测试、Vue 类型检查、相关 ESLint、格式检查及源码构建通过；CMD UTF-8 源码版已启动并确认工作台窗口（1.0.224）。未修改真实店铺记录，未执行商品学习、付费模型或买家发送。下一步由当前店铺重新打开基础设置并切换学习页，核对侧栏无未完成提示；真实店铺点击路径尚未代操作验收。
+
+## v1.0.222 拼多多客服页站内弹窗
+
+拼多多客服内嵌页发起的商家站内新窗在软件内打开，复用发起店铺的会话。隔离 Electron 验证了同站新窗和空白页再导航两种路径均读取同一测试 Cookie，类型检查、构建和 15 项相关单测通过，隔离 Electron 也验证关闭店铺页后子窗随之关闭。真店可用客服页设置按钮核对是否沿用当前登录。
+
+## v1.0.221 接待日志行内 AI 详情
+
+消息与运行日志逐行展开关联的 AI 请求、回复和调试详情，接待日志窗口默认不置顶。验证通过 18 项相关单测、类型检查、源码构建及隔离桌面用例。后续可用真实会话核对收起、展开和手动置顶。
+
+## v1.0.220 待审核知识草稿删除
+
+未发布的待审核问答可逐条确认删除。复用撤回命令保留历史，按当前条目版本校验，并在确认后刷新待审核列表。82 项知识库界面测试与知识库桌面入口通过。下次验收可用隔离草稿检查确认和列表计数。
+
+## v1.0.219 人工回复后恢复 AI
+
+AI 辅助中心的转人工会话在待人工、已回复列表和详情均使用同一恢复命令。主进程清除该会话的人工抑制和质检阻断，归档回到待处理并结束人工提醒。已通过 30 项相关单测、源码构建及 2 项桌面检查。真实店铺以开启 AI 的店铺验证下一条普通买家消息进入现有回复流程。
+
+## v1.0.218 已关闭充值订单重新下单
+
+从套餐卡片打开收银台，查实旧订单已关闭后按点击的套餐和支付渠道重新下单。新订单条款与选择不一致时隐藏付款码。充值相关 70 项单测、类型检查、构建及两个桌面入口检查通过，未发起生产支付。
+
+## v1.0.217 清理旧页面
+
+本地 cyc 删除售后预警演示、后台聚合、悬浮弹层、吉祥物、独立登录与找回密码页面，共七条路由。工作台继续通过账号弹窗使用云端托管设备授权。类型检查和 49 项相关单测通过。桌面整轮在完成 57 项后超时；余下 34 项分批通过，使用本机模拟服务验证授权。生产账号授权待用户实际登录时确认。
 
 ## v1.0.216 固定运行时许可改为 Apache-2.0
 
@@ -1309,3 +1454,23 @@ Codex独立验证9个相关测试文件共122项通过（后端68、manager47、
 ## 1.0.184 辅助中心平台图标
 
 预警会话使用工作台的平台图标。闲鱼待回复和已回复列表的图标回归测试通过。
+
+## v1.0.223 源码启动网络检测与日志编码
+
+Windows 启动改用 Chromium 内置的 GetNetworkConnectivityHint 检测路径，保留原直连配置及已有 enable-features。独立 Electron 基线复现 NS_NLA 查询 10108；相同环境启用新接口后报错消失，回环 HTTP 均返回 200。2 项定向测试、桌面 TypeScript、相关 ESLint、桌面构建通过，完整源码构建后工作台已打开。Zod 注释和大文件体积警告仍存在，不属于本次网络检测修复。
+
+源码启动脚本统一控制台输入、输出与原生命令管道为 UTF-8；CMD 日志转存入口同样统一编码并按 UTF-8 写文件。Windows PowerShell 实际读取 Node 中文日志逐字校验通过。测试证据位于 `.local/artifacts/startup-diagnosis/`。未修改系统服务、代理和账号资料，未测试真实店铺或付费模型。后续真实联网验收使用既有店铺入口，不发送买家消息。
+
+## 2026-12-05 测试片段精简
+
+仅清理 tests/sidebar-footer-service.test.ts 的闲置教程入口两项用例及专属 mock/import，算力状态测试名称改为账号算力状态；tests/sidebar-footer.test.ts 删除旧版本和演示数字两条断言；tests/developer-onboarding.test.ts 删除重复文件数量断言，原数量校验保留。未整份删除测试，未修改业务实现、账号资料或既有其他工作区改动。
+
+验证：三个相关测试文件共 17 项通过，相关 ESLint 和编辑器诊断通过，格式已修正。无已知待修项。版本、源码重启及交付沿用当前整合批次，由整合入口统一处理；下次整合验收核对本次三份测试差异与定向结果，不扩大为全量回归或实店验收。
+
+## 2026-12-05 当前测试文件减半
+
+按用户明确要求，以实际目录内 306 个 .test.ts 为基线，将 153 个文件放入 Windows 回收站，剩余 153 个；不计入其他任务此前删除的 account-login，包含已有未追踪 direct-network。保留发送/审批、店铺隔离、计费、恢复、GM/CMD 等关键边界；细节/UI/部分单元覆盖减少，不能将所有移除测试称为无用。完整清单、原因及当前领域命令见 TEST_REDUCTION.md；原件及每文件哈希保存在 .local/artifacts/test-reduction-20261205/removed-tests-final-v2.zip 和同目录操作记录。
+
+独立只读复审 exit 0 / completed。回收前检测到并行修改的 initial-product-learning 和 shop-onboarding-import，前者从待删调回保留，改删 reporting-pipeline；两份最新测试 28 项通过。最终保留范围按用例去重为 1783 通过、1 失败、1 跳过。剩余失败为 knowledge-model-learning 的图片关系来源用例超过默认 5 秒；未改阈值、未删失败测试、未改运行功能，不宣称全绿。原批次另两项超时复跑通过，导入文字断言在其他任务更新后通过。当前命令移除失效路径，历史验收记录保留原证据并标为历史。
+
+按用户后续指令提交到 cyc；未推送、发布、打包或修改业务数据；版本与源码重启沿用当前整合批次。下一项：整合者针对该单项超时定位耗时原因，再按当前保留清单进行相关验收；不得把本批结果扩大为实店或 Release 验收。

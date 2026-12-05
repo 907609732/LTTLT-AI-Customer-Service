@@ -273,3 +273,23 @@ it('待审会话没有归档时也不显示另一位买家的实时消息', () =
   expect(view.log).toBeUndefined()
   expect(view.bubbles.map((bubble) => bubble.text)).toEqual(['候选回复'])
 })
+
+it.each(['other-buyer', 'buyer-2'])('monitor never projects unrelated buyer %s messages', (uid) => {
+  const snapshot = fixture()
+  snapshot.review.replies = [reply()]
+  snapshot.review.logs = [
+    {
+      id: 'unrelated',
+      at: 101,
+      storeId: 'shop-a',
+      storeName: '甲店',
+      uid,
+      buyerName: '其他买家',
+      kind: '买家消息',
+      text: 'private fixture',
+    },
+  ]
+  expect(selectReplyMonitor(snapshot).bubbles.map((row) => row.text)).not.toContain(
+    'private fixture',
+  )
+})

@@ -1,5 +1,6 @@
+import { platformFixtureRoot } from './helpers/platform-isolation'
+import { isolatePlatformCases } from './helpers/platform-isolation'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
 import { afterEach, expect, it } from 'vitest'
@@ -17,7 +18,7 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true })
 })
 function fixture() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'store-purge-'))
+  const dir = fs.mkdtempSync(path.join(platformFixtureRoot(), 'store-purge-'))
   dirs.push(dir)
   return dir
 }
@@ -186,11 +187,21 @@ it('strips only store A from mixed vendor files and leaves global/other-store/ba
   ).toBe(true)
 })
 
-it('refuses purge without explicit confirmation and rejects non-boolean purge', () => {
-  expect(() => parseRemoveStoreValues({})).toThrow(/确认/)
-  expect(() => parseRemoveStoreValues({ confirmed: true, purge: 'yes' })).toThrow(/无效/)
+it.each([
+  { value: {}, error: /\u786e\u8ba4/ },
+  { value: { confirmed: true, purge: 'yes' }, error: /\u65e0\u6548/ },
+  { value: { confirmed: true, purge: 1 }, error: /\u65e0\u6548/ },
+])('rejects non-explicit purge input %# without coercion', ({ value, error }) => {
+  expect(() => parseRemoveStoreValues(value)).toThrow(error)
+})
+it.each([false, true])(
+  'only a boolean purge %s is accepted after explicit confirmation',
+  (purge) => {
+    expect(parseRemoveStoreValues({ confirmed: true, purge })).toEqual({ purge })
+  },
+)
+it('omitting purge after confirmation preserves data by default', () => {
   expect(parseRemoveStoreValues({ confirmed: true })).toEqual({ purge: false })
-  expect(parseRemoveStoreValues({ confirmed: true, purge: true })).toEqual({ purge: true })
 })
 
 it('does not purge a planned journal while the store still exists; resumes after vendor removal', async () => {
@@ -268,3 +279,5 @@ it('keeps failed purge state and retries the remaining idempotent steps', async 
   expect(attempts).toBe(2)
   expect(StorePurgeJournal.all(dir)[0]?.state).toBe('completed')
 })
+
+isolatePlatformCases()

@@ -3,12 +3,14 @@ import InitialProductLearning from './InitialProductLearning.vue'
 import AppActionButton from '@/shared/ui/AppActionButton.vue'
 import ShopWizardSteps from './ShopWizardSteps.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
+import { platformBrand } from '@/shared/ui/platform-brand'
 import {
   LearningRateLimitWait,
   KnowledgeThumbnail,
   KnowledgeCatalogTable,
   collectionIssueLabel,
+  openKnowledgeManager,
 } from '@/modules/knowledge'
 import {
   knowledgeCollectionDiagnosticsSchema,
@@ -22,7 +24,7 @@ const setup = useShopSetupStore(),
   router = useRouter()
 const steps = [
   '登录',
-  '导入商品与学习',
+  '读取商品',
   '开始配置',
   '客服风格',
   '物流与发货',
@@ -33,6 +35,11 @@ const steps = [
 ]
 const showing = computed(() => Boolean(setup.onboardingPhase && !setup.returnAvailable))
 const importing = computed(() => setup.onboarding)
+const platformIcon = computed(() => platformBrand(setup.shop?.platform ?? '').icon)
+const intro = computed(
+  () =>
+    setup.onboardingPhase === 'settings' && setup.step === 0 && !setup.viewingOnboardingProducts,
+)
 const learningMaterial = computed(() => {
   const job = importing.value.job
   const data = job?.checkpoint.learningMaterial
@@ -101,15 +108,27 @@ const jobEchoTitles = computed(() => {
   return unique
 })
 const simulationStore = computed(() => setup.shop?.platform === 'sim-local')
-const viewOnlyCatalog = computed(() => !importing.value.canCollect)
+const viewOnlyCatalog = computed(
+  () => setup.viewingOnboardingProducts || !importing.value.canCollect,
+)
 const supportsCatalog = computed(
   () => setup.shop?.platform === 'pdd-web' || setup.shop?.platform === 'xianyu',
 )
 const catalogStage = computed(
   () => supportsCatalog.value && !importing.value.jobId && !importing.value.submissionUnknown,
 )
-const readyToLearn = computed(() => importing.value.canStartLearning && !setup.viewingOnboardingJob)
+const collectionReady = computed(
+  () => importing.value.canStartLearning && !setup.viewingOnboardingProducts,
+)
 const partialCollection = computed(() => importing.value.partialCollection)
+const canRetryReading = computed(
+  () =>
+    !setup.viewingOnboardingProducts &&
+    !collectionReady.value &&
+    !importing.value.busy &&
+    !importing.value.submissionUnknown &&
+    ['failed', 'cancelled', 'needs-confirmation'].includes(importing.value.job?.status ?? ''),
+)
 const readPercent = computed(() => {
   const progress = importing.value.readProgress
   if (!importing.value.busy) return null
@@ -174,44 +193,18 @@ onBeforeUnmount(() => {
   generation++
   clearTimeout(timer)
 })
-async function leave() {
-  if (importing.value.busy || setup.pending || setup.saving) return
-  if (importing.value.activeJob) {
-    const storeId = setup.storeId
-    const jobId = importing.value.jobId
-    try {
-      await ElMessageBox.confirm(
-        '当前任务将继续在后台执行。点击「继续引导」可回来查看进度。',
-        '退出引导',
-        {
-          confirmButtonText: '后台执行并退出',
-          cancelButtonText: '留在引导',
-          customClass: 'onboarding-exit-box',
-        },
-      )
-    } catch {
-      return
-    }
-    if (setup.storeId === storeId && importing.value.jobId === jobId && showing.value)
-      setup.dismissOnboardingToBackground()
-    return
-  }
-  setup.dismiss()
+async function continueAfterReading() {
+  if (showing.value) await setup.startOnboardingSettings()
 }
-async function skipLearning() {
-  const storeId = setup.storeId
-  await ElMessageBox.alert(
-    '商品资料已保留。之后可进入「配置中心 → 知识库 → 商品」，勾选要学习的商品，再点击「学习选中的商品」。',
-    '暂时跳过学习',
-    {
-      confirmButtonText: '继续设置',
-      showClose: false,
-      closeOnPressEscape: false,
-      customClass: 'onboarding-exit-box',
-    },
-  )
-  if (setup.storeId === storeId && showing.value && setup.onboardingPhase === 'import')
-    setup.startOnboardingSettings()
+async function openLearningPage() {
+  const target = setup.storeId
+  setup.pauseForConfiguration()
+  try {
+    await openKnowledgeManager(target, { tab: 'products' })
+  } catch (cause) {
+    if (setup.storeId === target) setup.resume()
+    ElMessage.error(cause instanceof Error ? cause.message : String(cause))
+  }
 }
 async function finish() {
   setup.finish()
@@ -220,23 +213,25 @@ async function finish() {
 }
 </script>
 <template>
-  <section v-if="showing" class="new-store-header" aria-label="新店铺引导">
+  <section
+    v-if="showing"
+    class="new-store-header"
+    :class="{ 'intro-header': intro }"
+    aria-label="新店铺引导"
+  >
     <div class="new-store-title">
-      <strong
-        >{{ setup.shop?.storeName || '添加店铺' }}
-        <small>{{ setup.onboardingImportNote }}</small></strong
-      ><button :disabled="setup.pending || importing.busy || setup.saving" @click="leave">
-        稍后继续
-      </button>
+      <img v-if="platformIcon" class="new-store-icon" :src="platformIcon" alt="" />
+      <span v-else class="new-store-icon" aria-hidden="true">店</span>
+      <strong>{{ setup.shop?.storeName || '添加店铺' }}</strong>
+      <span class="new-store-heading">店铺配置</span>
     </div>
     <ShopWizardSteps
       class="new-store-steps"
       :steps="steps"
       :current="setup.onboardingIndex"
-      :disabled="setup.onboardingStepDisabled"
-      @select="setup.selectOnboardingStep"
-      :deferred="setup.onboardingImportNote.includes('稍后') ? 1 : undefined"
       label="新店铺设置步骤"
+      :disabled="(index) => !setup.canSelectOnboardingStep(index)"
+      @select="setup.selectOnboardingStep"
     />
     <div v-if="setup.onboardingPhase === 'login'" class="login-confirm">
       <span>请在下方完成平台登录</span
@@ -246,11 +241,15 @@ async function finish() {
     </div>
   </section>
   <section
-    v-if="showing && (setup.onboardingPhase === 'import' || setup.viewingOnboardingJob)"
+    v-if="showing && (setup.onboardingPhase === 'import' || setup.viewingOnboardingProducts)"
     class="new-store-content"
-    aria-label="导入商品与学习"
+    aria-label="读取商品"
   >
+    <el-alert v-if="setup.error" :title="setup.error" type="error" :closable="false" />
     <InitialProductLearning
+      collection-only
+      require-saved-products
+      @open-products="openLearningPage"
       :catalog-state="
         importing.catalog
           ? importing.catalog.complete &&
@@ -268,15 +267,25 @@ async function finish() {
         )
       "
     >
-      <template #continue
-        ><el-button @click="setup.startOnboardingSettings()">继续设置</el-button></template
+      <template #continue>
+        <el-button
+          v-if="!setup.viewingOnboardingProducts"
+          :loading="setup.pending"
+          @click="setup.startOnboardingSettings(true)"
+        >
+          继续设置
+        </el-button>
+      </template>
+      <h1 v-if="!catalogStage">读取商品</h1>
+      <p
+        v-if="
+          !setup.viewingOnboardingProducts && simulationStore && setup.shop?.developerSimulation
+        "
       >
-      <h1 v-if="!catalogStage">导入商品与学习</h1>
-      <p v-if="simulationStore && setup.shop?.developerSimulation">
         模拟验收店将读取本店固定的本机样例。
       </p>
-      <p v-else-if="!simulationStore && !supportsCatalog">
-        此平台暂不支持自动导入，可选择资料文件或稍后导入。
+      <p v-else-if="!setup.viewingOnboardingProducts && !simulationStore && !supportsCatalog">
+        此平台暂不支持自动读取，请选择商品资料文件。
       </p>
       <el-alert
         v-if="importing.submissionUnknown"
@@ -285,7 +294,13 @@ async function finish() {
         :closable="false"
       />
       <template v-if="!importing.jobId && !importing.submissionUnknown">
-        <div v-if="catalogStage && !importing.catalog" class="catalog-start">
+        <div v-if="setup.viewingOnboardingProducts && !visibleCatalog">
+          <AppActionButton @click="openLearningPage">查看商品资料</AppActionButton>
+        </div>
+        <div
+          v-if="!setup.viewingOnboardingProducts && catalogStage && !importing.catalog"
+          class="catalog-start"
+        >
           <div class="catalog-scene">
             <div
               v-if="importing.busy && jobEchoTitles.length"
@@ -342,7 +357,7 @@ async function finish() {
           <span v-if="importing.error" role="alert">{{ importing.error }}</span>
         </div>
         <AppActionButton
-          v-if="!catalogStage && !importing.preview"
+          v-if="!setup.viewingOnboardingProducts && !catalogStage && !importing.preview"
           :disabled="importing.busy"
           data-onboarding-start
           @click="simulationStore ? importing.loadSimulation() : importing.chooseFiles()"
@@ -368,7 +383,10 @@ async function finish() {
           <p v-if="!matches.length">{{ search ? '没有匹配的商品' : '本次未读取到商品' }}</p>
           <div class="catalog-actions">
             <span v-if="!viewOnlyCatalog">已选 {{ importing.selected.length }} 件</span>
-            <el-button :disabled="importing.busy" @click="importing.loadCatalog"
+            <el-button
+              v-if="!setup.viewingOnboardingProducts"
+              :disabled="importing.busy"
+              @click="importing.loadCatalog"
               >重新读取</el-button
             >
             <template v-if="pageCount > 1">
@@ -384,7 +402,7 @@ async function finish() {
             >
           </div>
         </div>
-        <div v-if="importing.preview" class="import-selection">
+        <div v-if="!setup.viewingOnboardingProducts && importing.preview" class="import-selection">
           <p>
             预览：{{ importing.preview.files }} 个文件，{{ importing.preview.parts }} 段资料，{{
               importing.preview.duplicates
@@ -463,13 +481,6 @@ async function finish() {
                   {{ importing.job.progress.total ?? '总数待确认' }}
                 </p>
               </div>
-              <AppActionButton
-                v-if="setup.viewingOnboardingJob"
-                :disabled="importing.busy"
-                data-onboarding-skip
-                @click="setup.returnToOnboardingSettings()"
-                >继续设置</AppActionButton
-              >
             </div>
             <LearningRateLimitWait :job="importing.job">
               <el-button :disabled="importing.busy" @click="importing.pause()">暂停学习</el-button>
@@ -501,29 +512,21 @@ async function finish() {
             </div>
             <el-alert
               v-if="partialCollection"
-              :title="`${partialCollection.readyProductIds.size} 件可学习，${partialCollection.pendingCount} 件待核对`"
-              description="待核对的商品暂不参与本次学习，可在知识库查看已保存的资料或重新采集。"
+              :title="`${partialCollection.readyProductIds.size} 件已读取，${partialCollection.pendingCount} 件待核对`"
+              description="可在知识库查看已保存的资料或重新读取待核对商品。"
               type="warning"
               :closable="false"
             />
-            <div v-if="readyToLearn">
-              <AppActionButton
-                :loading="Boolean(importing.learningStatus)"
-                :disabled="importing.busy || importing.submissionUnknown"
-                @click="importing.startLearning"
-                >{{
-                  importing.learningStatus ||
-                  (partialCollection
-                    ? `开始学习 ${partialCollection.readyProductIds.size} 件商品`
-                    : '开始学习')
-                }}</AppActionButton
-              >
+            <div v-if="collectionReady">
+              <AppActionButton :disabled="importing.busy" @click="openLearningPage">
+                前往商品学习页
+              </AppActionButton>
               <el-button
                 :disabled="importing.busy || importing.submissionUnknown"
-                data-onboarding-skip-learning
-                @click="skipLearning"
+                data-onboarding-continue-reading
+                @click="continueAfterReading"
               >
-                暂时跳过
+                继续设置
               </el-button>
               <el-alert
                 v-if="importing.error"
@@ -531,7 +534,9 @@ async function finish() {
                 type="error"
                 :closable="false"
               />
-              <p class="learning-note">学习会消耗模型调用额度，结果需审核后才能用于接待。</p>
+              <p class="learning-note">
+                资料已保存。需要学习时，请到知识库商品页选择商品并手动开始。
+              </p>
             </div>
             <p v-if="collectionDetails?.id">
               正在读取 <strong>{{ collectionDetails.title || collectionDetails.id }}</strong>
@@ -582,37 +587,36 @@ async function finish() {
       </div>
       <p v-if="importing.notice && !catalogStage" role="status">{{ importing.notice }}</p>
       <el-alert
-        v-if="!readyToLearn && importing.error && (!catalogStage || importing.catalog)"
+        v-if="!collectionReady && importing.error && (!catalogStage || importing.catalog)"
         :title="importing.error"
         type="error"
         :closable="false"
       />
+      <el-button v-if="canRetryReading" @click="importing.reset()">重新读取</el-button>
       <footer
         v-if="
-          !setup.viewingOnboardingJob &&
-          !readyToLearn &&
-          (partialCollection ||
-            !catalogStage ||
-            importing.catalog ||
-            setup.shop?.platform === 'xianyu')
+          !setup.viewingOnboardingProducts &&
+          !collectionReady &&
+          (setup.onboardingCatalogReviewed ||
+            (importing.job?.kind === 'learn' && importing.job.status === 'succeeded'))
         "
       >
         <AppActionButton
-          :disabled="importing.busy"
-          data-onboarding-skip
-          @click="setup.startOnboardingSettings(importing.activeJob)"
-          >{{
-            importing.activeJob
-              ? '后台执行并继续设置'
-              : partialCollection
-                ? '稍后处理，开始设置'
-                : importing.imported || (importing.catalog && viewOnlyCatalog)
-                  ? '开始设置'
-                  : '稍后导入，开始设置'
-          }}</AppActionButton
+          :disabled="importing.busy || importing.activeJob || importing.submissionUnknown"
+          data-onboarding-continue-reading
+          @click="continueAfterReading"
+          >继续设置</AppActionButton
         >
       </footer>
     </InitialProductLearning>
+    <footer v-if="setup.viewingOnboardingProducts">
+      <AppActionButton
+        :disabled="importing.busy"
+        data-onboarding-return-settings
+        @click="setup.returnToOnboardingSettings()"
+        >返回配置</AppActionButton
+      >
+    </footer>
   </section>
   <section
     v-if="showing && setup.onboardingPhase === 'complete'"
@@ -658,37 +662,68 @@ async function finish() {
   color: #505968;
 }
 
-:global(.el-overlay:has(.onboarding-exit-box)) {
-  z-index: 6000 !important;
-}
 .new-store-header {
   position: absolute;
-  left: 300px;
+  left: var(--sidebar-width, 300px);
   right: 0;
-  top: 72px;
-  height: 144px;
+  top: var(--titlebar-height, 52px);
+  height: calc(216px - var(--titlebar-height, 52px));
   box-sizing: border-box;
-  padding: 8px 20px;
+  padding: 16px clamp(14px, 3vw, 56px);
   background: #fff;
   border-bottom: 1px solid #dce5f4;
   z-index: 5000;
   overflow: hidden;
   container: shop-guide / inline-size;
 }
+.new-store-header.intro-header {
+  height: calc(212px - var(--titlebar-height, 52px));
+  background: #edf3fc;
+  border-bottom: 0;
+}
 .new-store-title {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  height: 24px;
+  gap: 10px;
+  min-width: 0;
+  max-width: 1440px;
+  margin: 0;
+  color: #172a48;
+  font-size: 16px;
 }
-.new-store-title button {
-  border: 0;
-  background: transparent;
-  color: #53729c;
-  cursor: pointer;
+.new-store-title strong {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.new-store-icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
+  border-radius: 9px;
+  color: #2355d8;
+  background: #e3edff;
+  object-fit: cover;
+}
+.new-store-heading {
+  padding-left: 12px;
+  border-left: 1px solid #cbd6e8;
+  white-space: nowrap;
+  font-weight: 650;
+}
+.intro-header .new-store-title {
+  font-size: clamp(17px, 1.55cqw, 25px);
 }
 .new-store-steps {
-  padding: 6px 0;
+  max-width: 1440px;
+  margin: 0;
+  padding: 10px 0;
+}
+.intro-header .new-store-steps {
+  padding-top: 18px;
 }
 .login-confirm {
   display: flex;
@@ -708,7 +743,7 @@ async function finish() {
 }
 .new-store-content {
   position: absolute;
-  inset: 216px 0 0 300px;
+  inset: 216px 0 0 var(--sidebar-width, 300px);
   background: #f7f9fd;
   z-index: 4001;
   padding: 30px;
@@ -736,6 +771,7 @@ async function finish() {
 }
 .new-store-content footer {
   margin-top: 30px;
+  text-align: right;
 }
 .complete {
   text-align: center;

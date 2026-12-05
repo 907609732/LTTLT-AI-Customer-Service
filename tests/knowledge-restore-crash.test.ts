@@ -1,8 +1,9 @@
 // @vitest-environment node
+import { createKnowledgeTestDirectory } from './helpers/knowledge-harness'
 import { build } from 'esbuild'
 import { fork, type ChildProcess, type ForkOptions } from 'node:child_process'
-import { mkdtempSync, rmSync, existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { rmSync, existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+
 import { basename, join } from 'node:path'
 import { createHash } from 'node:crypto'
 import { afterAll, beforeAll, expect, it } from 'vitest'
@@ -11,7 +12,7 @@ import { createKnowledgeRepository } from '../electron/knowledge/repository'
 let buildDirectory: string
 let childModule: string
 beforeAll(async () => {
-  buildDirectory = mkdtempSync(join(tmpdir(), 'knowledge-crash-child-build-'))
+  buildDirectory = createKnowledgeTestDirectory('knowledge-crash-child-build-')
   childModule = join(buildDirectory, 'runner.cjs')
   await build({
     entryPoints: ['tests/fixtures/knowledge-restore-child.ts'],
@@ -83,7 +84,7 @@ it.each([
 ])(
   'fails closed on fresh owner startup after a real process kill at %s replacement',
   async (phase) => {
-    const root = mkdtempSync(join(tmpdir(), 'knowledge-restore-crash-'))
+    const root = createKnowledgeTestDirectory('knowledge-restore-crash-')
     const directory = join(root, 'account')
     let child: ChildProcess | undefined
     const repo = createKnowledgeRepository({ directory, workspaceId: 'seed' })
@@ -111,6 +112,14 @@ it.each([
       expect(started.opened).toBe(false)
       expect(started.message).toContain('恢复中断')
       expect(started.message).toContain(directory)
+      expect(disk(directory)).toEqual(interrupted)
+      // A second failed startup must remain read-only rather than partially repairing the interrupted restore.
+      child = launch('open', directory)
+      const repeated = await message(child)
+      await new Promise<void>((resolve) => child!.once('exit', () => resolve()))
+      child = undefined
+      expect(repeated.opened).toBe(false)
+      expect(repeated.message).toContain('恢复中断')
       expect(disk(directory)).toEqual(interrupted)
       for (const [path, hash] of Object.entries(before)) {
         // SQLite can rebuild its transient WAL index when the restore preflight reads the

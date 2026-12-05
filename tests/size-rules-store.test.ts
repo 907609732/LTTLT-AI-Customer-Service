@@ -1,6 +1,7 @@
+import { createKnowledgeTestDirectory } from './helpers/knowledge-harness'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
-import os from 'node:os'
+
 import path from 'node:path'
 import { z } from 'zod'
 import {
@@ -41,7 +42,7 @@ const draft: SizeRuleFields = {
 }
 
 function fixture(validProducts = new Set(['a:g', 'a:h', 'b:g'])) {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'size-rules-store-'))
+  const directory = createKnowledgeTestDirectory('size-rules-store-')
   directories.push(directory)
   const validations: string[] = []
   const service = createSizeRulesService({
@@ -277,32 +278,25 @@ describe('size rules atomic store and CAS', () => {
     expect(fs.readFileSync(f.file, 'utf8')).toBe(before)
   })
 
-  it('rejects corrupted or conflicting files at startup without rewriting them', async () => {
-    const f = fixture()
-    const saved = await save(f.service, {})
-    const disk = JSON.parse(fs.readFileSync(f.file, 'utf8'))
-    disk.rules.push({ ...disk.rules[0], id: crypto.randomUUID(), version: 1 })
-    fs.writeFileSync(f.file, JSON.stringify(disk))
-    const before = fs.readFileSync(f.file, 'utf8')
-    expect(() =>
-      createSizeRulesService({
-        directory: f.directory,
-        assertActive: () => {},
-        isBindingValid: async () => true,
-      }),
-    ).toThrow(/损坏|原文件/)
-    expect(fs.readFileSync(f.file, 'utf8')).toBe(before)
-
-    fs.writeFileSync(f.file, '{broken')
-    const broken = fs.readFileSync(f.file, 'utf8')
-    expect(() =>
-      createSizeRulesService({
-        directory: f.directory,
-        assertActive: () => {},
-        isBindingValid: async () => true,
-      }),
-    ).toThrow(/损坏|原文件/)
-    expect(fs.readFileSync(f.file, 'utf8')).toBe(broken)
-    expect(saved.rule.id).toBeTruthy()
-  })
+  it.each(['conflicting-binding', 'broken-json'] as const)(
+    '尺码持久文件 %s 独立拒绝且不自动修复原件',
+    async (kind) => {
+      const f = fixture()
+      await save(f.service, {})
+      if (kind === 'conflicting-binding') {
+        const disk = JSON.parse(fs.readFileSync(f.file, 'utf8'))
+        disk.rules.push({ ...disk.rules[0], id: crypto.randomUUID(), version: 1 })
+        fs.writeFileSync(f.file, JSON.stringify(disk))
+      } else fs.writeFileSync(f.file, '{broken')
+      const before = fs.readFileSync(f.file, 'utf8')
+      expect(() =>
+        createSizeRulesService({
+          directory: f.directory,
+          assertActive() {},
+          isBindingValid: async () => true,
+        }),
+      ).toThrow(/损坏|原文件/)
+      expect(fs.readFileSync(f.file, 'utf8')).toBe(before)
+    },
+  )
 })

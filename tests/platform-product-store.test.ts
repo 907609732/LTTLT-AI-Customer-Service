@@ -1,6 +1,6 @@
+import { isolatePlatformCases } from './helpers/platform-isolation'
 import { afterEach, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { createPlatformProductStore } from '../electron/platform-product-store'
 
@@ -32,7 +32,9 @@ const detail = () => ({
   detailNote: '',
 })
 function fixture() {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lingtu-platform-product-'))
+  const tempRoot = path.resolve('.local/artifacts/test-data/platform-products')
+  fs.mkdirSync(tempRoot, { recursive: true })
+  const directory = fs.mkdtempSync(path.join(tempRoot, 'case-'))
   roots.push(directory)
   let active = true
   const options = {
@@ -67,20 +69,35 @@ it('结构化来源跨实例持久化，隔离店铺且编码与条码不混用'
     barcode: '',
   })
 })
-it('拒绝重复SKU、非法输入和过期工作区，不覆盖已有有效来源', () => {
+it.each([
+  {
+    reason: '重复SKU',
+    invalid: () => ({ ...detail(), skus: [detail().skus[0], detail().skus[0]] }),
+  },
+  { reason: '未知账号字段', invalid: () => ({ ...detail(), accountId: 'untrusted' }) },
+  {
+    reason: '负库存',
+    invalid: () => ({ ...detail(), skus: [{ ...detail().skus[0], stock: -1 }] }),
+  },
+])('$reason 不覆盖已有有效来源', ({ invalid }) => {
   const f = fixture(),
     store = f.make()
   store.upsert('a', detail())
-  expect(() =>
-    store.upsert('a', { ...detail(), skus: [detail().skus[0], detail().skus[0]] }),
-  ).toThrow()
-  expect(() => store.upsert('a', { ...detail(), accountId: 'untrusted' })).toThrow()
-  expect(() =>
-    store.upsert('a', { ...detail(), skus: [{ ...detail().skus[0], stock: -1 }] }),
-  ).toThrow()
+  expect(() => store.upsert('a', invalid())).toThrow()
   expect(store.get('a', 'goods-1')).toEqual(detail())
+  expect(f.make().get('a', 'goods-1')).toEqual(detail())
+})
+it('工作区过期后禁止读取与写入，磁盘原件不变', () => {
+  const f = fixture(),
+    store = f.make()
+  store.upsert('a', detail())
+  const directory = path.join(f.directory, 'platform-products')
+  const target = path.join(directory, fs.readdirSync(directory)[0])
+  const before = fs.readFileSync(target)
   f.close()
   expect(() => store.get('a', 'goods-1')).toThrow('工作区已变化')
+  expect(() => store.upsert('a', { ...detail(), title: '不得保存' })).toThrow('工作区已变化')
+  expect(fs.readFileSync(target)).toEqual(before)
 })
 it('损坏来源档案明确失败，保留原文件', () => {
   const f = fixture(),
@@ -136,3 +153,5 @@ it('同店多次读取只解析一次，返回值不污染缓存，外部变化�
   expect(read).toHaveBeenCalledTimes(3)
   expect(store.get('b', 'goods-1')).toBeNull()
 })
+
+isolatePlatformCases()

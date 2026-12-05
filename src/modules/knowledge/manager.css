@@ -1069,52 +1069,57 @@
 }
 .source-workspace .knowledge-sources {
   flex: 1;
-  padding: 6px 12px;
+  width: 100%;
+  max-width: 1320px;
+  box-sizing: border-box;
+  margin-inline: auto;
+  padding: clamp(12px, 2vw, 24px);
 }
 .source-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 8px;
-}
-.source-actions small {
-  color: var(--km-muted);
-}
-.source-workspace button {
-  padding-block: 3px;
+  gap: 8px 12px;
+  margin-bottom: 16px;
 }
 .source-workspace .knowledge-source-group {
-  margin-top: 6px;
-  padding: 5px 8px;
+  margin-top: 14px;
+  padding: 0;
+  background: transparent;
+  border: 0;
 }
-.source-workspace .knowledge-source-group article {
-  margin-top: 4px;
+.knowledge-source-group > summary {
+  padding: 8px 0;
 }
-.source-workspace .knowledge-source-group article > details > summary,
-.source-workspace .knowledge-source-group article > details > p {
-  padding-block: 2px;
-  margin-block: 2px;
+.knowledge-source-group > summary small {
+  margin-left: 10px;
+  color: var(--km-muted);
 }
-.source-workspace .product-raw-metadata {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
-  align-items: start;
-  gap: 6px;
-  margin-block: 6px;
+.source-workspace .source-record {
+  margin-block: 6px 12px;
+  padding: 10px clamp(12px, 2vw, 20px) 14px;
+  border: 1px solid var(--km-border);
+  border-radius: 12px;
+  background: white;
 }
-.source-workspace .product-raw-metadata section {
-  min-width: 0;
-  margin: 0;
-  padding: 6px 8px;
+.source-record-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 14px;
+  margin-block: 1px 16px;
+  color: var(--km-muted);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
-.source-workspace .product-raw-metadata dl {
-  grid-template-columns: minmax(6em, 25%) minmax(0, 1fr);
-  gap: 2px 8px;
+.source-record-meta span:first-child {
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: #eef2fa;
+  color: #344969;
 }
-.source-workspace .product-raw-metadata h4,
-.source-workspace .product-raw-metadata p {
-  margin-block: 2px;
-}
-.source-workspace .product-raw-metadata > .metadata-reason {
-  grid-column: 1 / -1;
+.source-record-raw {
+  margin-top: 12px;
+  color: #344969;
 }

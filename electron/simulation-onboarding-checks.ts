@@ -109,7 +109,7 @@ export async function simulationOnboardingChecks(options: {
         await wait(`Boolean(${onboardingItem})`, '店铺菜单中的基础设置')
         await evaluate(`(${onboardingItem}).click()`)
         await wait(
-          `Boolean(document.querySelector('.new-store-header')) && document.body.innerText.includes('导入完成：3 项') && Array.from(document.querySelectorAll('button')).some(button => button.textContent.trim() === '开始学习')`,
+          `Boolean(document.querySelector('.new-store-header')) && document.body.innerText.includes('导入完成：3 项') && Boolean(document.querySelector('[data-onboarding-continue-reading]'))`,
           '继续显示已导入的商品并等待手动学习',
         )
       }

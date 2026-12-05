@@ -1,8 +1,12 @@
 // @vitest-environment node
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  disposeKnowledgeResources,
+  createKnowledgeTestDirectory,
+} from './helpers/knowledge-harness'
+import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { tmpdir } from 'node:os'
+
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { KnowledgeModelPort } from '../electron/knowledge-runtime'
@@ -16,11 +20,11 @@ import type { VisionModelSettingsView } from '../src/shared/contracts/vision'
 
 const cleanup: (() => void)[] = []
 afterEach(() => {
-  for (const remove of cleanup.splice(0).reverse()) remove()
+  disposeKnowledgeResources(cleanup)
 })
 
 function directory(): string {
-  const value = mkdtempSync(join(tmpdir(), 'vision-route-'))
+  const value = createKnowledgeTestDirectory('vision-route-')
   cleanup.push(() => rmSync(value, { recursive: true, force: true }))
   return value
 }
@@ -312,22 +316,25 @@ describe('独立图片模型连接与路由', () => {
     expect(fixture.baseComplete).not.toHaveBeenCalled()
   })
 
-  it('忽略图片只返回任意文字时图片验证失败，不能把文字成功冒充识图', async () => {
-    const fixture = harness()
-    fixture.saveCustom()
-    fixture.setResponder(() =>
-      responseJson({
-        choices: [{ message: { content: '我已阅读你的请求，但这里不便展示图片。' } }],
-      }),
-    )
-    const verified = await fixture.runtime.verify()
-    expect(verified).toMatchObject({ ok: false, status: 'failed' })
-    expect(fixture.store.snapshot().status).toBe('failed')
-    await expect(
-      fixture.runtime.knowledgePort().complete({ messages: imageMessages() }),
-    ).rejects.toThrow(/验证/)
-    expect(fixture.baseComplete).not.toHaveBeenCalled()
-  })
+  it.each(['我已阅读你的请求，但这里不便展示图片。', '', '红色', '蓝色', '蓝红'])(
+    '不完整视觉回答 %s 不授予图片能力',
+    async (content) => {
+      const fixture = harness()
+      fixture.saveCustom()
+      fixture.setResponder(() =>
+        responseJson({
+          choices: [{ message: { content } }],
+        }),
+      )
+      const verified = await fixture.runtime.verify()
+      expect(verified).toMatchObject({ ok: false, status: 'failed' })
+      expect(fixture.store.snapshot().status).toBe('failed')
+      await expect(
+        fixture.runtime.knowledgePort().complete({ messages: imageMessages() }),
+      ).rejects.toThrow(/验证/)
+      expect(fixture.baseComplete).not.toHaveBeenCalled()
+    },
+  )
 
   it('已验证自定义图片请求走独立视觉端点，文字请求仍原样走文字端口', async () => {
     const fixture = harness()

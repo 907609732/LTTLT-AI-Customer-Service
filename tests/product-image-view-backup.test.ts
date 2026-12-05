@@ -1,6 +1,10 @@
 // @vitest-environment node
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import {
+  disposeKnowledgeResources,
+  createKnowledgeTestDirectory,
+} from './helpers/knowledge-harness'
+import { rmSync } from 'node:fs'
+
 import { join } from 'node:path'
 import { createCanvas } from '@napi-rs/canvas'
 import { afterEach, expect, it } from 'vitest'
@@ -20,12 +24,12 @@ import { imageLearningResultSchema } from '../src/shared/contracts/product-knowl
 const { DatabaseSync } = knowledgeRequire('node:sqlite') as typeof import('node:sqlite')
 const cleanup: (() => void)[] = []
 afterEach(() => {
-  for (const dispose of cleanup.splice(0).reverse()) dispose()
+  disposeKnowledgeResources(cleanup)
 })
 
 /** 临时素材与模型记录只验证备份证据闭包，不作为真实识字或语义验收结论。 */
 async function fixture() {
-  const directory = mkdtempSync(join(tmpdir(), 'product-image-views-'))
+  const directory = createKnowledgeTestDirectory('product-image-views-')
   cleanup.push(() => rmSync(directory, { recursive: true, force: true }))
   const repo = createKnowledgeRepository({ directory, workspaceId: 'views-test' })
   cleanup.push(() => repo.dispose())
@@ -111,23 +115,25 @@ async function fixture() {
   return { directory, repo, root, original, base, views, image, legacy }
 }
 
-it('三视图结果要求完整区域资产，旧v1/v2缺可选字段保持兼容且不改原记录', async () => {
-  const f = await fixture()
-  expect(
-    imageLearningResultSchema.safeParse({ ...f.image, tileViewAssetIds: undefined }).success,
-  ).toBe(false)
-  expect(
-    imageLearningResultSchema.safeParse({ ...f.image, tileViewAssetIds: [[f.views[0]!.id]] })
-      .success,
-  ).toBe(false)
-  expect(imageLearningResultSchema.safeParse({ ...f.image, contextFingerprint: '' }).success).toBe(
-    false,
-  )
-  const before = JSON.stringify(f.repo.productPacks.imageResults.get(f.legacy.cacheKey))
-  expect(f.repo.productPacks.imageResults.get(f.image.cacheKey)).toEqual(f.image)
-  expect(JSON.stringify(f.repo.productPacks.imageResults.get(f.legacy.cacheKey))).toBe(before)
-  expect(f.repo.productPacks.imageResults.get(f.legacy.cacheKey)!.tileAssetIds).toBeUndefined()
-})
+it.each(['missing-views', 'incomplete-views', 'missing-context'] as const)(
+  '三视图缺失 %s 时拒绝新结果但不破坏旧记录',
+  async (kind) => {
+    const f = await fixture()
+    const before = f.repo.productPacks.imageResults.get(f.legacy.cacheKey)
+    const invalid = {
+      ...f.image,
+      ...(kind === 'missing-views'
+        ? { tileViewAssetIds: undefined }
+        : kind === 'incomplete-views'
+          ? { tileViewAssetIds: [[f.views[0]!.id]] }
+          : { contextFingerprint: '' }),
+    }
+    expect(imageLearningResultSchema.safeParse(invalid).success).toBe(false)
+    expect(f.repo.productPacks.imageResults.get(f.image.cacheKey)).toEqual(f.image)
+    expect(f.repo.productPacks.imageResults.get(f.legacy.cacheKey)).toEqual(before)
+    expect(before!.tileAssetIds).toBeUndefined()
+  },
+)
 
 it('缺失派生资产不能写入结果，备份检查也拒绝丢失视图证据', async () => {
   const f = await fixture()

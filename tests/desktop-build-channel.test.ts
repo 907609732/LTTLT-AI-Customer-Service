@@ -12,3 +12,10 @@ it('仅 main 可生成正式版，也支持显式测试构建', () => {
   expect(desktopBuildChannel('refs/heads/main')).toBe('stable')
   expect(desktopBuildChannel('refs/heads/main', '1')).toBe('test')
 })
+
+it.each(['refs/heads/Main', 'refs/heads/main/feature', 'main', 'refs/remotes/origin/main'])(
+  'near-main reference %s cannot create stable output',
+  (ref) => {
+    expect(desktopBuildChannel(ref)).toBe('test')
+  },
+)

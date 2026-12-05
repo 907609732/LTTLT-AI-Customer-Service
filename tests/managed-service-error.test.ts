@@ -29,3 +29,16 @@ describe('managed business failures', () => {
     expect(JSON.stringify(result)).not.toMatch(/secret-key|private-body|Bearer|invoking remote/)
   })
 })
+
+it.each([
+  null,
+  undefined,
+  'Bearer fixture-secret',
+  { message: 'fixture-secret' },
+  { headers: { Authorization: 'Bearer fixture-secret' } },
+])('unstructured failure %j cannot leak transport data', (cause) => {
+  const result = toManagedServiceFailure(cause)
+  expect(result.code).toBe('request_failed')
+  expect(JSON.stringify(result)).not.toContain('fixture-secret')
+  expect(managedServiceResponseSchema.safeParse({ ok: false, error: result }).success).toBe(true)
+})

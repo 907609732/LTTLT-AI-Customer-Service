@@ -3,7 +3,16 @@ import InitialProductLearning from './InitialProductLearning.vue'
 import AppActionButton from '@/shared/ui/AppActionButton.vue'
 import ShopWizardSteps from './ShopWizardSteps.vue'
 import { computed, nextTick, reactive, ref, watch } from 'vue'
-import { ChatDotRound, Suitcase, Lightning, Sunny } from '@element-plus/icons-vue'
+import {
+  ChatDotRound,
+  Headset,
+  Suitcase,
+  Lightning,
+  Sunny,
+  Van,
+  CircleCheck,
+} from '@element-plus/icons-vue'
+import setupChecklist from '@/UI/images/shop-setup/checklist.webp'
 import { defaultReplyPacing } from '@/shared/contracts/backend'
 import { describeReplyPacing } from '@/shared/reply-pacing'
 import { currentReplyStyle } from '../setup-rules'
@@ -24,6 +33,12 @@ const setup = useShopSetupStore(),
 const platformName = (id: string) =>
   runtime.snapshot.capabilities.platforms.find((item) => item.id === id)?.label ||
   platformBrand(id).label
+const introTopics = [
+  { label: '客服风格', icon: Headset },
+  { label: '物流与发货', icon: Van },
+  { label: '接待设置', icon: ChatDotRound },
+  { label: '售后政策', icon: CircleCheck },
+]
 const reuseHints = computed(() => setup.reusePreview?.hints ?? [])
 function chooseReuseSource(value: string) {
   void setup.selectReuseSource(value)
@@ -111,6 +126,7 @@ const receptionBusy = computed(() => receptionPending.transfer || receptionPendi
 const pacingBusy = ref(false)
 const fieldsBusy = computed(() => setup.saving || receptionBusy.value)
 const navigationBusy = computed(() => fieldsBusy.value || pacingBusy.value)
+watch(navigationBusy, (busy) => (setup.settingsNavigationBusy = busy), { flush: 'sync' })
 const onSetupRoute = computed(
   () => route.path === '/' || (setup.keepKnowledgeOpen && route.name === 'knowledge-manager'),
 )
@@ -269,6 +285,11 @@ const dispatchChoice = computed({
   },
 })
 const validation = ref('')
+const fieldValidation = computed(
+  () =>
+    validation.value ||
+    (setup.step === 2 && setup.onboardingShippingBlocked ? setup.shippingValidationMessage() : ''),
+)
 watch(
   () => setup.step,
   () => {
@@ -276,16 +297,8 @@ watch(
   },
 )
 function next() {
-  validation.value = ''
-  if (setup.step === 2) {
-    if (!setup.draft.origins.length) validation.value = '请至少选择一个发货地'
-    else if (!setup.draft.carriers.length) validation.value = '请至少选择一家快递公司'
-    else if (setup.draft.designatedCourier === null) validation.value = '请选择是否支持客户指定快递'
-    else if (!setup.draft.dispatchTime.trim()) validation.value = '请选择或填写通常的发货时间'
-    else if (setup.draft.freightInsurance === null) validation.value = '请选择是否提供运费险'
-    else if (setup.draft.freightInsurance && !setup.draft.insuranceExcessPayer)
-      validation.value = '请选择运费险超额部分承担方'
-  }
+  validation.value = setup.step === 2 ? setup.shippingValidationMessage() : ''
+  setup.onboardingShippingBlocked = false
   if (!validation.value) setup.step++
 }
 async function save() {
@@ -303,7 +316,7 @@ function goToStep(index: number) {
 }
 function editAgain() {
   setup.saved = false
-  setup.step = 1
+  setup.step = setup.onboardingPhase === 'settings' ? 4 : 1
 }
 async function configure(panel: string) {
   const target = setup.storeId
@@ -376,7 +389,7 @@ const afterSales = [
     @cancel.prevent="!navigationBusy && setup.dismiss()"
     v-if="
       setup.visible &&
-      !setup.viewingOnboardingJob &&
+      !setup.viewingOnboardingProducts &&
       (!setup.onboardingPhase || setup.onboardingPhase === 'settings') &&
       (onSetupRoute || receptionBusy)
     "
@@ -384,10 +397,11 @@ const afterSales = [
     :class="{
       'policy-dialog': !!setup.focusTopic,
       'new-store-settings': setup.onboardingPhase === 'settings',
+      'intro-settings-page': setup.onboardingPhase === 'settings' && setup.step === 0,
     }"
     :role="setup.focusTopic ? 'dialog' : 'region'"
     :aria-label="setup.focusTopic ? '编辑问答组' : '店铺信息助手'"
-    @keydown.esc="!navigationBusy && setup.dismiss()"
+    @keydown.esc="!setup.onboardingPhase && !navigationBusy && setup.dismiss()"
   >
     <header v-if="setup.focusTopic" class="policy-dialog-head">
       <strong>编辑问答组</strong
@@ -485,6 +499,8 @@ const afterSales = [
           </div>
           <template v-if="setup.step === 0">
             <InitialProductLearning
+              collection-only
+              @open-products="configure('knowledge')"
               v-if="setup.onboardingPhase !== 'settings'"
               :store-id="setup.storeId"
               :workspace-id="runtime.snapshot.workspaceId"
@@ -493,18 +509,36 @@ const afterSales = [
               <strong data-product-count>{{ productCount }}</strong
               ><span>本店已采集商品</span>
             </div>
+            <div class="intro-layout">
+              <div class="intro-copy">
+                <h1>完善店铺信息</h1>
+                <p>设置客服风格、发货规则和售后政策。</p>
+                <ul class="intro-topics">
+                  <li v-for="topic in introTopics" :key="topic.label">
+                    <span class="intro-topic-icon" aria-hidden="true"
+                      ><component :is="topic.icon"
+                    /></span>
+                    {{ topic.label }}
+                  </li>
+                </ul>
+              </div>
+              <div class="intro-art" aria-hidden="true">
+                <img :src="setupChecklist" alt="" width="260" height="220" />
+              </div>
+            </div>
             <div class="intro-actions">
-              <AppActionButton data-start :disabled="setup.loading" @click="setup.step = 1"
-                >开始配置</AppActionButton
-              ><el-button
+              <el-button
                 data-reuse-open
                 :title="setup.reuseSources.length ? undefined : '暂无可复用的其他店铺'"
                 :disabled="setup.loading || setup.saving || !setup.reuseSources.length"
                 @click="setup.openReuse()"
-                >复用其他店铺配置</el-button
-              ><el-button @click="setup.dismiss()">稍后再说</el-button>
+              >
+                复用其他店铺配置
+              </el-button>
+              <AppActionButton data-start :disabled="setup.loading" @click="setup.step = 1">
+                开始配置
+              </AppActionButton>
             </div>
-            <h1>{{ setup.shop?.storeName }}，完善您的店铺信息</h1>
           </template>
           <template v-else-if="setup.step === 1">
             <el-button
@@ -964,7 +998,7 @@ const afterSales = [
             </p>
             <p class="quiet-note">完成设置不会自动开启 AI，正式发送仍需逐条批准。</p>
             <div class="finish-toolbar">
-              <div class="setup-shortcuts">
+              <div v-if="!setup.onboardingPhase" class="setup-shortcuts">
                 <button @click="configure('goods')">商品知识</button
                 ><button @click="configure('training')">AI训练场</button>
               </div>
@@ -975,9 +1009,9 @@ const afterSales = [
                 >
               </footer>
               <footer v-else class="finish-actions">
-                <el-button @click="editAgain">重新修改</el-button
-                ><AppActionButton @click="setup.finish()">完成并返回</AppActionButton>
+                <el-button @click="editAgain">重新修改</el-button>
                 <el-button @click="configure('knowledge')">继续知识库配置</el-button>
+                <AppActionButton @click="setup.finish()">完成并返回</AppActionButton>
               </footer>
             </div>
           </template>
@@ -990,9 +1024,9 @@ const afterSales = [
           <el-checkbox v-if="focusedFaq" v-model="focusedFaq.matchEnabled">参与匹配</el-checkbox>
         </fieldset>
         <el-alert
-          v-if="validation || setup.error"
+          v-if="fieldValidation || setup.error"
           class="wizard-error"
-          :title="validation || setup.error"
+          :title="fieldValidation || setup.error"
           type="error"
           :closable="false"
           show-icon
@@ -1039,15 +1073,7 @@ const afterSales = [
           >
         </footer>
         <footer v-else-if="setup.step > 0 && setup.step < 5" class="wizard-footer">
-          <el-button
-            data-back
-            :disabled="navigationBusy"
-            @click="
-              setup.onboardingPhase === 'settings' && setup.step === 1
-                ? (setup.onboardingPhase = 'import')
-                : setup.step--
-            "
-            >上一步</el-button
+          <el-button data-back :disabled="navigationBusy" @click="setup.step--">上一步</el-button
           ><span>{{
             setup.step === 3
               ? setup.receptionDeferred
@@ -1181,6 +1207,16 @@ const afterSales = [
 .shop-setup-page.new-store-settings {
   top: 216px;
 }
+.shop-setup-page.intro-settings-page {
+  top: 212px;
+  background: #edf3fc;
+}
+.intro-settings-page .wizard-scroll {
+  padding: 0 clamp(14px, 3vw, 56px) 38px;
+}
+.intro-settings-page .intro-card {
+  max-width: 1440px;
+}
 :global(body:has(.shop-setup-page) > .el-message) {
   z-index: 4200 !important;
 }
@@ -1254,8 +1290,10 @@ const afterSales = [
   margin: 0 0 14px;
 }
 .intro-card {
-  text-align: center;
-  padding: 46px 28px 30px;
+  padding: clamp(20px, 3cqw, 42px);
+  border: 1px solid #dbe5f5;
+  border-radius: 14px;
+  box-shadow: 0 4px 14px #224a8610;
 }
 .intro-count {
   display: flex;
@@ -1272,16 +1310,94 @@ const afterSales = [
 .intro-count span {
   font-size: 16px;
 }
+.intro-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(164px, 0.56fr);
+  align-items: center;
+  gap: clamp(18px, 3cqw, 42px);
+}
+.intro-copy h1 {
+  margin: 0;
+  color: #142547;
+  font-size: clamp(24px, 3cqw, 39px);
+  font-weight: 700;
+  line-height: 1.2;
+}
+.intro-copy p {
+  margin: 8px 0 0;
+  color: #53627a;
+  font-size: clamp(13px, 1.4cqw, 17px);
+  line-height: 1.5;
+}
+.intro-topics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(14px, 2cqw, 24px);
+  margin: clamp(18px, 3cqw, 36px) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.intro-topics li {
+  display: flex;
+  align-items: center;
+  gap: clamp(7px, 1.3cqw, 14px);
+  color: #172a48;
+  font-size: clamp(13px, 1.7cqw, 19px);
+  font-weight: 650;
+}
+.intro-topic-icon {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: clamp(32px, 4.5cqw, 52px);
+  aspect-ratio: 1;
+  border-radius: 10px;
+  color: #2252cf;
+  background: #eaf1ff;
+}
+.intro-topic-icon svg {
+  width: 52%;
+}
+.intro-art {
+  display: grid;
+  place-items: center;
+  border-left: 1px solid #e3ebf6;
+  padding-left: 18px;
+}
+.intro-art img {
+  display: block;
+  width: min(100%, 250px);
+  height: auto;
+  aspect-ratio: 1.18;
+  object-fit: contain;
+}
 .intro-actions {
   display: flex;
   flex-wrap: wrap;
-  justify-content: center;
-  gap: 10px;
-  margin-top: 60px;
-  margin-bottom: 18px;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: clamp(24px, 3cqw, 38px);
+  padding-top: clamp(16px, 2.2cqw, 24px);
+  border-top: 1px solid #e4ebf5;
 }
 .intro-actions :deep(.el-button) {
   margin-left: 0;
+  min-height: 40px;
+  padding-inline: clamp(16px, 2.6cqw, 34px);
+  border-radius: 8px;
+  font-size: 14px;
+}
+.intro-actions :deep(.app-action-button) {
+  --action-button-color: #2456e8;
+}
+@container shop-guide (max-width: 540px) {
+  .intro-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .intro-art {
+    display: none;
+  }
 }
 .setup-shortcuts {
   display: flex;
@@ -1750,6 +1866,10 @@ const afterSales = [
 .finish-toolbar .setup-shortcuts {
   margin: 0;
 }
+.finish-actions {
+  justify-content: flex-end;
+  margin-left: auto;
+}
 .finish-actions :deep(.el-button) {
   margin-left: 0;
 }
@@ -1935,9 +2055,6 @@ const afterSales = [
   .shop-setup-page:not(.new-store-settings) .wizard-card {
     padding: 32px clamp(28px, 4cqw, 68px);
   }
-  .shop-setup-page:not(.new-store-settings) .intro-card {
-    padding-block: clamp(48px, 5cqw, 86px);
-  }
   .shop-setup-page:not(.new-store-settings) .intro-card h1 {
     font-size: clamp(25px, 1.65cqw, 32px);
   }
@@ -1971,9 +2088,6 @@ const afterSales = [
   .intro-card {
     padding-left: 16px;
     padding-right: 16px;
-  }
-  .intro-card h1 {
-    font-size: 19px;
   }
   .conversation-body {
     min-height: 150px;

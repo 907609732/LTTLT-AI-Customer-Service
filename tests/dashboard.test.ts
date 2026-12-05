@@ -228,3 +228,14 @@ describe('dashboard real aggregates', () => {
     expect(buildDashboard(snapshot, [], 'today', now).quota.value).toBe('—')
   })
 })
+
+it.each(['local', 'managed'] as const)(
+  'empty %s dashboard never invents account quota',
+  (modelMode) => {
+    const snapshot = emptySnapshot()
+    snapshot.capabilities.modelMode = modelMode
+    expect(buildDashboard(snapshot, [], 'today', now).quota.value).toBe(
+      modelMode === 'local' ? '不适用' : '—',
+    )
+  },
+)

@@ -1,3 +1,6 @@
+import { enableAutoUnmount } from '@vue/test-utils'
+import { afterEach as disposePlatformView } from 'vitest'
+import { isolatePlatformCases } from './helpers/platform-isolation'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
@@ -180,17 +183,22 @@ it('A->B->A 在 B 完成后仍以最新 A 和推进后的 CAS 版本保存', asy
   expect(ElMessage.success).toHaveBeenCalledTimes(2)
 })
 
-it('保存失败保留草稿、显示错误且不提示成功', async () => {
-  const { wrapper, run } = await fixture()
-  const textarea = wrapper.get('textarea')
-  await textarea.setValue('失败草稿')
-  run.mockRejectedValueOnce(new Error('本地服务保存失败'))
-  await textarea.trigger('blur')
-  await flushPromises()
-  expect(wrapper.get('textarea').element.value).toBe('失败草稿')
-  expect(wrapper.text()).toContain('本地服务保存失败')
-  expect(ElMessage.success).not.toHaveBeenCalled()
-})
+it.each(['本地服务保存失败', '配置已更新，请重新载入'])(
+  '保存拒绝 %s 保留草稿且不伪报成功',
+  async (message) => {
+    const { wrapper, run } = await fixture()
+    const textarea = wrapper.get('textarea')
+    await textarea.setValue('失败草稿')
+    run.mockRejectedValueOnce(new Error(message))
+    await textarea.trigger('blur')
+    await flushPromises()
+    expect(wrapper.get('textarea').element.value).toBe('失败草稿')
+    expect(wrapper.text()).toContain(message)
+    expect(run).toHaveBeenCalledTimes(1)
+    expect(wrapper.emitted('busy')?.at(-1)).toEqual([false])
+    expect(ElMessage.success).not.toHaveBeenCalled()
+  },
+)
 
 it('卸载后的迟到成功不提示也不回填', async () => {
   const { wrapper, run, resolvers } = await fixture()
@@ -204,3 +212,7 @@ it('卸载后的迟到成功不提示也不回填', async () => {
   expect(ElMessage.success).not.toHaveBeenCalled()
   expect(run).toHaveBeenCalledTimes(1)
 })
+
+isolatePlatformCases()
+
+enableAutoUnmount(disposePlatformView)

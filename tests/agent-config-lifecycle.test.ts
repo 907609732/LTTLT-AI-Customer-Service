@@ -61,3 +61,19 @@ it('preview refuses to enable vision when the native capability check would reje
     fixture.dispose()
   }
 })
+
+it.each(['a', 'b'])('unsupported vision for store %s rejects before writes', async (storeId) => {
+  const f = createAgentSettingsFixture()
+  try {
+    f.state.capabilities.vision.supported = false
+    await expect(
+      f.service.call({
+        tool: 'lingtu_preview_config',
+        args: { workspaceId: 'w', group: 'vision', storeId, patch: { enabled: true } },
+      }),
+    ).rejects.toThrow()
+    expect(f.writes).toHaveLength(0)
+  } finally {
+    f.dispose()
+  }
+})

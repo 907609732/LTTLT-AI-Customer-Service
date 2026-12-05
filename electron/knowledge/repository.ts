@@ -1040,6 +1040,38 @@ export class KnowledgeRepository {
       return this.put('entries', next)
     })
   }
+  private deleteEntry(id: string, expectedRevision: number) {
+    return this.transaction(() => {
+      const entry = this.getEntry(id)
+      if (!entry) throw Error('知识点已不存在')
+      this.expectRevision(entry, expectedRevision, id)
+      this.assertKnowledgeEditable(id)
+      this.assertScopeWritable(entry.draft.scope)
+      if (entry.approved) this.assertScopeWritable(entry.approved.scope)
+      // Historical product packages still validate against the reviewed revisions they cite.
+      // Their live projection checks getEntry(), so deleting that row also invalidates the facts.
+      this.db
+        .prepare(
+          `DELETE FROM entry_versions WHERE id=? AND NOT EXISTS (
+          SELECT 1
+          FROM product_knowledge_versions package
+          JOIN json_each(package.body,'$.content.inputs') input
+          JOIN json_each(input.value,'$.evidence') evidence
+          WHERE json_extract(evidence.value,'$.kind')='manual'
+            AND json_extract(evidence.value,'$.entryId')=?
+            AND json_extract(evidence.value,'$.revision')=entry_versions.revision
+        )`,
+        )
+        .run(id, id)
+      this.db
+        .prepare(
+          'DELETE FROM reviews WHERE entry_id=? AND revision NOT IN (SELECT revision FROM entry_versions WHERE id=?)',
+        )
+        .run(id, id)
+      this.deleteRow('entries', id)
+      return { id, deleted: true as const }
+    })
+  }
   resolveKnowledge(input: KnowledgeResolveInput, options: { productOnly?: boolean } = {}) {
     if (this.getMetadata(`removed-store:${input.storeId}`) === '1')
       return {
@@ -1152,10 +1184,11 @@ export class KnowledgeRepository {
         `
       SELECT id, json_extract(body,'$.draft.question') AS question,
         json_extract(body,'$.draft.answer') AS answer, json_extract(body,'$.status') AS status
-      FROM entries WHERE json_extract(body,'$.draft.scope.canonicalId') = ?
+      FROM entries WHERE json_extract(body,'$.status') <> 'withdrawn'
+        AND (json_extract(body,'$.draft.scope.canonicalId') = ?
         OR json_extract(body,'$.draft.scope.bindingId') IN (
           SELECT id FROM bindings WHERE store_id = ? AND product_id = ? AND active = 1
-        )
+        ))
       ORDER BY json_extract(body,'$.draft.updatedAt') DESC, id
     `,
       )
@@ -1662,7 +1695,7 @@ export class KnowledgeRepository {
     const result = this.page(
       this.rows<KnowledgeEntry>('entries').filter(
         (entry) =>
-          (!status || entry.status === status) &&
+          (status ? entry.status === status : entry.status !== 'withdrawn') &&
           (status !== 'draft' || !isShopPolicyEntry(entry)) &&
           (!page.storeId || this.scopeIncludesStore(entry.draft.scope, page.storeId, bindings)) &&
           (!page.search ||
@@ -1737,7 +1770,9 @@ export class KnowledgeRepository {
       products: this.listBindings().filter((binding) => !storeId || binding.storeId === storeId)
         .length,
       entries: this.rows<KnowledgeEntry>('entries').filter(
-        (entry) => !storeId || this.scopeIncludesStore(entry.draft.scope, storeId),
+        (entry) =>
+          entry.status !== 'withdrawn' &&
+          (!storeId || this.scopeIncludesStore(entry.draft.scope, storeId)),
       ).length,
       pending: this.listEntries({ storeId, status: 'draft', limit: 1 }).total,
       jobs: this.listJobs({ storeId, limit: 1 }).total,
@@ -1749,13 +1784,15 @@ export class KnowledgeRepository {
   }
   detail(canonicalId: string, storeId?: string) {
     const bindings = this.listBindings(canonicalId).filter((b) => !storeId || b.storeId === storeId)
-    const entries = this.rows<KnowledgeEntry>('entries').filter((e) =>
-      e.draft.scope.kind === 'canonical'
-        ? e.draft.scope.canonicalId === canonicalId
-        : e.draft.scope.kind === 'binding' &&
-          bindings.some(
-            (b) => b.id === (e.draft.scope.kind === 'binding' ? e.draft.scope.bindingId : ''),
-          ),
+    const entries = this.rows<KnowledgeEntry>('entries').filter(
+      (e) =>
+        e.status !== 'withdrawn' &&
+        (e.draft.scope.kind === 'canonical'
+          ? e.draft.scope.canonicalId === canonicalId
+          : e.draft.scope.kind === 'binding' &&
+            bindings.some(
+              (b) => b.id === (e.draft.scope.kind === 'binding' ? e.draft.scope.bindingId : ''),
+            )),
     )
     const dependencies = new Set(
       entries
@@ -2123,6 +2160,8 @@ export class KnowledgeRepository {
         return this.publish(command.review)
       case 'withdraw':
         return this.withdraw(command.entryId, command.expectedRevision)
+      case 'delete-entry':
+        return this.deleteEntry(command.entryId, command.expectedRevision)
       case 'unlink':
         return this.unlinkBinding(command.bindingId, command.expectedRevision)
       case 'save-settings':

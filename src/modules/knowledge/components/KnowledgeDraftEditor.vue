@@ -100,7 +100,7 @@ const minDate = computed(() => new Date().toISOString().slice(0, 16))
         "
     /></label>
     <p class="knowledge-muted">
-      {{ draft.sourceRefs?.length || 0 }} 个精确来源版本；手写修改不会自动审核。
+      {{ draft.sourceRefs?.length || 0 }} 条来源；手写修改须审核后生效。
     </p>
     <KnowledgeVisualEvidence
       v-if="draft.modelEvidence && loadAsset"

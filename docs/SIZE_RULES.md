@@ -69,12 +69,11 @@ CSV 导出第一行为 `#lingtu-size-table-v1`。只有该版本格式会反转�
 npx vitest run --no-file-parallelism --maxWorkers=2 --minWorkers=1 `
   tests/size-rules-store.test.ts tests/size-rules-context.test.ts `
   tests/size-rules-table.test.ts tests/size-rules-reply.test.ts `
-  tests/size-rules-runtime.test.ts tests/size-rules-candidate.test.ts `
-  tests/size-rules-compression.test.ts tests/size-rules-runtime-startup.test.ts `
-  tests/size-rules-ui.test.ts tests/knowledge-learning-ui.test.ts
+  tests/size-rules-trial.test.ts tests/size-rules-candidate.test.ts `
+  tests/size-rules-compression.test.ts tests/size-rules-runtime-startup.test.ts
 ```
 
-覆盖：原子写/双 CAS/重启/损坏文件保留、含停用规则的绑定互斥、跨店同号、目录 valid/missing/error、单位换算和固定容差、缺参数澄清、同条换人字符截断、大表、CSV 版本标记/字面单引号/公式往返、模板未启用、未知 `XL` 确定性拒绝、真实训练模型通路及目录失败、16K→8K 真实压缩、候选版本失效与 PDD 授权组合、workspace/草稿/卸载迟到结果、失败保留草稿。
+覆盖：原子写/双 CAS/重启/损坏文件保留、含停用规则的绑定互斥、跨店同号、目录 valid/missing/error、单位换算和固定容差、缺参数澄清、同条换人字符截断、大表、CSV 版本标记/字面单引号/公式往返、模板未启用、未知 `XL` 确定性拒绝、真实训练模型通路及目录失败、16K→8K 真实压缩、候选版本失效与 PDD 授权组合、试用结果迟到时规则换版闭锁。UI 草稿、表格编辑和窗口交互在 2026-12-05 精简中不再保留专门单测，需按界面变更做针对性本机检查。
 
 类型/静态/构建：
 

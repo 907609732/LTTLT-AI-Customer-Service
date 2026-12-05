@@ -1,7 +1,12 @@
 // @vitest-environment node
+import {
+  disposeKnowledgeResources,
+  createKnowledgeTestDirectory,
+  storedKnowledgePackageIds,
+} from './helpers/knowledge-harness'
 import { afterEach, expect, it, vi } from 'vitest'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { readFileSync, rmSync } from 'node:fs'
+
 import { join } from 'node:path'
 import { createKnowledgeRepository } from '../electron/knowledge/repository'
 import {
@@ -19,12 +24,12 @@ import { inspectKnowledgeBackup, restoreKnowledgeBackup } from '../electron/know
 
 const cleanups: (() => void)[] = []
 afterEach(() => {
-  for (const close of cleanups.splice(0).reverse()) close()
+  disposeKnowledgeResources(cleanups)
 })
 
 /** 全部数据均为临时三库；无模型端口，人工保存不能触发旧问答审核或正式包发布。 */
 function setup() {
-  const directory = mkdtempSync(join(tmpdir(), 'product-human-review-'))
+  const directory = createKnowledgeTestDirectory('product-human-review-')
   cleanups.push(() => rmSync(directory, { recursive: true, force: true }))
   let repo = createKnowledgeRepository({ directory, workspaceId: 'human-test', now: () => 1000 })
   cleanups.push(() => repo.dispose())
@@ -395,7 +400,7 @@ it('保存只写人工来源和回答CAS，原预算/检查点保留，不审核
   expect(view.reviewRevision).toBe(1)
   expect(f.repo.listSources()).toHaveLength(beforeSources + 1)
   expect(f.repo.rows('entries')).toHaveLength(0)
-  expect(f.repo.productPacks.history(f.root.id)).toHaveLength(0)
+  expect(storedKnowledgePackageIds(f.directory, f.root.id)).toHaveLength(0)
   expect(f.repo.productPacks.getState(f.root.id).authoritative).toBe(false)
   expect(f.job().checkpoint).toMatchObject({ submittedCalls: 19, auditMarker: 'preserve' })
   expect(f.changed).toHaveBeenCalledTimes(1)
@@ -513,27 +518,38 @@ it('旧CAS、重复questionId、陌生问题、错店和renderer伪造scope均�
   expect(f.repo.listSources()).toHaveLength(before + 1)
 })
 
-it('真实原料变化、旧来源指纹、处理未完成或submitted时保存均不写来源', () => {
-  const f = setup(),
-    before = f.repo.listSources().length
-  const humanReview = f.review()
-  f.patch({ humanReview: { ...humanReview, sourceFingerprint: 'forged' } })
-  expect(() => f.save()).toThrow('来源')
-  f.patch({ humanReview, batchIndex: 1 })
-  expect(() => f.save()).toThrow('全部处理')
-  f.patch({ batchIndex: 2, state: 'submitted' })
-  expect(() => f.save()).toThrow('全部处理')
-  f.patch({ state: 'ready' })
-  f.sourceUpdate(f.source, {
-    text: JSON.stringify({
-      title: '测试门卡',
-      description: '仅支持另一个型号',
-      skus: [{ skuId: 'sku1' }],
-    }),
-  })
-  expect(() => f.save()).toThrow('原始输入')
-  expect(f.repo.listSources()).toHaveLength(before)
-})
+it.each(['forged-fingerprint', 'partial-batches', 'submitted', 'changed-source'] as const)(
+  '人工回答遇到 %s 时不写任何来源或改变审核',
+  (cause) => {
+    const f = setup()
+    const humanReview = f.review()
+    if (cause === 'forged-fingerprint')
+      f.patch({ humanReview: { ...humanReview, sourceFingerprint: 'forged' } })
+    if (cause === 'partial-batches') f.patch({ batchIndex: 1 })
+    if (cause === 'submitted') f.patch({ state: 'submitted' })
+    if (cause === 'changed-source')
+      f.sourceUpdate(f.source, {
+        text: JSON.stringify({
+          title: '测试门卡',
+          description: '仅支持另一个型号',
+          skus: [{ skuId: 'sku1' }],
+        }),
+      })
+    const beforeSources = f.repo.listSources()
+    const beforeJob = f.job()
+    expect(() => f.save()).toThrow(
+      cause === 'forged-fingerprint'
+        ? '来源'
+        : cause === 'changed-source'
+          ? '原始输入'
+          : '全部处理',
+    )
+    expect(f.repo.listSources()).toEqual(beforeSources)
+    expect(f.job()).toEqual(beforeJob)
+    expect(f.repo.listEntries().total).toBe(0)
+    expect(f.repo.productPacks.read(f.root.id).published).toBeNull()
+  },
+)
 
 it('重新回答原子撤销旧source当前适用并保留历史，未来复学只返回当前指针', () => {
   const f = setup()

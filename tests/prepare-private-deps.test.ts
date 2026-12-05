@@ -1,6 +1,6 @@
+import { coreTempRoot } from './helpers/core-temp'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
@@ -28,8 +28,8 @@ function run(args: string[], env: Record<string, string>): number {
 }
 
 beforeEach(() => {
-  empty = mkdtempSync(path.join(os.tmpdir(), 'lingtu-no-addons-'))
-  missing = path.join(os.tmpdir(), 'lingtu-no-deps-', String(Date.now()))
+  empty = mkdtempSync(path.join(coreTempRoot(), 'lingtu-no-addons-'))
+  missing = path.join(coreTempRoot(), 'lingtu-no-deps-', String(Date.now()))
 })
 
 afterEach(() => {
@@ -61,3 +61,10 @@ describe('prepare-private-deps required platforms', () => {
     ).toBe(0)
   })
 })
+
+it.each(['qianniu', 'jingmai', 'qianniu,jingmai'])(
+  'explicit missing requirement %s cannot become an empty successful package',
+  (platform) => {
+    expect(run(['--require-platforms=' + platform], {})).toBe(1)
+  },
+)

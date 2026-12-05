@@ -98,7 +98,12 @@ describe('统一托管业务IPC', () => {
       }),
     ).resolves.toMatchObject({ ok: false, error: { code: 'session_expired', status: 401 } })
   })
-  it('切换工作区后丢弃晚到响应，付款入口只接受准确服务商来源', async () => {
+  it.each([
+    'https://checkout.stripe.com.evil.test/x',
+    'https://user@checkout.stripe.com/x',
+    'http://checkout.stripe.com/x',
+    'https://checkout.stripe.com:444/x',
+  ])('切换工作区后丢弃晚到响应，付款入口只接受准确服务商来源 [%s]', async (url) => {
     const f = fixture()
     f.serviceRequest.mockImplementationOnce(async () => {
       f.snapshot.workspaceId = randomUUID()
@@ -110,15 +115,11 @@ describe('统一托管业务IPC', () => {
         request: { endpoint: '/billing' },
       }),
     ).rejects.toThrow('工作区')
-    for (const url of [
-      'https://checkout.stripe.com.evil.test/x',
-      'https://user@checkout.stripe.com/x',
-      'http://checkout.stripe.com/x',
-      'https://checkout.stripe.com:444/x',
-    ])
-      await expect(
-        f.invoke('open-checkout', { workspaceId: f.snapshot.workspaceId, url }),
-      ).rejects.toThrow()
+
+    await expect(
+      f.invoke('open-checkout', { workspaceId: f.snapshot.workspaceId, url }),
+    ).rejects.toThrow()
+
     expect(fake.open).not.toHaveBeenCalled()
     await f.invoke('open-checkout', {
       workspaceId: f.snapshot.workspaceId,

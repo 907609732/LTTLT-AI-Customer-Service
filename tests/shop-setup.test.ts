@@ -1,3 +1,6 @@
+import { enableAutoUnmount } from '@vue/test-utils'
+import { afterEach as disposePlatformView } from 'vitest'
+import { isolatePlatformCases } from './helpers/platform-isolation'
 import { mount, flushPromises } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import ElementPlus from 'element-plus'
@@ -34,16 +37,18 @@ function fixture() {
   const setup = useShopSetupStore()
   return { runtime, setup }
 }
-it('固定店铺引导可重开，完成和跳过不会启用AI或修改配置', () => {
+it.each(['dismiss', 'finish'] as const)('%s 后可重开引导，不启用AI或修改配置', (close) => {
   const { runtime, setup } = fixture()
   const run = vi.spyOn(runtime, 'run')
   setup.open('shop-a')
   expect(setup.visible).toBe(true)
   expect(setup.step).toBe(0)
-  setup.dismiss()
+  setup[close]()
   expect(setup.storeId).toBe('')
+  expect(setup.visible).toBe(false)
   setup.open('shop-a')
-  setup.finish()
+  expect(setup.step).toBe(0)
+  expect(setup.visible).toBe(true)
   expect(run).not.toHaveBeenCalled()
   expect(runtime.snapshot.stores[0]?.aiEnabled).toBe(false)
 })
@@ -168,6 +173,19 @@ it('客户端重开可恢复尚未登录、确认信息和完成状态', () => {
   expect(reopen('new-runtime-c').hasPendingOnboarding('shop-a')).toBe(false)
 })
 
+it('已完成店铺重开基础设置和切换步骤不会重新显示未完成引导', () => {
+  const { runtime, setup } = fixture()
+  runtime.snapshot.stores[0]!.runtime = { open: true, online: true, authenticated: true }
+  setup.queueAfterLogin('shop-a')
+  setup.onboardingPhase = 'complete'
+  setup.finish()
+  setup.openBasicSettings('shop-a')
+  expect(setup.onboardingPhase).toBe('import')
+  expect(setup.hasPendingOnboarding('shop-a')).toBe(false)
+  setup.dismiss()
+  expect(setup.hasPendingOnboarding('shop-a')).toBe(false)
+})
+
 it('没有旧记录的待识别店铺仍从登录开始，并显示继续入口', () => {
   const { runtime, setup } = fixture()
   runtime.snapshot.stores[0]!.storeName = ''
@@ -199,24 +217,26 @@ it('点击我已登录仍未认证时不得进入导入，切店后的登录结�
   expect(setup.onboardingPhase).toBeNull()
   expect(setup.pending).toBe(false)
 })
-it('配置页保留返回入口，切工作区或移除店铺清空', async () => {
-  const { runtime, setup } = fixture()
-  setup.open('shop-a')
-  setup.pauseForConfiguration()
-  expect(setup.visible).toBe(false)
-  expect(setup.returnAvailable).toBe(true)
-  setup.resume()
-  expect(setup.visible).toBe(true)
-  runtime.snapshot.workspaceId = 'workspace-b'
-  await nextTick()
-  expect(setup.storeId).toBe('')
-  setup.open('missing')
-  expect(setup.visible).toBe(false)
-  setup.open('shop-a')
-  runtime.snapshot.stores = []
-  await nextTick()
-  expect(setup.storeId).toBe('')
-})
+it.each(['workspace', 'removed-store', 'missing-store'] as const)(
+  '配置页可返回，但 %s 变化后不保留旧店铺',
+  async (change) => {
+    const { runtime, setup } = fixture()
+    const run = vi.spyOn(runtime, 'run')
+    setup.open('shop-a')
+    setup.pauseForConfiguration()
+    expect(setup.visible).toBe(false)
+    expect(setup.returnAvailable).toBe(true)
+    setup.resume()
+    expect(setup.visible).toBe(true)
+    if (change === 'workspace') runtime.snapshot.workspaceId = 'workspace-b'
+    else if (change === 'removed-store') runtime.snapshot.stores = []
+    else setup.open('missing')
+    await nextTick()
+    expect(setup.storeId).toBe('')
+    expect(setup.visible).toBe(false)
+    expect(run).not.toHaveBeenCalled()
+  },
+)
 it('登录期间隐藏引导，真实在线后继续，不自动开启AI', async () => {
   const { runtime, setup } = fixture()
   vi.spyOn(runtime, 'run').mockResolvedValue({ status: 'ok', message: '', data: {} })
@@ -408,3 +428,7 @@ it('整页向导进入配置页保留继续入口，用户退出后结束引导'
   expect(setup.returnAvailable).toBe(false)
   wrapper.unmount()
 })
+
+isolatePlatformCases()
+
+enableAutoUnmount(disposePlatformView)

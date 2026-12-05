@@ -1,5 +1,6 @@
+import { platformFixtureRoot } from './helpers/platform-isolation'
+import { isolatePlatformCases } from './helpers/platform-isolation'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { StoreSendModes } from '../electron/store-send-modes'
@@ -9,7 +10,7 @@ afterEach(() => {
   for (const dir of folders.splice(0)) fs.rmSync(dir, { recursive: true, force: true })
 })
 function setup() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lingtu-send-modes-'))
+  const dir = fs.mkdtempSync(path.join(platformFixtureRoot(), 'lingtu-send-modes-'))
   folders.push(dir)
   return { dir, modes: new StoreSendModes(dir) }
 }
@@ -41,13 +42,18 @@ describe('按店铺保存发送模式', () => {
     expect(() => modes.set('a', 'enabled')).toThrow()
     expect(modes.read('a').revision).toBe(3)
   })
-  it('保存失败不启用自动，损坏或不支持的文件按审核处理', () => {
+  it.each(['{invalid', JSON.stringify({ version: 2, stores: { a: 'auto' } })])(
+    '损坏或不支持的存档 %s 保持审核且保留原件',
+    (content) => {
+      const { dir } = setup()
+      const file = path.join(dir, 'store-send-modes.json')
+      fs.writeFileSync(file, content)
+      expect(new StoreSendModes(dir).read('a')).toEqual({ mode: 'review', revision: 0 })
+      expect(fs.readFileSync(file, 'utf8')).toBe(content)
+    },
+  )
+  it('保存失败不启用自动，也不推进版本', () => {
     const { dir } = setup()
-    const file = path.join(dir, 'store-send-modes.json')
-    fs.writeFileSync(file, '{invalid')
-    expect(new StoreSendModes(dir).read('a').mode).toBe('review')
-    fs.writeFileSync(file, JSON.stringify({ version: 2, stores: { a: 'auto' } }))
-    expect(new StoreSendModes(dir).read('a').mode).toBe('review')
     const blocked = path.join(dir, 'blocked')
     fs.writeFileSync(blocked, 'file blocks directory')
     const modes = new StoreSendModes(blocked)
@@ -55,3 +61,5 @@ describe('按店铺保存发送模式', () => {
     expect(modes.read('a')).toEqual({ mode: 'review', revision: 0 })
   })
 })
+
+isolatePlatformCases()

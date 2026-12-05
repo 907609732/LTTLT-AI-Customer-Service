@@ -1,3 +1,5 @@
+import { trackPlatformWindow } from './helpers/platform-isolation'
+import { isolatePlatformCases } from './helpers/platform-isolation'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { expect, it } from 'vitest'
@@ -28,10 +30,12 @@ function rects(window: Window & typeof globalThis) {
 }
 
 function mount(panelHtml: string, currentUid: string, messageList: Array<Record<string, unknown>>) {
-  const page = new JSDOM(
-    `<div id="app"><div class="chat-item-box active" data-random="${currentUid}-0-reply"></div></div>` +
-      `<div class="chatMessage">${panelHtml}</div>`,
-    { url: 'https://mms.pinduoduo.com/chat-merchant/index.html', runScripts: 'outside-only' },
+  const page = trackPlatformWindow(
+    new JSDOM(
+      `<div id="app"><div class="chat-item-box active" data-random="${currentUid}-0-reply"></div></div>` +
+        `<div class="chatMessage">${panelHtml}</div>`,
+      { url: 'https://mms.pinduoduo.com/chat-merchant/index.html', runScripts: 'outside-only' },
+    ),
   )
   const { window } = page
   const current = { userInfo: { uid: currentUid }, messageList }
@@ -105,12 +109,17 @@ it('无消息项 ID 但所有可见气泡都能对应目标买家已知消息时
   }
 })
 
-it('两位买家文字相同，旧消息气泡的明确 ID 不得被当作新买家的复核基线', () => {
-  const page = new JSDOM(
-    '<div id="app"><div class="chat-item-box active" data-random="222222-0-reply"></div></div>' +
-      '<div class="chatMessage"><li id="middlePanel_list_1794938400001" class="chat-item">' +
-      '<p class="chat-message-content">你好</p></li></div>',
-    { url: 'https://mms.pinduoduo.com/chat-merchant/index.html', runScripts: 'outside-only' },
+it.each([
+  { visibleId: '1794938400001', known: false, reason: '旧买家气泡' },
+  { visibleId: '1794938400002', known: true, reason: '当前买家气泡' },
+])('相同文字依据消息ID判定归属：$reason', ({ visibleId, known }) => {
+  const page = trackPlatformWindow(
+    new JSDOM(
+      '<div id="app"><div class="chat-item-box active" data-random="222222-0-reply"></div></div>' +
+        '<div class="chatMessage"><li id="middlePanel_list_1794938400001" class="chat-item">' +
+        '<p class="chat-message-content">你好</p></li></div>',
+      { url: 'https://mms.pinduoduo.com/chat-merchant/index.html', runScripts: 'outside-only' },
+    ),
   )
   const { window } = page
   try {
@@ -148,10 +157,22 @@ it('两位买家文字相同，旧消息气泡的明确 ID 不得被当作新买
     const api = Reflect.get(window, '__pddWeb') as {
       reviewHistory(uid: string): { known: boolean }
     }
-    expect(api.reviewHistory('222222').known).toBe(false)
-    window.document.querySelector('li')!.id = 'middlePanel_list_1794938400002'
-    expect(api.reviewHistory('222222').known).toBe(true)
+    window.document.querySelector('li')!.id = 'middlePanel_list_' + visibleId
+    expect(api.reviewHistory('222222').known).toBe(known)
   } finally {
     window.close()
   }
 })
+
+it('同一页面从旧买家气泡更新为当前消息后重新确认，不沿用旧的未知归属', () => {
+  const { window, api } = mount(
+    '<li id="middlePanel_list_1794938400001" class="chat-item"><p class="chat-message-content">你好</p></li>',
+    '222222',
+    [{ msg_id: '1794938400002', from: { role: 'buyer' }, content: '你好', ts: Date.now() }],
+  )
+  expect(api.reviewHistory('222222').known).toBe(false)
+  window.document.querySelector('li')!.id = 'middlePanel_list_1794938400002'
+  expect(api.reviewHistory('222222').known).toBe(true)
+})
+
+isolatePlatformCases()

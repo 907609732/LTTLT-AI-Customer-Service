@@ -43,3 +43,15 @@ describe('工作区清理必须完成所有资源关闭', () => {
     expect([disk, credentials]).toEqual([2, 1])
   })
 })
+
+it.each([0, 1, 3])('repeated disposal of %s successful resources is idempotent', async (count) => {
+  const calls: number[] = []
+  const disposer = new RuntimeResourceDisposer(
+    Array.from({ length: count }, (_, index) => () => {
+      calls.push(index)
+    }),
+  )
+  await disposer.dispose()
+  await disposer.dispose()
+  expect(calls).toEqual(Array.from({ length: count }, (_, index) => index))
+})

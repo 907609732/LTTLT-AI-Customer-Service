@@ -1,3 +1,4 @@
+import { isolatePlatformCases } from './helpers/platform-isolation'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { configureDomTextAdapter } from '../electron/dom-text-adapter'
 import { pageReviewFingerprint } from '../electron/conversation-review'
@@ -72,9 +73,13 @@ describe('默认整段填写回复', () => {
     }
     return { adapter, clicks, calls }
   }
-  it('默认整段填写而非逐字延时，填写前后核对同一网页消息', async () => {
+  it.each([
+    'plain reply',
+    '\u5b8c\u6574\u56de\u590d\ud83d\ude00\n\u7b2c\u4e8c\u884c',
+    'reply\n\nwith \u{1f469}\u200d\u{1f4bb}',
+  ])('默认整段填写而非逐字延时，填写前后核对同一网页消息 %s', async (reply) => {
     const h = bulkHarness()
-    await expect(h.adapter.sendText('buyer', '完整回复😀\n第二行')).resolves.toMatchObject({
+    await expect(h.adapter.sendText('buyer', reply)).resolves.toMatchObject({
       ok: true,
     })
     const prepare = h.calls.find((call) => call.method === 'prepareNativeTextSend')!
@@ -377,3 +382,5 @@ describe('批准网页基线', () => {
     expect(h.confirms).toBe(1)
   })
 })
+
+isolatePlatformCases()

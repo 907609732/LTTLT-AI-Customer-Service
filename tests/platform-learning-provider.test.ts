@@ -1,3 +1,4 @@
+import { isolatePlatformCases } from './helpers/platform-isolation'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   createPddLearningProvider,
@@ -253,20 +254,26 @@ describe('PDD learning provider real-page boundary', () => {
       expect(page.items[0]?.merchantCode).toBe('')
     },
   )
-  it('does not mistake a product title mentioning 商品编码 for a platform code field', async () => {
-    const f = fixture(),
-      identity = await f.provider.identity('shop')
-    document.querySelector('tbody a')!.textContent = '商品编码：编码机示例'
-    const page = await f.provider.collectProducts({
-      identity,
-      range,
-      cursor: null,
-      signal: new AbortController().signal,
-      catalogOnly: true,
-      quiet: true,
-    })
-    expect(page.items[0]?.merchantCode).toBeUndefined()
-  })
+  it.each([
+    '\u5546\u54c1\u7f16\u7801\uff1a\u7f16\u7801\u673a\u793a\u4f8b',
+    '\u5546\u54c1\u7f16\u7801\uff1aABC-123 \u7f16\u7801\u673a',
+  ])(
+    'does not mistake a product title mentioning 商品编码 for a platform code field %s',
+    async (title) => {
+      const f = fixture(),
+        identity = await f.provider.identity('shop')
+      document.querySelector('tbody a')!.textContent = title
+      const page = await f.provider.collectProducts({
+        identity,
+        range,
+        cursor: null,
+        signal: new AbortController().signal,
+        catalogOnly: true,
+        quiet: true,
+      })
+      expect(page.items[0]?.merchantCode).toBeUndefined()
+    },
+  )
   it('reads the verified list thumbnail and root merchant code without using a SKU code or visiting details', async () => {
     const f = fixture(),
       identity = await f.provider.identity('shop')
@@ -835,3 +842,5 @@ describe('PDD learning provider real-page boundary', () => {
     expect(result.nextCursor).not.toBeNull()
   })
 })
+
+isolatePlatformCases()

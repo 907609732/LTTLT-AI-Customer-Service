@@ -1,6 +1,6 @@
+import { coreTempRoot } from './helpers/core-temp'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { emptySnapshot, storeSchema } from '../src/shared/contracts/backend'
 import { registerCustomPhrasesIpc } from '../electron/custom-phrases-ipc'
@@ -28,7 +28,7 @@ afterEach(() => {
 })
 describe('自定义话术 IPC 边界', () => {
   it('每次检查可信 frame、当前工作区和店铺；仅已保存ID可复制，切账号切换数据目录', () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'phrase-ipc-'))
+    const root = fs.mkdtempSync(path.join(coreTempRoot(), 'phrase-ipc-'))
     folders.push(root)
     const snapshot = emptySnapshot()
     snapshot.workspaceId = 'w1'
@@ -72,3 +72,27 @@ describe('自定义话术 IPC 边界', () => {
     expect(fake.handlers.size).toBe(0)
   })
 })
+
+it.each(['copy', 'save', 'list'])(
+  'untrusted frame rejects %s before file or clipboard access',
+  (operation) => {
+    fake.frame.mockImplementationOnce(() => {
+      throw Error('untrusted')
+    })
+    const root = fs.mkdtempSync(path.join(coreTempRoot(), 'untrusted-phrase-'))
+    folders.push(root)
+    const off = registerCustomPhrasesIpc({ snapshot: () => emptySnapshot() }, () => root)
+    try {
+      expect(() =>
+        fake.handlers.get('custom-phrases:' + operation)!(
+          {},
+          { workspaceId: 'old', storeId: 'unknown' },
+        ),
+      ).toThrow('untrusted')
+      expect(fake.copy).not.toHaveBeenCalled()
+      expect(fs.readdirSync(root)).toEqual([])
+    } finally {
+      off()
+    }
+  },
+)

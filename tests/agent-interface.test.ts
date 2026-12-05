@@ -1,6 +1,6 @@
 // @vitest-environment node
+import { coreTempRoot } from './helpers/core-temp'
 import { mkdtempSync, rmSync, readFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 import { emptySnapshot } from '../src/shared/contracts/backend'
@@ -22,7 +22,7 @@ afterEach(async () => {
   for (const f of disposals.splice(0).reverse()) await f()
 })
 function fixture() {
-  const directory = mkdtempSync(join(tmpdir(), 'lingtu-agent-'))
+  const directory = mkdtempSync(join(coreTempRoot(), 'lingtu-agent-'))
   disposals.push(() => rmSync(directory, { recursive: true, force: true }))
   const repository = createKnowledgeRepository({ directory, workspaceId: 'w' })
   disposals.push(() => repository.dispose())
@@ -58,22 +58,26 @@ function fixture() {
   })
   return { directory, repository, state, knowledge, execute, service }
 }
-it('exposes filtered status/stores and rejects generic execute, sends, publishing and clearing', async () => {
-  const f = fixture()
-  const status = await f.service.call({ tool: 'lingtu_status', args: {} })
-  expect(JSON.stringify(status)).not.toMatch(/apiKey|credential|connection.json/)
-  expect(
-    await f.service.call({ tool: 'lingtu_list_stores', args: { workspaceId: 'w' } }),
-  ).toMatchObject({ workspaceId: 'w', stores: [{ id: 'a', storeName: 'A' }] })
-  for (const tool of ['business_execute', 'lingtu_clear', 'lingtu_publish', 'lingtu_send'])
+it.each(['business_execute', 'lingtu_clear', 'lingtu_publish', 'lingtu_send'])(
+  'exposes filtered status/stores and rejects generic execute, sends, publishing and clearing [%s]',
+  async (tool) => {
+    const f = fixture()
+    const status = await f.service.call({ tool: 'lingtu_status', args: {} })
+    expect(JSON.stringify(status)).not.toMatch(/apiKey|credential|connection.json/)
+    expect(
+      await f.service.call({ tool: 'lingtu_list_stores', args: { workspaceId: 'w' } }),
+    ).toMatchObject({ workspaceId: 'w', stores: [{ id: 'a', storeName: 'A' }] })
+
     await expect(f.service.call({ tool, args: { workspaceId: 'w' } })).rejects.toThrow()
-  await expect(
-    f.service.call({ tool: 'lingtu_summary', args: { workspaceId: 'old', storeId: 'a' } }),
-  ).rejects.toThrow()
-  await expect(
-    f.service.call({ tool: 'lingtu_summary', args: { workspaceId: 'w', storeId: 'phantom' } }),
-  ).rejects.toThrow()
-})
+
+    await expect(
+      f.service.call({ tool: 'lingtu_summary', args: { workspaceId: 'old', storeId: 'a' } }),
+    ).rejects.toThrow()
+    await expect(
+      f.service.call({ tool: 'lingtu_summary', args: { workspaceId: 'w', storeId: 'phantom' } }),
+    ).rejects.toThrow()
+  },
+)
 it('saves only a local unapproved draft, enforces revisions and deduplicates request IDs', async () => {
   const f = fixture()
   const call = {

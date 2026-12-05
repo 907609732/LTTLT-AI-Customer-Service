@@ -130,8 +130,9 @@ describe('AI 回复人工确认', () => {
     console.dispose()
     expect(await pending).toBe(false)
   })
-  it('自动复核期间停止 AI、新消息及到期均阻止放行', async () => {
-    for (const change of ['stop', 'message', 'expiry']) {
+  it.each(['stop', 'message', 'expiry'])(
+    '自动复核期间停止 AI、新消息及到期均阻止放行 [%s]',
+    async (change) => {
       const { console, proposal, snap, stop } = setup({
         readMode: () => ({ mode: 'auto', revision: 1 }),
       })
@@ -153,25 +154,23 @@ describe('AI 回复人工确认', () => {
       expect(await console.propose(proposal)).toBe(false)
       expect(console.snapshot().replies[0].status).toBe('expired')
       vi.useRealTimers()
+    },
+  )
+  it.each([true, false])('自动模式仍阻止无效网页基线与变化后的网页消息 [%s]', async (invalid) => {
+    const { console, proposal } = setup({ readMode: () => ({ mode: 'auto', revision: 1 }) })
+    const page = {
+      known: true,
+      uid: 'buyer',
+      page: 'one',
+      messages: [{ from: 'buyer', content: '价格', media: [] }],
     }
-  })
-  it('自动模式仍阻止无效网页基线与变化后的网页消息', async () => {
-    for (const invalid of [true, false]) {
-      const { console, proposal } = setup({ readMode: () => ({ mode: 'auto', revision: 1 }) })
-      const page = {
-        known: true,
-        uid: 'buyer',
-        page: 'one',
-        messages: [{ from: 'buyer', content: '价格', media: [] }],
-      }
-      proposal.pageReview = invalid ? { ...page, known: false } : page
-      proposal.getPageReview = async () => ({
-        ...page,
-        messages: [...page.messages, { from: 'buyer', content: '新问题', media: [] }],
-      })
-      expect(await console.propose(proposal)).toBe(false)
-      expect(console.snapshot().replies[0].status).toBe('expired')
-    }
+    proposal.pageReview = invalid ? { ...page, known: false } : page
+    proposal.getPageReview = async () => ({
+      ...page,
+      messages: [...page.messages, { from: 'buyer', content: '新问题', media: [] }],
+    })
+    expect(await console.propose(proposal)).toBe(false)
+    expect(console.snapshot().replies[0].status).toBe('expired')
   })
   it('请求提交前失败仍保留上下文诊断并明确标记未提交', () => {
     const { console, snap } = setup()
@@ -318,8 +317,9 @@ describe('AI 回复人工确认', () => {
     expect(await result).toBe(false)
     expect(row.status).toBe('rejected')
   })
-  it('买家新消息、人工回复和关闭 AI 均使候选失效', async () => {
-    for (const change of ['buyer', 'seller', 'stop']) {
+  it.each(['buyer', 'seller', 'stop'])(
+    '买家新消息、人工回复和关闭 AI 均使候选失效 [%s]',
+    async (change) => {
       const { console, proposal, snap, stop } = setup(),
         result = console.propose(proposal)
       if (change === 'stop') stop()
@@ -334,8 +334,8 @@ describe('AI 回复人工确认', () => {
       console.sync()
       expect(await result).toBe(false)
       expect(console.snapshot().replies[0].status).toBe('expired')
-    }
-  })
+    },
+  )
   it('平台历史变化即使尚未归档也不能批准', async () => {
     const { console, proposal } = setup()
     proposal.getHistory = async () => ({
@@ -398,8 +398,9 @@ describe('AI 回复人工确认', () => {
     await console.decide({ id: row.id, approve: true })
     expect(await result).toBe(true)
   })
-  it('网页新消息、重复文字的新消息和页面身份变化均阻止旧候选', async () => {
-    for (const change of ['new', 'repeat', 'page', 'buyer']) {
+  it.each(['new', 'repeat', 'page', 'buyer'])(
+    '网页新消息、重复文字的新消息和页面身份变化均阻止旧候选 [%s]',
+    async (change) => {
       const { console, proposal } = setup()
       const page = {
         known: true,
@@ -421,8 +422,8 @@ describe('AI 回复人工确认', () => {
         })
       await expect(console.decide({ id: row.id, approve: true })).rejects.toThrow('网页消息已变化')
       expect(await result).toBe(false)
-    }
-  })
+    },
+  )
   it('商品只在真实 reviewContext 中投影，同店解析标题/图片，模型正文不能补商品', () => {
     const resolveProduct = vi.fn(() => ({
       title: '静音门锁',

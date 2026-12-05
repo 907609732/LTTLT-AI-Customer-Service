@@ -43,15 +43,17 @@ describe('size table CSV/TSV preview and export', () => {
     expect(tsv.columns[1]).toMatchObject({ name: '数量', unit: '件' })
   })
 
-  it('rejects malformed headers, unsupported units, unequal columns, invalid cells and over 1 MB', () => {
-    expect(() => previewSizeTable('规格,长度\n小,20')).toThrow(/单位/)
-    expect(() => previewSizeTable('产品,长度(cm)\n小,20')).toThrow(/尺码|规格/)
-    expect(() => previewSizeTable('规格,长度(unknown)\n小,20')).toThrow(/单位/)
-    expect(() => previewSizeTable('规格,长度(cm)\n小,20,多余')).toThrow(/列数|标题/)
-    expect(() => previewSizeTable('规格,长度(cm)\n小,20~10')).toThrow(/区间|数值/)
-    expect(() => previewSizeTable('规格,长度(cm)\n小,\u0000')).toThrow(/单元格|数值|格式/)
-    expect(() => previewSizeTable('规格,说明(文本)\n小,' + 'a'.repeat(201))).toThrow(/200|长度/)
-    expect(() => previewSizeTable('规格,说明(文本)\n小,' + 'a'.repeat(1_048_576))).toThrow(/1 MB/)
+  it.each([
+    { reason: '缺少单位', text: '规格,长度\n小,20', error: /单位/ },
+    { reason: '错误首列', text: '产品,长度(cm)\n小,20', error: /尺码|规格/ },
+    { reason: '不支持的单位', text: '规格,长度(unknown)\n小,20', error: /单位/ },
+    { reason: '多余列', text: '规格,长度(cm)\n小,20,多余', error: /列数|标题/ },
+    { reason: '倒置区间', text: '规格,长度(cm)\n小,20~10', error: /区间|数值/ },
+    { reason: '非法单元格', text: '规格,长度(cm)\n小,\u0000', error: /单元格|数值|格式/ },
+    { reason: '超长文字', text: '规格,说明(文本)\n小,' + 'a'.repeat(201), error: /200|长度/ },
+    { reason: '超大文件', text: '规格,说明(文本)\n小,' + 'a'.repeat(1_048_576), error: /1 MB/ },
+  ])('$reason 被逐项拒绝，不返回部分成功表格', ({ text, error }) => {
+    expect(() => previewSizeTable(text)).toThrow(error)
   })
 
   it('preserves a literal leading apostrophe in external paste', () => {

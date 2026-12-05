@@ -112,16 +112,24 @@ it('七个真实来源商品写入停用行，重复读取不重复且人工编�
   expect(f.rows).toHaveLength(7)
   expect(f.rows[0]).toMatchObject({ title: '人工编辑', enabled: true })
 })
-it('字段超出原商品契约时整页拒绝，不截断，不先写前面的商品', async () => {
+it.each([
+  { field: 'description', value: 'x'.repeat(6001) },
+  { field: 'title', value: 'x'.repeat(201) },
+  { field: 'specifications', value: 'x'.repeat(3001) },
+])('整页预检拒绝超限 $field，保留先前商品且不写入本页', async ({ field, value }) => {
   const f = fixture()
+  await f.writer.write({ identity, products: [goods[6]!], signal: new AbortController().signal })
+  const before = structuredClone(f.rows)
+  f.execute.mockClear()
   await expect(
     f.writer.write({
       identity,
-      products: [goods[0]!, { ...goods[1]!, description: 'x'.repeat(6001) }],
+      products: [goods[0]!, { ...goods[1]!, [field]: value }],
       signal: new AbortController().signal,
     }),
   ).rejects.toThrow()
-  expect(f.rows).toHaveLength(0)
+  expect(f.rows).toEqual(before)
+  expect(f.execute.mock.calls.filter(([command]) => command.action === 'save-product')).toEqual([])
 })
 it('账号变化或取消阻断，部分失败如实抛出，重试可恢复', async () => {
   const f = fixture(),

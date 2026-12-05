@@ -1,6 +1,6 @@
+import { coreTempRoot } from './helpers/core-temp'
 import fs from 'node:fs'
 import http from 'node:http'
-import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { SIM_PLATFORM_ID } from '../src/shared/contracts/simulation'
@@ -14,7 +14,7 @@ import { createSimServer, type SimServer } from '../electron/sim-server'
 const tempDirs: string[] = []
 
 function tempFile(): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'yunduo-sim-'))
+  const dir = fs.mkdtempSync(path.join(coreTempRoot(), 'yunduo-sim-'))
   tempDirs.push(dir)
   return path.join(dir, 'simulator-stores.json')
 }
@@ -411,3 +411,16 @@ describe('模拟顾客页服务', () => {
     expect(simStoresOf(hub)).toEqual([{ storeId: 'sim-1', storeName: '演示模拟店' }])
   })
 })
+
+it.each(['store-a', 'store-b'])(
+  'new simulator store %s cannot see another store thread',
+  (storeId) => {
+    const hub = new SimHub({ file: tempFile(), now: () => 100 })
+    hub.attach('source', 'Source')
+    hub.attach(storeId, 'Target')
+    const uid = hub.personas('source')[0]!.uid
+    hub.buyerMessage('source', uid, 'private fixture')
+    expect(hub.pendingSnapshot(storeId)).toEqual({ count: 0, uids: [] })
+    expect(hub.drainEvents(storeId, 0).events).toEqual([])
+  },
+)

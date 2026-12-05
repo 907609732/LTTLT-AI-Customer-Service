@@ -1,6 +1,6 @@
 // @vitest-environment node
+import { coreTempRoot } from './helpers/core-temp'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 import { createKnowledgeRepository } from '../electron/knowledge'
@@ -21,8 +21,8 @@ afterEach(() =>
 )
 
 function fixture(withSimulation = true) {
-  const directory = mkdtempSync(join(tmpdir(), 'simulation-onboarding-'))
-  const exports = mkdtempSync(join(tmpdir(), 'simulation-onboarding-exports-'))
+  const directory = mkdtempSync(join(coreTempRoot(), 'simulation-onboarding-'))
+  const exports = mkdtempSync(join(coreTempRoot(), 'simulation-onboarding-exports-'))
   cleanup.push(() => rmSync(directory, { recursive: true, force: true }))
   cleanup.push(() => rmSync(exports, { recursive: true, force: true }))
   const repository = createKnowledgeRepository({ directory, workspaceId: 'w' })
@@ -204,7 +204,7 @@ it('真实店铺、未登记 sim-local 和未启用源码模拟分支都明确�
 })
 
 it('模拟样例来源绑定本店，不能预览到另一店铺', async () => {
-  const { onboarding, source } = fixture()
+  const { onboarding, source, repository } = fixture()
   const first = await onboarding.create('xianyu', 'normal')
   const second = await onboarding.create('xianyu', 'normal')
   const sample = await simulationSources(source, first.storeId)
@@ -215,4 +215,5 @@ it('模拟样例来源绑定本店，不能预览到另一店铺', async () => {
       sourceIds: sample.sourceIds,
     }),
   ).rejects.toThrow('不是当前店铺登记的原始文件')
+  expect(repository.listEntries({ storeId: second.storeId }).total).toBe(0)
 })

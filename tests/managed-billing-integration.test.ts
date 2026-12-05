@@ -1,6 +1,6 @@
+import { coreTempRoot } from './helpers/core-temp'
 import { createRequire } from 'node:module'
 import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { expect, it } from 'vitest'
 import { createManagedContextBridge, type ManagedSummaryInput } from '../electron/managed-context'
@@ -16,8 +16,8 @@ const { createBackend } = require('../vendor/lingtu-runtime/electron/backend.cjs
 }
 
 it('摘要父回复 ID 用于同一笔回复的托管请求，且只索取一次免费摘要', async () => {
-  const root = mkdtempSync(path.join(tmpdir(), 'lingtu-billing-id-'))
-  if (path.dirname(root) !== tmpdir()) throw Error('unexpected temporary directory')
+  const root = mkdtempSync(path.join(coreTempRoot(), 'lingtu-billing-id-'))
+  if (path.dirname(root) !== coreTempRoot()) throw Error('unexpected temporary directory')
   const summaries: ManagedSummaryInput[] = []
   const traceIds: (string | undefined)[] = []
   let sent = ''
@@ -71,6 +71,8 @@ it('摘要父回复 ID 用于同一笔回复的托管请求，且只索取一次
         thread: [{ from: 'buyer', type: 'text', content: '另一笔合成问题' }],
       }),
     ).rejects.toThrow()
+    expect(summaries).toHaveLength(2)
+    expect(summaries[1]!.parent_request_id).not.toBe(summaries[0]!.parent_request_id)
     expect(sent).toBe(summaries[1]!.parent_request_id)
     expect(backend.snapshot().modelIssue?.context?.requestId).toBe(sent)
   } finally {

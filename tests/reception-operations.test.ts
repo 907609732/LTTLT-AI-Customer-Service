@@ -1,3 +1,4 @@
+import { isolatePlatformCases } from './helpers/platform-isolation'
 import { describe, it, expect } from 'vitest'
 import { ReceptionAutomation } from '../electron/reception-automation-runtime'
 import { ReceptionScheduler } from '../electron/scheduler-runtime'
@@ -261,4 +262,24 @@ describe('接待平台事实、规则、批准的领域装配', () => {
       f.service.execute({ type: 'save-rule', workspaceId: 'w', rule: { ...rule, revision: 1 } }),
     ).rejects.toThrow(/更新/)
   })
+})
+
+isolatePlatformCases()
+it('a foreign workspace cannot save a rule or create a platform write', async () => {
+  const f = setup()
+  await expect(
+    f.service.execute({
+      type: 'save-rule',
+      workspaceId: 'other',
+      rule: {
+        id: 'foreign',
+        storeId: 's',
+        enabled: false,
+        trigger: 'transfer-request',
+        actions: [{ kind: 'transfer-human', agentId: 'agent' }],
+      },
+    }),
+  ).rejects.toThrow()
+  expect(f.writes).toEqual([])
+  expect((await f.service.snapshot()).rules).toEqual([])
 })

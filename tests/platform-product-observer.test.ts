@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { isolatePlatformCases } from './helpers/platform-isolation'
 import { EventEmitter } from 'node:events'
 import { expect, it } from 'vitest'
 import {
@@ -615,4 +616,15 @@ it('编辑入口观察忽略其他路径和来源，不读取无关响应', asyn
   } finally {
     observer.dispose()
   }
+})
+
+isolatePlatformCases()
+it('disposing a read-only observer twice releases all debugger listeners without reading a body', async () => {
+  const { api, observer } = fixture()
+  await observer.ready()
+  observer.dispose()
+  observer.dispose()
+  expect(api.attached).toBe(false)
+  expect(api.listenerCount('message')).toBe(0)
+  expect(api.calls).toEqual(['Network.enable'])
 })

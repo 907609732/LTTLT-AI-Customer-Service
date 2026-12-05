@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { coreTempRoot } from './helpers/core-temp'
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
 import fs, {
   copyFileSync,
@@ -10,7 +11,6 @@ import fs, {
   rmSync,
   writeFileSync,
 } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { VisionModelExpected, VisionModelSettingsView } from '../src/shared/contracts/vision'
@@ -23,7 +23,7 @@ afterEach(() => {
 })
 
 function directory(prefix = 'vision-settings-'): string {
-  const value = mkdtempSync(join(tmpdir(), prefix))
+  const value = mkdtempSync(join(coreTempRoot(), prefix))
   cleanup.push(() => rmSync(value, { recursive: true, force: true }))
   return value
 }
@@ -649,3 +649,14 @@ describe('独立图片模型配置', () => {
     expect(readFileSync(file, 'utf8')).toBe('{not-json')
   })
 })
+
+it.each(['missing-a', 'missing-b'])(
+  'missing vision config %s never writes files or grants independent key',
+  (prefix) => {
+    const root = directory(prefix),
+      current = store(root)
+    expect(current.snapshot().apiKeyConfigured).toBe(false)
+    expect(current.snapshot().mode).toBe('inherit')
+    expect(readdirSync(root)).toEqual([])
+  },
+)

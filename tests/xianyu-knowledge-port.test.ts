@@ -1,9 +1,10 @@
 // @vitest-environment node
+import { isolatePlatformCases } from './helpers/platform-isolation'
 import { expect, it, vi } from 'vitest'
 import { createXianyuKnowledgePort } from '../electron/runtime/xianyu-knowledge-port'
 import type { XianyuAdapter } from '../electron/xianyu/adapter'
 
-it('downloads only the selected detail image for its original shop and job', async () => {
+async function selectedDetail() {
   const url = 'https://img.alicdn.com/example.png'
   const fetch = vi.fn(
     async () =>
@@ -33,17 +34,32 @@ it('downloads only the selected detail image for its original shop and job', asy
   const { signal } = new AbortController()
   const identity = { storeId: 'fish', platform: 'xianyu', accountId: '99', platformStoreId: '99' }
   await port.detail('fish', '99', '101', signal)
-  await expect(
-    port.readImage({ identity, url, signal: new AbortController().signal }),
-  ).rejects.toThrow()
-  await expect(
-    port.readImage({ identity: { ...identity, storeId: 'other' }, url, signal }),
-  ).rejects.toThrow()
-  await expect(port.readImage({ identity, url: url + 'other', signal })).rejects.toThrow()
-  expect(fetch).not.toHaveBeenCalled()
+  return { port, fetch, identity, signal, url }
+}
+
+it.each(['job', 'store', 'image'] as const)(
+  'rejects a mismatched %s without downloading image bytes',
+  async (change) => {
+    const f = await selectedDetail()
+    await expect(
+      f.port.readImage({
+        identity: change === 'store' ? { ...f.identity, storeId: 'other' } : f.identity,
+        url: change === 'image' ? f.url + 'other' : f.url,
+        signal: change === 'job' ? new AbortController().signal : f.signal,
+      }),
+    ).rejects.toThrow()
+    expect(f.fetch).not.toHaveBeenCalled()
+  },
+)
+
+it('downloads only the authorized image without credentials or redirects', async () => {
+  const { port, fetch, identity, signal, url } = await selectedDetail()
   expect(await port.readImage({ identity, url, signal })).toMatchObject({ mimeType: 'image/png' })
+  expect(fetch).toHaveBeenCalledOnce()
   expect(fetch).toHaveBeenCalledWith(
     url,
     expect.objectContaining({ redirect: 'error', credentials: 'omit' }),
   )
 })
+
+isolatePlatformCases()

@@ -99,7 +99,13 @@ describe('内置通用辅助话术', () => {
     }
   })
 
-  it('每次只看当前买家消息，无匹配和最新图片不沿用上一轮或卖家话术', async () => {
+  it.each(
+    [
+      [message('xyzzy999'), message('物流不动了', 'seller')],
+      [message('物流不动了'), message('https://example.com/a.png', 'buyer', 'image')],
+      [message('xyzzy999')],
+    ].map((value) => [value] as const),
+  )('每次只看当前买家消息，无匹配和最新图片不沿用上一轮或卖家话术 [%j]', async (thread) => {
     const prepare = createAssistedContext(() => undefined)
     const base = {
       messages: [
@@ -110,14 +116,9 @@ describe('内置通用辅助话术', () => {
     }
     const first = await prepare({ ...base, thread: [message('物流不动了')] })
     expect(JSON.stringify(first.messages)).toContain(GENERIC_PHRASE_MARKER)
-    for (const thread of [
-      [message('xyzzy999'), message('物流不动了', 'seller')],
-      [message('物流不动了'), message('https://example.com/a.png', 'buyer', 'image')],
-      [message('xyzzy999')],
-    ]) {
-      const result = await prepare({ ...base, thread })
-      expect(result.messages).toEqual(base.messages)
-    }
+
+    const result = await prepare({ ...base, thread })
+    expect(result.messages).toEqual(base.messages)
   })
 
   it('参考在压缩计量前加入，触发压缩后仍保留边界与当前买家原文', async () => {
@@ -156,3 +157,10 @@ describe('内置通用辅助话术', () => {
     await expect(copyBuiltinPhrase(genericPhrases[0]!.id)).rejects.toThrow('clipboard denied')
   })
 })
+
+it.each(['', 'xyzzy-nonmatching-fixture', '订单号ABC123456789'])(
+  'unmatched query %s cannot fabricate shop knowledge',
+  (query) => {
+    expect(suggestGenericPhrases(query)).toHaveLength(0)
+  },
+)

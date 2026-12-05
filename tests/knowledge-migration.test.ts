@@ -1,15 +1,19 @@
+import {
+  disposeKnowledgeResources,
+  createKnowledgeTestDirectory,
+} from './helpers/knowledge-harness'
 import { afterEach, describe, expect, it } from 'vitest'
-import { mkdtempSync, writeFileSync, readFileSync, rmSync, mkdirSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { writeFileSync, readFileSync, rmSync, mkdirSync } from 'node:fs'
+
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
 import { createKnowledgeRepository } from '../electron/knowledge'
 const cleanup: (() => void)[] = []
 afterEach(() => {
-  for (const fn of cleanup.splice(0).reverse()) fn()
+  disposeKnowledgeResources(cleanup)
 })
 function fixture() {
-  const directory = mkdtempSync(join(tmpdir(), 'knowledge-migration-'))
+  const directory = createKnowledgeTestDirectory('knowledge-migration-')
   cleanup.push(() => rmSync(directory, { recursive: true, force: true }))
   return directory
 }
@@ -49,26 +53,25 @@ function open(directory: string) {
   return repo
 }
 describe('knowledge legacy migration', () => {
-  it('preserves enabled product-scoped intents without a Product row or existing binding', () => {
+  it.each(['p', '商品-0001'])('迁移缺少商品行的作用域 %s，仍不扩大到其他店或商品', (productId) => {
     const directory = fixture()
     writeFileSync(
       join(directory, 'intent-knowledge.json'),
       JSON.stringify({
         version: 1,
         revision: 2,
-        packs: [{ ...pack, productIds: ['p'], entries: [pack.entries[0]!] }],
+        packs: [{ ...pack, productIds: [productId], entries: [pack.entries[0]!] }],
       }),
     )
     const repo = open(directory)
     expect(repo.getMigrationState().status).toBe('complete')
     expect(repo.listEntries({ status: 'approved' }).total).toBe(1)
     expect(
-      repo.resolveKnowledge({ storeId: 'shop', productId: 'p', query: '发货' }).citations[0]
-        ?.answer,
+      repo.resolveKnowledge({ storeId: 'shop', productId, query: '发货' }).citations[0]?.answer,
     ).toBe('48小时')
-    expect(
-      repo.resolveKnowledge({ storeId: 'other', productId: 'p', query: '发货' }).citations,
-    ).toEqual([])
+    expect(repo.resolveKnowledge({ storeId: 'other', productId, query: '发货' }).citations).toEqual(
+      [],
+    )
     expect(
       repo.resolveKnowledge({ storeId: 'shop', productId: 'other', query: '发货' }).citations,
     ).toEqual([])

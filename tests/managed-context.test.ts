@@ -126,3 +126,18 @@ describe('免费托管摘要绑定', () => {
     ).toBe('fresh-uuid')
   })
 })
+
+it.each(['first-request', 'second-request', 'third-request'])(
+  'no summary never changes request identity %s',
+  async (id) => {
+    const summarize = vi.fn(async () => 'unused')
+    const bridge = createManagedContextBridge(summarize)
+    const output = await bridge.prepare(
+      async (input) => ({ messages: input.messages }),
+      compressionInput(),
+    )
+    const payload = { client_request_id: id, messages: output.messages }
+    expect(bridge.bind(payload)).toBe(payload)
+    expect(summarize).not.toHaveBeenCalled()
+  },
+)

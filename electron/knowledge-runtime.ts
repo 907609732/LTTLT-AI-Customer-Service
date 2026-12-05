@@ -870,7 +870,7 @@ export function createKnowledgeRuntime(options: {
           throw Error('商品正式知识只能操作当前店铺的有效根商品')
         if (request.input.action === 'images') return productImageLearningViews(repo, bindingId)
         const result = repo.productPacks.request(request.input)
-        if (!['read', 'history'].includes(request.input.action)) options.changed()
+        if (request.input.action !== 'read') options.changed()
         return result
       }
       if (request.operation === 'product-reply-requests') {
@@ -879,7 +879,6 @@ export function createKnowledgeRuntime(options: {
         store(binding.storeId)
         return options.productReplyRequests?.(binding.storeId, binding.productId) ?? []
       }
-      if (request.operation === 'entry-history') return repo.entryVersions(request.entryId)
       if (request.operation === 'recommendations') {
         const binding = repo.getBinding(request.bindingId)
         if (!binding?.active) throw Error('商品关联已移除')
@@ -1159,7 +1158,6 @@ export function createKnowledgeRuntime(options: {
         store(request.input.storeId)
         return result
       }
-      if (request.operation === 'source-history') return repo.sourceVersions(request.sourceId)
       if (request.operation === 'general-entries') {
         const { storeId, search, offset, limit } = request.page
         if (storeId) store(storeId)
@@ -1253,12 +1251,17 @@ export function createKnowledgeRuntime(options: {
             if (old && old.draft.scope.kind !== 'template') checkScope(old.draft.scope)
           }
         }
-        if (command.type === 'publish' || command.type === 'withdraw') {
+        if (
+          command.type === 'publish' ||
+          command.type === 'withdraw' ||
+          command.type === 'delete-entry'
+        ) {
           const entry = repo.getEntry(
             command.type === 'publish' ? command.review.entryId : command.entryId,
           )
           if (!entry) throw Error('知识条目不存在')
           checkScope(entry.draft.scope)
+          if (command.type === 'delete-entry' && entry.approved) checkScope(entry.approved.scope)
         }
         if (command.type === 'unlink') {
           const binding = repo.getBinding(command.bindingId)

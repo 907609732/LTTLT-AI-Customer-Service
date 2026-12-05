@@ -377,6 +377,7 @@ export const knowledgeCommandSchema = z.discriminatedUnion('type', [
     .strict(),
   z.object({ type: z.literal('publish'), review: knowledgePublishSchema }).strict(),
   z.object({ type: z.literal('withdraw'), entryId: id, expectedRevision: revision }).strict(),
+  z.object({ type: z.literal('delete-entry'), entryId: id, expectedRevision: revision }).strict(),
   z.object({ type: z.literal('unlink'), bindingId: id, expectedRevision: revision }).strict(),
   z
     .object({ type: z.literal('save-settings'), settings: knowledgeSettingsSchema.partial() })

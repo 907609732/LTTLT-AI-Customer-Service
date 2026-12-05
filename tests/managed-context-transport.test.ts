@@ -1,8 +1,8 @@
+import { coreTempRoot } from './helpers/core-temp'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import {
   createManagedController,
@@ -19,7 +19,7 @@ afterEach(() => {
 const identity = (apiOrigin: string) => createHash('sha256').update(apiOrigin).digest('hex')
 
 function controllerFixture() {
-  const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yunduo-managed-transport-'))
+  const rootDir = fs.mkdtempSync(path.join(coreTempRoot(), 'yunduo-managed-transport-'))
   disposals.push(() => fs.rmSync(rootDir, { recursive: true, force: true }))
   const source = {
     mode: 'managed' as const,
@@ -176,7 +176,7 @@ describe('托管后端显式策略透传', () => {
         dispose(): void
       }
     }
-    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lingtu-managed-queue-'))
+    const dataDir = fs.mkdtempSync(path.join(coreTempRoot(), 'lingtu-managed-queue-'))
     disposals.push(() => fs.rmSync(dataDir, { recursive: true, force: true }))
     let release!: () => void
     const hold = new Promise<void>((resolve) => {
@@ -221,7 +221,15 @@ describe('托管后端显式策略透传', () => {
       response: { contentChars: 4, reasoningChars: 0 },
     })
   })
-  it('仅从明确标记的 complete 输入携带学习用途，旧调用与其他字段保持不变', async () => {
+  it.each(
+    [
+      { purpose: 'admin', policyVersion: 3, learningSource: 'pdd_detail_text' },
+      { purpose: 'reply', policyVersion: 0, learningSource: 'pdd_detail_text' },
+      { purpose: 'learning', policyVersion: -1, learningSource: 'pdd_detail_text' },
+      { purpose: 'learning', policyVersion: 3, learningSource: 'pdd_detail_video' },
+      { purpose: 'learning', policyVersion: 3 },
+    ].map((value) => [value] as const),
+  )('仅从明确标记的 complete 输入携带学习用途，旧调用与其他字段保持不变 [%j]', async (metadata) => {
     const { createBackend } = require(
       path.resolve('vendor/lingtu-runtime/electron/backend.cjs'),
     ) as {
@@ -230,7 +238,7 @@ describe('托管后端显式策略透传', () => {
         dispose: () => void
       }
     }
-    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yunduo-managed-backend-'))
+    const dataDir = fs.mkdtempSync(path.join(coreTempRoot(), 'yunduo-managed-backend-'))
     disposals.push(() => fs.rmSync(dataDir, { recursive: true, force: true }))
     const payloads: Record<string, unknown>[] = []
     const backend = createBackend({
@@ -274,15 +282,7 @@ describe('托管后端显式策略透传', () => {
     expect(payloads[1]).toEqual({ client_request_id: expect.any(String), messages })
     expect(Object.keys(payloads[1]!)).toEqual(['client_request_id', 'messages'])
 
-    for (const metadata of [
-      { purpose: 'admin', policyVersion: 3, learningSource: 'pdd_detail_text' },
-      { purpose: 'reply', policyVersion: 0, learningSource: 'pdd_detail_text' },
-      { purpose: 'learning', policyVersion: -1, learningSource: 'pdd_detail_text' },
-      { purpose: 'learning', policyVersion: 3, learningSource: 'pdd_detail_video' },
-      { purpose: 'learning', policyVersion: 3 },
-    ]) {
-      await expect(backend.engine.aiClient.complete({ messages, ...metadata })).rejects.toThrow()
-      expect(payloads).toHaveLength(2)
-    }
+    await expect(backend.engine.aiClient.complete({ messages, ...metadata })).rejects.toThrow()
+    expect(payloads).toHaveLength(2)
   })
 })

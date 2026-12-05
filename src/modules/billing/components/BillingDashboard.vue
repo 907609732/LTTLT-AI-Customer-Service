@@ -84,6 +84,11 @@ const sameOffer = (current: BillingPlan, next: BillingPlan) =>
   current.calls === next.calls &&
   current.valid_days === next.valid_days &&
   Boolean(current.permanent) === Boolean(next.permanent)
+const offerMismatch = computed(() => {
+  const order = activePayment.value?.order
+  const selected = selectedPlan.value
+  return order && selected && (order.plan.id !== selected.id || !sameOffer(order.plan, selected))
+})
 function noteExistingOrder(order: BillingOrder, selected: BillingPlan) {
   if (order.plan.id !== selected.id)
     existingOrderNotice.value = { orderId: order.id, text: NOTICE_OTHER_ORDER }
@@ -109,8 +114,9 @@ async function choose(plan: BillingPlan, preferredChannel?: BillingChannel) {
   existingOrderNotice.value = null
   paymentError.value = ''
   selectedPlan.value = plan
-  selectedChannel.value =
+  const requestedChannel =
     preferredChannel ?? channels.value.find((channel) => channel.ready)?.id ?? 'alipay'
+  selectedChannel.value = requestedChannel
   cashierOpen.value = true
   if (ordersError.value || !ordersLoaded.value) {
     paymentError.value = '暂时无法核实充值订单，请刷新订单后重试。'
@@ -128,7 +134,13 @@ async function choose(plan: BillingPlan, preferredChannel?: BillingChannel) {
       selectedChannel.value = current.channel
     cashierIntent.value = current.plan
     try {
-      await billing.resumeOrder(current)
+      const state = await billing.resumeOrder(current)
+      if (!cashierOpen.value) return
+      if (state === 'closed') await choose(plan, requestedChannel)
+      else if (paymentError.value) {
+        selectedPlan.value = plan
+        selectedChannel.value = requestedChannel
+      }
     } finally {
       cashierIntent.value = null
     }
@@ -473,14 +485,17 @@ const stateName = (state: string) => stateNames[state] ?? '待对账'
             {{ stateName(activePayment.order.state) }}
           </p>
           <template v-if="activePayment.order.state === 'pending'">
-            <img v-if="qrImage" :src="qrImage" alt="支付二维码" class="billing-qr" />
+            <p v-if="offerMismatch" role="alert">
+              订单条款与所选套餐不一致，请关闭此订单并刷新套餐。
+            </p>
+            <img v-else-if="qrImage" :src="qrImage" alt="支付二维码" class="billing-qr" />
             <p v-else>
               {{
                 qrError ||
                 (activePayment.qr_code ? '正在生成二维码…' : '暂无可用二维码，请查询订单结果。')
               }}
             </p>
-            <p>
+            <p v-if="!offerMismatch">
               请使用{{ channelName(activePayment.order.channel) }}扫码。有效期至
               {{ date(activePayment.expires_at || activePayment.order.expires_at || 0) }}
             </p>

@@ -48,7 +48,7 @@ Go 服务端及 React 管理后台由独立 Git 仓库维护。客户端通过�
 
 桌面日常数据仍在 app.getPath('userData')/local-runtime；详情见 LOCAL_INTEGRATION.md。整理目录不迁移、重置或覆盖这些数据。
 
-从命令窗口调用 `scripts/start-source.ps1 -NoBuild`，复用原控制台进程树生命周期，并由 `scripts/start-source-live.ps1` 启动回环 Vite 与既有主进程产物。缺失依赖/产物或端口冲突直接报错，不安装、不构建、不改 userData 或平台分区。日志位于忽略目录 `.local/artifacts/source-live/`；主进程产物可能早于界面源码，运行与验收时须分别说明。
+日常用 `npm run electron:dev` 或 Windows 的 `scripts/start-source.ps1`。两者通过 `scripts/start-source-dev.mjs` 启动回环 Vite 和 esbuild 监听，界面热更新，主进程或 preload 成功编译后经私有父进程通道请求 Electron 正常退出，再启动新进程。知识库页沿用关窗保存确认。开发启动与普通构建共享 Electron 编译选项；热更新产物单独写入 `.local/build/source-electron/`，日志放在 `.local/artifacts/source-live/`。`-NoBuild` 仍只启动 Vite 和已存在的 Electron 产物；`npm start` 保留正常构建启动。
 
 ## 项目外的目录
 

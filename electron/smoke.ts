@@ -33,21 +33,14 @@ const output = path.resolve(
   selectedChecks.length ? `desktop-selected-${Date.now()}` : 'desktop',
 )
 const routes = [
-  ['login', '/login'],
   ['dashboard', '/'],
   ['settings', '/settings'],
   ['runtime-logs', '/logs'],
   ['shop-manage', '/shop/manage'],
   ['shop-recharge', '/shop/recharge'],
-  ['shop-login', '/shop/login'],
-  ['shop-forgot', '/shop/forgot-password'],
   ['shop-home', '/shop/home'],
-  ['shop-aftersale', '/shop/aftersale-warning'],
   ['sim-console', '/sim'],
-  ['hub', '/hub'],
-  ['snap-overlay', '/snap-overlay'],
   ['float-assist', '/float/assist'],
-  ['float-mascot', '/float/mascot'],
 ] as const
 const panels = [
   'home',
@@ -182,12 +175,11 @@ app
         win.webContents.executeJavaScript(
           `({ nodes: document.querySelectorAll('#app *').length, text: document.body.innerText, errors: window.__vueErrors || [] })`,
         ) as Promise<PageInfo>
-      const expectsText = !['/snap-overlay', '/float/mascot'].includes(route)
       let info = await inspectPage()
       // The layout can mount before a redirected lazy route has any visible content.
       for (
         let attempt = 0;
-        attempt < 100 && (info.nodes === 0 || (expectsText && info.text.trim().length <= 2));
+        attempt < 100 && (info.nodes === 0 || info.text.trim().length <= 2);
         attempt++
       ) {
         await new Promise((resolve) => setTimeout(resolve, 50))
@@ -197,7 +189,7 @@ app
       assert.deepEqual(info.errors, [], `${route} Vue 渲染错误`)
       assert.deepEqual(consoleErrors, [], `${route} 控制台错误`)
       assert.ok(info.nodes > 0, `${route} 缺少主体`)
-      if (expectsText) assert.ok(info.text.trim().length > 2, `${route} 空白页面`)
+      assert.ok(info.text.trim().length > 2, `${route} 空白页面`)
     }
     for (const [name, route] of routes)
       await check(name, route, async () => {
@@ -208,13 +200,6 @@ app
           )
           assert.equal(brand.title, '工作台 · 灵兔AI电商客服')
           assert.equal(brand.name, '灵兔AI电商客服')
-        }
-        if (route === '/login') {
-          const artwork = await win.webContents.executeJavaScript(
-            `(() => { const image = document.querySelector('.login-promo-artwork'); return { source: image?.getAttribute('src'), loaded: image?.complete && image?.naturalWidth > 0 }; })()`,
-          )
-          assert.ok(artwork.source?.includes('lingtu-ai-login-promo'))
-          assert.equal(artwork.loaded, true)
         }
         if (route === '/shop/home') {
           // 旧营销首页已删除，只保留 URL 兼容；必须落到配置中心数据看板面板。
@@ -324,24 +309,6 @@ app
     })
     await check('unknown-route', '/unknown', async () => {
       await load('/unknown')
-      assert.equal(await win.webContents.executeJavaScript('location.hash'), '#/')
-    })
-    await check('login-preview', '/login', async () => {
-      await load('/login')
-      assert.equal(
-        await win.webContents.executeJavaScript(
-          `document.querySelector('[data-testid="managed-login"]')?.textContent.trim()`,
-        ),
-        '浏览器登录',
-      )
-      assert.equal(
-        await win.webContents.executeJavaScript(
-          `document.querySelector('input[type="password"]') === null`,
-        ),
-        true,
-      )
-      await win.webContents.executeJavaScript(`document.querySelector('.local-workbench').click()`)
-      await ready()
       assert.equal(await win.webContents.executeJavaScript('location.hash'), '#/')
     })
     await check('dialogs-and-navigation', '/', async () => {
@@ -602,7 +569,7 @@ app
         })
         assert.deepEqual(guide.steps, [
           '登录',
-          '导入商品与学习',
+          '读取商品',
           '开始配置',
           '客服风格',
           '物流与发货',
@@ -625,36 +592,56 @@ app
           path.join(output, 'add-store-direct-login.png'),
           (await win.capturePage()).toPNG(),
         )
-        // “稍后继续”只收起引导，必须把原生登录页恢复到普通布局 72 顶边并保留继续入口。
-        await win.webContents.executeJavaScript(
-          `document.querySelector('.new-store-header .new-store-title button').click()`,
+        assert.equal(
+          await win.webContents.executeJavaScript(
+            `document.querySelectorAll('.new-store-header button.wizard-step, .new-store-title button').length`,
+          ),
+          0,
+          '登录引导不应允许跳转或跳过',
         )
-        await waitFor(
-          async () =>
-            !(await win.webContents.executeJavaScript(
-              `Boolean(document.querySelector('.new-store-header'))`,
-            )),
-          '稍后继续后步骤条未收起',
+        assert.equal(view.getBounds().y, 216, '登录步骤应继续为平台页预留位置')
+        const zoomTrigger = "document.querySelector('.platform-zoom-trigger')"
+        const zoomItems = "document.querySelectorAll('.platform-zoom-menu [role=menuitem]')"
+        assert.equal(
+          await win.webContents.executeJavaScript(
+            `${zoomTrigger}.querySelector('.platform-zoom-label').innerText`,
+          ),
+          '网页缩放',
         )
-        await waitFor(() => view.getBounds().y === 72, '退出引导后普通布局未恢复')
-        assert.deepEqual(
-          view.getBounds(),
-          { x: 300, y: 72, width: contentWidth - 300, height: contentHeight - 72 },
-          '退出引导后登录页应恢复普通布局',
-        )
-        const more = JSON.stringify(`[data-store="${storeId}"] .store-more`)
-        await win.webContents.executeJavaScript(`document.querySelector(${more}).click()`)
-        await waitFor(
-          () =>
-            win.webContents.executeJavaScript(
-              `Boolean(Array.from(document.querySelectorAll('.el-dropdown__popper[aria-hidden="false"] [role="menuitem"]')).find(item => item.textContent.trim() === '基础设置'))`,
-            ),
-          '退出引导后店铺菜单应保留基础设置入口',
-        )
-        await win.webContents.executeJavaScript(
-          `Array.from(document.querySelectorAll('.el-dropdown__popper[aria-hidden="false"] [role="menuitem"]')).find(item => item.textContent.trim() === '基础设置').click()`,
-        )
-        await waitFor(() => view.getBounds().y === 216, '继续引导后九步布局未恢复')
+        const chooseZoom = async (percent: number) => {
+          await win.webContents.executeJavaScript(`${zoomTrigger}.click()`)
+          await waitFor(
+            () =>
+              win.webContents.executeJavaScript(
+                `Array.from(${zoomItems}).some(item => item.getBoundingClientRect().height > 0)`,
+              ),
+            '网页缩放菜单未打开',
+          )
+          assert.equal(await win.webContents.executeJavaScript(`${zoomItems}.length`), 6)
+          if (percent === 125) {
+            await new Promise((resolve) => setTimeout(resolve, 200))
+            fs.writeFileSync(
+              path.join(output, 'platform-zoom.png'),
+              (await win.capturePage()).toPNG(),
+            )
+          }
+          await win.webContents.executeJavaScript(
+            `Array.from(${zoomItems}).find(item => item.firstElementChild.textContent === '${percent}%').click()`,
+          )
+          await waitFor(
+            () => Math.round(view.webContents.getZoomFactor() * 100) === percent,
+            '店铺原生页面未应用所选缩放',
+          )
+          await waitFor(
+            () =>
+              win.webContents.executeJavaScript(
+                `${zoomTrigger}.getAttribute('aria-label').endsWith('${percent}%')`,
+              ),
+            '缩放按钮未显示所选比例',
+          )
+        }
+        await chooseZoom(125)
+        await chooseZoom(100)
       } finally {
         app.removeListener('session-created', onSession)
         if (!storeId)

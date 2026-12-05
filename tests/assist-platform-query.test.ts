@@ -1,8 +1,14 @@
-import { describe, it, expect, vi, afterEach } from 'vitest'
+import { isolatePlatformCases } from './helpers/platform-isolation'
+import { describe, it, expect, vi, afterEach, onTestFinished } from 'vitest'
 import type { Session, WebContents } from 'electron'
 import { createAssistQueryMonitor } from '../electron/assist-platform-query'
 
 afterEach(() => vi.useRealTimers())
+function createMonitor() {
+  const monitor = createAssistQueryMonitor()
+  onTestFinished(() => monitor.dispose())
+  return monitor
+}
 function fixture() {
   const callbacks = new Map<string, (details: object) => void>()
   const request = Object.fromEntries(
@@ -31,7 +37,7 @@ describe('平台查询原生请求完成观察', () => {
   it('慢导航完成后仍核对其原生响应和DOM，不因导航已超过八秒而跳过核对', async () => {
     vi.useFakeTimers()
     const f = fixture(),
-      monitor = createAssistQueryMonitor()
+      monitor = createMonitor()
     const ready = vi.fn(async () => true)
     const pending = monitor.run(
       f.page,
@@ -50,7 +56,7 @@ describe('平台查询原生请求完成观察', () => {
   it('原生表单重置可以无请求，但仍等待稳定；正式读取默认必须有查询', async () => {
     vi.useFakeTimers()
     const f = fixture(),
-      monitor = createAssistQueryMonitor()
+      monitor = createMonitor()
     const pending = monitor.run(
       f.page,
       async () => {},
@@ -66,7 +72,7 @@ describe('平台查询原生请求完成观察', () => {
   it('仅以已观察到的原生列表路径确认，忽略同页广告失败响应', async () => {
     vi.useFakeTimers()
     const f = fixture(),
-      monitor = createAssistQueryMonitor()
+      monitor = createMonitor()
     const pending = monitor.run(
       f.page,
       async () => {
@@ -86,8 +92,8 @@ describe('平台查询原生请求完成观察', () => {
   it('同店铺分区的多个采集器共享监听，关闭其中一个不覆盖其他查询', async () => {
     vi.useFakeTimers()
     const f = fixture(),
-      first = createAssistQueryMonitor(),
-      second = createAssistQueryMonitor()
+      first = createMonitor(),
+      second = createMonitor()
     const other = { ...f.page, id: 8 } as WebContents
     const one = first
       .run(
@@ -117,7 +123,7 @@ describe('平台查询原生请求完成观察', () => {
   it('页面保存的原始fetch不经过JS包装仍能确认，但不能在响应体结束前完成', async () => {
     vi.useFakeTimers()
     const f = fixture(),
-      monitor = createAssistQueryMonitor()
+      monitor = createMonitor()
     let finished = false
     const action = vi.fn(async () => f.emit('onSendHeaders'))
     const pending = monitor
@@ -133,21 +139,21 @@ describe('平台查询原生请求完成观察', () => {
     expect(action).toHaveBeenCalledTimes(1)
     monitor.dispose()
   })
-  it('不把其他页面、外站、静态资源和读取前的响应当查询完成', async () => {
+  it.each([
+    { name: '其他页面', patch: { webContentsId: 8 }, started: true },
+    { name: '外站', patch: { url: 'https://other.test/' }, started: true },
+    { name: '静态资源', patch: { resourceType: 'image' }, started: true },
+    { name: '未观察到发起的响应', patch: {}, started: false },
+  ])('不把$name当查询完成', async ({ patch, started }) => {
     vi.useFakeTimers()
     const f = fixture(),
-      monitor = createAssistQueryMonitor()
+      monitor = createMonitor()
     const pending = expect(
       monitor.run(
         f.page,
         async () => {
-          f.emit('onSendHeaders', { webContentsId: 8 })
-          f.emit('onCompleted', { webContentsId: 8 })
-          f.emit('onSendHeaders', { url: 'https://other.test/' })
-          f.emit('onCompleted', { url: 'https://other.test/' })
-          f.emit('onSendHeaders', { resourceType: 'image' })
-          f.emit('onCompleted', { resourceType: 'image' })
-          f.emit('onCompleted')
+          if (started) f.emit('onSendHeaders', patch)
+          f.emit('onCompleted', patch)
         },
         async () => true,
       ),
@@ -156,16 +162,16 @@ describe('平台查询原生请求完成观察', () => {
     await pending
     monitor.dispose()
   })
-  it('失败响应不能变成同步成功，退出后取消监听', async () => {
+  it.each([400, 403, 500])('失败响应 %s 不能变成同步成功，退出后取消监听', async (statusCode) => {
     vi.useFakeTimers()
     const f = fixture(),
-      monitor = createAssistQueryMonitor()
+      monitor = createMonitor()
     const pending = expect(
       monitor.run(
         f.page,
         async () => {
           f.emit('onSendHeaders')
-          f.emit('onCompleted', { statusCode: 500 })
+          f.emit('onCompleted', { statusCode })
         },
         async () => true,
       ),
@@ -177,7 +183,7 @@ describe('平台查询原生请求完成观察', () => {
   })
   it('验证码检查报错立即结束，取消不执行下一轮动作', async () => {
     const f = fixture(),
-      monitor = createAssistQueryMonitor()
+      monitor = createMonitor()
     await expect(
       monitor.run(
         f.page,
@@ -195,3 +201,5 @@ describe('平台查询原生请求完成观察', () => {
     monitor.dispose()
   })
 })
+
+isolatePlatformCases()

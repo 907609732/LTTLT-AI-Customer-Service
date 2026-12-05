@@ -28,3 +28,10 @@ describe('托管业务错误经过桌面桥后仍可识别', () => {
     ).toThrow('响应')
   })
 })
+
+it.each([null, undefined, {}, { ok: true }, { ok: false }, { ok: 'true', data: {} }])(
+  'malformed response %j never becomes successful data',
+  (response) => {
+    expect(() => unwrapManagedBusinessResponse(response)).toThrow()
+  },
+)

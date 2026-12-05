@@ -1,8 +1,9 @@
+import { createKnowledgeTestDirectory } from './helpers/knowledge-harness'
 import { knowledgeRequire } from '../electron/knowledge/node-loader'
 const { DatabaseSync } = knowledgeRequire('node:sqlite') as typeof import('node:sqlite')
 import { createHash } from 'node:crypto'
-import { mkdtempSync, rmSync, readFileSync, writeFileSync, copyFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { rmSync, readFileSync, writeFileSync, copyFileSync } from 'node:fs'
+
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import { createKnowledgeRepository, restoreKnowledgeBackup } from '../electron/knowledge'
@@ -19,10 +20,10 @@ import {
   type KnowledgeBackupManifest,
 } from '../src/shared/contracts/knowledge'
 
-it.each([301, 4000])(
+it.each([1, 300, 301, 4000])(
   'round trips a %i-character question through save, publish, reopen, edit and full/family restore',
   (length) => {
-    const dir = mkdtempSync(join(tmpdir(), 'knowledge-long-question-'))
+    const dir = createKnowledgeTestDirectory('knowledge-long-question-')
     const directory = join(dir, 'live')
     let repo = createKnowledgeRepository({ directory, workspaceId: 'w' })
     try {
@@ -75,7 +76,7 @@ it.each([301, 4000])(
 )
 
 it('repairs already-written automatic long keys in current, approved and every historical version without changing reviews or sources', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'knowledge-old-long-key-'))
+  const dir = createKnowledgeTestDirectory('knowledge-old-long-key-')
   const directory = join(dir, 'live')
   let repo = createKnowledgeRepository({ directory, workspaceId: 'w' })
   try {
@@ -182,7 +183,7 @@ it('repairs already-written automatic long keys in current, approved and every h
 })
 
 it('backs up one canonical family with historical assets and restores it without changing unrelated families', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'knowledge-family-'))
+  const dir = createKnowledgeTestDirectory('knowledge-family-')
   let repo = createKnowledgeRepository({ directory: join(dir, 'live'), workspaceId: 'w' })
   try {
     const a = repo.saveCanonical({ title: '甲' }),
@@ -267,7 +268,7 @@ it('backs up one canonical family with historical assets and restores it without
   }
 })
 it('retains post-backup identity audit but removes its active scope, and refuses changed shared dependencies atomically', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'knowledge-family-edge-'))
+  const dir = createKnowledgeTestDirectory('knowledge-family-edge-')
   let repo = createKnowledgeRepository({ directory: join(dir, 'live'), workspaceId: 'w' })
   try {
     const a = repo.saveCanonical({ title: 'A' }),
@@ -366,7 +367,7 @@ it('retains post-backup identity audit but removes its active scope, and refuses
 })
 
 it('rejects a scoped manifest claiming a full snapshot and deleted canonical re-publication', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'knowledge-scope-invalid-'))
+  const dir = createKnowledgeTestDirectory('knowledge-scope-invalid-')
   const repo = createKnowledgeRepository({ directory: join(dir, 'live'), workspaceId: 'w' })
   try {
     const a = repo.saveCanonical({ title: 'A' }),
@@ -412,7 +413,7 @@ it('rejects a scoped manifest claiming a full snapshot and deleted canonical re-
 })
 
 it('rejects internally inconsistent publication even when file hashes have been regenerated', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'knowledge-review-invalid-')),
+  const dir = createKnowledgeTestDirectory('knowledge-review-invalid-'),
     repo = createKnowledgeRepository({ directory: join(dir, 'live'), workspaceId: 'w' })
   try {
     const draft = repo.saveDraft({
@@ -442,7 +443,7 @@ it('rejects internally inconsistent publication even when file hashes have been 
 it.each(['current', 'historical'] as const)(
   'rejects missing review audit for a %s reviewed version without touching live files',
   (mode) => {
-    const dir = mkdtempSync(join(tmpdir(), 'knowledge-audit-missing-'))
+    const dir = createKnowledgeTestDirectory('knowledge-audit-missing-')
     const repo = createKnowledgeRepository({ directory: join(dir, 'live'), workspaceId: 'w' })
     try {
       const first = repo.saveDraft({
@@ -497,7 +498,7 @@ it.each(['current', 'historical'] as const)(
   },
 )
 it('accepts actual migrated legacy-preserved reviews in backup and restore', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'knowledge-audit-legacy-'))
+  const dir = createKnowledgeTestDirectory('knowledge-audit-legacy-')
   writeFileSync(
     join(dir, 'intent-knowledge.json'),
     JSON.stringify({

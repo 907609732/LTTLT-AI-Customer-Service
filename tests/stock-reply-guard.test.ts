@@ -1,3 +1,4 @@
+import { isolatePlatformCases } from './helpers/platform-isolation'
 import { expect, it } from 'vitest'
 import { installStockReplyGuard, unverifiedStockReply } from '../electron/stock-reply-guard'
 
@@ -33,8 +34,14 @@ it.each([
 ])('保留非库存断言 %s', async (reply) => {
   expect(await generate(reply)).toMatchObject({ reply, handoff: false })
 })
-it('保留本次已核对的库存结果', async () => {
-  expect(await generate('目前有货；当前平台显示 6 件。', true)).toMatchObject({
-    reply: '目前有货；当前平台显示 6 件。',
-  })
-})
+it.each(['目前有货；当前平台显示 6 件。', '当前平台显示库存为 0，暂时缺货。'])(
+  '保留本次已核对的库存结果 %s',
+  async (reply) => {
+    expect(await generate(reply, true)).toMatchObject({
+      reply,
+      handoff: false,
+    })
+  },
+)
+
+isolatePlatformCases()

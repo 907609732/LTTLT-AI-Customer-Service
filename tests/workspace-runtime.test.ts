@@ -1,3 +1,4 @@
+import { coreTempRoot } from './helpers/core-temp'
 import { randomUUID } from 'node:crypto'
 import { describe, expect, it, vi } from 'vitest'
 import {
@@ -10,7 +11,6 @@ import { createWorkspaceRuntime } from '../electron/workspace-runtime'
 import { createKnowledgeRuntime } from '../electron/knowledge-runtime'
 import { createKnowledgeRepository } from '../electron/knowledge'
 import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 function fixture(directory?: string, requiresInitializedSession = false) {
@@ -165,7 +165,7 @@ describe('workspace runtime activation', () => {
   it.each(['restore', 'clear'] as const)(
     'restores the recovery snapshot after %s replacement startup fails without changing model source',
     async (operation) => {
-      const dir = mkdtempSync(join(tmpdir(), 'knowledge-recover-')),
+      const dir = mkdtempSync(join(coreTempRoot(), 'knowledge-recover-')),
         f = fixture(dir)
       const repo = createKnowledgeRepository({ directory: dir, workspaceId: 'w' })
       const c = repo.saveCanonical({ title: 'old backup' })
@@ -217,7 +217,7 @@ describe('workspace runtime activation', () => {
   it.each(['restore', 'clear'] as const)(
     'initializes the account session before checking the %s replacement directory',
     async (operation) => {
-      const dir = mkdtempSync(join(tmpdir(), 'workspace-restore-')),
+      const dir = mkdtempSync(join(coreTempRoot(), 'workspace-restore-')),
         f = fixture(dir, true)
       await f.manager.start()
       const repository = createKnowledgeRepository({ directory: dir, workspaceId: 'w' })
@@ -267,7 +267,7 @@ describe('workspace runtime activation', () => {
   it.each(['clear', 'restore'] as const)(
     'automatically requests restart only for unrecoverable clear, not %s recovery policy',
     async (operation) => {
-      const dir = mkdtempSync(join(tmpdir(), 'knowledge-auto-restart-'))
+      const dir = mkdtempSync(join(coreTempRoot(), 'knowledge-auto-restart-'))
       const f = fixture(dir)
       const repo = createKnowledgeRepository({ directory: dir, workspaceId: 'w' })
       const canonical = repo.saveCanonical({ title: 'preserved in recovery' })
@@ -349,6 +349,7 @@ describe('workspace runtime activation', () => {
     f.resumeStartup()
     await activation
     expect(f.manager.snapshot().stores).toEqual([])
+    expect(f.manager.snapshot().conversations).toEqual([])
     await closing
   })
   it('clears business snapshots immediately when shutdown starts', async () => {

@@ -82,3 +82,12 @@ it('update checks reject platform frames and invalid manual flags before any net
     ),
   ).toThrow('不可信')
 })
+
+it.each([null, undefined, 0, 1, {}, 'false'])(
+  'invalid pin flag %j never changes native pinning',
+  (input) => {
+    expect(() => state.handlers.get('win:set-always-on-top')!(event, input)).toThrow()
+    expect(state.win.setAlwaysOnTop).not.toHaveBeenCalled()
+    expect(state.pinned).toBe(true)
+  },
+)

@@ -1,6 +1,6 @@
+import { coreTempRoot } from './helpers/core-temp'
 import { afterEach, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { CustomPhraseStore } from '../electron/custom-phrases-store'
 import { createCustomPhrasesPreload } from '../electron/custom-phrases-preload'
@@ -14,7 +14,7 @@ afterEach(() =>
   folders.splice(0).forEach((dir) => fs.rmSync(dir, { recursive: true, force: true })),
 )
 function setup() {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lingtu-phrases-'))
+  const root = fs.mkdtempSync(path.join(coreTempRoot(), 'lingtu-phrases-'))
   folders.push(root)
   return { root, store: new CustomPhraseStore(root) }
 }
@@ -90,4 +90,13 @@ describe('自定义快捷话术', () => {
     expect(store.list(scope)).toEqual(imported)
     expect(() => parsePhraseImport('x'.repeat(2_000_001))).toThrow()
   })
+})
+
+it.each(['', ' ', '\n\t'])('blank reply %j rejects without changing saved library', (reply) => {
+  const { store } = setup()
+  const saved = store.save(scope, { revision: 0, draft })
+  expect(() =>
+    store.save(scope, { revision: saved.revision, draft: { ...draft, reply } }),
+  ).toThrow()
+  expect(store.list(scope)).toEqual(saved)
 })

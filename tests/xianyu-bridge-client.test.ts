@@ -1,3 +1,5 @@
+import { trackPlatformWindow } from './helpers/platform-isolation'
+import { isolatePlatformCases } from './helpers/platform-isolation'
 import { createRequire } from 'node:module'
 import type { WebContents } from 'electron'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -161,24 +163,27 @@ describe('闲鱼页面桥接传输取消', () => {
     })
   })
 
-  it('授权仍有效时注入后正常执行并解析页面回包', async () => {
-    const executed: string[] = []
-    const bridge = createBridge(async (code) => {
-      executed.push(code)
-      if (code.includes('bridge.handle(')) {
-        const id = Number(/api\.pending\[(\d+)\]/.exec(code)?.[1] ?? 0)
-        return { kind: 'reply', id, ok: true, data: '{"clicked":true}' }
-      }
-      if (code.includes('var bridge = window.__shanhui')) {
-        return { shim: true, bridge: true }
-      }
-      return undefined
-    })
-    await expect(
-      bridge.invoke('write', { text: 'AI 回复' }, 1_000, { isCurrent: () => true }),
-    ).resolves.toEqual({ clicked: true })
-    expect(executed.some((code) => code.includes('bridge.handle('))).toBe(true)
-  })
+  it.each(['write', 'commit', 'pasteImage'])(
+    '授权仍有效时注入后正常执行并解析页面回包 %s',
+    async (operation) => {
+      const executed: string[] = []
+      const bridge = createBridge(async (code) => {
+        executed.push(code)
+        if (code.includes('bridge.handle(')) {
+          const id = Number(/api\.pending\[(\d+)\]/.exec(code)?.[1] ?? 0)
+          return { kind: 'reply', id, ok: true, data: '{"clicked":true}' }
+        }
+        if (code.includes('var bridge = window.__shanhui')) {
+          return { shim: true, bridge: true }
+        }
+        return undefined
+      })
+      await expect(
+        bridge.invoke(operation, { text: 'AI 回复' }, 1_000, { isCurrent: () => true }),
+      ).resolves.toEqual({ clicked: true })
+      expect(executed.some((code) => code.includes('bridge.handle('))).toBe(true)
+    },
+  )
 })
 
 it('从闲鱼会话顶部的同站商品链接读取编号，忽略聊天历史与外站链接', () => {
@@ -194,9 +199,11 @@ it('从闲鱼会话顶部的同站商品链接读取编号，忽略聊天历史�
 })
 it('闲鱼同名会话按商品区分，切换中旧聊天和旧昵称候选均不可发送', async () => {
   const { JSDOM } = createRequire(import.meta.url)('jsdom')
-  const page = new JSDOM(
-    '<main class="chat-main--x"><div class="pane-nick">同名</div><div class="message-text--x">甲消息</div></main>',
-    { url: 'https://www.goofish.com/im', runScripts: 'outside-only' },
+  const page = trackPlatformWindow(
+    new JSDOM(
+      '<main class="chat-main--x"><div class="pane-nick">同名</div><div class="message-text--x">甲消息</div></main>',
+      { url: 'https://www.goofish.com/im', runScripts: 'outside-only' },
+    ),
   )
   const doc = page.window.document as Document
   const rows = ['甲', '乙'].map((name, i) => {
@@ -274,3 +281,5 @@ it('闲鱼同名会话按商品区分，切换中旧聊天和旧昵称候选均�
     page.window.close()
   }
 })
+
+isolatePlatformCases()

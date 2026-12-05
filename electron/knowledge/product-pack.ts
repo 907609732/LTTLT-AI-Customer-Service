@@ -760,17 +760,13 @@ export function createProductPackRepository(
     bindingId: string,
     draftId: string,
     expectedRevision: number,
-    restoredFromVersionId?: string,
     manualReviewEdits = false,
   ) {
     return repo.transaction(() => {
       const root = binding(bindingId),
         state = getState(bindingId),
         draft = version(draftId)
-      if (
-        state.revision !== expectedRevision ||
-        (!restoredFromVersionId && state.draftVersionId !== draftId)
-      )
+      if (state.revision !== expectedRevision || state.draftVersionId !== draftId)
         throw Error('revision conflict：审核草稿已变化')
       if (
         !draft ||
@@ -809,7 +805,7 @@ export function createProductPackRepository(
         throw Error('当前正式包的人工保护知识被删除或修改，需要明确人工审校确认')
       const prior = draft.editedFromVersionId ? version(draft.editedFromVersionId) : null
       const manualEdits =
-        (manualReviewEdits || (!!restoredFromVersionId && draft.review?.manualEdits === true)) &&
+        manualReviewEdits &&
         !!prior &&
         prior.bindingId === bindingId &&
         prior.validation.status === 'passed' &&
@@ -846,7 +842,6 @@ export function createProductPackRepository(
                 }
               : {}),
             ...(manualEdits ? { manualEdits: true, priorValidationVersionId: prior.id } : {}),
-            ...(restoredFromVersionId ? { restoredFromVersionId } : {}),
           },
         })
       setState(bindingId, expectedRevision, {
@@ -864,15 +859,6 @@ export function createProductPackRepository(
       return setState(bindingId, expectedRevision, { publishedVersionId: null, withdrawn: true })
     })
   }
-  function history(bindingId: string) {
-    return (
-      db
-        .prepare(
-          'SELECT body FROM product_knowledge_versions WHERE binding_id=? ORDER BY rowid DESC',
-        )
-        .all(bindingId) as { body: string }[]
-    ).map((row) => productKnowledgeVersionSchema.parse(JSON.parse(row.body)))
-  }
   function images(bindingId: string): ImageLearningResult[] {
     const root = binding(bindingId),
       hashes = new Set<string>()
@@ -881,14 +867,16 @@ export function createProductPackRepository(
         const asset = repo.row<{ sha256: string }>('assets', assetId)
         if (asset) hashes.add(asset.sha256)
       }
-    const referenced = history(bindingId).flatMap((item) =>
-      item.content.inputs.flatMap((input) =>
-        input.evidence.flatMap((evidence) =>
-          evidence.kind === 'image' ? [evidence.resultId] : [],
-        ),
-      ),
+    const { draft, published } = read(bindingId)
+    const referenced = [draft, published].flatMap(
+      (item) =>
+        item?.content.inputs.flatMap((input) =>
+          input.evidence.flatMap((evidence) =>
+            evidence.kind === 'image' ? [evidence.resultId] : [],
+          ),
+        ) ?? [],
     )
-    return (
+    const rows = (
       db
         .prepare(
           `SELECT body FROM image_learning_results WHERE
@@ -903,6 +891,14 @@ export function createProductPackRepository(
           JSON.stringify(referenced),
         ) as { body: string }[]
     ).map((row) => imageLearningResultSchema.parse(JSON.parse(row.body)))
+    const needed = new Set(referenced)
+    const shown = new Set<string>()
+    return rows.filter((row) => {
+      const key = JSON.stringify([row.contentHash, row.viewMode])
+      const first = !shown.has(key)
+      shown.add(key)
+      return first || needed.has(row.id)
+    })
   }
   const imageResults = {
     get(cacheKey: string): ImageLearningResult | null {
@@ -934,7 +930,6 @@ export function createProductPackRepository(
   return {
     getState,
     read,
-    history,
     images,
     saveDraft,
     publish,
@@ -949,11 +944,6 @@ export function createProductPackRepository(
       renderedBytes,
     }),
     authoritative: (bindingId: string) => getState(bindingId).authoritative,
-    rollback: (bindingId: string, versionId: string, expectedRevision: number) => {
-      const old = version(versionId)
-      if (!old || old.phase !== 'published' || !old.review) throw Error('只能回滚至原已审核版本')
-      return publish(bindingId, versionId, expectedRevision, versionId)
-    },
     validateLease(lease: ProductKnowledgeLease) {
       const current = projection(lease.bindingId, lease.skuId),
         actual = current.lease
@@ -966,13 +956,10 @@ export function createProductPackRepository(
         actual.projectionHash === lease.projectionHash
       return { valid, reason: valid ? '' : '商品知识版本、来源或规格已变化' }
     },
-    request(
-      raw: ProductPackageRequest,
-    ): ProductPackageView | ProductKnowledgeVersion[] | ImageLearningResult[] {
+    request(raw: ProductPackageRequest): ProductPackageView | ImageLearningResult[] {
       const input = productPackageRequestSchema.parse(raw),
         bindingId = input.action === 'save' ? input.draft.bindingId : input.bindingId
       if (binding(bindingId).storeId !== input.storeId) throw Error('知识包不属于当前店铺')
-      if (input.action === 'history') return history(bindingId)
       if (input.action === 'images') return images(bindingId)
       if (input.action === 'save') {
         // 外部保存不能伪造独立校验通过状态；正文变化后由学习任务重新出具校验结果。
@@ -1028,19 +1015,8 @@ export function createProductPackRepository(
           unchanged ? old.editedFromVersionId : (old.editedFromVersionId ?? old.id),
         )
       } else if (input.action === 'publish')
-        publish(
-          bindingId,
-          input.draftId,
-          input.expectedRevision,
-          undefined,
-          input.manualReviewEdits,
-        )
+        publish(bindingId, input.draftId, input.expectedRevision, input.manualReviewEdits)
       else if (input.action === 'withdraw') withdraw(bindingId, input.expectedRevision)
-      else if (input.action === 'rollback') {
-        const old = version(input.versionId)
-        if (!old || old.phase !== 'published' || !old.review) throw Error('回滚版本未经审核')
-        publish(bindingId, input.versionId, input.expectedRevision, input.versionId)
-      }
       return read(bindingId)
     },
   }

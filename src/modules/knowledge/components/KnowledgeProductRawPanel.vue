@@ -1,10 +1,11 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import type { ProductRawItem, RawCoverage } from '@/shared/knowledge/product-raw-material'
 
 /** 编辑弹窗内的商品原始资料：分组卡片只读展示，默认折叠；原始 JSON 另行折叠。 */
-defineProps<{ items: ProductRawItem[]; loading?: boolean; error?: string }>()
-const coverageText: Record<Exclude<RawCoverage, null>, string> = {
-  captured: '已取得',
+const props = defineProps<{ items: ProductRawItem[]; loading?: boolean; error?: string }>()
+const visibleItems = computed(() => props.items.filter((item) => !item.view.removed))
+const coverageText: Record<Exclude<RawCoverage, 'captured' | null>, string> = {
   empty: '明确为空',
   unavailable: '未取得',
 }
@@ -15,43 +16,38 @@ const time = (value: number) => new Date(value).toLocaleString('zh-CN')
     <summary class="kie-raw-summary">
       <span class="kie-raw-title">商品原始资料</span>
       <span class="kie-raw-meta">
-        {{ loading ? '读取中…' : items.length ? `${items.length} 份平台资料` : '暂无平台资料' }}
+        {{
+          loading
+            ? '读取中…'
+            : visibleItems.length
+              ? `${visibleItems.length} 份平台资料`
+              : '暂无平台资料'
+        }}
       </span>
-      <span class="kie-raw-hint">只读 · 点击展开</span>
     </summary>
     <p v-if="error" class="kie-raw-error" role="alert">{{ error }}</p>
-    <p v-else-if="!loading && !items.length" class="kie-raw-empty">
+    <p v-else-if="!loading && !visibleItems.length" class="kie-raw-empty">
       此商品还没有平台采集的原始资料。
     </p>
     <details
-      v-for="(item, index) in items"
+      v-for="(item, index) in visibleItems"
       :key="item.view.sourceId"
-      class="kie-raw-version"
+      class="kie-raw-source"
       :open="index === 0"
     >
       <summary>
         <b>{{ item.view.label || '平台资料' }}</b>
-        <span class="kie-chip">v{{ item.view.revision }}</span>
-        <span v-if="item.view.removed" class="kie-chip kie-chip--warn">已从新资料移除</span>
         <span v-if="item.view.detailStatus === 'partial'" class="kie-chip kie-chip--muted"
           >部分采集</span
         >
       </summary>
       <dl class="kie-raw-facts">
         <div>
-          <dt>版本</dt>
-          <dd>v{{ item.view.revision }}</dd>
-        </div>
-        <div>
           <dt>采集时间</dt>
           <dd>
             <template v-if="item.view.capturedAt">{{ time(item.view.capturedAt) }}</template>
             <span v-else class="kie-na">未采集</span>
           </dd>
-        </div>
-        <div>
-          <dt>更新时间</dt>
-          <dd>{{ time(item.view.updatedAt) }}</dd>
         </div>
         <div>
           <dt>来源店铺</dt>
@@ -64,19 +60,27 @@ const time = (value: number) => new Date(value).toLocaleString('zh-CN')
       </dl>
       <p v-for="note in item.view.notes" :key="note" class="kie-raw-note">{{ note }}</p>
       <div class="kie-raw-groups">
-        <details v-for="group in item.view.groups" :key="group.key" class="kie-raw-group" open>
-          <summary>
-            {{ group.title }}
-            <small v-if="group.coverage" :class="`kie-cov kie-cov--${group.coverage}`">{{
-              coverageText[group.coverage]
-            }}</small>
-          </summary>
+        <section
+          v-for="group in item.view.groups"
+          :key="group.key"
+          class="kie-raw-group"
+          :class="{ 'kie-raw-group--wide': group.key !== 'basic' && group.key !== 'attributes' }"
+        >
+          <header class="kie-raw-heading">
+            <h4>{{ group.title }}</h4>
+            <small v-if="group.coverage && group.coverage !== 'captured'" class="kie-cov">
+              {{ coverageText[group.coverage] }}
+            </small>
+          </header>
           <p v-if="group.reason" class="kie-raw-note">{{ group.reason }}</p>
           <dl v-if="group.fields.length" class="kie-raw-fields">
             <div
               v-for="(field, fieldIndex) in group.fields"
               :key="`${field.label}-${fieldIndex}`"
-              :class="{ multiline: field.multiline }"
+              :class="{
+                multiline:
+                  field.multiline || (group.key === 'shipping' && field.label !== '运费模板'),
+              }"
             >
               <dt>{{ field.label }}</dt>
               <dd>
@@ -89,7 +93,7 @@ const time = (value: number) => new Date(value).toLocaleString('zh-CN')
           <p v-else class="kie-raw-fields-empty">
             <span class="kie-na">{{ group.coverage === 'empty' ? '明确为空' : '未采集' }}</span>
           </p>
-        </details>
+        </section>
       </div>
       <details class="kie-raw-json">
         <summary>查看原始 JSON</summary>
@@ -100,6 +104,7 @@ const time = (value: number) => new Date(value).toLocaleString('zh-CN')
 </template>
 <style scoped>
 .kie-raw {
+  container-type: inline-size;
   flex: none;
   min-width: 0;
   background: #fff;
@@ -140,11 +145,6 @@ const time = (value: number) => new Date(value).toLocaleString('zh-CN')
   font-size: 12px;
   color: #2563eb;
 }
-.kie-raw-hint {
-  margin-left: auto;
-  font-size: 12px;
-  color: #9ca3af;
-}
 .kie-raw-error,
 .kie-raw-empty {
   margin: 0 16px 12px;
@@ -154,14 +154,14 @@ const time = (value: number) => new Date(value).toLocaleString('zh-CN')
 .kie-raw-error {
   color: #b91c1c;
 }
-.kie-raw-version {
+.kie-raw-source {
   margin: 0 12px 12px;
   padding: 10px 12px;
   background: #f9fafb;
   border: 1px solid #eef0f3;
   border-radius: 10px;
 }
-.kie-raw-version > summary {
+.kie-raw-source > summary {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
@@ -177,36 +177,29 @@ const time = (value: number) => new Date(value).toLocaleString('zh-CN')
   background: #eef4ff;
   border-radius: 5px;
 }
-.kie-chip--warn {
-  color: #b45309;
-  background: #fffbeb;
-}
 .kie-chip--muted {
   color: #6b7280;
   background: #f3f4f6;
 }
 .kie-raw-facts {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
   gap: 6px 16px;
   margin: 10px 0 4px;
 }
 .kie-raw-facts div,
 .kie-raw-fields div {
-  display: flex;
-  gap: 8px;
+  display: grid;
+  grid-template-columns: minmax(0, min(33%, 7em)) minmax(0, 1fr);
+  gap: 4px 8px;
   min-width: 0;
   font-size: 12.5px;
   line-height: 1.6;
 }
 .kie-raw-facts dt,
 .kie-raw-fields dt {
-  flex: none;
+  overflow-wrap: anywhere;
   color: #6b7280;
-}
-.kie-raw-facts dt::after,
-.kie-raw-fields dt::after {
-  content: ':';
 }
 .kie-raw-facts dd,
 .kie-raw-fields dd {
@@ -218,44 +211,56 @@ const time = (value: number) => new Date(value).toLocaleString('zh-CN')
 }
 .kie-raw-groups {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-  align-items: start;
-  gap: 8px;
-  margin-top: 8px;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+@container (min-width: 49rem) {
+  .kie-raw-groups {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 .kie-raw-group {
   min-width: 0;
-  padding: 8px 12px;
+  padding: 12px 14px;
   background: #fff;
   border: 1px solid #e5e7eb;
   border-radius: 8px;
 }
-.kie-raw-group > summary {
-  font-size: 12.5px;
-  font-weight: 600;
+.kie-raw-group--wide {
+  grid-column: 1 / -1;
+}
+.kie-raw-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
   color: #374151;
+}
+.kie-raw-heading h4 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
 }
 .kie-raw-fields {
   display: grid;
-  gap: 2px;
   margin: 6px 0 0;
+}
+.kie-raw-fields > div {
+  padding-block: 6px;
+  border-top: 1px solid #f0f2f6;
+}
+.kie-raw-fields .multiline {
+  grid-template-columns: minmax(0, 1fr);
 }
 .kie-raw-fields-empty {
   margin: 6px 0 0;
 }
 .kie-cov {
-  margin-left: 6px;
   padding: 0 5px;
   font-size: 11px;
   font-weight: 400;
   border-radius: 4px;
-}
-.kie-cov--captured {
-  color: #15803d;
-  background: #f0fdf4;
-}
-.kie-cov--empty,
-.kie-cov--unavailable {
   color: #6b7280;
   background: #f3f4f6;
 }

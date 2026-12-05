@@ -1,3 +1,6 @@
+import { enableAutoUnmount } from '@vue/test-utils'
+import { afterEach as disposePlatformView } from 'vitest'
+import { isolatePlatformCases } from './helpers/platform-isolation'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import ElementPlus, { ElInput } from 'element-plus'
@@ -214,31 +217,42 @@ describe('ShopOpsPanel welcome save receipt', () => {
     }
   })
 
-  it('keeps the draft and reports an unconfirmed receipt when result.data is malformed', async () => {
-    const wrapper = mountPanel()
-    try {
-      await flush(wrapper)
-      await wrapper.get('textarea').setValue('欢迎延迟夹具')
-      bridge.execute
-        .mockResolvedValueOnce({ status: 'ok', message: '已保存', data: { text: 42 } })
-        .mockResolvedValueOnce({ status: 'ok', message: '已保存', data: saved('欢迎延迟夹具', 1) })
+  it.each([
+    { reason: '错误字段类型', data: { text: 42 } },
+    { reason: '空回执', data: null },
+    { reason: '版本未推进', data: saved('欢迎延迟夹具', 0) },
+  ])(
+    '$reason keeps the draft and CAS baseline until an authoritative receipt arrives',
+    async ({ data }) => {
+      const wrapper = mountPanel()
+      try {
+        await flush(wrapper)
+        await wrapper.get('textarea').setValue('欢迎延迟夹具')
+        bridge.execute
+          .mockResolvedValueOnce({ status: 'ok', message: '已保存', data })
+          .mockResolvedValueOnce({
+            status: 'ok',
+            message: '已保存',
+            data: saved('欢迎延迟夹具', 1),
+          })
 
-      await wrapper.get('textarea').trigger('blur')
-      await flush(wrapper)
-      expect(wrapper.get('textarea').element.value).toBe('欢迎延迟夹具')
-      expect(wrapper.text()).toContain('无法确认')
-      expect(wrapper.text()).not.toContain('已保存')
+        await wrapper.get('textarea').trigger('blur')
+        await flush(wrapper)
+        expect(wrapper.get('textarea').element.value).toBe('欢迎延迟夹具')
+        expect(wrapper.text()).toContain('无法确认')
+        expect(wrapper.text()).not.toContain('已保存')
 
-      await wrapper.get('textarea').trigger('blur')
-      await flush(wrapper)
-      expect(bridge.execute.mock.calls.at(-1)?.[0]).toMatchObject({
-        action: 'save-welcome',
-        values: { text: '欢迎延迟夹具', version: 0 },
-      })
-    } finally {
-      wrapper.unmount()
-    }
-  })
+        await wrapper.get('textarea').trigger('blur')
+        await flush(wrapper)
+        expect(bridge.execute.mock.calls.at(-1)?.[0]).toMatchObject({
+          action: 'save-welcome',
+          values: { text: '欢迎延迟夹具', version: 0 },
+        })
+      } finally {
+        wrapper.unmount()
+      }
+    },
+  )
 
   it('ignores a late success after the view lease changed', async () => {
     const wrapper = mountPanel()
@@ -425,3 +439,7 @@ describe('ShopOpsPanel welcome save receipt', () => {
     }
   })
 })
+
+isolatePlatformCases()
+
+enableAutoUnmount(disposePlatformView)

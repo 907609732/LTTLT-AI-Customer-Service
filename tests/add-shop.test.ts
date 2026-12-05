@@ -1,3 +1,6 @@
+import { enableAutoUnmount } from '@vue/test-utils'
+import { afterEach as disposePlatformView } from 'vitest'
+import { isolatePlatformCases } from './helpers/platform-isolation'
 import { afterEach, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
@@ -64,17 +67,18 @@ it('真实平台按实际能力展示状态，默认未选且未接入不可添�
   expect(run).not.toHaveBeenCalled()
   wrapper.unmount()
 })
-it('仅支持手动接待的网页平台可选择，但不显示已开通状态', async () => {
-  const { wrapper } = await fixture()
-  for (const id of ['jd', 'doudian-web', 'qianfan', 'dewu', 'kuaishou', 'wechat']) {
+it.each(['jd', 'doudian-web', 'qianfan', 'dewu', 'kuaishou', 'wechat'])(
+  '仅支持手动接待的网页平台可选择，但不显示已开通状态',
+  async (id) => {
+    const { wrapper } = await fixture()
     const card = wrapper.get('[data-platform="' + id + '"]')
     expect(card.attributes('disabled')).toBeUndefined()
     expect(card.get('.add-platform-status').text()).toBe('网页后台')
     expect(card.get('.add-platform-status').classes()).not.toContain('available')
-  }
-  expect(wrapper.get('[data-platform="pdd-web"] .add-platform-status').text()).toBe('已开通')
-  wrapper.unmount()
-})
+    expect(wrapper.get('[data-platform="pdd-web"] .add-platform-status').text()).toBe('已开通')
+    wrapper.unmount()
+  },
+)
 
 it('源码启动允许选择待就绪平台并发起真实添加请求', async () => {
   const { wrapper, runtime, run } = await fixture()
@@ -296,3 +300,7 @@ it.each(['jd', 'qianfan', 'doudian-web'])('网页店铺 %s 打开独立后台并
   expect(useShopSetupStore().awaitingLogin).toBe(false)
   wrapper.unmount()
 })
+
+isolatePlatformCases()
+
+enableAutoUnmount(disposePlatformView)

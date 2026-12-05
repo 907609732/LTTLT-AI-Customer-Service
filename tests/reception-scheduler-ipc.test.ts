@@ -1,3 +1,4 @@
+import { isolatePlatformCases } from './helpers/platform-isolation'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 const handlers = vi.hoisted(() => new Map<string, (...args: unknown[]) => unknown>())
 vi.mock('electron', () => ({
@@ -10,23 +11,26 @@ import { registerSchedulerIpc } from '../electron/scheduler-ipc'
 import { ReceptionScheduler } from '../electron/scheduler-runtime'
 describe('调度IPC来源与工作区', () => {
   beforeEach(() => handlers.clear())
-  it('拒绝不可信窗口，读请求也需当前工作区令牌', () => {
-    const runtime = new ReceptionScheduler({
-      workspaceId: 'w',
-      load: () => undefined,
-      save: () => {},
-    })
-    const off = registerSchedulerIpc({
-      requireAppFrame: () => {
-        throw Error('untrusted')
-      },
-      resolveCurrent: () => runtime,
-    })
-    expect(() => handlers.get('scheduler:snapshot')?.({}, 'w')).toThrow('untrusted')
-    expect(() => handlers.get('scheduler:execute')?.({}, {})).toThrow('untrusted')
-    off()
-    expect(handlers.size).toBe(0)
-  })
+  it.each(['scheduler:snapshot', 'scheduler:execute'])(
+    '拒绝不可信窗口的 %s 请求，且不泄漏句柄',
+    (channel) => {
+      const runtime = new ReceptionScheduler({
+        workspaceId: 'w',
+        load: () => undefined,
+        save: () => {},
+      })
+      const off = registerSchedulerIpc({
+        requireAppFrame: () => {
+          throw Error('untrusted')
+        },
+        resolveCurrent: () => runtime,
+      })
+      expect(handlers.has(channel)).toBe(true)
+      expect(() => handlers.get(channel)?.({}, 'w')).toThrow('untrusted')
+      off()
+      expect(handlers.size).toBe(0)
+    },
+  )
   it('快照拒绝旧工作区并跟随当前实例', () => {
     let runtime = new ReceptionScheduler({
       workspaceId: 'old',
@@ -40,3 +44,5 @@ describe('调度IPC来源与工作区', () => {
     expect(() => handlers.get('scheduler:snapshot')?.({})).toThrow()
   })
 })
+
+isolatePlatformCases()

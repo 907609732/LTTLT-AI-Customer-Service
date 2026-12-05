@@ -1,6 +1,6 @@
 // @vitest-environment node
+import { coreTempRoot } from './helpers/core-temp'
 import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { emptySnapshot } from '../src/shared/contracts/backend'
 import type {
@@ -96,7 +96,7 @@ export function createConfigExecute(state: BackendSnapshot, writes: BackendComma
 }
 
 export function createAgentSettingsFixture() {
-  const directory = mkdtempSync(join(tmpdir(), 'lingtu-agent-settings-'))
+  const directory = mkdtempSync(join(coreTempRoot(), 'lingtu-agent-settings-'))
   const state = emptySnapshot()
   state.workspaceId = 'w'
   state.revision = 10

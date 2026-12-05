@@ -446,7 +446,7 @@ export function inspectKnowledgeBackup(backupDirectory: string): KnowledgeBackup
           ['canonical', closure.canonicals],
           ['bindings', closure.bindings],
           ['sources', closure.sources],
-          ['entries', closure.entries],
+          ['entries', closure.liveEntryIds],
           ['assets', closure.assets],
         ] as const)
           assertIds(table, ids)
@@ -473,7 +473,7 @@ export function inspectKnowledgeBackup(backupDirectory: string): KnowledgeBackup
           ['canonical', closure.canonicals],
           ['bindings', closure.bindings],
           ['sources', closure.sources],
-          ['entries', closure.entries],
+          ['entries', closure.liveEntryIds],
           ['assets', closure.assets],
         ] as const)
           assertIds(table, ids)

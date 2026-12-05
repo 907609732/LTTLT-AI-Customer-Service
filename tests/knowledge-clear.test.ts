@@ -1,5 +1,10 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import {
+  waitForKnowledgeJob,
+  disposeKnowledgeResources,
+  createKnowledgeTestDirectory,
+} from './helpers/knowledge-harness'
+import { rmSync, writeFileSync } from 'node:fs'
+
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 import { createKnowledgeRepository, restoreKnowledgeBackup } from '../electron/knowledge'
@@ -10,23 +15,18 @@ import type { KnowledgeClearPreview } from '../src/shared/contracts/knowledge-cl
 
 const cleanups: (() => void)[] = []
 async function importDone(repo: ReturnType<typeof createKnowledgeRepository>, id: string) {
-  for (let i = 0; i < 100; i++) {
-    const job = repo.getJob(id)!
-    if (job.status === 'succeeded') return
-    if (job.status === 'failed') throw Error(JSON.stringify(job))
-    await new Promise((done) => setTimeout(done, 10))
-  }
-  throw Error('import timeout')
+  const job = await waitForKnowledgeJob((jobId) => repo.getJob(jobId), id, {
+    attempts: 100,
+    intervalMs: 10,
+  })
+  if (job.status !== 'succeeded') throw new Error(JSON.stringify(job))
 }
 afterEach(() => {
   vi.useRealTimers()
-  cleanups
-    .reverse()
-    .splice(0)
-    .forEach((f) => f())
+  disposeKnowledgeResources(cleanups)
 })
 function fixture() {
-  const directory = mkdtempSync(join(tmpdir(), 'knowledge-clear-'))
+  const directory = createKnowledgeTestDirectory('knowledge-clear-')
   cleanups.push(() => rmSync(directory, { recursive: true, force: true }))
   const repo = createKnowledgeRepository({ directory, workspaceId: 'w' })
   cleanups.push(() => repo.dispose())
@@ -166,27 +166,35 @@ it('clears account knowledge while preserving settings and preventing legacy JSO
   expect(cleared.rows('canonical')).toEqual([])
   expect(cleared.getSettings().dynamicTtlMinutes).toBe(97)
 })
-it('rejects wrong confirmation, changed data, expired and reused tokens without clearing live data', async () => {
-  const { repo, runtime, publish } = fixture()
-  const entry = publish({ kind: 'store', storeId: 'a' }, 'keep')
-  const preview = () =>
-    runtime.request({
+it.each(['wrong-phrase', 'consumed-token', 'changed-data', 'expired-token'] as const)(
+  '清空预览 %s 独立闭锁，不删除仍有效的已审核资料',
+  async (scenario) => {
+    const { repo, runtime, publish } = fixture()
+    const entry = publish({ kind: 'store', storeId: 'a' }, 'keep')
+    let before = repo.listEntries({ storeId: 'a' })
+    const preview = (await runtime.request({
       workspaceId: 'w',
       operation: 'clear-preview',
       scope: { kind: 'store', storeId: 'a' },
-    }) as Promise<KnowledgeClearPreview>
-  let p = await preview()
-  expect(() => runtime.prepareClear(p.token, '清空当前账号')).toThrow()
-  expect(() => runtime.prepareClear(p.token, '清除当前店铺')).toThrow()
-  p = await preview()
-  repo.saveSettings({ dynamicTtlMinutes: 91 })
-  expect(() => runtime.prepareClear(p.token, '清除当前店铺')).toThrow(/变化|过期/)
-  p = await preview()
-  vi.useFakeTimers()
-  vi.advanceTimersByTime(600001)
-  expect(() => runtime.prepareClear(p.token, '清除当前店铺')).toThrow(/过期/)
-  expect(repo.getEntry(entry.id)?.approved).toEqual(entry)
-})
+    })) as KnowledgeClearPreview
+    if (scenario === 'wrong-phrase') {
+      expect(() => runtime.prepareClear(preview.token, '清空当前账号')).toThrow()
+    } else if (scenario === 'consumed-token') {
+      expect(() => runtime.prepareClear(preview.token, '错误确认')).toThrow()
+      expect(() => runtime.prepareClear(preview.token, '清除当前店铺')).toThrow()
+    } else if (scenario === 'changed-data') {
+      repo.saveSettings({ dynamicTtlMinutes: 91 })
+      before = repo.listEntries({ storeId: 'a' })
+      expect(() => runtime.prepareClear(preview.token, '清除当前店铺')).toThrow(/变化|过期/)
+    } else {
+      vi.useFakeTimers()
+      vi.advanceTimersByTime(600001)
+      expect(() => runtime.prepareClear(preview.token, '清除当前店铺')).toThrow(/过期/)
+    }
+    expect(repo.getEntry(entry.id)?.approved).toEqual(entry)
+    expect(repo.listEntries({ storeId: 'a' })).toEqual(before)
+  },
+)
 it('does not mutate live data when the automatic backup fails', async () => {
   const { repo, runtime, publish } = fixture()
   const entry = publish({ kind: 'store', storeId: 'a' }, 'keep')

@@ -1,14 +1,19 @@
+import { isolatePlatformCases } from './helpers/platform-isolation'
 import { describe, expect, it } from 'vitest'
 import { parsePlatformMoney, parsePddOrderPage } from '../electron/platform-order-parser'
 import { orderRangeSchema, summarizeOrders } from '../src/shared/contracts/platform-orders'
 
 describe('平台订单真实口径', () => {
-  it('金额以整数分解析，未知值不能冒充零', () => {
-    expect(parsePlatformMoney('¥1,234.50')).toBe(123450)
-    expect(parsePlatformMoney('0.01')).toBe(1)
-    expect(parsePlatformMoney('—')).toBeNull()
-    expect(() => parsePlatformMoney('12.345')).toThrow()
-    expect(() => parsePlatformMoney('-1.00')).toThrow()
+  it.each([
+    ['¥1,234.50', 123450],
+    ['0.01', 1],
+    ['0.00', 0],
+    ['—', null],
+  ] as const)('金额 %s 保留整数分与未知值的区别', (input, cents) => {
+    expect(parsePlatformMoney(input)).toBe(cents)
+  })
+  it.each(['12.345', '-1.00'])('非法金额 %s 明确拒绝', (input) => {
+    expect(() => parsePlatformMoney(input)).toThrow()
   })
   it('只接受实际日历、顺序和90日内的订单查询范围', () => {
     expect(orderRangeSchema.safeParse({ from: '2026-02-30', to: '2026-03-01' }).success).toBe(false)
@@ -80,3 +85,5 @@ export function fixture() {
     ],
   }
 }
+
+isolatePlatformCases()

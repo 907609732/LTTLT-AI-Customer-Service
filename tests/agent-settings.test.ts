@@ -131,49 +131,53 @@ describe('configuration discovery', () => {
     expect((await get(f, 'reply-pacing', 'a')).version).toBe(pacing.version)
   })
 
-  it('rejects unknown groups, missing or extra store scope, and unknown/empty patches', async () => {
-    const f = fixture()
-    for (const call of [
-      { tool: 'lingtu_get_config', args: { workspaceId: 'w', group: 'model' } },
-      { tool: 'lingtu_get_config', args: { workspaceId: 'w', group: 'welcome' } },
-      {
-        tool: 'lingtu_get_config',
-        args: { workspaceId: 'w', group: 'reply-pacing' },
+  it.each([
+    { tool: 'lingtu_get_config', args: { workspaceId: 'w', group: 'model' } },
+    { tool: 'lingtu_get_config', args: { workspaceId: 'w', group: 'welcome' } },
+    {
+      tool: 'lingtu_get_config',
+      args: { workspaceId: 'w', group: 'reply-pacing' },
+    },
+    {
+      tool: 'lingtu_preview_config',
+      args: { workspaceId: 'w', group: 'vision', storeId: 'a', patch: {} },
+    },
+    {
+      tool: 'lingtu_preview_config',
+      args: {
+        workspaceId: 'w',
+        group: 'vision',
+        storeId: 'a',
+        patch: { enabled: true, profiles: {} },
       },
-      {
-        tool: 'lingtu_preview_config',
-        args: { workspaceId: 'w', group: 'vision', storeId: 'a', patch: {} },
+    },
+    {
+      tool: 'lingtu_preview_config',
+      args: {
+        workspaceId: 'w',
+        group: 'welcome',
+        storeId: 'a',
+        patch: { text: 'x', credentials: 'secret' },
       },
-      {
-        tool: 'lingtu_preview_config',
-        args: {
-          workspaceId: 'w',
-          group: 'vision',
-          storeId: 'a',
-          patch: { enabled: true, profiles: {} },
-        },
+    },
+    {
+      tool: 'lingtu_preview_config',
+      args: {
+        workspaceId: 'w',
+        group: 'reply-pacing',
+        patch: { mode: 'random-1-3', apiKey: 'secret' },
       },
-      {
-        tool: 'lingtu_preview_config',
-        args: {
-          workspaceId: 'w',
-          group: 'welcome',
-          storeId: 'a',
-          patch: { text: 'x', credentials: 'secret' },
-        },
-      },
-      {
-        tool: 'lingtu_preview_config',
-        args: {
-          workspaceId: 'w',
-          group: 'reply-pacing',
-          patch: { mode: 'random-1-3', apiKey: 'secret' },
-        },
-      },
-    ])
+    },
+  ])(
+    'rejects unknown groups, missing or extra store scope, and unknown/empty patches [%j]',
+    async (call) => {
+      const f = fixture()
+
       await expect(f.service.call(call)).rejects.toThrow()
-    expect(f.writes).toHaveLength(0)
-  })
+
+      expect(f.writes).toHaveLength(0)
+    },
+  )
 })
 
 describe('preview', () => {

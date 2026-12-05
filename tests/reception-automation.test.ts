@@ -1,8 +1,9 @@
+import { platformFixtureRoot } from './helpers/platform-isolation'
+import { isolatePlatformCases } from './helpers/platform-isolation'
 import { describe, it, expect } from 'vitest'
 import { ReceptionAutomation } from '../electron/reception-automation-runtime'
 import { createFileReceptionAutomation } from '../electron/reception-automation-storage'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
 import { ReceptionScheduler } from '../electron/scheduler-runtime'
@@ -43,32 +44,35 @@ const visitor = {
   messageCount: 0 as const,
 }
 describe('接待事件只产生有界待确认事项', () => {
-  it('催付模板不绑定旧订单，始终采用当前可信事件订单', () => {
-    const { automation, scheduler } = setup()
-    expect(() =>
-      automation.saveRule({
-        id: 'pay-template',
+  it.each(['new-order', 'order-2026-12-05'])(
+    '催付模板不绑定旧订单，始终采用当前可信事件订单 %s',
+    (orderId) => {
+      const { automation, scheduler } = setup()
+      expect(() =>
+        automation.saveRule({
+          id: 'pay-template',
+          storeId: 's',
+          enabled: true,
+          trigger: 'unpaid-order',
+          actions: [{ kind: 'payment-reminder', text: '请核对订单' }],
+        }),
+      ).not.toThrow()
+      automation.observe({
+        type: 'unpaid-order',
+        id: 'new-order-event',
         storeId: 's',
-        enabled: true,
-        trigger: 'unpaid-order',
-        actions: [{ kind: 'payment-reminder', text: '请核对订单' }],
-      }),
-    ).not.toThrow()
-    automation.observe({
-      type: 'unpaid-order',
-      id: 'new-order-event',
-      storeId: 's',
-      uid: 'u',
-      observedAt: now,
-      orderId: 'new-order',
-      status: 'unpaid',
-    })
-    expect(scheduler.snapshot().runs[0].action).toEqual({
-      kind: 'payment-reminder',
-      text: '请核对订单',
-      orderId: 'new-order',
-    })
-  })
+        uid: 'u',
+        observedAt: now,
+        orderId,
+        status: 'unpaid',
+      })
+      expect(scheduler.snapshot().runs[0].action).toEqual({
+        kind: 'payment-reminder',
+        text: '请核对订单',
+        orderId,
+      })
+    },
+  )
   it('无消息访客一次生成独立文字/媒体事项，重复事件不重复', () => {
     const { scheduler, automation } = setup()
     expect(automation.observe(visitor)).toBe(2)
@@ -157,7 +161,7 @@ describe('接待事件只产生有界待确认事项', () => {
 
 describe('接待规则的账号加密存储', () => {
   it('规则正文不明文落盘，重启同账号恢复但不同密钥拒绝读取', () => {
-    const directory = mkdtempSync(join(tmpdir(), 'lingtu-reception-rules-'))
+    const directory = mkdtempSync(join(platformFixtureRoot(), 'lingtu-reception-rules-'))
     const key = randomBytes(32)
     const encryption = {
       isEncryptionAvailable: () => true,
@@ -209,7 +213,7 @@ describe('接待规则的账号加密存储', () => {
     }
   })
   it('系统加密不可用时拒绝写入而不降级为明文', () => {
-    const directory = mkdtempSync(join(tmpdir(), 'lingtu-reception-no-crypto-'))
+    const directory = mkdtempSync(join(platformFixtureRoot(), 'lingtu-reception-no-crypto-'))
     try {
       const { scheduler } = setup()
       const automation = createFileReceptionAutomation({
@@ -240,3 +244,5 @@ describe('接待规则的账号加密存储', () => {
     }
   })
 })
+
+isolatePlatformCases()

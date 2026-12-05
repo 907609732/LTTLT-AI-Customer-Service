@@ -1,8 +1,8 @@
+import { coreTempRoot } from './helpers/core-temp'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createRequire } from 'node:module'
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { createManagedController, type ManagedSessionFactory } from '../electron/managed-controller'
 import { managedContextPolicySchema } from '../electron/managed-context-policy'
@@ -40,11 +40,11 @@ const policy = {
 }
 
 function fixture() {
-  const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yunduo-managed-policy-'))
+  const rootDir = fs.mkdtempSync(path.join(coreTempRoot(), 'yunduo-managed-policy-'))
   disposals.push(() => {
     const resolved = path.resolve(rootDir)
     if (
-      path.dirname(resolved) !== path.resolve(os.tmpdir()) ||
+      path.dirname(resolved) !== path.resolve(coreTempRoot()) ||
       !path.basename(resolved).startsWith('yunduo-managed-policy-')
     )
       throw new Error('Refusing cleanup outside the managed policy test directory')
@@ -450,3 +450,10 @@ describe('托管上下文策略安全投影', () => {
     await expect(pending).rejects.toThrow(/知识任务已取消|账号|登录/)
   })
 }, 15_000)
+
+it.each([-1, 1.5, NaN, Infinity])(
+  'invalid paid policy revision %s cannot pass schema',
+  (policy_version) => {
+    expect(managedContextPolicySchema.safeParse({ ...policy, policy_version }).success).toBe(false)
+  },
+)

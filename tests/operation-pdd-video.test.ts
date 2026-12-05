@@ -1,3 +1,4 @@
+import { isolatePlatformCases } from './helpers/platform-isolation'
 import { runInNewContext } from 'node:vm'
 import { webcrypto } from 'node:crypto'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -296,3 +297,14 @@ describe('拼多多已审核原生视频', () => {
     expect(f.writes).toHaveLength(1)
   })
 })
+
+isolatePlatformCases()
+it.each(['forged-proof', ''])(
+  'untrusted video proof %s never calls native transport',
+  async (proof) => {
+    const f = environment()
+    expect((await f.prepare()).status).toBe('ready')
+    expect(await f.execute(proof)).toMatchObject({ status: 'failure', attempted: false })
+    expect(f.writes).toEqual([])
+  },
+)

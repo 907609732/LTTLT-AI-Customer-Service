@@ -1,6 +1,7 @@
+import { platformFixtureRoot } from './helpers/platform-isolation'
+import { isolatePlatformCases } from './helpers/platform-isolation'
 import { afterEach, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { PlatformOrderService, type PlatformOrderPort } from '../electron/platform-order-service'
 import { platformOrderSchema } from '../src/shared/contracts/platform-orders'
@@ -27,7 +28,7 @@ const row = (suffix: string) =>
     refundedCents: null,
   })
 function create(overrides: Partial<PlatformOrderPort> = {}, directory?: string) {
-  const root = directory ?? fs.mkdtempSync(path.join(os.tmpdir(), 'lingtu-order-test-'))
+  const root = directory ?? fs.mkdtempSync(path.join(platformFixtureRoot(), 'lingtu-order-test-'))
   if (!directory) roots.push(root)
   const port: PlatformOrderPort = {
     assertActive() {},
@@ -127,8 +128,9 @@ describe('平台订单持久化与完整性', () => {
     expect(result.report?.records).toHaveLength(2)
     expect(result.task?.error).toContain('中断')
   })
-  it('拒绝重复整页、店铺身份改变和总数不符', async () => {
-    for (const kind of ['repeated', 'identity', 'total']) {
+  it.each(['repeated', 'identity', 'total'])(
+    '拒绝重复整页、店铺身份改变和总数不符',
+    async (kind) => {
       const { service } = create({
         async readPage(input) {
           return {
@@ -145,8 +147,8 @@ describe('平台订单持久化与完整性', () => {
       const result = await finish(service)
       expect(result.task?.state).toBe('failed')
       expect(result.report).toBeNull()
-    }
-  })
+    },
+  )
   it('取消后迟到结果不得发布；重启未完成任务暂停', async () => {
     let release: (() => void) | undefined
     const { service, root } = create({
@@ -179,3 +181,5 @@ describe('平台订单持久化与完整性', () => {
     expect(service.snapshot(workspaceId, 'store-a').report).toBeNull()
   })
 })
+
+isolatePlatformCases()

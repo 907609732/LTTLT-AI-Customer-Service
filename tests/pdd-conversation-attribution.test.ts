@@ -1,3 +1,5 @@
+import { trackPlatformWindow } from './helpers/platform-isolation'
+import { isolatePlatformCases } from './helpers/platform-isolation'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -80,13 +82,15 @@ function fixture(options: {
   withWebSocket?: boolean
 }) {
   vi.useFakeTimers()
-  const page = new JSDOM(
-    `<div id="app">
+  const page = trackPlatformWindow(
+    new JSDOM(
+      `<div id="app">
       <div class="chat-item-box active" data-random="${options.initialUid}-0-reply"></div>
       <div class="chat-item-box" data-random="${BUYER_B}-0-reply"></div>
     </div>
     <div class="chatMessage" id="panel"></div>`,
-    { url: 'https://mms.pinduoduo.com/chat-merchant/index.html', runScripts: 'outside-only' },
+      { url: 'https://mms.pinduoduo.com/chat-merchant/index.html', runScripts: 'outside-only' },
+    ),
   )
   pages.push(page)
   const { window } = page
@@ -139,18 +143,21 @@ function fixture(options: {
   }
 }
 
-it('没有切换时按当前买家采集，merchantMessage 卖家气泡不进入待回复', () => {
-  const first = conversation(BUYER_A, '第一问', '第一答')
-  const { api } = fixture({
-    initialUid: BUYER_A,
-    conversations: [first],
-    domTexts: ['第一问', '第一答'],
-  })
-  expect(api.pending()[BUYER_A].messages.map((m) => [m.from, m.content])).toEqual([
-    ['buyer', '第一问'],
-  ])
-  expect(api.sent(BUYER_A).map((m) => m.content)).toEqual(['第一答'])
-})
+it.each(['\u7b2c\u4e00\u95ee', '\u4e70\u5bb6\u95ee\u9898\ud83d\ude00'])(
+  '没有切换时按当前买家采集，merchantMessage 卖家气泡不进入待回复 %s',
+  (question) => {
+    const first = conversation(BUYER_A, question, '第一答')
+    const { api } = fixture({
+      initialUid: BUYER_A,
+      conversations: [first],
+      domTexts: [question, '第一答'],
+    })
+    expect(api.pending()[BUYER_A].messages.map((m) => [m.from, m.content])).toEqual([
+      ['buyer', question],
+    ])
+    expect(api.sent(BUYER_A).map((m) => m.content)).toEqual(['第一答'])
+  },
+)
 
 it('selected 先更新、currentUserInfo 与列表选中仍旧时绝不归到新 uid', () => {
   const first = conversation(BUYER_A, '旧买家的问题')
@@ -367,3 +374,5 @@ it('WS 缺少机器人来源时仅使用同一买家同一消息 ID 的已加载
   socket.push({ ...platformMessage, msg_id: '9000000000011' })
   expect(f.api.sent(BUYER_A).map(({ msgId }) => msgId)).toEqual(['9000000000011'])
 })
+
+isolatePlatformCases()

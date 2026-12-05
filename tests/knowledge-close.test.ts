@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events'
 import type { BrowserWindow } from 'electron'
 import { protectKnowledgeClose } from '../electron/knowledge-close'
 
-function fixture() {
+function fixture(isQuitting = () => false) {
   let url = 'file:///app/index.html#/knowledge'
   const events = new EventEmitter()
   const webContents = Object.assign(new EventEmitter(), { getURL: () => url, send: vi.fn() })
@@ -16,7 +16,7 @@ function fixture() {
       return event
     }),
   })
-  const guard = protectKnowledgeClose(win as unknown as BrowserWindow, () => false)
+  const guard = protectKnowledgeClose(win as unknown as BrowserWindow, isQuitting)
   return {
     win,
     webContents,
@@ -92,4 +92,24 @@ it('窗口销毁后的清理不再读取已经失效的webContents属性', () =>
   destroyed = true
   expect(() => win.emit('closed')).not.toThrow()
   expect(contents.listenerCount('did-navigate-in-page')).toBe(0)
+})
+
+it.each([
+  'file:///app/index.html#/shop/manage',
+  'not a URL',
+  'file:///app/index.html#/knowledge-other',
+])('非知识库页 %s 不拦截原生关闭且不生成保存意图', (url) => {
+  const f = fixture()
+  f.navigate(url)
+  expect(f.win.close().preventDefault).not.toHaveBeenCalled()
+  expect(f.webContents.send).not.toHaveBeenCalled()
+  expect(f.guard.acknowledge()).toBe(false)
+  f.win.emit('closed')
+})
+it('应用退出已由运行时负责保存时不再创建关窗确认循环', () => {
+  const f = fixture(() => true)
+  expect(f.win.close().preventDefault).not.toHaveBeenCalled()
+  expect(f.guard.acknowledge()).toBe(false)
+  expect(f.webContents.send).not.toHaveBeenCalled()
+  f.win.emit('closed')
 })

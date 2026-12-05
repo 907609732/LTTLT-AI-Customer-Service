@@ -22,3 +22,11 @@ describe('灵兔AI电商客服 改名的数据兼容', () => {
     expect(WINDOWS_APP_USER_MODEL_ID).toBe(config.appId)
   })
 })
+
+it.each(['isolated profile', '~隔离目录', 'fixture-profile'])(
+  'explicit profile %s never falls back to daily data',
+  (name) => {
+    const directory = path.resolve('.local', name)
+    expect(resolveAppUserData(path.resolve('.local/default'), directory)).toBe(directory)
+  },
+)

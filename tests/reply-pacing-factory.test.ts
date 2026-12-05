@@ -1,3 +1,4 @@
+import { cleanupCoreResources } from './helpers/core-cleanup'
 import { createRequire } from 'node:module'
 import { afterEach, expect, it, vi } from 'vitest'
 import { createUidIntervalResolver } from '../electron/reply-pacing'
@@ -27,7 +28,7 @@ const { ReplyEngine } = createRequire(import.meta.url)(
 
 const engines: Engine[] = []
 afterEach(() => {
-  for (const engine of engines.splice(0)) engine.stopAll()
+  return cleanupCoreResources(engines.splice(0).map((engine) => () => engine.stopAll()))
 })
 
 async function fixture(
@@ -270,4 +271,18 @@ it('retains the per-store rate cap instead of treating randomized pacing as a by
   expect(
     f.events.some((event) => event.type === 'reply:throttled' && event.reason === 'store_rate'),
   ).toBe(true)
+})
+
+it.each(['shop-a', 'shop-b'])('pacing cache is isolated from another store %s', (storeId) => {
+  const read = vi.fn(() => ({
+    mode: 'random-1-3' as const,
+    customMinSeconds: 1,
+    customMaxSeconds: 3,
+  }))
+  const resolve = createUidIntervalResolver(read)
+  const first = resolve({ storeId: 'source', uid: 'buyer', lastSentAt: 1 }, () => 0)
+  const other = resolve({ storeId, uid: 'buyer', lastSentAt: 1 }, () => 1)
+  expect(first).toBe(1000)
+  expect(other).toBe(3000)
+  expect(resolve({ storeId: 'source', uid: 'buyer', lastSentAt: 1 }, () => 1)).toBe(first)
 })

@@ -1,13 +1,13 @@
+import { coreTempRoot } from './helpers/core-temp'
 import { afterEach, expect, it } from 'vitest'
 import { mkdtempSync, rmSync, writeFileSync, readdirSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { HandoffAlerts } from '../electron/handoff-alerts'
 import type { Conversation } from '../src/shared/contracts/backend'
 
 const dirs: string[] = []
 function fixture() {
-  const dir = mkdtempSync(path.join(tmpdir(), 'lingtu-alerts-'))
+  const dir = mkdtempSync(path.join(coreTempRoot(), 'lingtu-alerts-'))
   dirs.push(dir)
   const a: Conversation = {
     storeId: 'shop',
@@ -80,3 +80,14 @@ it('手动转回只清除该会话，重启不恢复旧预警，新一轮转人�
   restored.sync([a, b])
   expect(restored.status(a)).toBe('pending')
 })
+
+it.each(['reply:failed', 'reply:transfer'] as const)(
+  'non-delivery event %s never marks other buyer replied',
+  (type) => {
+    const { a, b, queue } = fixture()
+    queue.sync([a, b])
+    queue.sync([a, b], { type, storeId: a.storeId, uid: a.uid })
+    expect(queue.status(b)).toBe('pending')
+    expect(queue.status(a)).not.toBe('replied')
+  },
+)

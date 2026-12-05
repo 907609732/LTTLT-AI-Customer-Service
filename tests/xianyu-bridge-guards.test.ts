@@ -1,3 +1,5 @@
+import { trackPlatformWindow } from './helpers/platform-isolation'
+import { isolatePlatformCases } from './helpers/platform-isolation'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -44,10 +46,12 @@ const BASE_HTML = `
 `
 
 function fixture(extraHtml = '') {
-  const page = new JSDOM(`<!doctype html><html><body>${BASE_HTML}${extraHtml}</body></html>`, {
-    url: 'https://www.goofish.com/im',
-    runScripts: 'outside-only',
-  })
+  const page = trackPlatformWindow(
+    new JSDOM(`<!doctype html><html><body>${BASE_HTML}${extraHtml}</body></html>`, {
+      url: 'https://www.goofish.com/im',
+      runScripts: 'outside-only',
+    }),
+  )
   pages.push(page)
   const { window } = page
   const replies: Reply[] = []
@@ -113,11 +117,16 @@ describe('闲鱼桥接页面同步校验', () => {
     expect(inputOf(window).value).toBe('')
   })
 
-  it('买家一致且唯一时 write 正常写入', () => {
+  it.each([
+    'plain reply',
+    'line one\nline two',
+    '<script>alert(1)</script>',
+    '\u56de\u590d\ud83d\ude00',
+  ])('买家一致且唯一时 write 正常写入 %s', (text) => {
     const { window, call } = fixture()
-    const reply = call('write', { ...READ_ARGS, text: 'AI 回复', expectedBuyer: '买家A' })
+    const reply = call('write', { ...READ_ARGS, text: text, expectedBuyer: '买家A' })
     expect(reply.ok).toBe(true)
-    expect(inputOf(window).value).toBe('AI 回复')
+    expect(inputOf(window).value).toBe(text)
   })
 
   it('昵称相同但 avatar id 改变时 write 仍中止', () => {
@@ -340,3 +349,5 @@ describe('闲鱼桥接页面同步校验', () => {
     expect(inputOf(window).value).toBe('')
   })
 })
+
+isolatePlatformCases()

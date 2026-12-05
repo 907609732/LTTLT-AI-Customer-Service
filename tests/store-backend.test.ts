@@ -1,3 +1,4 @@
+import { isolatePlatformCases } from './helpers/platform-isolation'
 import { describe, expect, it, vi } from 'vitest'
 import type { BrowserWindow } from 'electron'
 import { createStoreBackendOpener } from '../electron/store-backend'
@@ -42,17 +43,17 @@ describe('店铺后台固定入口', () => {
   it('抖店明确使用独立后台登录', async () => {
     expect((await fixture('doudian-client').run('shop-a')).message).toContain('独立登录')
   })
-  it('拒绝空店铺、其他店铺、模拟店及未接通平台', async () => {
-    for (const id of ['', undefined, 'other-shop']) {
-      const f = fixture()
-      await expect(f.run(id)).rejects.toThrow('店铺')
-      expect(f.open).not.toHaveBeenCalled()
-    }
-    for (const platform of ['sim-local', 'unknown']) {
-      const f = fixture(platform)
-      await expect(f.run('shop-a')).rejects.toThrow('尚未接入')
-      expect(f.open).not.toHaveBeenCalled()
-    }
+  it.each(['', undefined, 'other-shop'])('无有效店铺 %s 时不打开后台', async (id) => {
+    const f = fixture()
+    await expect(f.run(id)).rejects.toThrow('店铺')
+    expect(f.open).not.toHaveBeenCalled()
+    expect(f.close).not.toHaveBeenCalled()
+  })
+  it.each(['sim-local', 'unknown'])('未接入平台 %s 不创建后台窗口', async (platform) => {
+    const f = fixture(platform)
+    await expect(f.run('shop-a')).rejects.toThrow('尚未接入')
+    expect(f.open).not.toHaveBeenCalled()
+    expect(f.close).not.toHaveBeenCalled()
   })
   it('当前工作区失效时不打开页面', async () => {
     const f = fixture()
@@ -124,3 +125,5 @@ describe('店铺后台固定入口', () => {
     }
   })
 })
+
+isolatePlatformCases()

@@ -1,6 +1,10 @@
+import {
+  disposeKnowledgeResources,
+  createKnowledgeTestDirectory,
+} from './helpers/knowledge-harness'
 import { createRequire } from 'node:module'
-import { mkdtempSync, rmSync, existsSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { rmSync, existsSync, writeFileSync } from 'node:fs'
+
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createKnowledgeRepository, restoreKnowledgeBackup } from '../electron/knowledge'
@@ -8,7 +12,10 @@ import { createKnowledgeRuntime, type KnowledgePipelinePort } from '../electron/
 import { createKnowledgePlatformProducts } from '../electron/knowledge-platform-products'
 import { createKnowledgeCompatibilityPorts } from '../electron/knowledge-compatibility'
 import { ReviewConsole } from '../electron/review-console'
-import { knowledgeReassociateSchema } from '../src/shared/contracts/knowledge-client'
+import {
+  knowledgeExportFormatSchema,
+  knowledgeReassociateSchema,
+} from '../src/shared/contracts/knowledge-client'
 import { emptySnapshot } from '../src/shared/contracts/backend'
 import { syncShopPolicyAnswers } from '../electron/knowledge/shop-policy-answers'
 import { createBlankSetupDraft } from '../src/modules/shops/setup-rules'
@@ -19,10 +26,7 @@ import * as knowledgeBudget from '../electron/knowledge/budget'
 const disposals: (() => void)[] = []
 afterEach(() => {
   vi.useRealTimers()
-  disposals
-    .splice(0)
-    .reverse()
-    .forEach((dispose) => dispose())
+  disposeKnowledgeResources(disposals)
 })
 function fixture(
   options: Pick<
@@ -32,7 +36,7 @@ function fixture(
     stores: () => [{ id: 's', storeName: 'Shop', platform: 'sim-local' }],
   },
 ) {
-  const directory = mkdtempSync(join(tmpdir(), 'knowledge-runtime-'))
+  const directory = createKnowledgeTestDirectory('knowledge-runtime-')
   disposals.push(() => rmSync(directory, { recursive: true, force: true }))
   const repository = createKnowledgeRepository({ directory, workspaceId: 'workspace' })
   disposals.push(() => repository.dispose())
@@ -55,6 +59,85 @@ function fixture(
   }
 }
 describe('knowledge runtime boundary and exact request evidence', () => {
+  it('rejects retired version history, old package restore, and history export requests', async () => {
+    const { runtime } = fixture()
+    const workspaceId = 'workspace'
+    expect(knowledgeExportFormatSchema.safeParse('source-history-json').success).toBe(false)
+    await Promise.all(
+      [
+        { operation: 'entry-history', entryId: 'knowledge' },
+        { operation: 'source-history', sourceId: 'material' },
+        {
+          operation: 'product-package',
+          input: { action: 'history', storeId: 's', bindingId: 'binding' },
+        },
+        {
+          operation: 'product-package',
+          input: {
+            action: 'rollback',
+            storeId: 's',
+            bindingId: 'binding',
+            versionId: 'release',
+            expectedRevision: 1,
+          },
+        },
+      ].map((request) =>
+        expect(runtime.request({ workspaceId, ...request })).rejects.toMatchObject({
+          name: 'ZodError',
+        }),
+      ),
+    )
+  })
+  it('deletes a published knowledge point and its unreferenced history while hiding older withdrawals', async () => {
+    const { repository, runtime } = fixture()
+    const canonical = repository.saveCanonical({ title: '样品' })
+    const binding = repository.bindProduct({
+      canonicalId: canonical.id,
+      storeId: 's',
+      productId: 'p',
+    })
+    const make = (question: string) =>
+      repository.saveDraft({
+        scope: { kind: 'binding', bindingId: binding.id },
+        question,
+        answer: '铜',
+      })
+    const withdrawn = make('旧知识')
+    repository.withdraw(withdrawn.id, withdrawn.revision)
+    const point = make('材质是什么')
+    const other = make('保留的知识')
+    repository.publish({
+      entryId: point.id,
+      expectedDraftRevision: point.revision,
+      expectedSourceRevisions: {},
+    })
+    const deletePoint = (expectedRevision: number) =>
+      runtime.request({
+        workspaceId: 'workspace',
+        operation: 'command',
+        command: { type: 'delete-entry', entryId: point.id, expectedRevision },
+      })
+    expect(repository.productKnowledgePoints(binding).map((entry) => entry.id)).toEqual(
+      expect.arrayContaining([point.id, other.id]),
+    )
+    expect(repository.detail(canonical.id).entries).toHaveLength(2)
+    expect(repository.summary('s').entries).toBe(2)
+    const citations = repository.resolveKnowledge({
+      storeId: 's',
+      productId: 'p',
+      query: point.question,
+    }).citations
+    expect(citations.map((citation) => citation.entryId)).toContain(point.id)
+    await expect(deletePoint(point.revision + 1)).rejects.toThrow('revision conflict')
+    expect(repository.getEntry(point.id)?.approved).toBeTruthy()
+    await expect(deletePoint(point.revision)).resolves.toEqual({ id: point.id, deleted: true })
+    expect(repository.getEntry(point.id)).toBeNull()
+    expect(repository.entryVersions(point.id)).toEqual([])
+    expect(repository.validateCitations(citations).valid).toBe(false)
+    expect(repository.productKnowledgePoints(binding).map((entry) => entry.id)).toEqual([other.id])
+    expect(repository.getEntry(withdrawn.id)?.status).toBe('withdrawn')
+    expect(repository.getBinding(binding.id)?.active).toBe(true)
+  })
   it('includes collected fields and saved product notes in the actual reply messages for that store only', async () => {
     const { repository: repo, runtime } = fixture({
       stores: () => ['s', 'other'].map((id) => ({ id, storeName: id, platform: 'sim-local' })),
@@ -785,7 +868,7 @@ describe('knowledge runtime boundary and exact request evidence', () => {
     expect(text).not.toContain('从本店发货')
   })
   it('fails actual reply context explicitly on migration failure instead of generating with an empty library', async () => {
-    const directory = mkdtempSync(join(tmpdir(), 'knowledge-runtime-readonly-'))
+    const directory = createKnowledgeTestDirectory('knowledge-runtime-readonly-')
     disposals.push(() => rmSync(directory, { recursive: true, force: true }))
     writeFileSync(join(directory, 'product-knowledge.json'), '{corrupt')
     const repository = createKnowledgeRepository({ directory, workspaceId: 'w' })
@@ -1161,3 +1244,21 @@ it('素材库列出已有本地附件，同一内容只出现一次，并校验�
   ])
   await expect(runtime.request({ ...request, workspaceId: 'other' })).rejects.toThrow()
 })
+
+it.each(['old-workspace', '', 'workspace-other'])(
+  '拒绝工作区 %s 的查询前不触发状态变更',
+  async (workspaceId) => {
+    const { repository, runtime } = fixture()
+    const saved = repository.saveDraft({
+      scope: { kind: 'store', storeId: 's' },
+      question: '测试',
+      answer: '保留',
+    })
+    const before = repository.listEntries()
+    await expect(
+      runtime.request({ workspaceId, operation: 'query', query: { type: 'summary' } }),
+    ).rejects.toThrow()
+    expect(repository.listEntries()).toEqual(before)
+    expect(repository.getEntry(saved.id)?.approved).toBeNull()
+  },
+)

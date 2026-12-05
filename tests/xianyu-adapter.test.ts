@@ -1,3 +1,4 @@
+import { isolatePlatformCases } from './helpers/platform-isolation'
 import { describe, expect, it } from 'vitest'
 import {
   XIANYU_SELECTORS,
@@ -820,4 +821,17 @@ it('登录跳转丢失页面桥时当次健康检查可恢复', async () => {
   })
   expect(await adapter.ensure()).toMatchObject({ ok: true })
   expect(bridge.count('readiness')).toBe(2)
+})
+
+isolatePlatformCases()
+it('identical message timestamps stay buyer-scoped and independent of caller mutations', () => {
+  const source = [{ body: 'same question', side: 'left', ts: '14:57#1' }]
+  const first = toLocalMessages('buyer-a', source, NOW)
+  const second = toLocalMessages('buyer-b', source, NOW)
+  expect(first).toHaveLength(1)
+  expect(second).toHaveLength(1)
+  expect(first[0].msgId).not.toBe(second[0].msgId)
+  first[0].content = 'changed local projection'
+  expect(second[0].content).toBe('same question')
+  expect(source[0].body).toBe('same question')
 })

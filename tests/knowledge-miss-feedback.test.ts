@@ -22,8 +22,6 @@ const fake = vi.hoisted(() => ({
   hide: vi.fn(),
   onContext: vi.fn(),
   onCloseRequest: vi.fn(),
-  sourceHistory: vi.fn(),
-  entryHistory: vi.fn(),
   backup: vi.fn(),
   export: vi.fn(),
   restorePreview: vi.fn(),
@@ -88,8 +86,6 @@ function wireRepository(repository: ReturnType<typeof createKnowledgeRepository>
   fake.saveDraft.mockResolvedValue(undefined)
   fake.publish.mockResolvedValue({ affectedBindings: [] })
   fake.asset.mockResolvedValue('')
-  fake.entryHistory.mockResolvedValue([])
-  fake.sourceHistory.mockResolvedValue([])
   fake.backup.mockResolvedValue({ directory: 'test-backup' })
   fake.general.mockResolvedValue({ items: [], total: 0, revision: repository.revision })
   fake.pipeline.mockResolvedValue({

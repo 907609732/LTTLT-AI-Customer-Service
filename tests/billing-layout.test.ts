@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
-import { flushPromises, mount } from '@vue/test-utils'
+import { flushPromises, mount, enableAutoUnmount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import ElementPlus from 'element-plus'
 import BillingDashboard from '../src/modules/billing/components/BillingDashboard.vue'
@@ -224,6 +224,26 @@ describe('简化充值页', () => {
     expect(request.mock.calls.filter((call) => call[0] === 'POST')).toHaveLength(0)
     expect(request).toHaveBeenCalledWith('GET', '/api/client/billing/orders/order_support')
   })
+  it('点击套餐后查实历史订单已关闭，按选中的套餐重新生成付款码', async () => {
+    const { wrapper, request } = setup('pending', false, legacySupportOrder)
+    wrappers.push(wrapper)
+    await flushPromises()
+    request.mockResolvedValueOnce({
+      order: { ...legacySupportOrder, state: 'closed' },
+      checkout_url: '',
+    })
+    await wrapper.get('.billing-plan--premium button').trigger('click')
+    await flushPromises()
+    expect(request).toHaveBeenCalledWith('GET', '/api/client/billing/orders/order_support')
+    const posts = request.mock.calls.filter(([method]) => method === 'POST')
+    expect(posts).toHaveLength(1)
+    expect(posts[0][2]).toMatchObject({ plan_id: support.id })
+    const dialog = document.querySelector('.billing-cashier-dialog')!
+    expect(dialog.textContent).toContain('order_new')
+    expect(dialog.textContent).toContain('¥1000.00')
+    expect(dialog.textContent).toContain('300000（三十万）次')
+    await vi.waitFor(() => expect(dialog.querySelector('.billing-qr')).toBeTruthy())
+  })
   it('创建返回的订单快照优先于点击时的目录价格', async () => {
     const { wrapper, request } = setup()
     wrappers.push(wrapper)
@@ -240,6 +260,8 @@ describe('简化充值页', () => {
     const text = document.querySelector('.billing-cashier-dialog')?.textContent ?? ''
     expect(text).toContain('24000（两万四千）次')
     expect(text).toContain('¥120.00')
+    expect(text).toContain('订单条款与所选套餐不一致')
+    expect(document.querySelector('.billing-qr')).toBeNull()
     expect(text).not.toContain('20000（两万）次')
     expect(text).not.toContain('¥100.00')
   })
@@ -355,5 +377,9 @@ describe('简化充值页', () => {
     expect(wrapper.text()).not.toContain('选择套餐')
     expect(wrapper.text()).not.toContain('继续支付')
     expect(request.mock.calls.every((call) => call[1].endsWith('/orders'))).toBe(true)
+    expect(request.mock.calls.every((call) => call[0] === 'GET')).toBe(true)
   })
 })
+
+// Unmount even when an assertion fails, releasing watchers and polling timers.
+enableAutoUnmount(afterEach)

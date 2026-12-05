@@ -75,13 +75,9 @@ it.each(['1.0.74', '1.0.9'])('相同或更旧版本 %s 不提示升级', async (
   )
   expect((await check(false)).status).toBe('current')
 })
-it('草稿、预发布或缺少安装包不冒充可更新版本', async () => {
-  for (const patch of [
-    { draft: true },
-    { prerelease: true },
-    { assets: [] },
-    { tag_name: 'v1.0.75-beta' },
-  ]) {
+it.each([{ draft: true }, { prerelease: true }, { assets: [] }, { tag_name: 'v1.0.75-beta' }])(
+  '草稿、预发布或缺少安装包不冒充可更新版本 [%j]',
+  async (patch) => {
     const page = officialPages('1.0.75')
     const check = createAppUpdateChecker(
       '1.0.74',
@@ -90,8 +86,8 @@ it('草稿、预发布或缺少安装包不冒充可更新版本', async () => {
     )
     await expect(check(false)).rejects.toThrow()
     expect(page).not.toHaveBeenCalled()
-  }
-})
+  },
+)
 it('API 正常响应的畸形/超限内容继续失败，不启用备用页', async () => {
   const bodies = [
     '{not json',
@@ -249,15 +245,15 @@ it('备用页中文多字节内容按 UTF-8 字节判断超限，不按字符数
   expect(Buffer.byteLength(body, 'utf8')).toBeGreaterThan(256 * 1024)
   expect(page).toHaveBeenCalledTimes(2)
 })
-it('官方页面本身失败时保持检查失败，不返回 current', async () => {
-  for (const error of [Error('network'), new DOMException('aborted', 'AbortError')]) {
-    const page = vi.fn(async () => {
-      throw error
-    })
-    const check = createAppUpdateChecker('1.0.74', async () => limited(), page)
-    await expect(check(false)).rejects.toThrow('暂时无法检查更新，请稍后重试')
-    expect(page).toHaveBeenCalledTimes(1)
-  }
+it.each(
+  [Error('network'), new DOMException('aborted', 'AbortError')].map((value) => [value] as const),
+)('官方页面本身失败时保持检查失败，不返回 current [%j]', async (error) => {
+  const page = vi.fn(async () => {
+    throw error
+  })
+  const check = createAppUpdateChecker('1.0.74', async () => limited(), page)
+  await expect(check(false)).rejects.toThrow('暂时无法检查更新，请稍后重试')
+  expect(page).toHaveBeenCalledTimes(1)
 })
 it('限流备用链共用同一个15秒总超时信号，且不静默重试', async () => {
   const timeout = vi.spyOn(AbortSignal, 'timeout')

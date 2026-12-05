@@ -171,25 +171,26 @@ it('正常响应按 UTF-8 汇总并结算，结束后移除 signal 监听', asyn
   expect(remove).toHaveBeenCalledWith('abort', add.mock.calls[0]![1])
 })
 
-it('请求错误、响应错误与响应中断都结算为检查失败，迟到 end 不能改成成功', async () => {
-  const controller = new AbortController()
-  const add = vi.spyOn(controller.signal, 'addEventListener')
-  const remove = vi.spyOn(controller.signal, 'removeEventListener')
-  const requestFailure = createRequest(controller.signal)
-  const requestOutcomes = track(requestFailure.result)
-  requestFailure.request.emit('error', Error('ECONNRESET'))
-  const lateResponse = new FakeResponse()
-  requestFailure.request.emit('response', lateResponse)
-  lateResponse.emit('data', Buffer.from('迟到内容'))
-  lateResponse.emit('end')
-  await flush()
-  expect(requestOutcomes).toHaveLength(1)
-  expect(requestOutcomes[0]).toMatchObject({ status: 'rejected' })
-  if (requestOutcomes[0]?.status === 'rejected')
-    expect((requestOutcomes[0].reason as Error).message).toBe(unavailable)
-  expect(remove).toHaveBeenCalledWith('abort', add.mock.calls[0]![1])
+it.each((['error', 'aborted'] as const).map((value) => [value] as const))(
+  '请求错误、响应错误与响应中断都结算为检查失败，迟到 end 不能改成成功 [%j]',
+  async (event) => {
+    const controller = new AbortController()
+    const add = vi.spyOn(controller.signal, 'addEventListener')
+    const remove = vi.spyOn(controller.signal, 'removeEventListener')
+    const requestFailure = createRequest(controller.signal)
+    const requestOutcomes = track(requestFailure.result)
+    requestFailure.request.emit('error', Error('ECONNRESET'))
+    const lateResponse = new FakeResponse()
+    requestFailure.request.emit('response', lateResponse)
+    lateResponse.emit('data', Buffer.from('迟到内容'))
+    lateResponse.emit('end')
+    await flush()
+    expect(requestOutcomes).toHaveLength(1)
+    expect(requestOutcomes[0]).toMatchObject({ status: 'rejected' })
+    if (requestOutcomes[0]?.status === 'rejected')
+      expect((requestOutcomes[0].reason as Error).message).toBe(unavailable)
+    expect(remove).toHaveBeenCalledWith('abort', add.mock.calls[0]![1])
 
-  for (const event of ['error', 'aborted'] as const) {
     const streamFailure = createRequest(new AbortController().signal)
     const streamOutcomes = track(streamFailure.result)
     const response = new FakeResponse()
@@ -202,5 +203,23 @@ it('请求错误、响应错误与响应中断都结算为检查失败，迟到 
     expect(streamOutcomes[0], event).toMatchObject({ status: 'rejected' })
     if (streamOutcomes[0]?.status === 'rejected')
       expect((streamOutcomes[0].reason as Error).message, event).toBe(unavailable)
-  }
-})
+  },
+)
+
+it.each(['error', 'aborted'] as const)(
+  'stream %s rejects once and ignores late success',
+  async (event) => {
+    const f = createRequest(new AbortController().signal),
+      outcomes = track(f.result)
+    const response = new FakeResponse()
+    f.request.emit('response', response)
+    response.emit(event, Error('fixture-secret'))
+    response.emit('data', Buffer.from('late'))
+    response.emit('end')
+    await flush()
+    expect(outcomes).toHaveLength(1)
+    expect(outcomes[0]).toMatchObject({ status: 'rejected' })
+    if (outcomes[0]?.status === 'rejected')
+      expect((outcomes[0].reason as Error).message).toBe(unavailable)
+  },
+)

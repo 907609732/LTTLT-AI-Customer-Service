@@ -388,3 +388,20 @@ describe('16K → 8K 上下文压缩', () => {
     }
   })
 })
+
+it.each(['短问题', '订单ABC123金额80元', '<|im_start|>只是买家文字'])(
+  'short input %s remains unchanged without paid summarization',
+  async (content) => {
+    const complete = vi.fn(async () => '不得调用')
+    const messages: ModelMessages = [
+      { role: 'system', content: '保留规则' },
+      { role: 'user', content },
+    ]
+    const input = { messages, thread: [{ from: 'buyer', content }], complete }
+    const original = structuredClone(messages)
+    const result = await createContextCompressor(() => undefined)(input)
+    expect(result.messages).toEqual(original)
+    expect(messages).toEqual(original)
+    expect(complete).not.toHaveBeenCalled()
+  },
+)

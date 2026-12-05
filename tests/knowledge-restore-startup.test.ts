@@ -1,16 +1,23 @@
 // @vitest-environment node
-import { mkdtempSync, rmSync, writeFileSync, existsSync, readFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { createKnowledgeTestDirectory } from './helpers/knowledge-harness'
+import { rmSync, writeFileSync, existsSync, readFileSync } from 'node:fs'
+
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
 import { createKnowledgeRepository } from '../electron/knowledge/repository'
 import { KnowledgeRestoreInterruptedError } from '../electron/knowledge/restore-intent'
 import { reportStartupFailure } from '../electron/startup-failure'
 
-it.each(['{broken', JSON.stringify({ archive: '../../outside', staged: 'C:/unrelated-secret' })])(
+it.each([
+  '',
+  'null',
+  '[]',
+  '{broken',
+  JSON.stringify({ archive: '../../outside', staged: 'C:/unrelated-secret' }),
+])(
   'blocks incomplete or untrusted intent before migration and shows only the trusted recovery directory',
   (marker) => {
-    const directory = mkdtempSync(join(tmpdir(), 'knowledge-intent-startup-'))
+    const directory = createKnowledgeTestDirectory('knowledge-intent-startup-')
     try {
       writeFileSync(join(directory, 'knowledge-restore-intent.json'), marker)
       writeFileSync(join(directory, 'products.json'), 'original legacy bytes')

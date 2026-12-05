@@ -12,14 +12,24 @@ describe('本地应用页面来源', () => {
     expect(isRendererFileUrl(encoded.replace(/%7e/gi, '~') + '#/settings', renderer)).toBe(true)
   })
 
-  it('拒绝其他文件、远程页面和畸形文件 URL', () => {
-    for (const url of [
+  it.each(
+    [
       pathToFileURL(path.resolve('origin-fixture', '~项目 空格', 'dist', 'other.html')).href,
       encoded + '/other.html',
       'https://example.test/index.html',
       'file:///invalid/%2f/index.html',
       'not-a-url',
-    ])
-      expect(isRendererFileUrl(url, renderer)).toBe(false)
+    ].map((value) => [value] as const),
+  )('拒绝其他文件、远程页面和畸形文件 URL [%j]', (url) => {
+    expect(isRendererFileUrl(url, renderer)).toBe(false)
   })
+})
+
+it.each([
+  'https://example.test/index.html',
+  'javascript:alert(1)',
+  'data:text/html,fixture',
+  'file:///C:/other/index.html',
+])('untrusted origin %s cannot become the app renderer', (url) => {
+  expect(isRendererFileUrl(url, path.resolve('.local/fixture/index.html'))).toBe(false)
 })

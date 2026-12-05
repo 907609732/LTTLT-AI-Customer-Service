@@ -1,7 +1,7 @@
 import { routes } from '../src/app/router'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi, afterEach } from 'vitest'
 import { defineComponent } from 'vue'
-import { mount, flushPromises } from '@vue/test-utils'
+import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { useRuntimeStore } from '../src/shared/state/runtime'
 import { useBilling } from '../src/modules/billing/use-billing'
@@ -309,7 +309,7 @@ describe('billing transport boundary', () => {
     })
     await expect(createBillingClient(transport).checkout('p', 'request')).rejects.toThrow()
   })
-  it('sends only the plan and stable request identity; never a client price or user id', async () => {
+  it.each(['p', 'another-plan'])('checkout %s only sends server plan identity', async (planId) => {
     const calls: unknown[] = []
     const transport: BillingTransport = {
       request: async (...args) => {
@@ -329,10 +329,13 @@ describe('billing transport boundary', () => {
         calls.push(url)
       },
     }
-    const result = await createBillingClient(transport).checkout('p', 'request')
+    const result = await createBillingClient(transport).checkout(planId, 'request')
     expect(result.order.state).toBe('pending')
     expect(calls).toEqual([
-      ['POST', '/api/client/billing/orders', { plan_id: 'p', request_id: 'request' }],
+      ['POST', '/api/client/billing/orders', { plan_id: planId, request_id: 'request' }],
     ])
   })
 })
+
+// Unmount even when an assertion fails, releasing watchers and polling timers.
+enableAutoUnmount(afterEach)

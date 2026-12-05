@@ -1,8 +1,13 @@
 // @vitest-environment node
+import {
+  disposeKnowledgeResources,
+  createKnowledgeTestDirectory,
+  waitForKnowledgeJob,
+} from './helpers/knowledge-harness'
 import { afterEach, expect, it, vi } from 'vitest'
-import { mkdtempSync, mkdirSync, copyFileSync, renameSync, rmSync } from 'node:fs'
+import { mkdirSync, copyFileSync, renameSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
-import { tmpdir } from 'node:os'
+
 import { createKnowledgeRepository } from '../electron/knowledge/repository'
 import { knowledgeRequire } from '../electron/knowledge/node-loader'
 import { legacySourceSchema } from '../electron/knowledge/storage'
@@ -10,11 +15,11 @@ import { exportKnowledge } from '../electron/knowledge/export'
 const { DatabaseSync } = knowledgeRequire('node:sqlite') as typeof import('node:sqlite')
 const disposals: (() => void)[] = []
 afterEach(() => {
-  for (const close of disposals.splice(0).reverse()) close()
+  disposeKnowledgeResources(disposals)
 })
 
 function seed() {
-  const root = mkdtempSync(join(tmpdir(), 'knowledge-three-databases-'))
+  const root = createKnowledgeTestDirectory('knowledge-three-databases-')
   disposals.push(() => rmSync(root, { recursive: true, force: true }))
   const directory = join(root, 'seed')
   const repo = createKnowledgeRepository({ directory, workspaceId: 'seed' })
@@ -133,12 +138,11 @@ it('来源跨库移动发生错误时一起回滚，成功移除后保留原ID�
   expect(f.repo.getEntry(f.draft.id)?.approved).toBeNull()
 })
 
-it('三个导出分组分别匹配物理资料区，辅助文件缺失时明确拒绝启动', () => {
+it('当前商品和其他来源的导出分别匹配物理资料区，辅助文件缺失时明确拒绝启动', () => {
   const f = seed()
   for (const [format, id] of [
     ['source-current-json', f.current.id],
     ['source-materials-json', f.other.id],
-    ['source-history-json', f.history.id],
   ] as const) {
     const result = exportKnowledge(f.repo, { storeId: 'shop', format })
     expect(JSON.parse(result.text)).toEqual([f.repo.getSource(id)])
@@ -210,4 +214,58 @@ it('backs up a split store with legacy source tables and history in both databas
   } finally {
     snapshot.close()
   }
+})
+
+it('清理器逆序释放所有资源，即使中间失败也不遗留后续数据库', () => {
+  const calls: string[] = []
+  const broken = new Error('synthetic disposer failure')
+  const resources = [
+    () => {
+      calls.push('directory')
+    },
+    () => {
+      calls.push('repository')
+      throw broken
+    },
+    () => {
+      calls.push('worker')
+    },
+  ]
+  let error: unknown
+  try {
+    disposeKnowledgeResources(resources)
+  } catch (cause) {
+    error = cause
+  }
+  expect(calls).toEqual(['worker', 'repository', 'directory'])
+  expect(resources).toEqual([])
+  expect(error).toBeInstanceOf(AggregateError)
+  expect((error as AggregateError).errors).toEqual([broken])
+  expect(() => disposeKnowledgeResources(resources)).not.toThrow()
+})
+it('假时钟不冻结任务等待截止时间，失败包含最后持久状态', async () => {
+  vi.useFakeTimers()
+  try {
+    await expect(
+      waitForKnowledgeJob(
+        () => ({ status: 'running', checkpoint: { state: 'submitted' } }),
+        'pending-job',
+        { attempts: 2, intervalMs: 5 },
+      ),
+    ).rejects.toThrow(/pending-job.*running.*submitted/)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+it.each(['paused', 'failed', 'needs-confirmation', 'cancelled', 'succeeded'])(
+  '任务 %s 作为实际终态返回，不伪造成功',
+  async (status) => {
+    const job = { status }
+    expect(await waitForKnowledgeJob(() => job, 'job', { attempts: 2, intervalMs: 5 })).toBe(job)
+  },
+)
+it('等待时任务消失明确失败，不能把空值当成已完成', async () => {
+  await expect(
+    waitForKnowledgeJob(() => undefined, 'missing', { attempts: 2, intervalMs: 5 }),
+  ).rejects.toThrow('disappeared')
 })

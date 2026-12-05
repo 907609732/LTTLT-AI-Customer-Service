@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
+import { coreTempRoot } from './helpers/core-temp'
 import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createKnowledgeRepository } from '../electron/knowledge'
 import { syncShopPolicyAnswers } from '../electron/knowledge/shop-policy-answers'
@@ -198,10 +198,10 @@ describe('店铺向导规则适配', () => {
     const { createModelProfiles } = createRequire(import.meta.url)(
       '../vendor/lingtu-runtime/electron/model-profiles.cjs',
     ) as { createModelProfiles(file: string): ProfileStore }
-    const directory = mkdtempSync(join(tmpdir(), 'lingtu-setup-rules-'))
+    const directory = mkdtempSync(join(coreTempRoot(), 'lingtu-setup-rules-'))
     if (
-      !resolve(directory).startsWith(resolve(tmpdir()) + '\\') &&
-      !resolve(directory).startsWith(resolve(tmpdir()) + '/')
+      !resolve(directory).startsWith(resolve(coreTempRoot()) + '\\') &&
+      !resolve(directory).startsWith(resolve(coreTempRoot()) + '/')
     )
       throw Error('临时目录范围无效')
     const file = join(directory, 'profiles.json')
@@ -471,7 +471,7 @@ it('只读来源店铺规则不覆盖目标保存基线，并标明是否已配�
 import { createRequire } from 'node:module'
 
 it('基础设置与知识库共用发货地，地址变化保留问法、分类、图片和匹配开关', async () => {
-  const directory = mkdtempSync(join(tmpdir(), 'policy-roundtrip-'))
+  const directory = mkdtempSync(join(coreTempRoot(), 'policy-roundtrip-'))
   const repo = createKnowledgeRepository({ directory, workspaceId: 'isolated' })
   try {
     const f = fixture()
@@ -571,4 +571,12 @@ it('基础设置与知识库共用发货地，地址变化保留问法、分类�
     repo.dispose()
     rmSync(directory, { recursive: true, force: true })
   }
+})
+
+it.each(['origins', 'carriers'] as const)('new shop drafts do not share %s arrays', (field) => {
+  const first = createBlankSetupDraft(),
+    second = createBlankSetupDraft()
+  const before = [...second[field]]
+  first[field].push('fixture-private')
+  expect(second[field]).toEqual(before)
 })

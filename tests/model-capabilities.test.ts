@@ -21,3 +21,15 @@ describe('本机多模态配置', () => {
     ).toBe(true)
   })
 })
+
+it.each(['custom-multimodal', 'deepseek-name', 'qwen-name', 'unknown-model'])(
+  'model name %s alone does not grant credential-free cloud vision',
+  (model) => {
+    expect(
+      localVisionCapability(
+        { provider: 'openai', baseUrl: 'https://model.example.com/v1', model },
+        false,
+      ).supported,
+    ).toBe(false)
+  },
+)

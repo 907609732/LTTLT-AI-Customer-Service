@@ -1,7 +1,11 @@
 // @vitest-environment node
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import {
+  disposeKnowledgeResources,
+  createKnowledgeTestDirectory,
+  waitForKnowledgeJob,
+} from './helpers/knowledge-harness'
+import { rmSync } from 'node:fs'
+
 import { afterEach, expect, it, vi } from 'vitest'
 import { createKnowledgeRepository } from '../electron/knowledge/repository'
 import { createKnowledgeSourcePipeline } from '../electron/knowledge/source-pipeline'
@@ -18,16 +22,11 @@ import { estimateContextTokens } from '../electron/context-compression'
 import type { ProductInputFact } from '../src/shared/contracts/product-knowledge'
 
 const cleanup: (() => void)[] = []
-afterEach(() =>
-  cleanup
-    .splice(0)
-    .reverse()
-    .forEach((dispose) => dispose()),
-)
+afterEach(() => disposeKnowledgeResources(cleanup))
 
 /** 隔离商品和模拟模型只验证协议/恢复；不能作为真实商品语义或真实供应商用量。 */
 async function setup(automatic: KnowledgeModelPort['complete'], questionCount = 2) {
-  const directory = mkdtempSync(join(tmpdir(), 'product-auto-fill-'))
+  const directory = createKnowledgeTestDirectory('product-auto-fill-')
   cleanup.push(() => rmSync(directory, { recursive: true, force: true }))
   const repo = createKnowledgeRepository({ directory, workspaceId: 'isolated' })
   cleanup.push(() => repo.dispose())
@@ -131,12 +130,10 @@ async function setup(automatic: KnowledgeModelPort['complete'], questionCount = 
   return { ...f, review }
 }
 async function settled(f: { repo: ReturnType<typeof createKnowledgeRepository> }, jobId: string) {
-  for (let index = 0; index < 1000; index++) {
-    const job = f.repo.getJob(jobId)!
-    if (!['queued', 'running'].includes(job.status)) return job
-    await new Promise<void>((resolve) => setTimeout(resolve, 10))
-  }
-  throw Error('隔离自动补齐任务未在有界时间完成')
+  return waitForKnowledgeJob((jobId) => f.repo.getJob(jobId), jobId, {
+    attempts: 1000,
+    intervalMs: 10,
+  })
 }
 const unknown: KnowledgeModelPort['complete'] = async (input) => {
   input.onCompletionMetadata?.({
@@ -411,3 +408,22 @@ it('自动补齐失败重试只重做未完成批次，已完成建议复用且�
   expect(view.autoFill?.submittedCalls).toBe(4)
   expect(view.questions.filter((question) => !!question.suggestion)).toHaveLength(6)
 }, 30000)
+
+it.each(['wrong-store', 'stale-review', 'forged-source'] as const)(
+  '自动补齐的 %s 在新付费请求之前拒绝且保留原任务',
+  async (reason) => {
+    const f = await setup(unknown)
+    const before = f.repo.getJob(f.parentId)
+    const jobs = f.repo.listJobs().total
+    const calls = f.model.complete.mock.calls.length
+    const input = request(f)
+    if (reason === 'wrong-store') input.storeId = 'other'
+    if (reason === 'stale-review') input.expectedReviewRevision += 1
+    if (reason === 'forged-source') input.sourceFingerprint = 'forged'
+    expect(() => f.learner.autoFillReview(input)).toThrow()
+    expect(f.repo.getJob(f.parentId)).toEqual(before)
+    expect(f.repo.listJobs().total).toBe(jobs)
+    expect(f.model.complete).toHaveBeenCalledTimes(calls)
+  },
+  30000,
+)

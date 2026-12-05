@@ -286,15 +286,22 @@ describe('分批SKU范围与图片未知限制', () => {
     value.coverage = []
     expect(() => assembleProductImageUnknowns(value)).toThrow('超过字段容量')
   })
-  it('13批及全局校验的真实次数可保存，负数、小数和不安全整数仍拒绝', () => {
-    const validation = { status: 'passed', strategy: 'standard', independentChecks: 14 }
-    expect(productKnowledgeValidationSchema.parse(validation).independentChecks).toBe(14)
-    for (const count of [-1, 1.5, Number.MAX_SAFE_INTEGER + 1])
-      expect(
-        productKnowledgeValidationSchema.safeParse({ ...validation, independentChecks: count })
-          .success,
-      ).toBe(false)
+  it.each([0, 1, 14, Number.MAX_SAFE_INTEGER])('校验次数 %s 原样保留而不按批次数截断', (count) => {
+    const validation = { status: 'passed', strategy: 'standard', independentChecks: count }
+    expect(productKnowledgeValidationSchema.parse(validation).independentChecks).toBe(count)
   })
+  it.each([-1, 1.5, Number.MAX_SAFE_INTEGER + 1, NaN, Infinity])(
+    '非法校验次数 %s 被拒绝而非修正成成功',
+    (count) => {
+      expect(
+        productKnowledgeValidationSchema.safeParse({
+          status: 'passed',
+          strategy: 'standard',
+          independentChecks: count,
+        }).success,
+      ).toBe(false)
+    },
+  )
   it('人工无法确认保留为有真实来源和范围的未知，不能作为单独能力依据', () => {
     const raw = '人工待核实限制：无法确认具体型号，须由厂家核实'
     const row = input('human-unknown', ['sku1'], raw)

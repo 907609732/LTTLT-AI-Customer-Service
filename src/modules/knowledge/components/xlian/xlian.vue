@@ -69,9 +69,7 @@ function onInput(event: Event) {
     <p v-if="approved" role="status" class="xlian-state">
       已通过审核并发布为正式商品知识；接待与试问按该正式包回答。如需修改正文，请先撤回审核。
     </p>
-    <p v-else class="xlian-state">
-      尚未通过审核。通过审核后，这份稿件将成为接待与试问使用的正式知识，已有正式版本会移入历史。
-    </p>
+    <p v-else class="xlian-state">尚未通过审核。发布后，接待与试问将使用这份知识。</p>
     <textarea
       :value="text"
       class="xlian-text"

@@ -1,3 +1,6 @@
+import { enableAutoUnmount } from '@vue/test-utils'
+import { afterEach as disposePlatformView } from 'vitest'
+import { isolatePlatformCases } from './helpers/platform-isolation'
 import { afterEach, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
@@ -7,6 +10,7 @@ import ShopOnboardingGuide from '../src/modules/shops/components/ShopOnboardingG
 import { useShopSetupStore } from '../src/modules/shops/setup-store'
 import { useRuntimeStore } from '../src/shared/state/runtime'
 import type { LocalStore } from '../src/shared/contracts/backend'
+import * as knowledge from '../src/modules/knowledge'
 
 const wrappers: ReturnType<typeof mount>[] = []
 afterEach(() => {
@@ -61,7 +65,10 @@ it('登录确认采用可高亮的主按钮，点击后沿用店铺登录核验'
   expect(confirmLogin).toHaveBeenCalledOnce()
 })
 
-it('拼多多导入首页只显示读取按钮和进度环', async () => {
+it.each([
+  [5, 40],
+  [10, 20],
+])('拼多多导入首页只显示读取按钮和进度环 %s', async (total, percent) => {
   const { wrapper, setup } = await fixture()
   expect(wrapper.get('[data-onboarding-start]').text()).toBe('读取在售商品')
   expect(wrapper.text()).toContain('点击下方按钮')
@@ -72,9 +79,9 @@ it('拼多多导入首页只显示读取按钮和进度环', async () => {
   await flushPromises()
   expect(wrapper.get('[role="progressbar"]').text()).toContain('2 件')
   expect(wrapper.findAll('.catalog-echo').map((node) => node.text())).toEqual(['铜锁芯', '钥匙胚'])
-  setup.onboarding.readProgress = { count: 2, total: 5 }
+  setup.onboarding.readProgress = { count: 2, total }
   await flushPromises()
-  expect(wrapper.get('[role="progressbar"]').text()).toBe('40%')
+  expect(wrapper.get('[role="progressbar"]').text()).toBe(percent + '%')
   setup.onboarding.busy = false
   await flushPromises()
   expect(wrapper.find('.catalog-echoes').exists()).toBe(false)
@@ -199,43 +206,67 @@ it('模拟样例读取后仍在原预览页确认导入资料', async () => {
   expect(startImport).toHaveBeenCalledWith('import')
 })
 
-it('跳过复用现有设置流程，不发起模型学习或导入任务', async () => {
-  const { setup, wrapper, chooseFiles } = await fixture('xianyu')
-  const learning = vi.spyOn(setup.onboarding, 'startLearning')
-  await wrapper.get('[data-onboarding-skip]').trigger('click')
-  await flushPromises()
-  expect(setup.onboardingPhase).toBe('settings')
-  expect(setup.onboardingIndex).toBe(2)
-  setup.selectOnboardingStep(3)
-  expect(setup.step).toBe(1)
-  setup.selectOnboardingStep(2)
-  expect(setup.step).toBe(0)
-  expect(chooseFiles).not.toHaveBeenCalled()
-  expect(learning).not.toHaveBeenCalled()
-  expect(setup.onboarding.jobId).toBe('')
+it('未读取商品时没有跳过入口，也不能经步骤条进入后续设置', async () => {
+  const { setup, wrapper } = await fixture('xianyu')
+  expect(wrapper.find('.new-store-title button').exists()).toBe(false)
+  expect(wrapper.findAll('button.wizard-step:enabled')).toHaveLength(0)
+  await wrapper.findAll('.wizard-step')[5]!.trigger('click')
+  await setup.startOnboardingSettings()
+  expect(setup.onboardingPhase).toBe('import')
+  expect(wrapper.find('[data-onboarding-continue-reading]').exists()).toBe(false)
 })
 
-it.each(['pdd-web', 'xianyu', 'doudian-web', 'kuaishou'] as const)(
-  '已登记模拟店（%s）跳过时既不读取样例也不创建导入任务',
-  async (simulationPlatform) => {
-    const { setup, wrapper, chooseFiles, loadCatalog, loadSimulation } = await fixture(
-      'sim-local',
-      {
-        platform: simulationPlatform,
-        fixture: 'normal',
-      },
-    )
-    const learning = vi.spyOn(setup.onboarding, 'startLearning')
-    await wrapper.get('[data-onboarding-skip]').trigger('click')
-    await flushPromises()
-    expect(setup.onboardingPhase).toBe('settings')
-    expect(loadSimulation).not.toHaveBeenCalled()
-    expect(loadCatalog).not.toHaveBeenCalled()
-    expect(chooseFiles).not.toHaveBeenCalled()
-    expect(learning).not.toHaveBeenCalled()
-    expect(setup.onboarding.jobId).toBe('')
-  },
-)
+it('点击顶部回看已到达的步骤，保留草稿并限制前置条件和保存期间的跳转', async () => {
+  const { setup, wrapper } = await fixture('jingmai')
+  expect(wrapper.get('.new-store-title img').attributes('src')).toContain(
+    'workbench-platform-jingmai',
+  )
+  setup.onboardingPhase = 'settings'
+  setup.step = 3
+  setup.draft.customPrompt = '本店草稿'
+  await flushPromises()
+  const step = (index: number) => wrapper.findAll<HTMLButtonElement>('button.wizard-step')[index]!
+  expect(step(0).element.disabled).toBe(true)
+  expect(step(6).element.disabled).toBe(true)
+  expect(step(8).element.disabled).toBe(true)
+  await step(1).trigger('click')
+  expect(setup.onboardingPhase).toBe('settings')
+  expect(step(1).attributes('aria-current')).toBe('step')
+  expect(wrapper.find('[data-onboarding-start]').exists()).toBe(false)
+  await wrapper.get('[data-onboarding-return-settings]').trigger('click')
+  expect(setup.step).toBe(3)
+  await step(2).trigger('click')
+  expect(setup.step).toBe(0)
+  await step(5).trigger('click')
+  expect(setup.step).toBe(2)
+  expect(setup.onboardingShippingBlocked).toBe(true)
+  expect(setup.error).toBe('')
+  expect(setup.draft.customPrompt).toBe('本店草稿')
+  setup.settingsNavigationBusy = true
+  await flushPromises()
+  expect(wrapper.findAll('button.wizard-step:enabled')).toHaveLength(0)
+})
+
+it('确认空商品目录后可以进入配置，读取范围不完整时继续停留', async () => {
+  const { setup, wrapper } = await fixture('pdd-web')
+  setup.onboarding.canCollect = true
+  setup.onboarding.catalog = {
+    identityVersion: 'v1',
+    scopeToken: 'empty',
+    items: [],
+    total: 0,
+    nextCursor: null,
+    complete: false,
+    range: '在售商品',
+  }
+  await flushPromises()
+  expect(wrapper.find('[data-onboarding-continue-reading]').exists()).toBe(false)
+  setup.onboarding.catalog.complete = true
+  await flushPromises()
+  await wrapper.get('[data-onboarding-continue-reading]').trigger('click')
+  expect(setup.onboardingPhase).toBe('settings')
+  expect(setup.onboardingIndex).toBe(2)
+})
 
 function runningLearning() {
   return {
@@ -253,26 +284,15 @@ function runningLearning() {
   }
 }
 
-it('后台执行并继续设置后，重开引导可查看同一学习任务，再回到原设置步骤', async () => {
+it('正在读取或学习时不能直接继续设置', async () => {
   const { setup, wrapper } = await fixture()
   vi.spyOn(setup.onboarding, 'refreshJob').mockResolvedValue()
-  const learning = vi.spyOn(setup.onboarding, 'startLearning')
   setup.onboarding.job = runningLearning()
   setup.onboarding.jobId = 'learn-a'
   await flushPromises()
-  await wrapper.get('[data-onboarding-skip]').trigger('click')
-  expect(setup.onboardingPhase).toBe('settings')
-  setup.step = 3
-  setup.dismiss()
-  setup.resumeOnboarding('shop-a')
-  await flushPromises()
-  expect(wrapper.text()).toContain('模型学习')
-  expect(wrapper.text()).toContain('已处理 1 / 3')
-  expect(setup.onboarding.jobId).toBe('learn-a')
-  await wrapper.get('.job-summary [data-onboarding-skip]').trigger('click')
-  expect(setup.onboardingPhase).toBe('settings')
-  expect(setup.step).toBe(3)
-  expect(learning).not.toHaveBeenCalled()
+  await setup.startOnboardingSettings()
+  expect(setup.onboardingPhase).toBe('import')
+  expect(wrapper.find('[data-onboarding-continue-reading]').exists()).toBe(false)
 })
 
 it.each([false, true])('重开客户端仍能查看保存的后台学习结果（旧版检查点：%s）', async (legacy) => {
@@ -281,16 +301,15 @@ it.each([false, true])('重开客户端仍能查看保存的后台学习结果�
   setup.onboarding.job = runningLearning()
   setup.onboarding.jobId = 'learn-a'
   await flushPromises()
-  await wrapper.get('[data-onboarding-skip]').trigger('click')
+  setup.onboardingPhase = 'settings'
   setup.step = 2
-  if (legacy) {
-    const key = Object.keys(localStorage).find((entry) =>
-      entry.startsWith('shop-onboarding-task:v2:'),
-    )!
-    const checkpoint = JSON.parse(localStorage.getItem(key)!)
-    delete checkpoint.backgroundJobId
-    localStorage.setItem(key, JSON.stringify(checkpoint))
-  }
+  const key = Object.keys(localStorage).find((entry) =>
+    entry.startsWith('shop-onboarding-task:v2:'),
+  )!
+  const checkpoint = JSON.parse(localStorage.getItem(key)!)
+  if (legacy) delete checkpoint.backgroundJobId
+  else checkpoint.backgroundJobId = 'learn-a'
+  localStorage.setItem(key, JSON.stringify(checkpoint))
   setup.finish()
   refresh.mockImplementation(async () => {
     setup.onboarding.job = {
@@ -304,7 +323,7 @@ it.each([false, true])('重开客户端仍能查看保存的后台学习结果�
   expect(wrapper.text()).toContain('已处理 3 / 3')
   expect(setup.onboarding.jobId).toBe('learn-a')
   expect(setup.step).toBe(2)
-  await wrapper.get('[data-onboarding-skip]').trigger('click')
+  await wrapper.get('[data-onboarding-return-settings]').trigger('click')
   expect(setup.viewingOnboardingJob).toBe(false)
   setup.dismiss()
   setup.resumeOnboarding('shop-a')
@@ -313,28 +332,22 @@ it.each([false, true])('重开客户端仍能查看保存的后台学习结果�
   expect(setup.step).toBe(2)
 })
 
-it('后台退出后学习完成，重新进入先显示学习结果', async () => {
+it('旧学习任务完成后仍停留在读取步骤，确认结果后才进入设置', async () => {
   const { setup, wrapper } = await fixture()
   vi.spyOn(setup.onboarding, 'refreshJob').mockResolvedValue()
   setup.onboarding.job = runningLearning()
   setup.onboarding.jobId = 'learn-a'
   await flushPromises()
-  await wrapper.get('.new-store-title button').trigger('click')
-  await flushPromises()
-  document.querySelector<HTMLButtonElement>('.onboarding-exit-box .el-button--primary')!.click()
-  await flushPromises()
-  expect(setup.returnAvailable).toBe(true)
   setup.onboarding.job = {
     ...runningLearning(),
     status: 'succeeded',
     progress: { completed: 3, total: 3 },
   }
   await flushPromises()
-  setup.resumeOnboarding('shop-a')
-  await flushPromises()
-  expect(wrapper.text()).toContain('模型学习')
-  expect(wrapper.text()).toContain('已处理 3 / 3')
   expect(setup.onboardingPhase).toBe('import')
+  expect(wrapper.text()).toContain('已处理 3 / 3')
+  await wrapper.get('[data-onboarding-continue-reading]').trigger('click')
+  expect(setup.onboardingPhase).toBe('settings')
 })
 
 it('displays the current product and actual per-product collection results', async () => {
@@ -390,7 +403,45 @@ it('displays the current product and actual per-product collection results', asy
   expect(progress.text()).not.toContain('正在读取')
 })
 
-it('整批处理完但有属性冲突时显示学习范围和可操作入口', async () => {
+it('读取成功只保存资料并提供独立商品学习页入口，不启动学习', async () => {
+  const { setup, wrapper } = await fixture()
+  const open = vi.spyOn(knowledge, 'openKnowledgeManager').mockResolvedValue()
+  const learning = vi.spyOn(setup.onboarding, 'startLearning').mockResolvedValue()
+  setup.onboarding.jobId = 'collected'
+  setup.onboarding.job = {
+    id: 'collected',
+    storeId: 'shop-a',
+    kind: 'collect',
+    status: 'succeeded',
+    progress: { completed: 2, total: 2 },
+    revision: 1,
+    createdAt: 1,
+    updatedAt: 1,
+    error: '',
+    payload: {},
+    checkpoint: {},
+  }
+  setup.onboarding.imported = true
+  await flushPromises()
+  expect(wrapper.findAll('button').some((button) => button.text() === '前往商品学习页')).toBe(true)
+  expect(wrapper.findAll('button').some((button) => button.text().startsWith('开始学习'))).toBe(
+    false,
+  )
+  expect(learning).not.toHaveBeenCalled()
+  expect(setup.onboardingPhase).toBe('import')
+  await wrapper
+    .findAll('button')
+    .find((button) => button.text() === '前往商品学习页')!
+    .trigger('click')
+  await flushPromises()
+  expect(open).toHaveBeenCalledWith('shop-a', { tab: 'products' })
+  expect(setup.returnAvailable).toBe(true)
+  expect(wrapper.find('[aria-label="新店铺引导"]').exists()).toBe(false)
+  expect(learning).not.toHaveBeenCalled()
+  open.mockRestore()
+})
+
+it('读取部分完成后只展示读取结果，学习必须在独立商品页手动发起', async () => {
   const { setup, wrapper } = await fixture()
   vi.spyOn(setup.onboarding, 'refreshJob').mockResolvedValue()
   const startLearning = vi.spyOn(setup.onboarding, 'startLearning').mockResolvedValue()
@@ -425,17 +476,14 @@ it('整批处理完但有属性冲突时显示学习范围和可操作入口', a
     },
   }
   await flushPromises()
-  expect(wrapper.text()).toContain('1 件可学习，1 件待核对')
+  expect(wrapper.text()).toContain('1 件已读取，1 件待核对')
   expect(wrapper.text()).toContain('商品页面与平台返回的属性不一致')
   expect(wrapper.text()).not.toContain('0个SKU动态字段未完整核对')
   expect(startLearning).not.toHaveBeenCalled()
-  await wrapper
-    .findAll('button')
-    .find((button) => button.text() === '开始学习 1 件商品')!
-    .trigger('click')
-  expect(startLearning).toHaveBeenCalledTimes(1)
-  startLearning.mockClear()
-  const skip = wrapper.get('[data-onboarding-skip-learning]')
+  expect(wrapper.findAll('button').some((button) => button.text().startsWith('开始学习'))).toBe(
+    false,
+  )
+  const skip = wrapper.get('[data-onboarding-continue-reading]')
   setup.onboarding.busy = true
   await flushPromises()
   expect(skip.attributes('disabled')).toBeDefined()
@@ -443,13 +491,11 @@ it('整批处理完但有属性冲突时显示学习范围和可操作入口', a
   await flushPromises()
   await skip.trigger('click')
   await flushPromises()
-  const guide = document.body.querySelector('.onboarding-exit-box')!
-  expect(guide.textContent).toContain('配置中心 → 知识库 → 商品')
-  expect(guide.textContent).toContain('学习选中的商品')
-  expect(setup.onboardingPhase).toBe('import')
-  guide.querySelector<HTMLButtonElement>('.el-message-box__btns .el-button--primary')!.click()
-  await flushPromises()
   expect(setup.onboardingPhase).toBe('settings')
   expect(setup.onboarding.jobId).toBe('collect-a')
   expect(startLearning).not.toHaveBeenCalled()
 })
+
+isolatePlatformCases()
+
+enableAutoUnmount(disposePlatformView)

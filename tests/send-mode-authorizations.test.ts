@@ -123,8 +123,9 @@ describe('回复发送模式授权租约', () => {
     expect(authorizations.consume('shop', 'buyer', proposal.text)?.()).toBe(true)
     expect(authorizations.consume('shop', 'buyer', proposal.text)).toBeUndefined()
   })
-  it('停 AI、到期或关闭服务均撤销已经交给输入过程的 guard', async () => {
-    for (const reason of ['stop', 'expiry', 'dispose']) {
+  it.each(['stop', 'expiry', 'dispose'])(
+    '停 AI、到期或关闭服务均撤销已经交给输入过程的 guard [%s]',
+    async (reason) => {
       const { authorizations, proposal, stop } = setup()
       expect(await authorizations.authorize(proposal, async () => true)).toBe(true)
       const guard = authorizations.consume('shop', 'buyer', proposal.text)
@@ -136,8 +137,8 @@ describe('回复发送模式授权租约', () => {
       }
       expect(guard?.()).toBe(false)
       vi.useRealTimers()
-    }
-  })
+    },
+  )
   it('正文与适配器相同去除首尾空白后匹配，换行内文仍需完全相同', async () => {
     const { authorizations, proposal, setMode } = setup()
     proposal.text = '  合成\n回复\n '

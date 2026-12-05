@@ -1,3 +1,4 @@
+import { isolatePlatformCases } from './helpers/platform-isolation'
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import type { WebContents } from 'electron'
 import { createAssistPlatformReader } from '../electron/assist-platform-reader'
@@ -89,18 +90,21 @@ describe('跨页完整性与账号隔离', () => {
     })
     expect(f.refreshQuery).toHaveBeenCalledTimes(1)
   })
-  it('从首/中页开始都读完各页，按真实工单ID去重', async () => {
+  it.each([1, 2])('从第 %s 页开始都读完各页，按真实工单ID去重', async (initial) => {
     const f = fixture(
       [
         ['a', 'b'],
         ['b', 'c'],
       ],
-      2,
+      initial,
     )
     const result = await f.read(store, 'ticket')
     expect(result).toMatchObject({ recognized: true, total: 3, complete: true })
     expect(result.items.map((x) => x.id)).toEqual(['a', 'b', 'c'])
-    expect(f.turnPage.mock.calls.map((x) => x[2])).toEqual(['first', 'next'])
+    expect(f.turnPage.mock.calls.map((x) => x[2])).toEqual(
+      initial === 1 ? ['next'] : ['first', 'next'],
+    )
+    expect(f.observeTicketDetail).toHaveBeenCalledTimes(4)
   })
   it('翻页无效不循环，不返回假的完整成功', async () => {
     const f = fixture([['a'], ['b']])
@@ -188,3 +192,5 @@ it('达到翻页上限不提交部分结果，保留旧快照由collector处理'
   await expect(f.read(store, 'ticket')).rejects.toThrow('上限')
   expect(f.turnPage).toHaveBeenCalledTimes(49)
 })
+
+isolatePlatformCases()

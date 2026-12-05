@@ -132,3 +132,14 @@ describe('本机完整已采集上下文', () => {
     expect(rows[0].messages[0].msgId).toBe('dom:1')
   })
 })
+
+it.each([
+  { storeId: 'other', uid: 'u' },
+  { storeId: 's', uid: 'other' },
+  { storeId: 'other', uid: 'other' },
+])('archive never leaks to mismatched scope %j', (scope) => {
+  const rows = [archive('s', 'u', [message('private fixture', 1)])]
+  const resolve = createConversationThread(() => rows)
+  expect(resolve({ ...scope, history: [], rowMessages: [] })).toEqual([])
+  expect(rows[0].messages).toHaveLength(1)
+})

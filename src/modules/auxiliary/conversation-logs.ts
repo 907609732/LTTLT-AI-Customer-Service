@@ -46,6 +46,7 @@ export function serializeLogRows(rows: readonly LogEntry[]) {
           kind: row.kind,
           text: row.text,
           ai: row.ai ?? null,
+          traceId: row.traceId ?? row.ai?.traceId,
         }),
       )
       .join('\n') + '\n'

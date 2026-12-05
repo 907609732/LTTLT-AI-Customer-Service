@@ -1,6 +1,11 @@
 // @vitest-environment node
-import { mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync, readdirSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import {
+  disposeKnowledgeResources,
+  createKnowledgeTestDirectory,
+  waitForKnowledgeJob,
+} from './helpers/knowledge-harness'
+import { readFileSync, rmSync, unlinkSync, writeFileSync, readdirSync } from 'node:fs'
+
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
 import { createCanvas } from '@napi-rs/canvas'
@@ -64,10 +69,7 @@ const createKnowledgeProductLearning = (
 const cleanup: (() => void)[] = []
 const retainedUnknown = (text: string) => /^(?:图片|人工)待核实限制：/u.test(text)
 afterEach(() => {
-  cleanup
-    .splice(0)
-    .reverse()
-    .forEach((dispose) => dispose())
+  disposeKnowledgeResources(cleanup)
 })
 
 /** 金标准由合成原料固定，模型mock只验证协议和隔离，不能充当真实商品语义验收。 */
@@ -284,7 +286,7 @@ function setup(
   image: boolean | Buffer = true,
   coverageGraph: boolean | 'scoped' = false,
 ) {
-  const directory = mkdtempSync(join(tmpdir(), 'product-learning-'))
+  const directory = createKnowledgeTestDirectory('product-learning-')
   cleanup.push(() => rmSync(directory, { recursive: true, force: true }))
   const repo = createKnowledgeRepository({ directory, workspaceId: 'w' })
   cleanup.push(() => repo.dispose())
@@ -364,19 +366,17 @@ function setup(
 // durable checkpoint without advancing the retry clock.
 async function waitForCheckpoint(ready: () => boolean) {
   const { setTimeout: yieldToWorker } = await import('node:timers/promises')
-  const deadline = performance.now() + 5000
-  while (!ready()) {
-    if (performance.now() >= deadline) throw Error('重试用例未到达预期任务检查点')
+  for (let attempt = 0; attempt < 500; attempt++) {
+    if (ready()) return
     await yieldToWorker(10)
   }
+  throw new Error('重试用例未到达预期任务检查点')
 }
 async function settled(f: ReturnType<typeof setup>, jobId: string) {
-  for (let index = 0; index < 500; index++) {
-    const job = f.repo.getJob(jobId)!
-    if (!['queued', 'running'].includes(job.status)) return job
-    await new Promise<void>((resolve) => setTimeout(resolve, 10))
-  }
-  throw Error('合成商品学习未在有界时间完成')
+  return waitForKnowledgeJob((jobId) => f.repo.getJob(jobId), jobId, {
+    attempts: 500,
+    intervalMs: 10,
+  })
 }
 function revise(f: ReturnType<typeof setup>, source: KnowledgeSource, text: string) {
   return f.repo.saveSource({
@@ -690,20 +690,27 @@ it.each([true, false])(
   },
 )
 
-it('即使JSON合法，供应商length结束也不缓存或发布', async () => {
-  const f = setup(async (input) => {
-    const response = await normalComplete(input)
-    input.onCompletionMetadata?.({ finishReason: 'length' })
-    return response
-  })
-  const preview = await f.learner.estimate({ storeId: 's', bindingId: f.binding.id, mode: 'quick' })
-  const started = await f.learner.start('s', f.binding.id, preview.estimateId)
-  const job = await settled(f, started.jobId)
-  expect(job.status).toBe('failed')
-  expect(job.checkpoint.state).toBe('received')
-  expect(job.error).toContain('未正常结束')
-  expect(f.repo.productPacks.read(f.binding.id).draft).toBeNull()
-})
+it.each(['length', 'content_filter', 'tool_calls'] as const)(
+  '即使JSON合法，供应商以 %s 结束也不缓存或发布',
+  async (finishReason) => {
+    const f = setup(async (input) => {
+      const response = await normalComplete(input)
+      input.onCompletionMetadata?.({ finishReason })
+      return response
+    })
+    const preview = await f.learner.estimate({
+      storeId: 's',
+      bindingId: f.binding.id,
+      mode: 'quick',
+    })
+    const started = await f.learner.start('s', f.binding.id, preview.estimateId)
+    const job = await settled(f, started.jobId)
+    expect(job.status).toBe('failed')
+    expect(job.checkpoint.state).toBe('received')
+    expect(job.error).toContain('未正常结束')
+    expect(f.repo.productPacks.read(f.binding.id).draft).toBeNull()
+  },
+)
 
 it('无本地超时的旧默认任务收到length空正文，保留received证据且不擅自重试', async () => {
   const metadata = {
@@ -1092,7 +1099,7 @@ it('同一JSON契约仅追加一次约束纠正，1秒退避后再错即停且�
 })
 
 it('契约纠正带真实字段路径和类型约束，成功后保留完整事实与正确请求缓存', async () => {
-  vi.useFakeTimers()
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
   try {
     let failed = false
     let rejectedResponse = ''
@@ -1137,7 +1144,12 @@ it('契约纠正带真实字段路径和类型约束，成功后保留完整事�
       unlimitedCalls: true,
     })
     const started = await f.learner.start('s', f.binding.id, preview.estimateId)
+    await vi.advanceTimersByTimeAsync(0)
+    await waitForCheckpoint(() => Boolean(f.repo.getJob(started.jobId)?.checkpoint.pendingRetry))
     await vi.advanceTimersByTimeAsync(1000)
+    await waitForCheckpoint(
+      () => !['queued', 'running'].includes(f.repo.getJob(started.jobId)!.status),
+    )
     const job = f.repo.getJob(started.jobId)!
     expect(job).toMatchObject({
       status: 'succeeded',
@@ -1282,7 +1294,7 @@ it('契约纠正带真实字段路径和类型约束，成功后保留完整事�
 })
 
 it('严格JSON错误纠正后换成schema错误也不重置额度或提交第三次', async () => {
-  vi.useFakeTimers()
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
   try {
     let calls = 0
     const f = setup(async (input) => {
@@ -1303,7 +1315,12 @@ it('严格JSON错误纠正后换成schema错误也不重置额度或提交第三
       unlimitedCalls: true,
     })
     const started = await f.learner.start('s', f.binding.id, preview.estimateId)
+    await vi.advanceTimersByTimeAsync(0)
+    await waitForCheckpoint(() => Boolean(f.repo.getJob(started.jobId)?.checkpoint.pendingRetry))
     await vi.advanceTimersByTimeAsync(1000)
+    await waitForCheckpoint(
+      () => !['queued', 'running'].includes(f.repo.getJob(started.jobId)!.status),
+    )
     expect(f.repo.getJob(started.jobId)).toMatchObject({
       status: 'failed',
       checkpoint: { stage: 'fusion', state: 'received', submittedCalls: 2, totalRetries: 1 },
@@ -1728,7 +1745,7 @@ it('模型耗时只累计每次complete到settle，不计退避，未知失败�
   try {
     let calls = 0
     const f = setup(async (input) => {
-      await new Promise<void>((resolve) => setTimeout(resolve, 100))
+      await Promise.resolve()
       modelClock += 100
       if (++calls === 1) {
         input.onCompletionMetadata?.({ finishReason: 'stop' })
@@ -1750,6 +1767,16 @@ it('模型耗时只累计每次complete到settle，不计退避，未知失败�
       status: 'succeeded',
       checkpoint: { modelElapsedMs: 200, submittedCalls: 2, totalRetries: 1 },
     })
+    f.learner.dispose()
+  } finally {
+    clock.mockRestore()
+  }
+})
+
+it('未知模型结果只记录一次耗时，不被普通继续重新收费', async () => {
+  let modelClock = 0
+  const clock = vi.spyOn(performance, 'now').mockImplementation(() => modelClock)
+  try {
     const uncertain = setup(async () => {
       modelClock += 75
       throw Error('socket outcome unknown')
@@ -1768,7 +1795,7 @@ it('模型耗时只累计每次complete到settle，不计退避，未知失败�
     })
     expect(() => uncertain.learner.resume('s', nextJob.jobId)).toThrow('模型结果未知')
     expect(uncertain.repo.getJob(nextJob.jobId)?.checkpoint.modelElapsedMs).toBe(75)
-    f.learner.dispose()
+
     uncertain.learner.dispose()
   } finally {
     clock.mockRestore()

@@ -1,5 +1,5 @@
+import { coreTempRoot } from './helpers/core-temp'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
@@ -21,7 +21,7 @@ function touch(...relative: string[]): void {
 }
 
 beforeEach(() => {
-  root = mkdtempSync(path.join(os.tmpdir(), 'lingtu-deps-'))
+  root = mkdtempSync(path.join(coreTempRoot(), 'lingtu-deps-'))
   previous = process.env.LINGTU_PRIVATE_DEPS_DIR
   process.env.LINGTU_PRIVATE_DEPS_DIR = root
 })
@@ -69,8 +69,16 @@ describe('private deps resolution', () => {
 
   it('reports nothing when no repository sits next to the project', () => {
     delete process.env.LINGTU_PRIVATE_DEPS_DIR
-    const projectDir = path.join(os.tmpdir(), 'lingtu-project-empty')
+    const projectDir = path.join(coreTempRoot(), 'lingtu-project-empty')
     mkdirSync(projectDir, { recursive: true })
     expect(resolvePrivateDepsRoot(projectDir)).toBeUndefined()
   })
 })
+
+it.each(['qianniu/qn.exe', 'qianniu/sdk/src/sidecar.js'])(
+  'a lone qianniu component %s never reports ready',
+  (file) => {
+    touch(file)
+    expect(privateDepsQianniu()).toBeUndefined()
+  },
+)

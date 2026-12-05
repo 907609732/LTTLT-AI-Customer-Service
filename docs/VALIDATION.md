@@ -1,5 +1,7 @@
 ## 2026-11-19 欢迎自动保存（1.0.72，主目录专项）
 
+> 2026-12-05 测试精简：本文已完成的验证命令和数量保留为历史记录，部分测试文件现已删除。当前测试范围及回退方式见 [TEST_REDUCTION.md](TEST_REDUCTION.md)，历史命令不作为现行运行清单。
+
 - 独立8文件34项：欢迎文字/延迟/开关、媒体规则回执、旧欢迎回执兼容、加载冲突、删除期间替换、失败后重试、工作区A-B-A/卸载租约、复用模式媒体独立保存，均 exit 0。日志在本机协作目录 welcome-autosave-20261119/main-tests.log。
 - Vue/Electron类型、改动范围ESLint/格式和依赖边界通过；主目录npm run build通过，保留既有bundle体积提示。
 - `LINGTU_DESKTOP_CHECKS=business:welcome-timing-settings node scripts/run-desktop.mjs`：1/1、exit 0，主目录报告 artifacts/desktop-selected-1795022435495/report.json，截图 artifacts/desktop/welcome-timing-settings.png已查看，版本1.0.72。断言真实隔离配置写入、成功提示、媒体新增及最后项删除、欢迎延迟与媒体左右布局和控件不越界。检查结束的清理阶段存在原有business:snapshot已移除handler日志；报告及退出状态通过。

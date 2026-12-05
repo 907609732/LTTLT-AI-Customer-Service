@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { flushPromises, mount, enableAutoUnmount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import ElementPlus from 'element-plus'
 import RuntimeLogsView from '../src/modules/auxiliary/components/RuntimeLogsView.vue'
@@ -116,4 +116,9 @@ it('高级日志没有源码权限时不显示 GM / CMD', async () => {
   const wrapper = mount(RuntimeLogsView, { global: { plugins: [pinia, ElementPlus] } })
   wrappers.push(wrapper)
   expect(wrapper.find('#tab-commands').exists()).toBe(false)
+  expect(wrapper.find('[data-gm-store]').exists()).toBe(false)
+  expect(wrapper.find('[data-gm-input]').exists()).toBe(false)
 })
+
+// Unmount even when an assertion fails, releasing watchers and polling timers.
+enableAutoUnmount(afterEach)

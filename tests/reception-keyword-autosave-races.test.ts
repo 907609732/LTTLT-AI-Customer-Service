@@ -1,3 +1,6 @@
+import { enableAutoUnmount } from '@vue/test-utils'
+import { afterEach as disposePlatformView } from 'vitest'
+import { isolatePlatformCases } from './helpers/platform-isolation'
 import { afterEach, expect, it, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
@@ -81,28 +84,36 @@ it('选择推荐词后取消不会写入，重新打开后可明确保存', asyn
   await flushPromises()
   expect(dialog.props('modelValue')).toBe(false)
 })
-it('rapid off then on persists the final on after the off request completes', async () => {
-  const { wrapper, run, resolvers } = await fixture()
-  const control = wrapper
-    .findAllComponents({ name: 'ElSwitch' })
-    .find((item) => item.classes().includes('keyword-switch-handoff'))!
-  control.vm.$emit('update:modelValue', false)
-  control.vm.$emit('change', false)
-  await flushPromises()
-  control.vm.$emit('update:modelValue', true)
-  control.vm.$emit('change', true)
-  await flushPromises()
-  expect(run).toHaveBeenCalledTimes(1)
-  resolvers.shift()!(ok())
-  await flushPromises()
-  expect(run).toHaveBeenCalledTimes(2)
-  expect(run.mock.calls[1]![0].values).toMatchObject({
-    next: { handoffEnabled: true },
-    expected: { handoffEnabled: false },
-  })
-  resolvers.shift()!(ok())
-  await flushPromises()
-})
+it.each([
+  { name: 'off-then-on', states: [false, true], final: true, writes: 2 },
+  { name: 'off-on-off', states: [false, true, false], final: false, writes: 1 },
+])(
+  '$name serializes the final handoff intent without persisting obsolete intermediate values',
+  async ({ states, final, writes }) => {
+    const { wrapper, runtime, run, resolvers } = await fixture()
+    const control = wrapper
+      .findAllComponents({ name: 'ElSwitch' })
+      .find((item) => item.classes().includes('keyword-switch-handoff'))!
+    for (const state of states) {
+      control.vm.$emit('update:modelValue', state)
+      control.vm.$emit('change', state)
+      await flushPromises()
+    }
+    expect(run).toHaveBeenCalledTimes(1)
+    resolvers.shift()!(ok())
+    await flushPromises()
+    expect(run).toHaveBeenCalledTimes(writes)
+    if (writes === 2) {
+      expect(run.mock.calls[1]![0].values).toMatchObject({
+        next: { handoffEnabled: true },
+        expected: { handoffEnabled: false },
+      })
+      resolvers.shift()!(ok())
+      await flushPromises()
+    }
+    expect(runtime.snapshot.receptionKeywordsByStore['test-store']?.handoffEnabled).toBe(final)
+  },
+)
 it('late result after store change cannot replace the next shop or hold its busy flag', async () => {
   const { wrapper, runtime, run, resolvers } = await fixture()
   runtime.snapshot.receptionKeywordsByStore['second'] = {
@@ -125,3 +136,7 @@ it('late result after store change cannot replace the next shop or hold its busy
   ])
   expect(wrapper.emitted('busy')?.at(-1)).toEqual([false])
 })
+
+isolatePlatformCases()
+
+enableAutoUnmount(disposePlatformView)

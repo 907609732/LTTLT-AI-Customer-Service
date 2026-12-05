@@ -1,6 +1,6 @@
-import { expect, it, vi } from 'vitest'
+import { expect, it, vi, afterEach } from 'vitest'
 import { defineComponent } from 'vue'
-import { mount } from '@vue/test-utils'
+import { mount, enableAutoUnmount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { useRuntimeStore } from '../src/shared/state/runtime'
 import { billingTransportKey, type BillingTransport } from '../src/modules/billing/services'
@@ -55,7 +55,7 @@ function fixture(request: BillingTransport['request']) {
   return { billing, wrapper, openCheckout }
 }
 
-it('重复打开待付 Stripe 订单沿用原请求号和支付地址，不调用原生关闭接口', async () => {
+it.each([2, 3])('重复打开待付 Stripe 订单 %s 次仍沿用请求号', async (count) => {
   const request = vi.fn(async (_method: string, path: string) => {
     if (path === '/api/client/billing/orders')
       return {
@@ -66,11 +66,10 @@ it('重复打开待付 Stripe 订单沿用原请求号和支付地址，不调�
   })
   const { billing, wrapper, openCheckout } = fixture(request)
   try {
-    await billing.checkout(plan)
-    await billing.checkout(plan)
-    expect(openCheckout).toHaveBeenCalledTimes(2)
+    for (let index = 0; index < count; index++) await billing.checkout(plan)
+    expect(openCheckout).toHaveBeenCalledTimes(count)
     const calls = request.mock.calls.filter(([, path]) => path === '/api/client/billing/orders')
-    expect(calls).toHaveLength(2)
+    expect(calls).toHaveLength(count)
     expect(request).not.toHaveBeenCalledWith('POST', expect.stringContaining('/close'))
     const bodies = vi
       .mocked(request as BillingTransport['request'])
@@ -122,3 +121,6 @@ it('上一笔已付后新建结果未知仍禁止切换渠道，并用同一请�
     wrapper.unmount()
   }
 })
+
+// Unmount even when an assertion fails, releasing watchers and polling timers.
+enableAutoUnmount(afterEach)

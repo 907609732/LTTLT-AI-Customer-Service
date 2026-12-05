@@ -309,12 +309,20 @@ export class ReviewConsole {
     const imageUrl = httpsImage(resolved?.imageUrl)
     return { productId, title, ...(imageUrl ? { imageUrl } : {}) }
   }
-  private log(kind: string, body: string, storeId = '', uid = '', at = Date.now()) {
+  private log(
+    kind: string,
+    body: string,
+    storeId = '',
+    uid = '',
+    at = Date.now(),
+    traceId?: string,
+  ) {
     const entry: LogEntry = {
       id: randomUUID(),
       at,
       ...this.identity(storeId, uid),
       kind,
+      ...(traceId ? { traceId } : {}),
       text: redact(body).slice(0, 12000),
     }
     this.logs.push(entry)
@@ -422,6 +430,9 @@ export class ReviewConsole {
         type === 'reply:failed' || (type === 'reply:review-result' && event.ok === false)
           ? sendDiagnosticCode(event.detail)
           : ''
+      const trace = this.traces.find(
+        (row) => row.id === event.traceId && row.storeId === storeId && row.uid === uid,
+      )
       this.log(
         type,
         [
@@ -434,6 +445,8 @@ export class ReviewConsole {
           .join('\n') || type,
         storeId,
         uid,
+        undefined,
+        trace?.id,
       )
     }
   }
@@ -486,7 +499,14 @@ export class ReviewConsole {
           id,
         ),
       )
-      this.log('AI 上下文准备', '开始准备本次回复；尚未发起正式模型请求。', storeId, uid)
+      this.log(
+        'AI 上下文准备',
+        '开始准备本次回复；尚未发起正式模型请求。',
+        storeId,
+        uid,
+        undefined,
+        id,
+      )
       const retained = new Set(this.traces.map((row) => row.id))
       for (const key of this.traceStarted.keys())
         if (!retained.has(key)) this.traceStarted.delete(key)
@@ -501,7 +521,14 @@ export class ReviewConsole {
         row.model = text(event.model)
         if (compression.success)
           row.compression = { ...compression.data, summary: redact(compression.data.summary) }
-        this.log('AI 上下文已准备', '已构造正式模型 messages，尚未发起模型请求。', storeId, uid)
+        this.log(
+          'AI 上下文已准备',
+          '已构造正式模型 messages，尚未发起模型请求。',
+          storeId,
+          uid,
+          undefined,
+          row.id,
+        )
         this.changed()
         return row.id
       }
@@ -557,6 +584,8 @@ export class ReviewConsole {
           : '已按时间合并本机已采集聊天、可读的平台历史及当前消息；展开请求查看实际上下文。',
         storeId,
         uid,
+        undefined,
+        id,
       )
       return id
     }
@@ -637,7 +666,14 @@ export class ReviewConsole {
               row.id,
             ),
           )
-        this.log(row.purpose === 'compression' ? '摘要结果' : 'AI 生成', row.reply, storeId, uid)
+        this.log(
+          row.purpose === 'compression' ? '摘要结果' : 'AI 生成',
+          row.reply,
+          storeId,
+          uid,
+          undefined,
+          row.id,
+        )
       }
       if (event.type === 'error') {
         row.error = text(event.error)
@@ -651,7 +687,7 @@ export class ReviewConsole {
             row.id,
           ),
         )
-        this.log('AI 失败', row.error, storeId, uid)
+        this.log('AI 失败', row.error, storeId, uid, undefined, row.id)
       }
     }
     this.changed()
@@ -861,6 +897,8 @@ export class ReviewConsole {
         proposal.text,
         proposal.storeId,
         proposal.uid,
+        undefined,
+        row.traceId,
       )
       if (sendMode.mode === 'auto')
         void this.approve(item, true).catch(() => {
@@ -897,6 +935,8 @@ export class ReviewConsole {
       reason,
       item.row.storeId,
       item.row.uid,
+      undefined,
+      item.row.traceId,
     )
   }
   async decide(input: unknown) {
@@ -963,6 +1003,8 @@ export class ReviewConsole {
       item.proposal.text,
       item.row.storeId,
       item.row.uid,
+      undefined,
+      item.row.traceId,
     )
     // changed 回调可能触发模式变更或停止 AI；在向原发送 worker 放行前最后核对。
     const finalIssue = this.currentIssue(item, '放行前店铺、会话或发送模式已变化，未发送。')

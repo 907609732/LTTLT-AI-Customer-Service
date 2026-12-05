@@ -1,3 +1,4 @@
+import { isolatePlatformCases } from './helpers/platform-isolation'
 import { describe, expect, it } from 'vitest'
 import { PlatformWriteCoordinator } from '../electron/platform-write-coordinator'
 import { configureDomTextAdapter } from '../electron/dom-text-adapter'
@@ -183,4 +184,47 @@ describe('原有文字发送与平台动作共用店铺互斥', () => {
     await Promise.all([first, rejection])
     expect(writes).toBe(0)
   })
+  it('前一动作失败不阻塞同店后续动作，失败只执行一次', async () => {
+    const coordinator = new PlatformWriteCoordinator()
+    const calls: string[] = []
+    const failed = coordinator.exclusive('store-a', async () => {
+      calls.push('failed')
+      throw Error('known-write-failure')
+    })
+    const rejection = expect(failed).rejects.toThrow('known-write-failure')
+    const next = coordinator.exclusive('store-a', async () => {
+      calls.push('next')
+      return 'ok'
+    })
+    await rejection
+    await expect(next).resolves.toBe('ok')
+    expect(calls).toEqual(['failed', 'next'])
+    coordinator.dispose()
+  })
+  it('其他店铺不等待当前店铺的页面锁', async () => {
+    const coordinator = new PlatformWriteCoordinator()
+    let release!: () => void
+    let entered!: () => void
+    const started = new Promise<void>((resolve) => {
+      entered = resolve
+    })
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const first = coordinator.exclusive('store-a', async () => {
+      entered()
+      await gate
+      return 'a'
+    })
+    await started
+    try {
+      await expect(coordinator.exclusive('store-b', async () => 'b')).resolves.toBe('b')
+    } finally {
+      release()
+      await first
+      coordinator.dispose()
+    }
+  })
 })
+
+isolatePlatformCases()

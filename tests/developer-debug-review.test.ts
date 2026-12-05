@@ -1,8 +1,9 @@
 // @vitest-environment node
+import { cleanupCoreResources } from './helpers/core-cleanup'
 import { EventEmitter } from 'node:events'
 import vm from 'node:vm'
 import { build } from 'esbuild'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi, afterEach } from 'vitest'
 import { createTerminalHost, type PtyModule } from '../electron/developer-debug/pty'
 import * as terminalModule from '../electron/developer-debug/pty'
 import { createDeveloperDebugController } from '../electron/developer-debug/controller'
@@ -40,18 +41,20 @@ function deferredHost() {
   const pty = new FakePty()
   const spawn = vi.fn(() => pty)
   const onData = vi.fn()
-  const host = createTerminalHost({
-    cwd: () => '.',
-    loadPty: () =>
-      new Promise((r) => {
-        resolve = r
-      }),
-    onData,
-    onExit: vi.fn(),
-    killProcessTree: async () => {
-      pty.emit('exit', { exitCode: 1 })
-    },
-  })
+  const host = trackResource(
+    createTerminalHost({
+      cwd: () => '.',
+      loadPty: () =>
+        new Promise((r) => {
+          resolve = r
+        }),
+      onData,
+      onExit: vi.fn(),
+      killProcessTree: async () => {
+        pty.emit('exit', { exitCode: 1 })
+      },
+    }),
+  )
   return { host, pty, spawn, onData, resolve: () => resolve({ spawn }) }
 }
 
@@ -141,18 +144,20 @@ describe('developer debug lifecycle regression', () => {
     const second = window(2)
     let current = first
     const onboarding = { list: vi.fn(() => ({ platforms: [], fixtures: [], stores: [] })) }
-    const controller = createDeveloperDebugController({
-      workspaceId: 'w',
-      appVersion: 'test',
-      getLogWindow: () => current as never,
-      isWorkspaceActive: () => true,
-      stores: () => [],
-      logs: () => [],
-      onboarding: onboarding as never,
-      getStoreWebContents: () => null,
-      openExternal: async () => {},
-      ptyCwd: () => '.',
-    })
+    const controller = trackResource(
+      createDeveloperDebugController({
+        workspaceId: 'w',
+        appVersion: 'test',
+        getLogWindow: () => current as never,
+        isWorkspaceActive: () => true,
+        stores: () => [],
+        logs: () => [],
+        onboarding: onboarding as never,
+        getStoreWebContents: () => null,
+        openExternal: async () => {},
+        ptyCwd: () => '.',
+      }),
+    )
     controller.attach(first as never)
     await expect(
       controller.gm(2, { workspaceId: 'w', storeId: 'sim-1', input: 'onboarding list' }),
@@ -166,6 +171,8 @@ describe('developer debug lifecycle regression', () => {
       controller.gm(1, { workspaceId: 'w', storeId: 'sim-1', input: 'onboarding list' }),
     ).rejects.toThrow('只允许当前高级日志窗口')
     expect(onboarding.list).not.toHaveBeenCalled()
+    expect(first.webContents.send).not.toHaveBeenCalled()
+    expect(second.webContents.send).not.toHaveBeenCalled()
     controller.dispose()
   })
 
@@ -188,17 +195,19 @@ describe('developer debug lifecycle regression', () => {
       const first = window(1)
       const second = window(2)
       let current = first
-      const controller = createDeveloperDebugController({
-        workspaceId: 'w',
-        appVersion: 'test',
-        getLogWindow: () => current as never,
-        isWorkspaceActive: () => true,
-        stores: () => [],
-        logs: () => [],
-        getStoreWebContents: () => null,
-        openExternal: async () => {},
-        ptyCwd: () => '.',
-      })
+      const controller = trackResource(
+        createDeveloperDebugController({
+          workspaceId: 'w',
+          appVersion: 'test',
+          getLogWindow: () => current as never,
+          isWorkspaceActive: () => true,
+          stores: () => [],
+          logs: () => [],
+          getStoreWebContents: () => null,
+          openExternal: async () => {},
+          ptyCwd: () => '.',
+        }),
+      )
       controller.attach(first as never)
       const oldHost = hosts.at(-1)!
       current = second
@@ -258,3 +267,10 @@ describe('developer debug lifecycle regression', () => {
     expect(handler({ url: 'https://example.com' }).action).toBe('deny')
   })
 })
+
+const tracked: (() => unknown | Promise<unknown>)[] = []
+function trackResource<T extends { dispose(): unknown }>(resource: T): T {
+  tracked.push(() => resource.dispose())
+  return resource
+}
+afterEach(() => cleanupCoreResources(tracked))

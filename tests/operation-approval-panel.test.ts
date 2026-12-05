@@ -1,3 +1,6 @@
+import { enableAutoUnmount } from '@vue/test-utils'
+import { afterEach as disposePlatformView } from 'vitest'
+import { isolatePlatformCases } from './helpers/platform-isolation'
 import { describe, it, expect } from 'vitest'
 import { mount } from '@vue/test-utils'
 import OperationApprovalPanel from '../src/modules/reception/components/OperationApprovalPanel.vue'
@@ -70,12 +73,11 @@ describe('单项批准组件', () => {
     ])
     wrapper.unmount()
   })
-  it('取消只发取消命令，未知结果只提供只读核对入口', async () => {
-    const pending = run('pending'),
-      unknown = run('unknown')
-    unknown.state = 'uncertain'
-    delete unknown.approvalId
-    const wrapper = mount(OperationApprovalPanel, { props: { workspaceId: 'w', runs: [pending] } })
+  it('取消只发取消命令，不批准其他待办', async () => {
+    const wrapper = mount(OperationApprovalPanel, {
+      props: { workspaceId: 'w', runs: [run('pending'), run('other')] },
+    })
+    expect(wrapper.emitted('command')).toBeUndefined()
     await wrapper
       .findAll('button')
       .find((button) => button.text().includes('取消，不执行'))!
@@ -83,7 +85,13 @@ describe('单项批准组件', () => {
     expect(wrapper.emitted('command')).toEqual([
       [{ type: 'cancel', workspaceId: 'w', id: 'pending' }],
     ])
-    await wrapper.setProps({ runs: [unknown] })
+  })
+  it('未知发送结果不提供批准或重发，只能显式只读核对', async () => {
+    const unknown = run('unknown')
+    unknown.state = 'uncertain'
+    delete unknown.approvalId
+    const wrapper = mount(OperationApprovalPanel, { props: { workspaceId: 'w', runs: [unknown] } })
+    expect(wrapper.emitted('command')).toBeUndefined()
     expect(wrapper.findAll('button').some((button) => button.text().includes('批准并执行'))).toBe(
       false,
     )
@@ -91,10 +99,9 @@ describe('单项批准组件', () => {
       .findAll('button')
       .find((button) => button.text().includes('只读核对'))!
       .trigger('click')
-    expect(wrapper.emitted('command')?.at(-1)).toEqual([
-      { type: 'inspect', workspaceId: 'w', id: 'unknown' },
+    expect(wrapper.emitted('command')).toEqual([
+      [{ type: 'inspect', workspaceId: 'w', id: 'unknown' }],
     ])
-    wrapper.unmount()
   })
   it('媒体批准显示实际预览、大小与类型，不能将图片当文字', () => {
     const image = run('image')
@@ -122,3 +129,7 @@ describe('单项批准组件', () => {
     wrapper.unmount()
   })
 })
+
+isolatePlatformCases()
+
+enableAutoUnmount(disposePlatformView)

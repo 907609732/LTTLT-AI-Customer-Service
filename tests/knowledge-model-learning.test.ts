@@ -1,7 +1,11 @@
 // @vitest-environment node
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import {
+  disposeKnowledgeResources,
+  createKnowledgeTestDirectory,
+  waitForKnowledgeJob,
+} from './helpers/knowledge-harness'
+import { rmSync } from 'node:fs'
+
 import { afterEach, expect, it, vi } from 'vitest'
 import { createKnowledgeRepository } from '../electron/knowledge'
 import { createKnowledgeLearner } from '../electron/knowledge/learning'
@@ -9,19 +13,14 @@ import { createCollectorMaterials } from '../electron/knowledge/collector-materi
 import { estimateContextTokens } from '../electron/context-compression'
 import type { KnowledgeModelPort } from '../electron/knowledge-runtime'
 const cleanup: (() => void)[] = []
-afterEach(() =>
-  cleanup
-    .splice(0)
-    .reverse()
-    .forEach((f) => f()),
-)
+afterEach(() => disposeKnowledgeResources(cleanup))
 function setup(
   complete: KnowledgeModelPort['complete'],
   ocrText?: Parameters<typeof createKnowledgeLearner>[0]['ocrText'],
   minimumIntervalMs = 0,
   modelOverrides: Partial<KnowledgeModelPort> = {},
 ) {
-  const directory = mkdtempSync(join(tmpdir(), 'knowledge-learn-'))
+  const directory = createKnowledgeTestDirectory('knowledge-learn-')
   cleanup.push(() => rmSync(directory, { recursive: true, force: true }))
   const repo = createKnowledgeRepository({ directory, workspaceId: 'w' })
   cleanup.push(() => repo.dispose())
@@ -360,12 +359,7 @@ it('adds cached OCR as untrusted context alongside actual image pixels without c
   expect(repo.listEntries({ storeId: 's' }).total).toBe(0)
 })
 async function settled(repo: ReturnType<typeof createKnowledgeRepository>, id: string) {
-  for (let i = 0; i < 100; i++) {
-    const job = repo.getJob(id)!
-    if (!['queued', 'running'].includes(job.status)) return job
-    await new Promise((r) => setTimeout(r, 10))
-  }
-  throw Error('job did not settle')
+  return waitForKnowledgeJob((jobId) => repo.getJob(jobId), id, { attempts: 100, intervalMs: 10 })
 }
 function legacyPlan(repo: ReturnType<typeof createKnowledgeRepository>, estimateId: string) {
   const key = `learning-estimate:${estimateId}`
@@ -895,102 +889,122 @@ it.each(['retry', 'skip'] as const)(
   },
 )
 import { createCanvas } from '@napi-rs/canvas'
-it('accepts only owned image provenance for a non-text arrow relationship and retains review evidence', async () => {
-  let mode = 'valid'
-  const prompts: string[] = []
-  const { repo, b, learner } = setup(async (input) => {
-    prompts.push(String(input.messages[0]!.content))
-    const content = input.messages[1]!.content
-    if (typeof content === 'string' || content[0]?.type !== 'text')
-      throw Error('missing image metadata')
-    const metadata = JSON.parse(content[0].text) as {
-      sourceId: string
-      images?: { imageAssetId: string; locator: { page?: number; image?: number; tile?: number } }[]
-    }
-    const image = metadata.images?.[0]
-    const evidence = {
-      kind: 'visual-relationship',
-      imageAssetId: image?.imageAssetId ?? asset.id,
-      locator: image?.locator ?? { page: 2, tile: 3 },
-      relation: 'arrow-to',
-      from: '左侧圆形',
-      to: '右侧方框',
-      observation: '左侧圆形有箭头指向右侧方框',
-    }
-    if (mode === 'foreign') evidence.imageAssetId = 'foreign-image'
-    if (mode === 'wrong-page') evidence.locator = { ...evidence.locator, page: 99 }
-    if (mode === 'inference') Object.assign(evidence, { relation: 'causes' })
-    return JSON.stringify({
-      candidates: [
-        {
-          sourceId: metadata.sourceId,
-          question: '图中如何连接？',
-          answer: mode === 'invented-answer' ? '用于高压供电' : evidence.observation,
-          evidence: mode === 'bare-ocr' ? '箭头' : evidence,
-          field: 'fact',
-        },
-      ],
-    })
-  })
-  const canvas = createCanvas(100, 40),
-    ctx = canvas.getContext('2d')
-  ctx.strokeStyle = 'black'
-  ctx.beginPath()
-  ctx.arc(15, 20, 10, 0, Math.PI * 2)
-  ctx.stroke()
-  ctx.strokeRect(75, 10, 20, 20)
-  ctx.beginPath()
-  ctx.moveTo(25, 20)
-  ctx.lineTo(70, 20)
-  ctx.lineTo(62, 14)
-  ctx.moveTo(70, 20)
-  ctx.lineTo(62, 26)
-  ctx.stroke()
-  const asset = repo.addAsset(canvas.toBuffer('image/png'), {
-    name: 'diagram.png',
-    mimeType: 'image/png',
-  })
-  const source = repo.saveSource({
-    storeId: 's',
-    bindingId: b.id,
-    kind: 'image',
-    label: 'diagram',
-    text: '',
-    locator: { imageAssetId: asset.id, page: 2, tile: 3 },
-    assetIds: [asset.id],
-  })
-  async function run() {
-    const estimate = await learner.estimate('s', [b.id], [source.id])
-    return settled(repo, (await learner.start('s', [b.id], [source.id], estimate.estimateId)).jobId)
-  }
-  expect((await run()).status).toBe('succeeded')
-  expect(prompts[0]).toContain('空间')
-  expect(prompts[0]).toContain('人工复核')
-  expect(repo.listEntries({ storeId: 's' }).items[0]).toMatchObject({
-    approved: null,
-    draft: {
-      modelEvidence: {
+it.each(['valid', 'foreign', 'wrong-page', 'inference', 'invented-answer', 'bare-ocr'] as const)(
+  '视觉关系证据 %s 独立验证归属、范围和审核状态',
+  async (scenario) => {
+    let mode = 'valid'
+    const prompts: string[] = []
+    const { repo, b, learner } = setup(async (input) => {
+      prompts.push(String(input.messages[0]!.content))
+      const content = input.messages[1]!.content
+      if (typeof content === 'string' || content[0]?.type !== 'text')
+        throw Error('missing image metadata')
+      const metadata = JSON.parse(content[0].text) as {
+        sourceId: string
+        images?: {
+          imageAssetId: string
+          locator: { page?: number; image?: number; tile?: number }
+        }[]
+      }
+      const image = metadata.images?.[0]
+      const evidence = {
         kind: 'visual-relationship',
-        locator: { page: 2, tile: 3 },
+        imageAssetId: image?.imageAssetId ?? asset.id,
+        locator: image?.locator ?? { page: 2, tile: 3 },
         relation: 'arrow-to',
+        from: '左侧圆形',
+        to: '右侧方框',
+        observation: '左侧圆形有箭头指向右侧方框',
+      }
+      if (mode === 'foreign') evidence.imageAssetId = 'foreign-image'
+      if (mode === 'wrong-page') evidence.locator = { ...evidence.locator, page: 99 }
+      if (mode === 'inference') Object.assign(evidence, { relation: 'causes' })
+      return JSON.stringify({
+        candidates: [
+          {
+            sourceId: metadata.sourceId,
+            question: '图中如何连接？',
+            answer: mode === 'invented-answer' ? '用于高压供电' : evidence.observation,
+            evidence: mode === 'bare-ocr' ? '箭头' : evidence,
+            field: 'fact',
+          },
+        ],
+      })
+    })
+    const canvas = createCanvas(100, 40),
+      ctx = canvas.getContext('2d')
+    ctx.strokeStyle = 'black'
+    ctx.beginPath()
+    ctx.arc(15, 20, 10, 0, Math.PI * 2)
+    ctx.stroke()
+    ctx.strokeRect(75, 10, 20, 20)
+    ctx.beginPath()
+    ctx.moveTo(25, 20)
+    ctx.lineTo(70, 20)
+    ctx.lineTo(62, 14)
+    ctx.moveTo(70, 20)
+    ctx.lineTo(62, 26)
+    ctx.stroke()
+    const asset = repo.addAsset(canvas.toBuffer('image/png'), {
+      name: 'diagram.png',
+      mimeType: 'image/png',
+    })
+    const source = repo.saveSource({
+      storeId: 's',
+      bindingId: b.id,
+      kind: 'image',
+      label: 'diagram',
+      text: '',
+      locator: { imageAssetId: asset.id, page: 2, tile: 3 },
+      assetIds: [asset.id],
+    })
+    async function run() {
+      const estimate = await learner.estimate('s', [b.id], [source.id])
+      return settled(
+        repo,
+        (await learner.start('s', [b.id], [source.id], estimate.estimateId)).jobId,
+      )
+    }
+    const accepted = await run()
+    expect(accepted.status).toBe('succeeded')
+    const previousEntries = repo.listEntries({ storeId: 's' }).items
+    mode = scenario
+    const result = scenario === 'valid' ? accepted : await run()
+    expect(repo.listEntries({ storeId: 's' }).items.every((entry) => entry.approved === null)).toBe(
+      true,
+    )
+    if (mode !== 'valid') {
+      expect(result.status).toBe('failed')
+      expect(repo.listEntries({ storeId: 's' }).items).toEqual(previousEntries)
+      return
+    }
+    expect(result.status).toBe('succeeded')
+    expect(prompts[0]).toContain('空间')
+    expect(prompts[0]).toContain('人工复核')
+    expect(repo.listEntries({ storeId: 's' }).items[0]).toMatchObject({
+      approved: null,
+      draft: {
+        modelEvidence: {
+          kind: 'visual-relationship',
+          locator: { page: 2, tile: 3 },
+          relation: 'arrow-to',
+        },
+        answer: '左侧圆形有箭头指向右侧方框',
       },
-      answer: '左侧圆形有箭头指向右侧方框',
-    },
-  })
-  for (mode of ['foreign', 'wrong-page', 'inference', 'invented-answer', 'bare-ocr'])
-    expect((await run()).status).toBe('failed')
-  expect(repo.listEntries({ storeId: 's' }).total).toBe(1)
-  const entry = repo.listEntries({ storeId: 's' }).items[0]!
-  learner.dispose()
-  const directory = repo.directory
-  repo.dispose()
-  const reopened = createKnowledgeRepository({ directory, workspaceId: 'reopened' })
-  cleanup.push(() => reopened.dispose())
-  expect(reopened.getEntry(entry.id)?.draft.modelEvidence).toEqual(entry.draft.modelEvidence)
-  expect(reopened.entryVersions(entry.id)[0]?.version.modelEvidence).toEqual(
-    entry.draft.modelEvidence,
-  )
-})
+    })
+    expect(repo.listEntries({ storeId: 's' }).total).toBe(1)
+    const entry = repo.listEntries({ storeId: 's' }).items[0]!
+    learner.dispose()
+    const directory = repo.directory
+    repo.dispose()
+    const reopened = createKnowledgeRepository({ directory, workspaceId: 'reopened' })
+    cleanup.push(() => reopened.dispose())
+    expect(reopened.getEntry(entry.id)?.draft.modelEvidence).toEqual(entry.draft.modelEvidence)
+    expect(reopened.entryVersions(entry.id)[0]?.version.modelEvidence).toEqual(
+      entry.draft.modelEvidence,
+    )
+  },
+)
 it('keeps text grounding strict when visual relationship evidence is supplied without image bytes', async () => {
   let sourceId = ''
   const { repo, learner } = setup(async () =>
@@ -1040,62 +1054,75 @@ it.each(['retry', 'skip'] as const)(
     expect(calls).toBe(0)
   },
 )
-it('accepts image OCR with owned provenance but rejects extra answers and dynamic promises', async () => {
-  let mode = 'valid'
-  const { repo, learner } = setup(async (input) => {
-    const content = input.messages[1]!.content
-    if (typeof content === 'string' || content[0]?.type !== 'text') throw Error('missing metadata')
-    const data = JSON.parse(content[0].text) as {
-      sourceId: string
-      images: { imageAssetId: string; locator: { image: number; tile: number } }[]
-    }
-    return JSON.stringify({
-      candidates: [
-        {
-          sourceId: mode === 'missing-source' ? undefined : data.sourceId,
-          question: '标注长度',
-          answer: mode === 'extra' ? '50 mm，防水' : '50 mm',
-          field: mode === 'dynamic' ? 'stock' : 'fact',
-          evidence: {
-            kind: 'image-text',
-            ...data.images[0],
-            quote: mode === 'subset' ? '01 50 mm' : '50 mm',
+it.each(['valid', 'missing-source', 'subset', 'extra', 'dynamic'] as const)(
+  '图片文字依据 %s 独立核对，不把未经证明的额外承诺写成知识',
+  async (scenario) => {
+    let mode: string = scenario
+    const { repo, learner } = setup(async (input) => {
+      const content = input.messages[1]!.content
+      if (typeof content === 'string' || content[0]?.type !== 'text')
+        throw Error('missing metadata')
+      const data = JSON.parse(content[0].text) as {
+        sourceId: string
+        images: { imageAssetId: string; locator: { image: number; tile: number } }[]
+      }
+      return JSON.stringify({
+        candidates: [
+          {
+            sourceId: mode === 'missing-source' ? undefined : data.sourceId,
+            question: '标注长度',
+            answer: mode === 'extra' ? '50 mm，防水' : '50 mm',
+            field: mode === 'dynamic' ? 'stock' : 'fact',
+            evidence: {
+              kind: 'image-text',
+              ...data.images[0],
+              quote: mode === 'subset' ? '01 50 mm' : '50 mm',
+            },
           },
-        },
-      ],
+        ],
+      })
     })
-  })
-  const canvas = createCanvas(100, 40),
-    ctx = canvas.getContext('2d')
-  ctx.fillText('50 mm', 5, 20)
-  const asset = repo.addAsset(canvas.toBuffer('image/png'), {
-    name: 'label.png',
-    mimeType: 'image/png',
-  })
-  const source = repo.saveSource({
-    storeId: 's',
-    kind: 'image',
-    label: 'label',
-    text: '',
-    locator: { imageAssetId: asset.id, tile: 1 },
-    assetIds: [asset.id],
-  })
-  async function run() {
-    const estimate = await learner.estimate('s', [], [source.id])
-    return settled(repo, (await learner.start('s', [], [source.id], estimate.estimateId)).jobId)
-  }
-  expect((await run()).status).toBe('succeeded')
-  expect(repo.listEntries({ storeId: 's' }).items[0]?.draft.modelEvidence?.kind).toBe('image-text')
-  mode = 'missing-source'
-  expect((await run()).status).toBe('succeeded')
-  mode = 'subset'
-  expect((await run()).status).toBe('succeeded')
-  expect(repo.listEntries({ storeId: 's' }).items.some((x) => x.draft.answer === '01 50 mm')).toBe(
-    true,
-  )
-  for (mode of ['extra', 'dynamic']) expect((await run()).status).toBe('failed')
-  expect(repo.listEntries({ storeId: 's' }).total).toBe(2)
-})
+    const canvas = createCanvas(100, 40),
+      ctx = canvas.getContext('2d')
+    ctx.fillText('50 mm', 5, 20)
+    const asset = repo.addAsset(canvas.toBuffer('image/png'), {
+      name: 'label.png',
+      mimeType: 'image/png',
+    })
+    const source = repo.saveSource({
+      storeId: 's',
+      kind: 'image',
+      label: 'label',
+      text: '',
+      locator: { imageAssetId: asset.id, tile: 1 },
+      assetIds: [asset.id],
+    })
+    async function run() {
+      const estimate = await learner.estimate('s', [], [source.id])
+      return settled(repo, (await learner.start('s', [], [source.id], estimate.estimateId)).jobId)
+    }
+    let previousEntries = repo.listEntries({ storeId: 's' }).items
+    if (scenario === 'extra' || scenario === 'dynamic') {
+      mode = 'valid'
+      expect((await run()).status).toBe('succeeded')
+      previousEntries = repo.listEntries({ storeId: 's' }).items
+      mode = scenario
+    }
+    const result = await run()
+    if (mode === 'extra' || mode === 'dynamic') {
+      expect(result.status).toBe('failed')
+      expect(repo.listEntries({ storeId: 's' }).items).toEqual(previousEntries)
+    } else {
+      expect(result.status).toBe('succeeded')
+      const entry = repo.listEntries({ storeId: 's' }).items[0]!
+      expect(entry.draft.modelEvidence?.kind).toBe('image-text')
+      expect(entry.approved).toBeNull()
+      expect(entry.draft.answer).toBe(mode === 'subset' ? '01 50 mm' : '50 mm')
+      expect((await run()).status).toBe('succeeded')
+      expect(repo.listEntries({ storeId: 's' }).total).toBe(1)
+    }
+  },
+)
 it('continues later sources after rejecting every candidate in one response and preserves rejected evidence', async () => {
   let calls = 0
   const { repo, b, learner } = setup(async () => {

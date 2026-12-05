@@ -1,5 +1,5 @@
-import { flushPromises, mount } from '@vue/test-utils'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount, enableAutoUnmount } from '@vue/test-utils'
+import { beforeEach, describe, expect, it, vi, afterEach } from 'vitest'
 const mocks = vi.hoisted(() => ({
   instances: [] as {
     reset: ReturnType<typeof vi.fn>
@@ -103,3 +103,18 @@ describe('developer terminal asynchronous lifecycle', () => {
     f.wrapper.unmount()
   })
 })
+
+// Unmount even when an assertion fails, releasing watchers and polling timers.
+enableAutoUnmount(afterEach)
+
+it.each(['wrong-session', 'expired-session'])(
+  'ignores output for unrelated session %s',
+  async (sessionId) => {
+    const f = await pending()
+    mocks.data!({ sessionId, data: 'private old output' })
+    f.resolve(result)
+    await flushPromises()
+    expect(f.terminal.write).not.toHaveBeenCalledWith('private old output')
+    f.wrapper.unmount()
+  },
+)

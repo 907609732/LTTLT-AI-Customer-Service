@@ -182,12 +182,15 @@ describe('size candidate generation binding', () => {
     expect(guard.finalTextReason({ traceId: 'trace-known-none', text: '普通回复' })).toBe('')
   })
 
-  it('does not attach evidence from a different trace or fall back to the latest trace', () => {
-    const guard = createSizeCandidateGuard({ currentReason: () => '' })
-    const value = evidence('33333333-3333-4333-8333-333333333333', 'product-c')
-    guard.capture('trace-old', messages(value))
-    const proposal = { traceId: 'trace-new', isCurrent: () => true }
-    guard.attach(proposal)
-    expect(proposal.isCurrent()).toBe(false)
-  })
+  it.each(['trace-new', 'trace-old ', 'trace-old/other-buyer'])(
+    '候选 %s 不借用其他 trace 的最新尺码证据',
+    (traceId) => {
+      const guard = createSizeCandidateGuard({ currentReason: () => '' })
+      const value = evidence('33333333-3333-4333-8333-333333333333', 'product-c')
+      guard.capture('trace-old', messages(value))
+      const proposal = { traceId, isCurrent: () => true }
+      guard.attach(proposal)
+      expect(proposal.isCurrent()).toBe(false)
+    },
+  )
 })

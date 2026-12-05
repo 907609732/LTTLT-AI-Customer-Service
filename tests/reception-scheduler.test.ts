@@ -1,3 +1,4 @@
+import { isolatePlatformCases } from './helpers/platform-isolation'
 import { describe, it, expect } from 'vitest'
 import { ReceptionScheduler, nextOccurrence } from '../electron/scheduler-runtime'
 import type { SchedulerState, SchedulerTaskInput } from '../src/shared/contracts/scheduler'
@@ -42,11 +43,10 @@ describe('审批事项调度，不调用发送', () => {
       scheduler.execute({ type: 'save', workspaceId: 'workspace', task: task() }),
     ).toThrow('定时任务功能已移除')
   })
-  it('到点仅建立一次待提交确认事项，重复 tick 不重复', () => {
+  it.each([2, 10, 100])('到点仅建立一次待提交确认事项，重复 tick 不重复 %s', (polls) => {
     const { scheduler } = setup()
     scheduler.execute({ type: 'save', workspaceId: 'workspace', task: task() })
-    scheduler.tick(now + 1000)
-    scheduler.tick(now + 2000)
+    for (let poll = 1; poll <= polls; poll++) scheduler.tick(now + 1000 * poll)
     expect(scheduler.snapshot().runs).toHaveLength(1)
     expect(scheduler.snapshot().runs[0].state).toBe('pending')
     expect(scheduler.snapshot().tasks[0].enabled).toBe(false)
@@ -247,3 +247,5 @@ it('关闭独立定时任务后旧任务停用且禁止新建', () => {
     '定时任务功能已移除',
   )
 })
+
+isolatePlatformCases()

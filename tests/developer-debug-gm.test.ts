@@ -108,55 +108,64 @@ const run = (gm: ReturnType<typeof fixture>['gm'], input: string, storeId?: stri
   gm.run({ workspaceId, storeId, input })
 
 describe('GM registry', () => {
-  it('help/status/stores are bounded read-only diagnostics without credentials', async () => {
-    const { gm } = fixture()
-    const help = await run(gm, 'help')
-    expect(help.ok).toBe(true)
-    for (const command of ['help', 'status', 'stores', 'logs', 'pdd-popup']) {
-      expect(help.text).toContain(command)
-    }
-    const status = await run(gm, 'status')
-    expect(status.ok).toBe(true)
-    expect(status.text).toContain('v1.0.53')
-    expect(status.text).toContain(workspaceId)
-    expect(status.text).not.toMatch(/api[-_ ]?key|bearer|cookie|password|secret/i)
-    const list = await run(gm, 'stores')
-    expect(list.text).toContain('pdd-1')
-    expect(list.text).toContain('拼多多测试店')
-    expect(list.text).toContain('mms.pinduoduo.com')
-    expect(list.text).not.toContain('secret')
-  })
+  it.each(['help', 'status', 'stores', 'logs', 'pdd-popup'])(
+    'help/status/stores are bounded read-only diagnostics without credentials [%s]',
+    async (command) => {
+      const { gm } = fixture()
+      const help = await run(gm, 'help')
+      expect(help.ok).toBe(true)
 
-  it('logs accepts a bounded count syntax and redacts credential-shaped text', async () => {
-    const { gm } = fixture()
-    for (const input of ['logs', 'logs 1', 'logs[1]']) {
+      expect(help.text).toContain(command)
+
+      const status = await run(gm, 'status')
+      expect(status.ok).toBe(true)
+      expect(status.text).toContain('v1.0.53')
+      expect(status.text).toContain(workspaceId)
+      expect(status.text).not.toMatch(/api[-_ ]?key|bearer|cookie|password|secret/i)
+      const list = await run(gm, 'stores')
+      expect(list.text).toContain('pdd-1')
+      expect(list.text).toContain('拼多多测试店')
+      expect(list.text).toContain('mms.pinduoduo.com')
+      expect(list.text).not.toContain('secret')
+    },
+  )
+
+  it.each(['logs', 'logs 1', 'logs[1]'])(
+    'logs accepts a bounded count syntax and redacts credential-shaped text [%s]',
+    async (input) => {
+      const { gm } = fixture()
+
       const result = await run(gm, input)
       expect(result.ok).toBe(true)
       expect(result.text).toContain('reply:error')
       expect(result.text).not.toContain('secret-token')
       expect(result.text).not.toContain('sk-secretsecretsecret')
-    }
-    for (const input of ['logs 0', 'logs 101', 'logs[-1]', 'logs 3 extra']) {
-      const result = await run(gm, input)
-      expect(result.ok).toBe(false)
-      expect(result.text).toContain('logs')
-    }
-    const many = await fixture().gm.run({ workspaceId, input: 'logs[100]' })
-    expect(many.text.length).toBeLessThanOrEqual(12000)
-  })
 
-  it('unknown commands and malformed input fail explicitly without eval', async () => {
-    const { gm } = fixture()
-    for (const input of ['unknown', 'console.log(1)', '', 'status extra']) {
+      for (const input of ['logs 0', 'logs 101', 'logs[-1]', 'logs 3 extra']) {
+        const result = await run(gm, input)
+        expect(result.ok).toBe(false)
+        expect(result.text).toContain('logs')
+      }
+      const many = await fixture().gm.run({ workspaceId, input: 'logs[100]' })
+      expect(many.text.length).toBeLessThanOrEqual(12000)
+    },
+  )
+
+  it.each(['unknown', 'console.log(1)', '', 'status extra'])(
+    'unknown commands and malformed input fail explicitly without eval [%s]',
+    async (input) => {
+      const { gm } = fixture()
+
       const result = await run(gm, input)
       expect(result.ok).toBe(false)
       expect(result.text.length).toBeGreaterThan(0)
-    }
-    expect((await run(gm, 'unknown')).text).toContain('未知命令')
-    expect((await run(gm, 'pdd-popup status')).text).toContain('选择店铺')
-    expect((await run(gm, 'pdd-popup status', 'sim-1')).text).toContain('拼多多')
-    expect((await run(gm, 'pdd-popup allow', 'missing')).text).toContain('店铺不存在')
-  })
+
+      expect((await run(gm, 'unknown')).text).toContain('未知命令')
+      expect((await run(gm, 'pdd-popup status')).text).toContain('选择店铺')
+      expect((await run(gm, 'pdd-popup status', 'sim-1')).text).toContain('拼多多')
+      expect((await run(gm, 'pdd-popup allow', 'missing')).text).toContain('店铺不存在')
+    },
+  )
 
   it('pdd-popup binds the explicit store and reports the ephemeral policy', async () => {
     const { gm, popup } = fixture()
@@ -174,52 +183,57 @@ describe('GM registry', () => {
 })
 
 describe('GM simulated onboarding', () => {
-  it('lists fixtures and only creates through the fixed platform/fixture registry', async () => {
-    const { gm, onboarding } = fixture(true)
-    const help = await run(gm, 'help')
-    expect(help.text).toContain('onboarding create <platform> <fixture>')
-    const list = await run(gm, 'onboarding list')
-    expect(list.ok).toBe(true)
-    expect(list.text).toContain('pdd-web')
-    expect(list.text).toContain('normal')
-    expect(list.text).toContain('仅这些模拟店')
-    expect(onboarding.list).toHaveBeenCalled()
-    const created = await run(gm, 'onboarding create pdd-web normal')
-    expect(created.ok).toBe(true)
-    expect(onboarding.create).toHaveBeenCalledWith('pdd-web', 'normal')
-    expect(created.text).toContain('实际平台: sim-local')
-    expect(created.text).toContain('尚未写入')
-    expect(created.text).toContain('onboarding seed')
-    for (const input of [
-      'onboarding create',
-      'onboarding create pdd-web',
-      'onboarding create pdd-web normal extra',
-      'onboarding create taobao normal',
-      'onboarding export zip',
-      'onboarding seed extra',
-    ]) {
+  it.each([
+    'onboarding create',
+    'onboarding create pdd-web',
+    'onboarding create pdd-web normal extra',
+    'onboarding create taobao normal',
+    'onboarding export zip',
+    'onboarding seed extra',
+  ])(
+    'lists fixtures and only creates through the fixed platform/fixture registry [%s]',
+    async (input) => {
+      const { gm, onboarding } = fixture(true)
+      const help = await run(gm, 'help')
+      expect(help.text).toContain('onboarding create <platform> <fixture>')
+      const list = await run(gm, 'onboarding list')
+      expect(list.ok).toBe(true)
+      expect(list.text).toContain('pdd-web')
+      expect(list.text).toContain('normal')
+      expect(list.text).toContain('仅这些模拟店')
+      expect(onboarding.list).toHaveBeenCalled()
+      const created = await run(gm, 'onboarding create pdd-web normal')
+      expect(created.ok).toBe(true)
+      expect(onboarding.create).toHaveBeenCalledWith('pdd-web', 'normal')
+      expect(created.text).toContain('实际平台: sim-local')
+      expect(created.text).toContain('尚未写入')
+      expect(created.text).toContain('onboarding seed')
+
       const result = await run(gm, input)
       expect(result.ok).toBe(false)
       expect(result.text.length).toBeGreaterThan(0)
-    }
-  })
+    },
+  )
 
-  it('rejects real stores before seed/verify/export and never passes them to the port', async () => {
-    const { gm, onboarding } = fixture(true)
-    for (const input of ['onboarding seed', 'onboarding verify', 'onboarding export json']) {
+  it.each(['onboarding seed', 'onboarding verify', 'onboarding export json'])(
+    'rejects real stores before seed/verify/export and never passes them to the port [%s]',
+    async (input) => {
+      const { gm, onboarding } = fixture(true)
+
       const result = await run(gm, input, 'pdd-1')
       expect(result.ok).toBe(false)
       expect(result.text).toContain('真实店铺')
-    }
-    expect(onboarding.seed).not.toHaveBeenCalled()
-    expect(onboarding.verify).not.toHaveBeenCalled()
-    expect(onboarding.export).not.toHaveBeenCalled()
-    const selected = await run(gm, 'onboarding export json', 'sim-1')
-    expect(selected.ok).toBe(true)
-    expect(onboarding.export).toHaveBeenCalledWith('sim-1', 'json')
-    expect(selected.text).toContain('knowledge.json')
-    expect(selected.text).not.toContain('sk-')
-  })
+
+      expect(onboarding.seed).not.toHaveBeenCalled()
+      expect(onboarding.verify).not.toHaveBeenCalled()
+      expect(onboarding.export).not.toHaveBeenCalled()
+      const selected = await run(gm, 'onboarding export json', 'sim-1')
+      expect(selected.ok).toBe(true)
+      expect(onboarding.export).toHaveBeenCalledWith('sim-1', 'json')
+      expect(selected.text).toContain('knowledge.json')
+      expect(selected.text).not.toContain('sk-')
+    },
+  )
 
   it('propagates port rejection for a sim store that was not created by GM', async () => {
     const { gm, onboarding } = fixture(true)

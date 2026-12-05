@@ -1,7 +1,11 @@
+import {
+  disposeKnowledgeResources,
+  createKnowledgeTestDirectory,
+} from './helpers/knowledge-harness'
 import { afterEach, expect, it, vi } from 'vitest'
 import { createRequire } from 'node:module'
 import fs from 'node:fs'
-import os from 'node:os'
+
 import path from 'node:path'
 import { z } from 'zod'
 import {
@@ -24,12 +28,7 @@ const { createBackend } = createRequire(import.meta.url)(
   path.resolve('vendor/lingtu-runtime/electron/backend.cjs'),
 ) as { createBackend(options: Record<string, unknown>): Backend }
 const cleanup: (() => void)[] = []
-afterEach(() =>
-  cleanup
-    .splice(0)
-    .reverse()
-    .forEach((dispose) => dispose()),
-)
+afterEach(() => disposeKnowledgeResources(cleanup))
 const contextSchema = z.object({
   status: z.enum(['selected', 'clarify', 'unknown', 'unavailable']),
   reason: z.string(),
@@ -83,7 +82,7 @@ function detail(prefix = 'ALPHA') {
   })
 }
 async function fixture(currentOptions = false) {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'lingtu-spec-wire-'))
+  const directory = createKnowledgeTestDirectory('lingtu-spec-wire-')
   cleanup.push(() => fs.rmSync(directory, { recursive: true, force: true }))
   const storeIds = new Set<string>()
   const sources = createPlatformProductStore({
@@ -237,18 +236,33 @@ it('B规格不混入A的价格或条码，缺失条码明确未知而不替换�
   expect(f.send).not.toHaveBeenCalled()
 })
 
-it('不存在的规格组合和未说明规格均不向模型泄漏任一SKU，并返回核实或澄清', async () => {
-  const f = await fixture()
-  expect(await f.training(f.alpha, '全球版白色多少钱？')).toBe('未查到这个规格组合，请核实。')
-  expect(await f.production(f.alpha, '这个多少钱？')).toBe('请先确认具体商品规格。')
-  expect(f.calls.map((messages) => contextOf(messages)?.status)).toEqual(['unknown', 'clarify'])
-  for (const messages of f.calls) {
-    expect(contextOf(messages)?.products[0].skus).toEqual([])
-    expect(JSON.stringify(messages)).not.toMatch(
+it.each([
+  {
+    channel: 'training' as const,
+    query: '全球版白色多少钱？',
+    status: 'unknown',
+    answer: '未查到这个规格组合，请核实。',
+  },
+  {
+    channel: 'production' as const,
+    query: '这个多少钱？',
+    status: 'clarify',
+    answer: '请先确认具体商品规格。',
+  },
+])(
+  '$channel 的 $status 结果不向模型泄漏任一未匹配 SKU',
+  async ({ channel, query, status, answer }) => {
+    const f = await fixture()
+    expect(await f[channel](f.alpha, query)).toBe(answer)
+    expect(f.calls).toHaveLength(1)
+    expect(contextOf(f.calls[0]!)?.status).toBe(status)
+    expect(contextOf(f.calls[0]!)?.products[0].skus).toEqual([])
+    expect(JSON.stringify(f.calls)).not.toMatch(
       /ALPHA-CODE-[AB]|ALPHA-SKU-[AB]|0691234567890|19\.90|32\.50|999\.00/,
     )
-  }
-})
+    expect(f.send).not.toHaveBeenCalled()
+  },
+)
 
 it('同商品编号跨店只读本店来源，停用后训练拒绝且生产请求不泄漏停用商品', async () => {
   const f = await fixture()

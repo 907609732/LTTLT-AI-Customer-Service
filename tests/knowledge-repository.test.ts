@@ -1,15 +1,19 @@
+import {
+  disposeKnowledgeResources,
+  createKnowledgeTestDirectory,
+} from './helpers/knowledge-harness'
 import { afterEach, describe, expect, it } from 'vitest'
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { rmSync } from 'node:fs'
+
 import { join } from 'node:path'
 import { createKnowledgeRepository, restoreKnowledgeBackup } from '../electron/knowledge'
 
 const cleanups: (() => void)[] = []
 afterEach(() => {
-  for (const cleanup of cleanups.splice(0).reverse()) cleanup()
+  disposeKnowledgeResources(cleanups)
 })
 function fixture() {
-  const directory = mkdtempSync(join(tmpdir(), 'knowledge-repo-'))
+  const directory = createKnowledgeTestDirectory('knowledge-repo-')
   cleanups.push(() => rmSync(directory, { recursive: true, force: true }))
   let time = 1_000
   const repository = createKnowledgeRepository({
@@ -193,56 +197,59 @@ describe('durable SQLite knowledge repository', () => {
     expect(reopened.getEntry(entry.id)?.draft.answer).toBe('保留原账号目录')
   })
 
-  it('rejects physical binding identity changes while allowing revision-guarded canonical reassociation', () => {
-    const { repository } = fixture()
-    const { binding } = product(repository)
-    publish(
-      repository,
-      repository.saveDraft({
-        scope: { kind: 'binding', bindingId: binding.id },
-        question: '面料',
-        answer: 'A专属面料',
-      }),
-    )
-    for (const replacement of [{ storeId: 'b' }, { productId: 'B' }, { skuId: 'other' }]) {
+  it.each([{ storeId: 'b' }, { productId: 'B' }, { skuId: 'other' }])(
+    '绑定身份变更 %j 被拒绝，仍允许明确同款重关联',
+    (replacement) => {
+      const { repository } = fixture()
+      const { binding } = product(repository)
+      publish(
+        repository,
+        repository.saveDraft({
+          scope: { kind: 'binding', bindingId: binding.id },
+          question: '面料',
+          answer: 'A专属面料',
+        }),
+      )
+      const before = repository.getBinding(binding.id)
       expect(() =>
         repository.bindProduct({
           id: binding.id,
-          expectedRevision: binding.revision,
           canonicalId: binding.canonicalId,
           storeId: binding.storeId,
           productId: binding.productId,
           skuId: binding.skuId,
+          expectedRevision: binding.revision,
           ...replacement,
         }),
       ).toThrow(/身份|identity/)
-    }
-    expect(
-      repository.resolveKnowledge({ storeId: 'a', productId: 'B', query: '面料' }).citations,
-    ).toEqual([])
-    const shared = repository.saveCanonical({ title: '人工确认同款' })
-    const reassociated = repository.bindProduct({
-      id: binding.id,
-      expectedRevision: binding.revision,
-      canonicalId: shared.id,
-      storeId: 'a',
-      productId: 'p',
-    })
-    expect(reassociated.revision).toBe(2)
-    expect(
-      repository.resolveKnowledge({ storeId: 'a', productId: 'p', query: '面料' }).citations[0]
-        ?.answer,
-    ).toBe('A专属面料')
-    expect(() =>
-      repository.bindProduct({
+      expect(repository.getBinding(binding.id)).toEqual(before)
+      expect(
+        repository.resolveKnowledge({ storeId: 'a', productId: 'B', query: '面料' }).citations,
+      ).toEqual([])
+      const shared = repository.saveCanonical({ title: '人工确认同款' })
+      const reassociated = repository.bindProduct({
         id: binding.id,
         expectedRevision: binding.revision,
         canonicalId: shared.id,
         storeId: 'a',
         productId: 'p',
-      }),
-    ).toThrow(/revision/)
-  })
+      })
+      expect(reassociated.revision).toBe(2)
+      expect(
+        repository.resolveKnowledge({ storeId: 'a', productId: 'p', query: '面料' }).citations[0]
+          ?.answer,
+      ).toBe('A专属面料')
+      expect(() =>
+        repository.bindProduct({
+          id: binding.id,
+          expectedRevision: binding.revision,
+          canonicalId: shared.id,
+          storeId: 'a',
+          productId: 'p',
+        }),
+      ).toThrow(/revision/)
+    },
+  )
   it('atomically unlinks a root product and all its SKU applications only in the current store', () => {
     const { repository } = fixture()
     const { canonical, binding } = product(repository)

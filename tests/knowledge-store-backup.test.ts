@@ -1,5 +1,6 @@
-import { mkdtempSync, rmSync, readFileSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { createKnowledgeTestDirectory } from './helpers/knowledge-harness'
+import { rmSync, readFileSync, writeFileSync } from 'node:fs'
+
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
 import { expect, it } from 'vitest'
@@ -11,7 +12,7 @@ import type { KnowledgeRestorePreview } from '../src/shared/contracts/knowledge-
 const { DatabaseSync } = knowledgeRequire('node:sqlite') as typeof import('node:sqlite')
 
 it('store snapshot restores A through isolated copies without changing B shared resolution or private records', () => {
-  const root = mkdtempSync(join(tmpdir(), 'knowledge-store-backup-')),
+  const root = createKnowledgeTestDirectory('knowledge-store-backup-'),
     directory = join(root, 'live')
   let repo = createKnowledgeRepository({ directory, workspaceId: 'w' })
   try {
@@ -188,7 +189,7 @@ it('store snapshot restores A through isolated copies without changing B shared 
 })
 
 it('retains historical source revisions and old image asset references in a store archive', () => {
-  const root = mkdtempSync(join(tmpdir(), 'knowledge-store-history-')),
+  const root = createKnowledgeTestDirectory('knowledge-store-history-'),
     directory = join(root, 'live')
   let repo = createKnowledgeRepository({ directory, workspaceId: 'w' })
   try {
@@ -291,7 +292,7 @@ it('retains historical source revisions and old image asset references in a stor
 })
 
 it('does not turn another shop draft or approval into A knowledge when an entry changed ownership', () => {
-  const root = mkdtempSync(join(tmpdir(), 'knowledge-store-ownership-')),
+  const root = createKnowledgeTestDirectory('knowledge-store-ownership-'),
     directory = join(root, 'live')
   let repo = createKnowledgeRepository({ directory, workspaceId: 'w' })
   try {
@@ -359,7 +360,7 @@ it('does not turn another shop draft or approval into A knowledge when an entry 
 })
 
 it('rejects changed foreign evidence before replacing the live database', () => {
-  const root = mkdtempSync(join(tmpdir(), 'knowledge-store-dependency-')),
+  const root = createKnowledgeTestDirectory('knowledge-store-dependency-'),
     directory = join(root, 'live')
   let repo = createKnowledgeRepository({ directory, workspaceId: 'w' })
   try {
@@ -410,7 +411,7 @@ it('rejects changed foreign evidence before replacing the live database', () => 
 })
 
 it('only accepts a same-store archive for a store preview and rechecks revision, account and shop', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'knowledge-store-preview-')),
+  const root = createKnowledgeTestDirectory('knowledge-store-preview-'),
     directory = join(root, 'live')
   const repo = createKnowledgeRepository({ directory, workspaceId: 'w' })
   let chosen = ''
@@ -504,7 +505,7 @@ it('only accepts a same-store archive for a store preview and rechecks revision,
 })
 
 it('rejects a forged store manifest attached to an unpruned account database', () => {
-  const root = mkdtempSync(join(tmpdir(), 'knowledge-forged-store-')),
+  const root = createKnowledgeTestDirectory('knowledge-forged-store-'),
     repo = createKnowledgeRepository({ directory: join(root, 'live'), workspaceId: 'w' })
   try {
     const shared = repo.saveCanonical({ title: 'x' })
@@ -535,39 +536,46 @@ it('rejects a forged store manifest attached to an unpruned account database', (
   }
 })
 
-it('rejects a store archive whose attachment hash no longer matches its manifest', () => {
-  const root = mkdtempSync(join(tmpdir(), 'knowledge-store-asset-')),
-    repo = createKnowledgeRepository({ directory: join(root, 'live'), workspaceId: 'w' })
-  try {
-    const canonical = repo.saveCanonical({ title: 'asset' })
-    const binding = repo.bindProduct({
-      canonicalId: canonical.id,
-      storeId: 'a',
-      productId: 'a',
-    })
-    const asset = repo.addAsset(Buffer.from('safe bytes'), {
-      name: 'evidence.png',
-      mimeType: 'image/png',
-    })
-    repo.saveSource({
-      storeId: 'a',
-      bindingId: binding.id,
-      kind: 'image',
-      label: 'evidence',
-      text: 'evidence',
-      assetIds: [asset.id],
-    })
-    const backup = repo.createBackup(join(root, 'backup'), { storeId: 'a' })
-    const file = join(backup.directory, 'manifest.json'),
-      manifest = JSON.parse(readFileSync(file, 'utf8'))
-    const item = manifest.files.find(
-      (entry: { path: string }) => entry.path === `assets/${asset.sha256}`,
-    )
-    item.sha256 = createHash('sha256').update('tampered').digest('hex')
-    writeFileSync(file, JSON.stringify(manifest))
-    expect(() => inspectKnowledgeBackup(backup.directory)).toThrow(/hash|附件|校验/)
-  } finally {
-    repo.dispose()
-    rmSync(root, { recursive: true, force: true })
-  }
-})
+it.each(['manifest-hash', 'asset-bytes'] as const)(
+  '店铺备份的 %s 被篡改时不接受且不改变原库',
+  (target) => {
+    const root = createKnowledgeTestDirectory('knowledge-store-asset-'),
+      repo = createKnowledgeRepository({ directory: join(root, 'live'), workspaceId: 'w' })
+    try {
+      const canonical = repo.saveCanonical({ title: 'asset' })
+      const binding = repo.bindProduct({
+        canonicalId: canonical.id,
+        storeId: 'a',
+        productId: 'a',
+      })
+      const asset = repo.addAsset(Buffer.from('safe bytes'), {
+        name: 'evidence.png',
+        mimeType: 'image/png',
+      })
+      repo.saveSource({
+        storeId: 'a',
+        bindingId: binding.id,
+        kind: 'image',
+        label: 'evidence',
+        text: 'evidence',
+        assetIds: [asset.id],
+      })
+      const backup = repo.createBackup(join(root, 'backup'), { storeId: 'a' })
+      const file = join(backup.directory, 'manifest.json'),
+        manifest = JSON.parse(readFileSync(file, 'utf8'))
+      const item = manifest.files.find(
+        (entry: { path: string }) => entry.path === `assets/${asset.sha256}`,
+      )
+      if (target === 'manifest-hash') {
+        item.sha256 = createHash('sha256').update('tampered').digest('hex')
+        writeFileSync(file, JSON.stringify(manifest))
+      } else writeFileSync(join(backup.directory, 'assets', asset.sha256), 'tampered')
+      expect(() => inspectKnowledgeBackup(backup.directory)).toThrow(/hash|附件|校验/)
+      expect(Buffer.from(repo.readAsset(asset.id))).toEqual(Buffer.from('safe bytes'))
+      expect(repo.getBinding(binding.id)).toEqual(binding)
+    } finally {
+      repo.dispose()
+      rmSync(root, { recursive: true, force: true })
+    }
+  },
+)

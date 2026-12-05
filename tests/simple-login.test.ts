@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { flushPromises, mount, enableAutoUnmount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import ElementPlus from 'element-plus'
 import { createMemoryHistory, createRouter } from 'vue-router'
@@ -111,47 +111,51 @@ it('充值从服务端登录区域打开原充值页，不创建支付或切换�
   )
   wrapper.unmount()
 })
-it('服务端账号保留额度和充值，隐藏本地图片配置与多余操作', async () => {
-  const { runtime, wrapper, run } = loginFixture('managed')
-  runtime.snapshot.managed.session.status = 'signed_in'
-  runtime.snapshot.managed.session.account = {
-    userId: 'billing-user',
-    displayName: '测试账号',
-    trial: { limit: 100, used: 20, reserved: 3, remaining: 77, expiresAt: 1800000000 },
-  }
-  await flushPromises()
-  expect(wrapper.text()).toContain('总额度')
-  expect(wrapper.text()).toContain('100 次')
-  expect(wrapper.text()).toContain('剩余额度')
-  expect(wrapper.text()).toContain('77 次')
-  expect(wrapper.text()).toContain('到期时间')
-  expect(wrapper.text()).toContain(new Date(1800000000 * 1000).toLocaleString('zh-CN'))
-  for (const label of ['我的订单', '算力消耗', '切换账号', '刷新额度', '图片识别模型'])
+it.each(['我的订单', '算力消耗', '切换账号', '刷新额度', '图片识别模型'])(
+  '服务端账号保留额度和充值，隐藏本地图片配置与多余操作 [%s]',
+  async (label) => {
+    const { runtime, wrapper, run } = loginFixture('managed')
+    runtime.snapshot.managed.session.status = 'signed_in'
+    runtime.snapshot.managed.session.account = {
+      userId: 'billing-user',
+      displayName: '测试账号',
+      trial: { limit: 100, used: 20, reserved: 3, remaining: 77, expiresAt: 1800000000 },
+    }
+    await flushPromises()
+    expect(wrapper.text()).toContain('总额度')
+    expect(wrapper.text()).toContain('100 次')
+    expect(wrapper.text()).toContain('剩余额度')
+    expect(wrapper.text()).toContain('77 次')
+    expect(wrapper.text()).toContain('到期时间')
+    expect(wrapper.text()).toContain(new Date(1800000000 * 1000).toLocaleString('zh-CN'))
+
     expect(wrapper.text()).not.toContain(label)
-  expect(wrapper.get('[data-account-recharge]').text()).toBe('充值')
-  expect(wrapper.find('.key-option').exists()).toBe(false)
-  expect(wrapper.text()).toContain('退出登录')
-  expect(run).not.toHaveBeenCalled()
-  runtime.snapshot.managed.session.account!.trial.expiresAt = 0
-  await flushPromises()
-  expect(wrapper.text()).toContain('未提供')
-  run.mockImplementationOnce(async () => {
-    runtime.snapshot.managed.session.status = 'signed_out'
-    runtime.snapshot.managed.session.account = null
-    return { status: 'ok', message: '', data: {} }
-  })
-  await wrapper
-    .findAll('button')
-    .find((button) => button.text() === '退出登录')!
-    .trigger('click')
-  await flushPromises()
-  expect(run).toHaveBeenCalledWith({ action: 'managed-logout' })
-  expect(wrapper.text()).toContain('官方登录')
-  expect(wrapper.find('.key-option').exists()).toBe(false)
-  await openLocalApi(wrapper)
-  expect(wrapper.get('.key-option').text()).toContain('使用自己的 Key')
-  wrapper.unmount()
-})
+
+    expect(wrapper.get('[data-account-recharge]').text()).toBe('充值')
+    expect(wrapper.find('.key-option').exists()).toBe(false)
+    expect(wrapper.text()).toContain('退出登录')
+    expect(run).not.toHaveBeenCalled()
+    runtime.snapshot.managed.session.account!.trial.expiresAt = 0
+    await flushPromises()
+    expect(wrapper.text()).toContain('未提供')
+    run.mockImplementationOnce(async () => {
+      runtime.snapshot.managed.session.status = 'signed_out'
+      runtime.snapshot.managed.session.account = null
+      return { status: 'ok', message: '', data: {} }
+    })
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === '退出登录')!
+      .trigger('click')
+    await flushPromises()
+    expect(run).toHaveBeenCalledWith({ action: 'managed-logout' })
+    expect(wrapper.text()).toContain('官方登录')
+    expect(wrapper.find('.key-option').exists()).toBe(false)
+    await openLocalApi(wrapper)
+    expect(wrapper.get('.key-option').text()).toContain('使用自己的 Key')
+    wrapper.unmount()
+  },
+)
 it('账号弹窗只配置接待模型，不重复载入知识库图片模型设置', async () => {
   const { run, wrapper } = loginFixture()
   await openLocalApi(wrapper)
@@ -271,6 +275,21 @@ it('模型列表查询从主进程发起并去重响应中的模型 ID', async (
     }),
   )
 })
+it('浏览器预览禁用托管授权，桌面授权失败时显示安全错误', async () => {
+  const { runtime, run, wrapper } = loginFixture()
+  const login = () => wrapper.get('button[aria-label="浏览器登录"]')
+  runtime.available = false
+  await flushPromises()
+  expect(login().attributes('disabled')).toBeDefined()
+  runtime.available = true
+  await flushPromises()
+  run.mockRejectedValueOnce(new Error('托管服务暂时不可用。'))
+  await login().trigger('click')
+  await flushPromises()
+  expect(wrapper.text()).toContain('托管服务暂时不可用。')
+  wrapper.unmount()
+})
+
 it('返回官方登录清空 Key，关闭弹窗保留授权', async () => {
   const { runtime, run, wrapper } = loginFixture()
   await openLocalApi(wrapper)
@@ -475,3 +494,6 @@ it('模型异常核对迁入登录入口，保留请求编号且必须明确勾�
   })
   wrapper.unmount()
 })
+
+// Unmount even when an assertion fails, releasing watchers and polling timers.
+enableAutoUnmount(afterEach)

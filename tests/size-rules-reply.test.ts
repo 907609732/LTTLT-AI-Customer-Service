@@ -50,10 +50,10 @@ const evidence: SizeRuleContext = {
 }
 
 describe('final size recommendation guard', () => {
-  it('renders positive selection from the table and blocks unknown model labels', () => {
+  it.each(['XL', '2XL', '加大码'])('模型建议 %s 时只采用尺码表的已验证选择', (label) => {
     const guarded = enforceSizeReply(evidence, {
-      reply: 'XL 最合适。',
-      raw: JSON.stringify({ reply: 'XL 最合适。', sizeLabel: 'XL' }),
+      reply: `${label} 最合适。`,
+      raw: JSON.stringify({ reply: `${label} 最合适。`, sizeLabel: label }),
       images: ['https://images.example.com/bad.png'],
       handoff: false,
     })

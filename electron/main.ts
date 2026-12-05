@@ -7,7 +7,7 @@ import { createKnowledgeWindow } from './knowledge-window'
 import { protectKnowledgeClose } from './knowledge-close'
 import { registerKnowledgeIpc } from './knowledge-ipc'
 import { registerDesktopIpc } from './ipc'
-import { createWindow, loadRenderer } from './windows'
+import { createWindow, getDevUrl, loadRenderer } from './windows'
 import path from 'node:path'
 import fs from 'node:fs'
 import { createLocalRuntime, requireAppFrame } from './local-runtime'
@@ -43,8 +43,11 @@ let runtime: ReturnType<typeof createWorkspaceRuntime> | undefined
 let assist: AssistWindowManager | undefined
 let shuttingDown = false
 let restartScheduled = false
+const sourceParent =
+  !app.isPackaged && process.send && getDevUrl() ? process.send.bind(process) : undefined
 const ownsInstance = app.requestSingleInstanceLock()
-if (!ownsInstance) app.quit()
+if (!ownsInstance || (sourceParent && !process.connected)) app.quit()
+if (sourceParent) process.once('disconnect', () => app.quit())
 app.on('second-instance', () => {
   if (!primaryWindow || primaryWindow.isDestroyed()) return
   if (primaryWindow.isMinimized()) primaryWindow.restore()
@@ -66,7 +69,7 @@ function openWindow(): void {
 app
   .whenReady()
   .then(async () => {
-    if (!ownsInstance) return
+    if (!ownsInstance || (sourceParent && !process.connected)) return
     const dispose = registerDesktopIpc({
       assist: () => assist,
       primary: () => primaryWindow,
@@ -81,7 +84,9 @@ app
         if (shuttingDown || restartScheduled) return
         // Electron retains the current source path/profile/arguments; graceful quit
         // drains runtime services before the replacement instance can take the lock.
-        app.relaunch()
+        if (sourceParent) {
+          if (process.connected) sourceParent('lingtu:source-relaunch')
+        } else app.relaunch()
         restartScheduled = true
         app.quit()
       },
@@ -229,6 +234,21 @@ app
       assist?.dispose()
     })
     await loadRenderer(primaryWindow)
+    // The source launcher owns this parent IPC pipe. No renderer or packaged app
+    // can request a restart through it.
+    if (sourceParent && process.connected) {
+      process.on('message', (message) => {
+        if (message !== 'lingtu:source-restart' || shuttingDown || restartScheduled) return
+        restartScheduled = true
+        if (!primaryWindow || primaryWindow.isDestroyed()) {
+          app.quit()
+          return
+        }
+        primaryWindow.once('closed', () => app.quit())
+        primaryWindow.close()
+      })
+      sourceParent('lingtu:source-ready')
+    }
     app.on('activate', () => {
       if (!BrowserWindow.getAllWindows().length) openWindow()
     })

@@ -1,3 +1,4 @@
+import { isolatePlatformCases } from './helpers/platform-isolation'
 import { describe, it, expect } from 'vitest'
 import { ReceptionScheduler } from '../electron/scheduler-runtime'
 import { ReceptionOperationExecutor } from '../electron/reception-operation-executor'
@@ -355,4 +356,19 @@ describe('每项平台操作的一次批准', () => {
     expect(f.scheduler.snapshot().runs).toHaveLength(1)
     expect(f.writes).toHaveLength(1)
   })
+})
+
+isolatePlatformCases()
+it('a rejected approval cannot mutate another isolated scheduler', async () => {
+  const first = setup()
+  const second = setup()
+  const id = first.enqueue()
+  await first.executor.prepare(id)
+  await expect(
+    first.executor.approve({ workspaceId: 'other', id, approvalId: 'forged' }),
+  ).rejects.toThrow()
+  expect(first.writes).toEqual([])
+  expect(second.writes).toEqual([])
+  expect(second.scheduler.snapshot().runs).toEqual([])
+  expect(first.scheduler.snapshot().runs[0].state).toBe('pending')
 })

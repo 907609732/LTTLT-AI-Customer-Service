@@ -1,6 +1,7 @@
+import { platformFixtureRoot } from './helpers/platform-isolation'
+import { isolatePlatformCases } from './helpers/platform-isolation'
 import { createRequire } from 'node:module'
 import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createReplyValidityGate } from '../electron/welcome-delay'
@@ -47,7 +48,7 @@ afterEach(() => {
 async function fixture(
   options: { hook?: boolean; approve?: boolean; onApproved?: () => void } = {},
 ) {
-  const directory = mkdtempSync(path.join(tmpdir(), 'welcome-delay-'))
+  const directory = mkdtempSync(path.join(platformFixtureRoot(), 'welcome-delay-'))
   directories.push(directory)
   const clock = { now: 1_700_000_000_000 }
   const welcome = createWelcome(path.join(directory, 'store-welcome.json'), {
@@ -194,23 +195,26 @@ async function fixture(
 }
 
 describe('真实厂商欢迎装饰与发送前核对', () => {
-  it('欢迎版本随实际附加正文进入候选，批准后按同一回复节奏发送', async () => {
-    const f = await fixture()
-    f.enqueue('buyer', 'welcome-1')
-    await f.drain()
-    expect(f.proposals).toHaveLength(1)
-    expect(f.proposals[0]!.welcome).toEqual({ version: 1 })
-    expect(f.sent).toEqual([{ uid: 'buyer', text: '欢迎光临\n您好' }])
-    expect(f.random).not.toHaveBeenCalled()
-    // 后续同一买家回复没有再次附加欢迎，不进入延迟等待。
-    f.enqueue('buyer', 'welcome-2')
-    await f.drain()
-    expect(f.proposals).toHaveLength(2)
-    expect(f.proposals[1]!.welcome).toBeUndefined()
-    expect(f.sent).toHaveLength(2)
-    expect(f.sent[1]!.text).toBe('您好')
-    expect(f.random).not.toHaveBeenCalled()
-  })
+  it.each(['buyer', 'buyer-\u4e59'])(
+    '欢迎版本随实际附加正文进入候选，批准后按同一回复节奏发送 %s',
+    async (buyer) => {
+      const f = await fixture()
+      f.enqueue(buyer, 'welcome-1')
+      await f.drain()
+      expect(f.proposals).toHaveLength(1)
+      expect(f.proposals[0]!.welcome).toEqual({ version: 1 })
+      expect(f.sent).toEqual([{ uid: buyer, text: '欢迎光临\n您好' }])
+      expect(f.random).not.toHaveBeenCalled()
+      // 后续同一买家回复没有再次附加欢迎，不进入延迟等待。
+      f.enqueue(buyer, 'welcome-2')
+      await f.drain()
+      expect(f.proposals).toHaveLength(2)
+      expect(f.proposals[1]!.welcome).toBeUndefined()
+      expect(f.sent).toHaveLength(2)
+      expect(f.sent[1]!.text).toBe('您好')
+      expect(f.random).not.toHaveBeenCalled()
+    },
+  )
   it('未经 claimEntry 注入的上游路径不产生欢迎元数据也不延迟', async () => {
     const f = await fixture({ hook: false })
     f.enqueue('buyer', 'upstream-1')
@@ -283,3 +287,5 @@ describe('真实厂商欢迎装饰与发送前核对', () => {
     }
   })
 })
+
+isolatePlatformCases()

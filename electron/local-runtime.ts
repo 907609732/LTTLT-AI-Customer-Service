@@ -108,6 +108,7 @@ import {
 } from './xianyu'
 import { createSimServer } from './sim-server'
 import { registerStoreBrowserEnvironment } from './store-browser'
+import { installPddStorePopups } from './pdd-store-popups'
 import { QcEvidenceArchive } from './qc-evidence'
 import { turnChangeSchema } from '../src/shared/contracts/qc-turns'
 import { QcSignals } from './qc-signals'
@@ -597,7 +598,7 @@ export function createLocalRuntime(options: {
         // 按平台独立判断：缺某个加载项时该平台显示"缺少加载项"，其余平台不受影响。
         platforms: [
           ...snapshot.capabilities.platforms.filter((item) => item.id !== 'doudian-client'),
-          ...platformAddonEntries(app.getAppPath()),
+          ...platformAddonEntries(app.isPackaged ? app.getAppPath() : bundledProjectRoot),
         ],
         visionModel: visionAssemblyRef.current?.snapshot() ?? defaultVisionModelSnapshot(),
       },
@@ -796,7 +797,6 @@ export function createLocalRuntime(options: {
     const win = createWindow({ native: true, developerDebug: !app.isPackaged })
     logWindow = win
     developerDebug?.attach(win)
-    win.setAlwaysOnTop(true)
     const parent = options.getWindow()
     const closeLog = () => {
       if (!win.isDestroyed()) win.destroy()
@@ -1021,8 +1021,20 @@ export function createLocalRuntime(options: {
         }
         const manual = (id: string) => isMerchantWebPlatform(registry.get(id)?.platform ?? '')
         return {
-          open: (id: string) =>
-            manual(id) ? assist.openBackend(registry.get(id)!) : delegate.open?.(id),
+          open: async (id: string) => {
+            if (manual(id)) return assist.openBackend(registry.get(id)!)
+            const opened = await delegate.open?.(id)
+            const page = delegate.webContentsOf?.(id)
+            if (registry.get(id)?.platform === 'pdd-web' && page && !page.isDestroyed()) {
+              installPddStorePopups(
+                page,
+                (options) => new BrowserWindow(options),
+                (url) => shell.openExternal(url),
+              )
+              developerDebug?.syncPopupPolicy(id)
+            }
+            return opened
+          },
           stateOf: (id: string) =>
             manual(id)
               ? {

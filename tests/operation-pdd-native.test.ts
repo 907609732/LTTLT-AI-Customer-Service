@@ -1,3 +1,4 @@
+import { isolatePlatformCases } from './helpers/platform-isolation'
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import { createPddOperationsProvider } from '../electron/pdd-operations-provider'
 import { ReceptionScheduler } from '../electron/scheduler-runtime'
@@ -578,31 +579,34 @@ describe('原生接待来源与一次操作', () => {
     await evaluate(input)
     expect(f.writes).toHaveLength(1)
   })
-  it('其他request_id的回执不能确认转接，也不能重发', async () => {
-    const f = environment()
-    f.setResponse('different-request')
-    const prepared = await evaluate<{ proof: unknown }>({
-      mode: 'prepare-transfer',
-      uid: 'buyer',
-      pageId: 'page',
-      agentId: 'native-agent',
-    })
-    expect(
-      (
-        await evaluate<{ status: string }>({
-          mode: 'execute-transfer',
-          runId: 'unknown',
-          uid: 'buyer',
-          pageId: 'page',
-          agentId: 'native-agent',
-          proof: prepared.proof,
-          expiresAt: now + 600000,
-          timeoutMs: 10,
-        })
-      ).status,
-    ).toBe('uncertain')
-    expect(f.writes).toHaveLength(1)
-  })
+  it.each(['different-request', '', 'request-1-extra'])(
+    '其他request_id的回执不能确认转接，也不能重发 %s',
+    async (responseId) => {
+      const f = environment()
+      f.setResponse(responseId)
+      const prepared = await evaluate<{ proof: unknown }>({
+        mode: 'prepare-transfer',
+        uid: 'buyer',
+        pageId: 'page',
+        agentId: 'native-agent',
+      })
+      expect(
+        (
+          await evaluate<{ status: string }>({
+            mode: 'execute-transfer',
+            runId: 'unknown',
+            uid: 'buyer',
+            pageId: 'page',
+            agentId: 'native-agent',
+            proof: prepared.proof,
+            expiresAt: now + 600000,
+            timeoutMs: 10,
+          })
+        ).status,
+      ).toBe('uncertain')
+      expect(f.writes).toHaveLength(1)
+    },
+  )
   it('催支付读取用户当前原生条款，不默认改价或开通特权，服务器sentTypes才确认', async () => {
     const f = environment()
     const prepared = await evaluate<{ status: string; label: string; proof: unknown }>({
@@ -677,3 +681,5 @@ describe('原生接待来源与一次操作', () => {
     ).toBe('uncertain')
   })
 })
+
+isolatePlatformCases()

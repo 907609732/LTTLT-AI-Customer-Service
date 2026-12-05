@@ -36,7 +36,6 @@
 | `tests/vision-model-settings.test.ts`                     | 存储、加密、CAS、owner、验证失效                                     |
 | `tests/knowledge-vision-routing.test.ts`                  | 注入/真实回环 HTTP、路由、隔离、过期/取消/超时、真实学习器接线       |
 | `tests/vision-model-integration.test.ts`                  | 公共命令、双端点分流、expected 闭锁、损坏 containment、managed 旁路  |
-| `tests/vision-model-ui.test.ts`                           | 继承/独立模式、显式动作、失败草稿、清 Key 确认、迟到 UI 结果         |
 
 ## 数据文件
 
@@ -188,8 +187,8 @@ knowledge.setModel(visionAssembly.wrap(existingKnowledgeModelPort))
 实际执行：
 
 ```text
-npx vitest run tests/vision-model-settings.test.ts tests/knowledge-vision-routing.test.ts tests/vision-model-integration.test.ts tests/vision-model-ui.test.ts --no-file-parallelism --maxWorkers=2 --minWorkers=1
-# 4 files / 55 tests passed
+npx vitest run tests/vision-model-settings.test.ts tests/knowledge-vision-routing.test.ts tests/vision-model-integration.test.ts --no-file-parallelism --maxWorkers=2 --minWorkers=1
+# 历史验收为 4 files / 55 tests passed；当前命令已移除 UI 套件，不沿用旧计数。
 
 npx vue-tsc --noEmit
 npx tsc -p config/tsconfig.electron.json --noEmit

@@ -1,19 +1,24 @@
+import {
+  createKnowledgeTestDirectory,
+  disposeKnowledgeResources,
+} from './helpers/knowledge-harness'
 import fs from 'node:fs'
-import os from 'node:os'
+
 import path from 'node:path'
 import { afterEach, expect, it } from 'vitest'
 import { createKnowledgeRepository } from '../electron/knowledge'
 import { createKnowledgeRuntime } from '../electron/knowledge-runtime'
 import type { KnowledgeAsset } from '../src/shared/contracts/knowledge'
 
-const dirs: string[] = []
+const cleanup: (() => void)[] = []
 afterEach(() => {
-  for (const dir of dirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true })
+  disposeKnowledgeResources(cleanup)
 })
 function fixture() {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'knowledge-store-purge-'))
-  dirs.push(directory)
+  const directory = createKnowledgeTestDirectory('knowledge-store-purge-')
+  cleanup.push(() => fs.rmSync(directory, { recursive: true, force: true }))
   const repo = createKnowledgeRepository({ directory, workspaceId: 'w' })
+  cleanup.push(() => repo.dispose())
   return { directory, repo }
 }
 function publish(
@@ -176,4 +181,20 @@ it('cancels and quiesces a late worker before deleting; the tombstone rejects it
   expect(late).toBeInstanceOf(Error)
   expect(String(late)).toMatch(/晚到/)
   repo.dispose()
+})
+
+it('移除不存在的店铺不会把空范围解释成整个账号', () => {
+  const { repo } = fixture()
+  try {
+    const saved = publish(repo, { kind: 'store', storeId: 'b' }, '保留店铺B')
+    const before = repo.listEntries()
+    const removed = repo.purgeStore('missing-shop')
+    expect(removed.sources).toBe(0)
+    // The purge tombstone legitimately advances the repository revision, not its content.
+    expect(repo.listEntries()).toMatchObject({ items: before.items, total: before.total })
+    expect(repo.getMetadata('purged-store:missing-shop')).toBe('1')
+    expect(repo.getEntry(saved.id)?.approved).toEqual(saved)
+  } finally {
+    repo.dispose()
+  }
 })

@@ -1,20 +1,20 @@
 // @vitest-environment node
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import {
+  disposeKnowledgeResources,
+  createKnowledgeTestDirectory,
+  waitForKnowledgeJob,
+} from './helpers/knowledge-harness'
+import { rmSync } from 'node:fs'
+
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
 import { createKnowledgeRepository } from '../electron/knowledge'
 import { createKnowledgeImporter } from '../electron/knowledge/imports'
 import { exportKnowledge } from '../electron/knowledge/export'
 const cleanup: (() => void)[] = []
-afterEach(() =>
-  cleanup
-    .splice(0)
-    .reverse()
-    .forEach((f) => f()),
-)
+afterEach(() => disposeKnowledgeResources(cleanup))
 function setup() {
-  const directory = mkdtempSync(join(tmpdir(), 'knowledge-import-'))
+  const directory = createKnowledgeTestDirectory('knowledge-import-')
   cleanup.push(() => rmSync(directory, { recursive: true, force: true }))
   const repo = createKnowledgeRepository({ directory, workspaceId: 'w' })
   cleanup.push(() => repo.dispose())
@@ -104,23 +104,37 @@ it('imports old intents as unapproved store drafts ignoring external store IDs a
   expect(entries[0]?.draft.scope).toEqual({ kind: 'store', storeId: 's' })
   expect(entries[0]?.approved).toBeNull()
 })
-it('rejects changed target bindings after preview and preserves drafts', async () => {
-  const { repo, importer } = setup()
-  const c = repo.saveCanonical({ title: 'A' })
-  const b = repo.bindProduct({ storeId: 's', productId: '1', canonicalId: c.id })
-  const ids = importer.registerFiles('s', [{ name: 'a.txt', bytes: Buffer.from('资料') }], b.id)
-  const preview = await importer.preview('s', ids, [b.id])
-  repo.bindProduct({
-    id: b.id,
-    storeId: b.storeId,
-    productId: b.productId,
-    canonicalId: b.canonicalId,
-    expectedRevision: b.revision,
-    title: 'changed',
-  })
-  expect(() => importer.apply(preview.previewId, 's')).toThrow(/变化/)
-  expect(repo.listSources().filter((s) => s.label === 'a.txt')).toHaveLength(0)
-})
+it.each(['binding-revision', 'foreign-store'] as const)(
+  '导入预览 %s 失效时不写来源或草稿',
+  async (cause) => {
+    const { repo, importer } = setup()
+    const canonical = repo.saveCanonical({ title: 'A' })
+    const binding = repo.bindProduct({ storeId: 's', productId: '1', canonicalId: canonical.id })
+    const ids = importer.registerFiles(
+      's',
+      [{ name: 'a.txt', bytes: Buffer.from('资料') }],
+      binding.id,
+    )
+    const preview = await importer.preview('s', ids, [binding.id])
+    const sources = repo.listSources()
+    if (cause === 'binding-revision')
+      repo.bindProduct({
+        id: binding.id,
+        storeId: binding.storeId,
+        productId: binding.productId,
+        canonicalId: binding.canonicalId,
+        expectedRevision: binding.revision,
+        title: 'changed',
+      })
+    const entries = repo.listEntries()
+    expect(() =>
+      importer.apply(preview.previewId, cause === 'foreign-store' ? 'other' : 's'),
+    ).toThrow()
+    expect(repo.listSources()).toEqual(sources)
+    expect(repo.listEntries()).toEqual(entries)
+    expect(repo.listJobs().total).toBe(0)
+  },
+)
 
 it('persists an import before work and supports pause then manual resume', async () => {
   const { repo, importer } = setup()
@@ -136,12 +150,7 @@ it('persists an import before work and supports pause then manual resume', async
   expect(repo.listSources().filter((s) => s.label === 'a.txt')).toHaveLength(2)
 })
 async function waitImport(repo: ReturnType<typeof createKnowledgeRepository>, id: string) {
-  for (let i = 0; i < 100; i++) {
-    const job = repo.getJob(id)!
-    if (!['queued', 'running'].includes(job.status)) return job
-    await new Promise((r) => setTimeout(r, 5))
-  }
-  throw Error('import not settled')
+  return waitForKnowledgeJob((jobId) => repo.getJob(jobId), id, { attempts: 100, intervalMs: 5 })
 }
 it('normalizes queued import and learning jobs to manual continuation on reopen', () => {
   const { repo } = setup()

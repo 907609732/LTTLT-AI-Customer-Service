@@ -1,5 +1,6 @@
+import { platformFixtureRoot } from './helpers/platform-isolation'
+import { isolatePlatformCases } from './helpers/platform-isolation'
 import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 import { createKnowledgeRepository } from '../electron/knowledge'
@@ -18,7 +19,7 @@ afterEach(() => {
     .forEach((fn) => fn())
 })
 function fixture() {
-  const directory = mkdtempSync(join(tmpdir(), 'fish-knowledge-'))
+  const directory = mkdtempSync(join(platformFixtureRoot(), 'fish-knowledge-'))
   cleanup.push(() => rmSync(directory, { recursive: true, force: true }))
   const repository = createKnowledgeRepository({ directory, workspaceId: 'w' })
   cleanup.push(() => repository.dispose())
@@ -66,32 +67,35 @@ function fixture() {
   return { pipeline, repository, items, read, detail }
 }
 const input = { action: 'catalog' as const, storeId: 'fish', cursor: '', search: '' }
-it('keeps all seller rows, filters and detects incomplete snapshots', async () => {
-  const { pipeline, items, read } = fixture()
-  expect(await pipeline.request({ action: 'capabilities', storeId: 'fish' })).toMatchObject({
-    catalog: true,
-    collect: true,
-    dailyCheck: false,
-  })
-  expect(await pipeline.request(input)).toMatchObject({
-    items,
-    total: 31,
-    complete: true,
-    nextCursor: null,
-  })
-  expect(await pipeline.request({ ...input, search: '商品３０' })).toMatchObject({
-    items: [items[30]],
-    total: 1,
-  })
-  await expect(pipeline.request({ ...input, storeId: 'other' })).rejects.toThrow()
-  read.mockResolvedValueOnce({
-    sellerId: '99',
-    items: items.slice(0, 3),
-    complete: false,
-    total: 31,
-  })
-  expect(await pipeline.request(input)).toMatchObject({ complete: false, total: 31 })
-})
+it.each(['\u5546\u54c1\uff13\uff10', '\u5546\u54c130'])(
+  'keeps all seller rows, filters and detects incomplete snapshots %s',
+  async (search) => {
+    const { pipeline, items, read } = fixture()
+    expect(await pipeline.request({ action: 'capabilities', storeId: 'fish' })).toMatchObject({
+      catalog: true,
+      collect: true,
+      dailyCheck: false,
+    })
+    expect(await pipeline.request(input)).toMatchObject({
+      items,
+      total: 31,
+      complete: true,
+      nextCursor: null,
+    })
+    expect(await pipeline.request({ ...input, search })).toMatchObject({
+      items: [items[30]],
+      total: 1,
+    })
+    await expect(pipeline.request({ ...input, storeId: 'other' })).rejects.toThrow()
+    read.mockResolvedValueOnce({
+      sellerId: '99',
+      items: items.slice(0, 3),
+      complete: false,
+      total: 31,
+    })
+    expect(await pipeline.request(input)).toMatchObject({ complete: false, total: 31 })
+  },
+)
 it('drops a directory arriving after the store was removed', async () => {
   const { pipeline, read } = fixture()
   let finish!: () => void
@@ -195,3 +199,5 @@ it('keeps historical SKU availability unknown and persists verified detail omiss
     detailNote: '部分属性未取得',
   })
 })
+
+isolatePlatformCases()

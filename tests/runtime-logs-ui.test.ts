@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { mount, flushPromises } from '@vue/test-utils'
+import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import ElementPlus from 'element-plus'
 import { emptySnapshot } from '../src/shared/contracts/backend'
@@ -132,7 +132,8 @@ it('shows pre-submission model failures in AI context debugging', async () => {
     },
   ]
   await flushPromises()
-  await view.get('.el-tabs__item:nth-child(3)').trigger('click')
+  await view.get('#tab-logs').trigger('click')
+  await view.get('[data-log-id^="trace-"] .message-details-button').trigger('click')
   await flushPromises()
   const record = view.get('.trace-card')
   expect(record.get('.trace-status').text()).toBe('请求未发出')
@@ -195,7 +196,8 @@ it('在商品工具续轮显示本店快照，旧记录及资料未取得的调�
       ],
     },
   ]
-  await view.get('.el-tabs__item:nth-child(3)').trigger('click')
+  await view.get('#tab-logs').trigger('click')
+  await view.get('[data-log-id^="trace-"] .message-details-button').trigger('click')
   await flushPromises()
   const first = view.get('[data-tool-call-id="one"]')
   expect(first.text()).toContain('NFC 卡 v1')
@@ -337,7 +339,7 @@ it('JSONL 每行可单独解析，保留消息换行和明确的 AI 状态', () 
   })
 })
 
-it('opens only the selected store and buyer AI request and reply from the log toolbar', async () => {
+it('opens only the selected store and buyer AI request and reply inline on the matching row', async () => {
   const { view, runtime, run } = await setup()
   const trace = {
     id: 'current',
@@ -370,18 +372,26 @@ it('opens only the selected store and buyer AI request and reply from the log to
     { ...trace, id: 'other-store', storeId: 'other', messages: '另一店铺请求' },
     { ...trace, id: 'other-buyer', uid: 'other', messages: '另一买家请求' },
   ]
+  runtime.snapshot.review.logs.push({
+    ...runtime.snapshot.review.logs[0]!,
+    id: 'generated',
+    at: 2,
+    kind: 'AI 生成',
+    traceId: trace.id,
+  })
   try {
     await view.get('.el-tabs__item:nth-child(2)').trigger('click')
-    await view
-      .findAll('button')
-      .find((b) => b.text() === '查看 AI 请求与回复')!
-      .trigger('click')
-    const selected = view.get('.trace-card.selected')
+    await view.get('[data-log-id="log"] .message-details-button').trigger('click')
+    expect(view.get('[data-log-id="log"]').text()).toContain('没有可查看的 AI 请求')
+    await view.get('[data-trace-id="current"] .message-details-button').trigger('click')
+    const selected = view.get('[data-trace-id="current"] .trace-card')
     expect(selected.get('.trace-status').text()).toBe('已返回')
     expect(selected.get('.trace-input-preview').text()).toContain('当前会话请求 [图片]')
     expect(selected.get('.trace-input-preview').text()).not.toContain('之前的消息')
     expect(selected.get('details[open] pre').text()).toBe(trace.messages)
     expect(selected.get('.trace-reply').text()).toBe('当前会话回复')
+    expect(selected.text()).not.toContain('另一店铺请求')
+    expect(selected.text()).not.toContain('另一买家请求')
     expect(selected.get('.trace-technical').attributes('open')).toBeUndefined()
     expect(view.text()).not.toContain('另一店铺请求')
     expect(view.text()).not.toContain('另一买家请求')
@@ -390,3 +400,6 @@ it('opens only the selected store and buyer AI request and reply from the log to
     view.unmount()
   }
 })
+
+// Unmount even when an assertion fails, releasing watchers and polling timers.
+enableAutoUnmount(afterEach)

@@ -52,3 +52,13 @@ describe('team service restricted transport', () => {
     expect(calls).toBe(0)
   })
 })
+
+it.each([0, -1, 1.5, NaN, Infinity])('invalid team id %s never reaches transport', async (id) => {
+  let calls = 0
+  const service = createTeamService(async () => {
+    calls++
+    return { ok: true }
+  })
+  await expect(service.accept(id)).rejects.toThrow()
+  expect(calls).toBe(0)
+})

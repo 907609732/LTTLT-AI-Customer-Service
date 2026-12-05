@@ -34,7 +34,6 @@ import {
   type ProductTrainingDescriptions,
 } from '@/shared/knowledge/product-training-input'
 import { sourceFileLabel } from '@/shared/knowledge/source-locator-label'
-import { knowledgeSourceGroup } from '@/shared/knowledge/source-group'
 import KnowledgeDraftEditor from './KnowledgeDraftEditor.vue'
 import { createProductPackageActions } from '../product-package-actions'
 import KnowledgeProductPackage from './KnowledgeProductPackage.vue'
@@ -113,6 +112,7 @@ const {
   detailTab,
   setPackageSaveGuard,
   draft,
+  deleteKnowledgeEntry,
   autosave,
   reviewEntries,
   excluded,
@@ -122,7 +122,6 @@ const {
   trialSku,
   sources,
   removing,
-  sourceVersions,
   addingProduct,
   newTitle,
   newProductId,
@@ -186,8 +185,6 @@ const {
   doTrial,
   backup,
   backupStore,
-  entryHistory,
-  loadEntryHistory,
   deleteReview,
   previewDeleteFamily,
   confirmDeleteFamily,
@@ -434,65 +431,29 @@ const imageEditorRaw = ref<ProductRawItem[]>([])
 const imageEditorRawLoading = ref(false)
 const imageEditorRawError = ref('')
 let imageEditorRawTicket = 0
-// 当前详情优先，历史及图片等辅助来源按需展开，避免原始 JSON 铺满整个商品页。
-const historySourceId = ref('')
 const revealedSourceId = ref('')
 watch([() => detailBinding.value?.id, storeId, () => runtime.snapshot.workspaceId], () => {
-  historySourceId.value = ''
   revealedSourceId.value = ''
 })
-const priorSourceVersions = computed(() => {
-  const source = sources.value.find((row) => row.id === historySourceId.value)
-  return source
-    ? sourceVersions.value.filter(
-        (version) => version.id === source.id && version.revision < source.revision,
-      )
-    : []
-})
-async function toggleSourceHistory(sourceId: string, reveal = false) {
-  if (reveal) revealedSourceId.value = sourceId
-  if (historySourceId.value === sourceId) {
-    if (!reveal) historySourceId.value = ''
-    return
-  }
-  const versions = await client().sourceHistory(sourceId)
-  sourceVersions.value = versions
-  historySourceId.value = sourceId
-}
 const sourceGroups = computed(() => {
-  const current: KnowledgeSource[] = [],
-    other: KnowledgeSource[] = [],
-    history: KnowledgeSource[] = []
-  for (const source of sources.value) {
-    if (knowledgeSourceGroup(source) === 'history') history.push(source)
-    else if (knowledgeSourceGroup(source) === 'current') current.push(source)
-    else other.push(source)
-  }
+  const rows = sources.value
+    .filter((source) => !source.removed)
+    .map((source) => ({ source, material: productMaterial(source) }))
+    .sort((a, b) => b.source.updatedAt - a.source.updatedAt)
   return [
     {
       id: 'current',
       title: '当前商品资料',
-      rows: current,
+      rows: rows.filter(({ material }) => material),
       expanded: true,
     },
     {
       id: 'other',
       title: '其他来源资料',
-      rows: other,
+      rows: rows.filter(({ material }) => !material),
       expanded: false,
     },
-    {
-      id: 'history',
-      title: '历史 / 已移除资料',
-      rows: history,
-      expanded: false,
-    },
-  ]
-    .filter((group) => group.rows.length)
-    .map((group) => ({
-      ...group,
-      rows: group.rows.slice().sort((a, b) => b.updatedAt - a.updatedAt),
-    }))
+  ].filter((group) => group.rows.length)
 })
 watch(imageEditor, async (row) => {
   const ticket = ++imageEditorRawTicket
@@ -665,6 +626,37 @@ function togglePage(checked: boolean) {
     ? [...new Set([...selection.value, ...pageIds.value])]
     : selection.value.filter((id) => !pageIds.value.includes(id))
   allScope.value = false
+}
+const entryToDelete = ref<KnowledgeEntry>()
+const deletingDraft = computed(
+  () => entryToDelete.value?.status === 'draft' && !entryToDelete.value.approved,
+)
+const deleteTitle = computed(() => (deletingDraft.value ? '删除待审核草稿' : '删除知识点'))
+const editedEntry = computed(() =>
+  editableEntries.value.find((entry) => entry.id === draft.value?.id),
+)
+watch(
+  [storeId, view, detailBinding, () => runtime.snapshot.workspaceId],
+  () => {
+    entryToDelete.value = undefined
+  },
+  { flush: 'sync' },
+)
+function chooseKnowledgePointToDelete(id: string) {
+  const entry = editableEntries.value.find((item) => item.id === id)
+  if (entry) entryToDelete.value = entry
+}
+async function confirmDeleteEntry() {
+  const target = entryToDelete.value
+  if (!target) return
+  await run(async () => {
+    await deleteKnowledgeEntry(target)
+    selection.value = selection.value.filter((id) => id !== target.id)
+    allScope.value = false
+    entryToDelete.value = undefined
+    if (view.value === 'review' && entries.value.length === 1 && page.value > 0) page.value--
+    await refresh()
+  })
 }
 async function confirmUnlink() {
   await run(unlinkSelected)
@@ -1027,7 +1019,7 @@ async function confirmUnlink() {
                   ? '已生效'
                   : entryStatusLabel(entry.status)
               }}
-              · {{ scopeLabel(entry.draft.scope.kind) }} · v{{ entry.revision }}</span
+              · {{ scopeLabel(entry.draft.scope.kind) }}</span
             >
             <p
               v-if="entry.draft.scope.kind === 'store' && entry.draft.keywords.length"
@@ -1050,7 +1042,7 @@ async function confirmUnlink() {
               }}
             </p>
             <small class="knowledge-muted"
-              >{{ entry.draft.sourceRefs.length }} 个来源版本 ·
+              >{{ entry.draft.sourceRefs.length }} 条来源 ·
               {{
                 entry.draft.expiresAt
                   ? new Date(entry.draft.expiresAt).toLocaleString() + ' 到期'
@@ -1080,19 +1072,12 @@ async function confirmUnlink() {
             >
               审核</button
             ><button
-              :disabled="!entry.approved"
-              @click="
-                run(async () => {
-                  await client().command({
-                    type: 'withdraw',
-                    entryId: entry.id,
-                    expectedRevision: entry.revision,
-                  })
-                  await refresh()
-                })
-              "
+              v-if="entry.draft.origin !== 'setup'"
+              class="danger"
+              :disabled="busy || summary?.readOnly"
+              @click="entryToDelete = entry"
             >
-              撤回
+              {{ entry.status === 'draft' && !entry.approved ? '删除草稿' : '删除知识点' }}
             </button>
           </div>
         </article>
@@ -1315,7 +1300,7 @@ async function confirmUnlink() {
           :class="{ primary: detailTab === 'sources' }"
           @click="run(() => switchDetailTab('sources'))"
         >
-          原始资料 / 来源版本</button
+          原始资料</button
         ><button v-if="!detail" @click="run(() => switchDetailTab('trial'))">试问</button>
         <button
           v-if="detailBinding && runtime.snapshot.capabilities.modelMode === 'managed'"
@@ -1351,12 +1336,14 @@ async function confirmUnlink() {
         v-show="detailTab === 'profile'"
         :profile="productProfile"
         :saving="productProfileSaving"
+        :deleting="busy || Boolean(summary?.readOnly)"
         :error="productProfileError"
         :load-asset="loadAsset"
         @change="updateProductProfileForm"
         @cancel="closeProductProfile"
         @save="saveProductProfile"
         @open-panel="openProductPanel"
+        @delete-point="chooseKnowledgePointToDelete"
       />
       <KnowledgeImageEditorDialog
         v-if="imageEditor"
@@ -1401,7 +1388,9 @@ async function confirmUnlink() {
           (id) =>
             run(async () => {
               await switchDetailTab('sources')
-              await toggleSourceHistory(id, true)
+              revealedSourceId = sources.some((source) => source.id === id && !source.removed)
+                ? id
+                : ''
             })
         "
       />
@@ -1428,22 +1417,21 @@ async function confirmUnlink() {
               {{ fieldLabel(entry.draft.field) }}</span
             >
           </button>
-          <details v-if="sources.length">
+          <details v-if="sources.some((source) => !source.removed)">
             <summary>对照原始资料（{{ sources.length }}）</summary>
-            <pre v-for="source in sources" :key="source.id"
-              >{{ source.label }} v{{ source.revision }} · {{ sourceOriginLabel(source) }}
+            <pre v-for="source in sources.filter((item) => !item.removed)" :key="source.id"
+              >{{ source.label }} · {{ sourceOriginLabel(source) }}
 {{ source.text }}</pre
             >
           </details>
-          <button v-if="draft?.id" @click="run(loadEntryHistory)">查看知识历史 / 审核版本</button>
-          <details v-if="entryHistory.length" open>
-            <summary>知识版本历史</summary>
-            <article v-for="row in entryHistory" :key="row.version.revision">
-              <b>v{{ row.version.revision }} · {{ row.reviewed ? '已审核版本' : '草稿版本' }}</b>
-              <p>{{ row.version.question }}</p>
-              <pre>{{ row.version.answer }}</pre>
-            </article>
-          </details>
+          <button
+            v-if="editedEntry && editedEntry.draft.origin !== 'setup'"
+            class="danger"
+            :disabled="busy || summary?.readOnly"
+            @click="entryToDelete = editedEntry"
+          >
+            删除知识点
+          </button>
         </div>
         <KnowledgeDraftEditor
           v-if="draft"
@@ -1494,36 +1482,40 @@ async function confirmUnlink() {
           >
             {{ supportsProductPackages ? '商品综合学习…' : '学习本商品资料' }}
           </button>
-          <small v-if="detailBinding">导入的资料仅绑定当前商品</small>
         </div>
         <details
           v-for="group in sourceGroups"
           :key="group.id"
           class="knowledge-source-group"
           :data-source-group="group.id"
-          :open="group.expanded || group.rows.some((source) => source.id === revealedSourceId)"
+          :open="group.expanded || group.rows.some(({ source }) => source.id === revealedSourceId)"
         >
-          <summary>{{ group.title }}（{{ group.rows.length }}）</summary>
-          <article v-for="(source, index) in group.rows" :key="source.id">
+          <summary>
+            <strong>{{ group.title }}</strong
+            ><small>{{ group.rows.length }} 项</small>
+          </summary>
+          <article
+            v-for="({ source, material }, index) in group.rows"
+            :key="source.id"
+            class="source-record"
+          >
             <details
               :open="source.id === revealedSourceId || (group.id === 'current' && index === 0)"
             >
               <summary>
-                <b
-                  >{{ source.label }} · v{{ source.revision
-                  }}{{ source.removed ? ' · 已从新资料移除' : '' }}</b
-                >
+                <b>{{ source.label }}</b>
               </summary>
-              <p>
-                {{ sourceLabel(source.kind) }} · {{ new Date(source.updatedAt).toLocaleString() }} ·
-                {{ sourceFileLabel(source.locator) }} · {{ sourceOriginLabel(source) }}
-              </p>
-              <KnowledgeProductRawMetadata
-                v-if="productMaterial(source)"
-                :detail="productMaterial(source)!"
-              />
-              <details>
-                <summary>查看原料 JSON</summary>
+              <div class="source-record-meta">
+                <span>{{ sourceLabel(source.kind) }}</span>
+                <time :datetime="new Date(source.updatedAt).toISOString()">
+                  {{ new Date(source.updatedAt).toLocaleString() }}
+                </time>
+                <span>{{ sourceFileLabel(source.locator) }}</span>
+                <span>{{ sourceOriginLabel(source) }}</span>
+              </div>
+              <KnowledgeProductRawMetadata v-if="material" :detail="material" />
+              <details class="source-record-raw">
+                <summary>{{ material ? '查看原始 JSON' : '查看原文' }}</summary>
                 <pre>{{
                   source.text === '原始文件已登记；尚未解析。'
                     ? '原始文件已保存；解析内容和处理结果请查看对应商品资料。'
@@ -1546,22 +1538,6 @@ async function confirmUnlink() {
                 :locator="source.locator"
                 :load="loadAsset"
               />
-              <button
-                type="button"
-                :aria-expanded="historySourceId === source.id"
-                @click="run(() => toggleSourceHistory(source.id))"
-              >
-                {{ historySourceId === source.id ? '收起版本历史' : '查看版本历史' }}
-              </button>
-              <div v-if="historySourceId === source.id" class="knowledge-source-history">
-                <p v-if="!priorSourceVersions.length" class="knowledge-muted">暂无旧版本</p>
-                <details v-for="version in priorSourceVersions" :key="version.revision">
-                  <summary>
-                    v{{ version.revision }} · {{ new Date(version.updatedAt).toLocaleString() }}
-                  </summary>
-                  <pre>{{ version.text }}</pre>
-                </details>
-              </div>
               <p v-if="imageLearningInfo(source)" class="knowledge-muted">
                 {{ imageLearningInfo(source)?.group }}第{{ imageLearningInfo(source)?.position }}张
                 <span v-if="imageLearningInfo(source)?.skuId"
@@ -1581,7 +1557,7 @@ async function confirmUnlink() {
             </details>
           </article>
         </details>
-        <p v-if="!sources.length">此商品没有原始资料。手写知识仍需独立审核。</p>
+        <p v-if="!sourceGroups.length" class="knowledge-empty">暂无原始资料。</p>
       </div>
       <KnowledgeProductReplyRequests
         v-else-if="detailTab === 'context' && detailBinding"
@@ -1612,7 +1588,7 @@ async function confirmUnlink() {
             · 已过期字段 {{ trial.resolution.expiredFields.join('、') || '无' }}
           </p>
           <details v-for="citation in trial.resolution.citations" :key="citation.entryId">
-            <summary>{{ citation.question }} · v{{ citation.entryRevision }}</summary>
+            <summary>{{ citation.question }}</summary>
             <p>{{ citation.answer }}</p>
             <small>{{ JSON.stringify(citation.sourceRefs) }}</small>
           </details>
@@ -1721,6 +1697,28 @@ async function confirmUnlink() {
             确认解除本店关联
           </button>
           <button class="danger" @click="run(previewDeleteFamily)">另行预览从全库移除此同款</button>
+        </footer>
+      </section>
+    </div>
+    <div v-if="entryToDelete" class="knowledge-modal-backdrop">
+      <section class="knowledge-modal" role="dialog" aria-modal="true" :aria-label="deleteTitle">
+        <h2>{{ deleteTitle }}</h2>
+        <p>{{ entryToDelete.draft.question }}</p>
+        <p
+          v-if="
+            [entryToDelete.draft.scope.kind, entryToDelete.approved?.scope.kind].some(
+              (kind) => kind === 'canonical' || kind === 'template',
+            )
+          "
+        >
+          这是共享知识点，删除将影响所有关联店铺、商品或规格。
+        </p>
+        <p v-else-if="entryToDelete.approved">删除后将停止使用这条问答。</p>
+        <p v-else>删除后，这条问答将从待审核列表移除。</p>
+        <p v-if="error" role="alert">{{ error }}</p>
+        <footer>
+          <button :disabled="busy" @click="entryToDelete = undefined">取消</button>
+          <button class="danger" :disabled="busy" @click="confirmDeleteEntry">确认删除</button>
         </footer>
       </section>
     </div>

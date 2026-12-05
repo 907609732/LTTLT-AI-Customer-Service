@@ -1,5 +1,5 @@
+import { coreTempRoot } from './helpers/core-temp'
 import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createKnowledgeRepository } from '../electron/knowledge'
@@ -47,7 +47,7 @@ const policy = (
 })
 
 function fixture(lookup?: () => Promise<ManagedContextPolicy | null>) {
-  const directory = mkdtempSync(join(tmpdir(), 'managed-knowledge-budget-'))
+  const directory = mkdtempSync(join(coreTempRoot(), 'managed-knowledge-budget-'))
   disposals.push(() => rmSync(directory, { recursive: true, force: true }))
   const repository = createKnowledgeRepository({ directory, workspaceId: 'workspace' })
   disposals.push(() => repository.dispose())
@@ -275,4 +275,11 @@ describe('托管接待知识 token 预算', () => {
     repository.withdraw(entry.id, repository.getEntry(entry.id)!.revision)
     expect(runtime.citationsCurrent('managed-trace')).toBe(false)
   }, 30_000)
+})
+
+it.each(['s', 'other'])('empty store %s never fabricates complete citations', async (storeId) => {
+  const f = fixture(async () => policy())
+  const row = await f.context('nonexisting fixture', { storeId, uid: 'buyer', purpose: 'reply' })
+  expect(row.citations).toEqual([])
+  expect(f.repository.listEntries({ storeId }).total).toBe(0)
 })

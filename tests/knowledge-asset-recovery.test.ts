@@ -1,19 +1,18 @@
 // @vitest-environment node
-import { mkdtempSync, rmSync, unlinkSync, writeFileSync, readFileSync, readdirSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import {
+  disposeKnowledgeResources,
+  createKnowledgeTestDirectory,
+} from './helpers/knowledge-harness'
+import { rmSync, unlinkSync, writeFileSync, readFileSync, readdirSync } from 'node:fs'
+
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
 import { createKnowledgeRepository } from '../electron/knowledge/repository'
 
 const cleanup: (() => void)[] = []
-afterEach(() =>
-  cleanup
-    .splice(0)
-    .reverse()
-    .forEach((dispose) => dispose()),
-)
+afterEach(() => disposeKnowledgeResources(cleanup))
 function setup() {
-  const directory = mkdtempSync(join(tmpdir(), 'knowledge-asset-recovery-'))
+  const directory = createKnowledgeTestDirectory('knowledge-asset-recovery-')
   cleanup.push(() => rmSync(directory, { recursive: true, force: true }))
   const repo = createKnowledgeRepository({ directory, workspaceId: 'synthetic-asset-recovery' })
   cleanup.push(() => repo.dispose())
@@ -21,9 +20,12 @@ function setup() {
 }
 
 /** 仅隔离资产模拟磁盘缺失；补回必须来自同SHA真实bytes，不创造资产记录或覆盖已有文件。 */
-it('已有资产metadata的物理文件缺失时按同SHA原子补回，名字和元数据不改且临时文件清理', () => {
+it.each([
+  Buffer.from('exact synthetic original bytes'),
+  Buffer.from([0, 255, 10, 128]),
+  Buffer.from('原始附件🙂'),
+])('缺失资产按真实 bytes %s 补回且不修改原元数据', (bytes) => {
   const { directory, repo } = setup()
-  const bytes = Buffer.from('exact synthetic original bytes')
   const asset = repo.addAsset(bytes, { name: 'original.png', mimeType: 'image/png' })
   unlinkSync(join(directory, 'assets', asset.sha256))
   const recovered = repo.addAsset(bytes, {

@@ -1,9 +1,13 @@
 // @vitest-environment node
+import {
+  disposeKnowledgeResources,
+  createKnowledgeTestDirectory,
+} from './helpers/knowledge-harness'
 import { createRequire } from 'node:module'
 import { createServer } from 'node:http'
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { rmSync } from 'node:fs'
+
+import { resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createKnowledgeRepository } from '../electron/knowledge'
 import { createKnowledgeRuntime } from '../electron/knowledge-runtime'
@@ -32,10 +36,7 @@ const { AiClient } = createRequire(import.meta.url)(
 }
 const cleanups: (() => void)[] = []
 afterEach(() => {
-  cleanups
-    .splice(0)
-    .reverse()
-    .forEach((cleanup) => cleanup())
+  disposeKnowledgeResources(cleanups)
 })
 
 /** 真实回环HTTP验证最终传输正文，不读取用户Key或连接任何外部模型。 */
@@ -248,23 +249,26 @@ describe('知识完成器的显式非思考传输', () => {
     expect(JSON.stringify(onCompletionMetadata.mock.calls)).not.toContain('这只是推理')
     expect(f.bodies).toHaveLength(1)
   })
-  it.each([-1, 1.5, 5000])('供应商非法思考token数%s不冒充实际用量', async (reasoningTokens) => {
-    const f = await completionHttpFixture('deepseek-v4.1-flash', {
-      choices: [{ finish_reason: 'stop', message: { content: '{}' } }],
-      usage: {
-        prompt_tokens: 10,
-        completion_tokens: 100,
-        completion_tokens_details: { reasoning_tokens: reasoningTokens },
-      },
-    })
-    const onCompletionMetadata = vi.fn()
-    expect(await f.client.complete({ messages: [], onCompletionMetadata })).toBe('{}')
-    expect(onCompletionMetadata).toHaveBeenCalledWith({
-      finishReason: 'stop',
-      usage: { inputTokens: 10, outputTokens: 100 },
-      response: { contentChars: 2, reasoningChars: 0 },
-    })
-  })
+  it.each([-1, 1.5, 101, 5000, NaN, Infinity])(
+    '供应商非法思考token数%s不冒充实际用量',
+    async (reasoningTokens) => {
+      const f = await completionHttpFixture('deepseek-v4.1-flash', {
+        choices: [{ finish_reason: 'stop', message: { content: '{}' } }],
+        usage: {
+          prompt_tokens: 10,
+          completion_tokens: 100,
+          completion_tokens_details: { reasoning_tokens: reasoningTokens },
+        },
+      })
+      const onCompletionMetadata = vi.fn()
+      expect(await f.client.complete({ messages: [], onCompletionMetadata })).toBe('{}')
+      expect(onCompletionMetadata).toHaveBeenCalledWith({
+        finishReason: 'stop',
+        usage: { inputTokens: 10, outputTokens: 100 },
+        response: { contentChars: 2, reasoningChars: 0 },
+      })
+    },
+  )
 })
 
 /** 临时仓储及回环模型夹具不读取用户资料，也不发送到平台。 */
@@ -274,7 +278,7 @@ function fixture(
   productId = 'p100',
   capacity: { windowTokens: number; facts: string[] } | undefined = undefined,
 ) {
-  const directory = mkdtempSync(join(tmpdir(), 'product-package-reply-'))
+  const directory = createKnowledgeTestDirectory('product-package-reply-')
   const repo = createKnowledgeRepository({ directory, workspaceId: 'package-reply' })
   cleanups.push(() => {
     repo.dispose()

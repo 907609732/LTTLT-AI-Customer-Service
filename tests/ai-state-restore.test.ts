@@ -1,5 +1,5 @@
+import { coreTempRoot } from './helpers/core-temp'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 import { StoreAiPreferences } from '../electron/store-ai-preferences'
@@ -10,7 +10,7 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true })
 })
 function directory() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lingtu-ai-state-'))
+  const dir = fs.mkdtempSync(path.join(coreTempRoot(), 'lingtu-ai-state-'))
   dirs.push(dir)
   return dir
 }
@@ -340,19 +340,20 @@ it('failed persistence after explicit enable rolls actual AI back off', async ()
   expect(f.stores[0]!.aiEnabled).toBe(false)
 })
 
-it('fresh identity must include matching mall and agent even when registry retains matching old IDs', async () => {
-  for (const fresh of [
-    undefined,
-    { ...identity, mallId: 'different' },
-    { ...identity, customerServiceId: '' },
-  ]) {
+it.each(
+  [undefined, { ...identity, mallId: 'different' }, { ...identity, customerServiceId: '' }].map(
+    (value) => [value] as const,
+  ),
+)(
+  'fresh identity must include matching mall and agent even when registry retains matching old IDs [%j]',
+  async (fresh) => {
     const f = fixture()
     f.preferences.enable('store-a', identity)
     f.verify(async () => fresh)
     await f.restore.start()
     expect(f.calls).toHaveLength(0)
-  }
-})
+  },
+)
 it('cancellation during fresh identity verification never reaches enable', async () => {
   const f = fixture()
   f.preferences.enable('store-a', identity)
@@ -416,3 +417,16 @@ it('lifecycle stop invalidates identity verification without replaying on duplic
   })
   expect(f.calls.some((c) => c.values?.enabled === true)).toBe(false)
 })
+
+it.each(['store-a', 'unrecorded-store'])(
+  'without saved intent store %s never enables AI',
+  async (id) => {
+    const f = fixture()
+    f.stores[0]!.id = id
+    await f.restore.start()
+    expect(f.stores[0]!.aiEnabled).toBe(false)
+    expect(f.calls.some((call) => call.action === 'set-ai' && call.values?.enabled === true)).toBe(
+      false,
+    )
+  },
+)

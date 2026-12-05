@@ -1,20 +1,29 @@
 // @vitest-environment node
 import { readFileSync } from 'node:fs'
 import { expect, it } from 'vitest'
+import path from 'node:path'
 
-it('keeps developer debug files and dependencies out of packaged builds', () => {
+it('keeps developer debug files and dependencies out of packaged builds', async () => {
   const builder = JSON.parse(readFileSync('config/electron-builder.json', 'utf8')) as {
     files: (string | { from: string; to: string; filter: string[] })[]
   }
   const desktop = builder.files.find((f) => typeof f !== 'string' && f.to === 'dist-electron')
   expect(desktop).toMatchObject({ filter: ['main.cjs', 'preload.cjs'] })
-  expect(builder.files.join('\n')).not.toContain('node-pty')
+  expect(JSON.stringify(builder.files)).not.toContain('node-pty')
+  expect(JSON.stringify(builder.files)).not.toContain('developer-preload.cjs')
 
-  const build = readFileSync('scripts/build-electron.mjs', 'utf8')
-  // 普通 preload 的源码调试桥在构建期固定为 false，打包版没有渲染层开关。
-  expect(build).toContain("__SOURCE_DEVELOPER_PRELOAD__: 'false'")
-  expect(build).toContain("outfile: '.local/build/dist-electron/developer-preload.cjs'")
-  expect(build).toContain("__SOURCE_DEVELOPER_PRELOAD__: 'true'")
+  const options = (await import(path.resolve('scripts/electron-build-options.mjs'))) as {
+    desktopBuildOptions(): { define: Record<string, string>; entryPoints: Record<string, string> }
+    developerPreloadOptions(): { define: Record<string, string>; outfile: string }
+  }
+  expect(options.desktopBuildOptions().define.__SOURCE_DEVELOPER_PRELOAD__).toBe('false')
+  expect(Object.values(options.desktopBuildOptions().entryPoints)).not.toContain(
+    'electron/developer-preload.ts',
+  )
+  expect(options.developerPreloadOptions().define.__SOURCE_DEVELOPER_PRELOAD__).toBe('true')
+  expect(options.developerPreloadOptions().outfile).toBe(
+    path.join('.local/build/dist-electron', 'developer-preload.cjs'),
+  )
 
   const runtime = readFileSync('electron/local-runtime.ts', 'utf8')
   const debug = runtime.indexOf('createDeveloperDebugController({')

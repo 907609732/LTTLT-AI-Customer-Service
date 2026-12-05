@@ -90,7 +90,7 @@ export function createPopupPolicy(options: PopupOptions) {
   }
   return {
     status(storeId: string): GmPopupStatus {
-      const mode = modes.get(storeId) ?? 'block'
+      const mode = modes.get(storeId) ?? 'default'
       const target = options.getStoreWebContents(storeId)
       if (!target || target.isDestroyed())
         return { mode, applied: false, url: '', message: '店铺页面尚未打开；策略将在打开后沿用。' }

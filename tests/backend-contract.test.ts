@@ -49,3 +49,29 @@ describe('本地业务契约', () => {
     expect(JSON.stringify(value.capabilities.visionModel)).not.toMatch(/ciphertext|digest|apiKey:/)
   })
 })
+
+it.each(['exec-shell', 'developer-debug:gm', 'delete-database', 'send-anything'])(
+  'unregistered action %s is rejected before dispatch',
+  (action) => {
+    expect(
+      commandSchema.safeParse({
+        workspaceId: '41895a31-2871-4e3c-a84a-3a5e5c0f5461',
+        action,
+        values: {},
+      }).success,
+    ).toBe(false)
+  },
+)
+it('empty snapshot instances do not share mutable shop collections', () => {
+  const first = emptySnapshot(),
+    second = emptySnapshot()
+  first.stores.push({
+    id: 'fixture',
+    storeName: 'Fixture',
+    platform: 'sim-local',
+    group: '',
+    aiEnabled: false,
+    runtime: { open: false, online: false },
+  })
+  expect(second.stores).toEqual([])
+})

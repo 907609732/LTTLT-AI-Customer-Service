@@ -3,6 +3,7 @@ import { useProductService } from '@/modules/shops'
 import { useRuntimeStore } from '@/shared/state/runtime'
 import type { Conversation } from '@/shared/contracts/backend'
 import type { ReplyProduct, ModelTrace, ReplyReview } from '@/shared/contracts/review'
+import { describeMessageLink } from '@/shared/ui/message-link'
 
 type Message = Conversation['messages'][number]
 type ProductIndex = Map<string, { at: number; product: ReplyProduct }[]>
@@ -28,17 +29,24 @@ export function qcConversationProduct(
   shop: string,
   uid: string,
   messages: Message[],
+  platform: string,
 ): ReplyProduct | null {
   let first = Infinity,
     last = -Infinity,
     bestAt = -Infinity,
     product: ReplyProduct | null = null
+  let buyerProduct: { at: number; productId: string } | undefined
   for (const message of messages) {
     first = Math.min(first, message.ts)
     last = Math.max(last, message.ts)
     if (message.qcEvidence?.product && message.ts >= bestAt) {
       bestAt = message.ts
       product = message.qcEvidence.product
+    }
+    if (message.from === 'buyer' && (!buyerProduct || message.ts >= buyerProduct.at)) {
+      const link = describeMessageLink(message.content)
+      if (link?.productId && link.platform === platform)
+        buyerProduct = { at: message.ts, productId: link.productId }
     }
   }
   for (const item of index.get(buyerKey(shop, uid)) ?? []) {
@@ -47,6 +55,12 @@ export function qcConversationProduct(
       product = item.product
     }
   }
+  if (
+    buyerProduct &&
+    buyerProduct.productId !== product?.productId &&
+    (!product?.productId || buyerProduct.at > bestAt)
+  )
+    return { productId: buyerProduct.productId, title: '' }
   return product
 }
 

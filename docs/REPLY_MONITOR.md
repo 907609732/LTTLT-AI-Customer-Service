@@ -49,7 +49,7 @@
 相关测试覆盖跨店铺同 UID、买卖方/系统/未知来源、候选与真实回显、失败/发送中状态、商品同店隔离、缺失未识别、图片 HTTPS、原因只输出一次和独立滚动；窗口测试覆盖普通模式真实拖高/缩回、再次 `open`、父窗夹取与恢复、GM 往返保持普通高度：
 
 ```powershell
-npx vitest run tests/reply-monitor-conversation.test.ts tests/reply-monitor.test.ts tests/reply-monitor-developer.test.ts tests/reply-monitor-window.test.ts tests/review-console.test.ts tests/review-engine.test.ts
+npx vitest run tests/reply-monitor-conversation.test.ts tests/reply-monitor.test.ts tests/reply-monitor-developer.test.ts tests/review-console.test.ts tests/review-engine.test.ts
 npx tsc -p config/tsconfig.electron.json --noEmit
 npx vue-tsc --noEmit
 npm run build

@@ -4,6 +4,7 @@ import { priorityReasons } from '../priority'
 import { readUiPreference, writeUiPreference } from '@/shared/platform/ui-preferences'
 import { AddShopDialog } from '@/modules/shops'
 import { platformBrand } from '@/shared/ui/platform-brand'
+import { describeMessageLink, messageLinkPreview } from '@/shared/ui/message-link'
 import { buildQcProductIndex, qcConversationProduct, useQcCatalog } from '../qc-products'
 import QcTurns from './QcTurns.vue'
 import {
@@ -27,6 +28,9 @@ const selected = ref<QualityRecord | null>(null),
   note = ref('')
 const shop = ref('')
 const catalog = useQcCatalog(shop)
+const catalogById = computed(
+  () => new Map(catalog.products.value.map((item) => [item.productId, item])),
+)
 const productIndex = computed(() => buildQcProductIndex(runtime.snapshot.review))
 const addingShop = ref(false)
 const draft = ref(defaults()),
@@ -123,6 +127,7 @@ const productOptions = computed(() => {
   return [...options.values()]
 })
 const rows = computed(() => {
+  const storePlatform = runtime.snapshot.stores.find((store) => store.id === shop.value)?.platform
   const conversations = new Map(
     runtime.snapshot.conversations.filter((c) => c.storeId === shop.value).map((c) => [c.uid, c]),
   )
@@ -133,10 +138,21 @@ const rows = computed(() => {
       const list = [...(chat?.messages || [])].sort((a, b) => a.ts - b.ts)
       const ai = list.filter((m) => m.replySource === 'ai').length
       const human = list.filter((m) => m.replySource === 'human').length
-      const linked = qcConversationProduct(productIndex.value, q.storeId, q.uid, list)
+      const linked = qcConversationProduct(
+        productIndex.value,
+        q.storeId,
+        q.uid,
+        list,
+        storePlatform ?? q.platform,
+      )
+      const catalogItem = linked?.productId ? catalogById.value.get(linked.productId) : undefined
       const product =
         linked?.title ||
-        list.find((m) => ['product', 'goods'].includes(m.type || ''))?.content ||
+        catalogItem?.title ||
+        (linked?.productId ? '商品编号 ' + linked.productId : '') ||
+        list.find(
+          (m) => ['product', 'goods'].includes(m.type || '') && !describeMessageLink(m.content),
+        )?.content ||
         ''
       const start = list[0]?.ts || 0
       const end = list.at(-1)?.ts || 0
@@ -147,6 +163,7 @@ const rows = computed(() => {
         human,
         product,
         linked,
+        catalogItem,
         productKey: linked?.productId || product,
         start,
         end,
@@ -178,10 +195,10 @@ const detailProduct = computed(() => {
   const row = detail.value
   if (!row?.product && !row?.linked?.productId) return null
   const id = row.linked?.productId
-  const item = id ? catalog.products.value.find((product) => product.productId === id) : undefined
+  const item = row.catalogItem
   return {
     id,
-    title: row.linked?.title || item?.title || row.product || id,
+    title: row.linked?.title || item?.title || (!id ? row.product : ''),
     imageUrl: row.linked?.imageUrl || item?.imageUrl,
     price: item?.price,
   }
@@ -462,9 +479,9 @@ async function review() {
           <strong>{{ selected.name || selected.uid }}</strong>
           <span v-if="detail?.start"> · {{ new Date(detail.start).toLocaleString() }}</span>
         </div>
-        <section v-if="detailProduct" class="qc-detail-product" aria-label="当前商品">
+        <section class="qc-detail-product" aria-label="当前商品">
           <img
-            v-if="detailProduct.imageUrl && detailProduct.imageUrl !== failedProductImage"
+            v-if="detailProduct?.imageUrl && detailProduct.imageUrl !== failedProductImage"
             :src="detailProduct.imageUrl"
             alt=""
             referrerpolicy="no-referrer"
@@ -472,10 +489,14 @@ async function review() {
           />
           <div class="qc-detail-product-info">
             <span>当前商品</span>
-            <b>{{ detailProduct.title }}</b>
-            <span v-if="detailProduct.id">ID {{ detailProduct.id }}</span>
+            <b v-if="detailProduct?.title">{{ detailProduct.title }}</b>
+            <b v-else-if="detailProduct?.id">商品编号 {{ detailProduct.id }}</b>
+            <span v-else>未识别到商品</span>
+            <span v-if="detailProduct?.title && detailProduct.id"
+              >商品编号 {{ detailProduct.id }}</span
+            >
           </div>
-          <b v-if="detailProduct.price" class="qc-detail-price">{{ detailProduct.price }}</b>
+          <b v-if="detailProduct?.price" class="qc-detail-price">{{ detailProduct.price }}</b>
         </section>
         <p v-if="detail?.reasons.length">建议优先查看：{{ detail.reasons.join('、') }}</p>
         <el-alert
@@ -497,8 +518,8 @@ async function review() {
           class="runtime-card"
         >
           <b>{{ event.code }} · {{ event.delivery }}</b>
-          <p>{{ event.buyerMessage }}</p>
-          <p>{{ event.reply }}</p>
+          <p>{{ messageLinkPreview(event.buyerMessage) }}</p>
+          <p>{{ messageLinkPreview(event.reply) }}</p>
         </div>
         <details class="qc-detail-review" :key="selected.id">
           <summary>质检状态与备注</summary>

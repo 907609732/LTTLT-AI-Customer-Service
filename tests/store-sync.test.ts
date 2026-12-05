@@ -1,6 +1,7 @@
+import { platformFixtureRoot } from './helpers/platform-isolation'
+import { isolatePlatformCases } from './helpers/platform-isolation'
 import { describe, expect, it } from 'vitest'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { createStoreSync } from '../electron/store-sync-service'
 import {
@@ -11,7 +12,7 @@ import {
 } from '../src/shared/contracts/backend'
 
 function fixture() {
-  const dir = mkdtempSync(path.join(tmpdir(), 'lingtu-sync-'))
+  const dir = mkdtempSync(path.join(platformFixtureRoot(), 'lingtu-sync-'))
   const snap = emptySnapshot()
   snap.workspaceId = '00000000-0000-4000-8000-000000000001'
   snap.stores = ['source', 'target', 'other'].map((id) => ({
@@ -119,37 +120,41 @@ const request = {
 }
 
 describe('store sync safety', () => {
-  it('previews without writes; applies only targets and rolls back after restart', async () => {
-    const f = fixture()
-    try {
-      const preview = await f.service.preview(request)
-      expect(f.writes).toHaveLength(0)
-      const result = await f.service.apply({ planId: preview.planId, confirmed: true })
-      expect(result.status).toBe('completed')
-      expect(f.products().filter((p) => p.storeId === 'target')).toHaveLength(1)
-      expect(f.snap.welcomeByStore.target.text).toBe('源店欢迎')
-      expect(f.snap.welcomeByStore.target.delayMinSeconds).toBe(5)
-      expect(f.snap.welcomeByStore.target.delayMaxSeconds).toBe(9)
-      expect(f.writes.every((c) => c.storeId === 'target')).toBe(true)
-      const savedWelcome = f.writes.find((c) => c.action === 'save-welcome')
-      expect(savedWelcome?.values).toMatchObject({
-        text: '源店欢迎',
-        enabled: true,
-        delayMinSeconds: 5,
-        delayMaxSeconds: 9,
-        version: 1,
-      })
-      expect(savedWelcome?.values).not.toHaveProperty('enabledAt')
-      const restarted = createStoreSync({ directory: f.dir, port: f.port })
-      await restarted.rollback({ backupId: result.backupId, confirmed: true })
-      expect(f.products().filter((p) => p.storeId === 'target')).toHaveLength(0)
-      expect(f.snap.welcomeByStore.target.text).toBe('目标原文')
-      expect(f.snap.welcomeByStore.target.delayMinSeconds).toBe(1)
-      expect(f.snap.welcomeByStore.target.delayMaxSeconds).toBe(3)
-    } finally {
-      f.cleanup()
-    }
-  })
+  it.each(['\u6e90\u5e97\u6b22\u8fce', '\u6e90\u5e97\u6b22\u8fce\ud83d\ude00'])(
+    'previews without writes; applies only targets and rolls back after restart %s',
+    async (welcomeText) => {
+      const f = fixture()
+      f.snap.welcomeByStore.source.text = welcomeText
+      try {
+        const preview = await f.service.preview(request)
+        expect(f.writes).toHaveLength(0)
+        const result = await f.service.apply({ planId: preview.planId, confirmed: true })
+        expect(result.status).toBe('completed')
+        expect(f.products().filter((p) => p.storeId === 'target')).toHaveLength(1)
+        expect(f.snap.welcomeByStore.target.text).toBe(welcomeText)
+        expect(f.snap.welcomeByStore.target.delayMinSeconds).toBe(5)
+        expect(f.snap.welcomeByStore.target.delayMaxSeconds).toBe(9)
+        expect(f.writes.every((c) => c.storeId === 'target')).toBe(true)
+        const savedWelcome = f.writes.find((c) => c.action === 'save-welcome')
+        expect(savedWelcome?.values).toMatchObject({
+          text: welcomeText,
+          enabled: true,
+          delayMinSeconds: 5,
+          delayMaxSeconds: 9,
+          version: 1,
+        })
+        expect(savedWelcome?.values).not.toHaveProperty('enabledAt')
+        const restarted = createStoreSync({ directory: f.dir, port: f.port })
+        await restarted.rollback({ backupId: result.backupId, confirmed: true })
+        expect(f.products().filter((p) => p.storeId === 'target')).toHaveLength(0)
+        expect(f.snap.welcomeByStore.target.text).toBe('目标原文')
+        expect(f.snap.welcomeByStore.target.delayMinSeconds).toBe(1)
+        expect(f.snap.welcomeByStore.target.delayMaxSeconds).toBe(3)
+      } finally {
+        f.cleanup()
+      }
+    },
+  )
   it('legacy welcome records without delay fields compare as 1～3 defaults and stay compatible', async () => {
     const f = fixture()
     try {
@@ -330,3 +335,5 @@ describe('store sync safety', () => {
     }
   })
 })
+
+isolatePlatformCases()

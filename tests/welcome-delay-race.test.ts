@@ -1,8 +1,9 @@
+import { isolatePlatformCases } from './helpers/platform-isolation'
 import { expect, it } from 'vitest'
 import { createReplyValidityGate } from '../electron/welcome-delay'
 import type { SendProposal } from '../electron/review-console'
 
-it('welcome validity remains in the proposal guard until the actual platform send', async () => {
+function fixture() {
   const setting = { enabled: true, text: '欢迎', version: 1 }
   const proposal: SendProposal = {
     storeId: 'shop',
@@ -19,22 +20,31 @@ it('welcome validity remains in the proposal guard until the actual platform sen
     conversation: () => ({ fingerprint: 'same', lastFrom: 'buyer' }),
     cancel: () => {},
   })
-  expect(await gate(proposal, true)).toBe(true)
-  expect(proposal.isCurrent()).toBe(true)
-  setting.version += 1
-  expect(proposal.isCurrent()).toBe(false)
+  return { setting, proposal, gate }
+}
 
-  // Configuration changes during the last asynchronous page read must still cancel.
+it.each(['version', 'disabled'] as const)(
+  'approved welcome is invalidated by %s before send',
+  async (change) => {
+    const { setting, proposal, gate } = fixture()
+    expect(await gate(proposal, true)).toBe(true)
+    expect(proposal.isCurrent()).toBe(true)
+    if (change === 'version') setting.version += 1
+    else setting.enabled = false
+    expect(proposal.isCurrent()).toBe(false)
+  },
+)
+
+it('configuration changing during the final asynchronous page read cancels send', async () => {
+  const { setting, proposal, gate } = fixture()
   const page = {
     known: true,
     uid: 'buyer',
     page: 'p1',
-    messages: [{ from: 'buyer', content: '在吗' }],
+    messages: [{ from: 'buyer', content: 'question' }],
   }
   const next = {
     ...proposal,
-    isCurrent: () => true,
-    welcome: { version: setting.version },
     pageReview: page,
     getPageReview: async () => {
       setting.enabled = false
@@ -42,4 +52,7 @@ it('welcome validity remains in the proposal guard until the actual platform sen
     },
   }
   expect(await gate(next, true)).toBe(false)
+  expect(next.isCurrent()).toBe(false)
 })
+
+isolatePlatformCases()

@@ -44,7 +44,6 @@ const collectionNotice = '正在采集商品资料，完成后可在商品条目
 
 /** Local manager state is independent from reception selection; async results retain account/store leases. */
 export function useKnowledgeManager(initialProblems = false) {
-  const entryHistory = ref<{ version: KnowledgeVersion; reviewed: boolean }[]>([])
   const runtime = useRuntimeStore(),
     desktop = getDesktop()
   const workspace = ref(''),
@@ -136,7 +135,6 @@ export function useKnowledgeManager(initialProblems = false) {
     trial = ref<KnowledgeTrial>(),
     trialSku = ref(''),
     sources = ref<KnowledgeSource[]>([])
-  const sourceVersions = ref<KnowledgeSource[]>([])
   const {
     catalog,
     catalogIds,
@@ -304,8 +302,6 @@ export function useKnowledgeManager(initialProblems = false) {
       ...service,
       productPackage: (input: Parameters<typeof service.productPackage>[0]) =>
         guard(service.productPackage(input)),
-      productPackageHistory: (shop: string, bindingId: string) =>
-        guard(service.productPackageHistory(shop, bindingId)),
       productPackageImages: (shop: string, bindingId: string) =>
         guard(service.productPackageImages(shop, bindingId)),
       query: <T extends KnowledgeQuery>(query: T) => guard(service.query(query)),
@@ -317,8 +313,6 @@ export function useKnowledgeManager(initialProblems = false) {
       productReplyRequests: (bindingId: string) => guard(service.productReplyRequests(bindingId)),
       trial: (input: Parameters<typeof service.trial>[0]) => guard(service.trial(input)),
       asset: (id: string) => guard(service.asset(id)),
-      sourceHistory: (id: string) => guard(service.sourceHistory(id)),
-      entryHistory: (id: string) => guard(service.entryHistory(id)),
       deleteFamily: (input: Parameters<typeof service.deleteFamily>[0]) =>
         guard(service.deleteFamily(input)),
       pipeline: <T extends KnowledgePipelineInput>(input: T) => guard(service.pipeline(input)),
@@ -345,6 +339,7 @@ export function useKnowledgeManager(initialProblems = false) {
     disposed = false,
     timer: ReturnType<typeof setTimeout> | undefined,
     saveTail: Promise<void> = Promise.resolve(),
+    deletingEntryId: string | undefined,
     offContext: (() => void) | undefined,
     offClose: (() => void) | undefined
   let catalogRetry:
@@ -444,6 +439,7 @@ export function useKnowledgeManager(initialProblems = false) {
     return { ...first, items: [...items.values()] }
   }
   let displayedGeneralPage = ''
+  let displayedReviewScope = ''
   async function refresh() {
     if (!storeId.value || !workspace.value) return
     const id = ++ticket,
@@ -456,8 +452,12 @@ export function useKnowledgeManager(initialProblems = false) {
         ? JSON.stringify([w, s, search.value, page.value])
         : ''
     if (!generalPage) displayedGeneralPage = ''
+    const reviewScope = view.value === 'review' ? JSON.stringify([w, s, search.value]) : ''
+    if (!reviewScope) displayedReviewScope = ''
     loading.value =
       !(generalPage && displayedGeneralPage === generalPage) &&
+      // 保留同一店铺/筛选已读取的审核列表，删除及末页回退时后台更新，不卸载列表。
+      !(reviewScope && displayedReviewScope === reviewScope) &&
       !(
         view.value === 'library' &&
         tab.value === 'products' &&
@@ -525,6 +525,7 @@ export function useKnowledgeManager(initialProblems = false) {
         const result = await pendingPage(service, s, search.value, page.value * 20, 20)
         assertLease(w, s)
         if (id !== ticket) return
+        displayedReviewScope = reviewScope
         entries.value = result.items
         total.value = result.total
       } else if (tab.value === 'products') {
@@ -608,7 +609,8 @@ export function useKnowledgeManager(initialProblems = false) {
     const operation = saveTail.then(async () => {
       assertCapturedLease(revision, w, shop)
       if (session !== draftSession) throw Error('编辑内容已切换，请重新操作')
-      if (!dirty.value || !draft.value) return
+      if (!dirty.value || !draft.value || (deletingEntryId && draft.value.id === deletingEntryId))
+        return
       if (!draft.value.question.trim() || !draft.value.answer.trim())
         throw Error('请填写问题和答案后保存；草稿仍保留在编辑器中')
       const input = knowledgeDraftSchema.parse(draft.value),
@@ -656,7 +658,7 @@ export function useKnowledgeManager(initialProblems = false) {
       await saveOnce()
       assertCapturedLease(revision, w, shop)
       if (session !== draftSession) throw Error('编辑内容已切换，请重新操作')
-    } while (dirty.value)
+    } while (dirty.value && (!deletingEntryId || draft.value?.id !== deletingEntryId))
   }
   function changed() {
     editGeneration++
@@ -680,11 +682,55 @@ export function useKnowledgeManager(initialProblems = false) {
     draftSession++
     draftMiss.value = undefined
     draftMissBinding.value = undefined
-    entryHistory.value = []
     clearTimeout(timer)
     draft.value = undefined
     dirty.value = false
     saved.value = undefined
+  }
+  async function deleteKnowledgeEntry(target: KnowledgeEntry) {
+    const service = client()
+    const revision = leaseRevision.value,
+      w = workspace.value,
+      shop = storeId.value
+    const editingTarget = draft.value?.id === target.id
+    if (editingTarget) {
+      deletingEntryId = target.id
+      clearTimeout(timer)
+    }
+    try {
+      if (editingTarget) await saveTail
+      assertCapturedLease(revision, w, shop)
+      await service.command({
+        type: 'delete-entry',
+        entryId: target.id,
+        expectedRevision: target.revision,
+      })
+      if (draft.value?.id === target.id) discardDraft()
+      if (detail.value)
+        detail.value.entries = detail.value.entries.filter((entry) => entry.id !== target.id)
+      const profile = productProfile.profile.value
+      if (profile?.knowledgePoints.some((point) => point.id === target.id)) {
+        productProfile.profile.value = {
+          ...profile,
+          knowledgePoints: profile.knowledgePoints.filter((point) => point.id !== target.id),
+        }
+        try {
+          const next = await service.productProfile(shop, profile.binding.id)
+          const current = productProfile.profile.value
+          if (current?.binding.id === next.binding.id)
+            productProfile.profile.value = {
+              ...current,
+              knowledge: next.knowledge,
+              knowledgePoints: next.knowledgePoints,
+            }
+        } catch {
+          if (revision === leaseRevision.value)
+            notice.value = '知识点已删除，重新打开商品可刷新计数'
+        }
+      }
+    } finally {
+      if (deletingEntryId === target.id) deletingEntryId = undefined
+    }
   }
   async function saveSettings() {
     if (!settings.value) return
@@ -709,10 +755,8 @@ export function useKnowledgeManager(initialProblems = false) {
     draft.value = undefined
     saved.value = undefined
     detail.value = undefined
-    entryHistory.value = []
     detailBinding.value = undefined
     sources.value = []
-    sourceVersions.value = []
     detailTab.value = 'qa'
     trial.value = undefined
     question.value = ''
@@ -884,18 +928,10 @@ export function useKnowledgeManager(initialProblems = false) {
     draftSession++
     draftMiss.value = undefined
     draftMissBinding.value = undefined
-    entryHistory.value = []
     draft.value = editable(entry.draft)
     saved.value = entry.draft
     dirty.value = false
     autosave.value = entry.approved ? '编辑后保存为草稿，旧审核版仍保留' : '草稿 · 尚未发布'
-  }
-  async function loadEntryHistory() {
-    const id = draft.value?.id,
-      session = draftSession
-    if (!id) return
-    const history = await client().entryHistory(id)
-    if (session === draftSession && draft.value?.id === id) entryHistory.value = history
   }
   async function createOverride(entry: KnowledgeEntry) {
     await saveDraft()
@@ -903,7 +939,6 @@ export function useKnowledgeManager(initialProblems = false) {
     draftSession++
     draftMiss.value = undefined
     draftMissBinding.value = undefined
-    entryHistory.value = []
     draft.value = {
       scope: detailBinding.value
         ? { kind: 'binding', bindingId: detailBinding.value.id }
@@ -936,7 +971,6 @@ export function useKnowledgeManager(initialProblems = false) {
     draftSession++
     draftMiss.value = undefined
     draftMissBinding.value = undefined
-    entryHistory.value = []
     draft.value = {
       scope: detailBinding.value
         ? { kind: 'binding', bindingId: detailBinding.value.id }
@@ -1493,13 +1527,13 @@ export function useKnowledgeManager(initialProblems = false) {
         detailBinding.value = undefined
         detailTab.value = 'qa'
         sources.value = []
-        sourceVersions.value = []
         trial.value = undefined
         question.value = ''
         trialSku.value = ''
         products.value = []
         training.reset()
         displayedGeneralPage = ''
+        displayedReviewScope = ''
         entries.value = []
         jobs.value = []
         misses.value = []
@@ -1523,7 +1557,6 @@ export function useKnowledgeManager(initialProblems = false) {
         canonicals.value = []
         maintenance.reset()
         deleteReview.value = undefined
-        entryHistory.value = []
         resetCatalog()
         productProfile.reset()
         ingestion.reset()
@@ -1616,7 +1649,6 @@ export function useKnowledgeManager(initialProblems = false) {
     trialSku,
     sources,
     removing,
-    sourceVersions,
     addingProduct,
     newTitle,
     newProductId,
@@ -1639,6 +1671,7 @@ export function useKnowledgeManager(initialProblems = false) {
     saveDraft,
     prepareLeave,
     discardDraft,
+    deleteKnowledgeEntry,
     saveSettings,
     closeEditor,
     changeStore,
@@ -1685,8 +1718,6 @@ export function useKnowledgeManager(initialProblems = false) {
     doTrial,
     backup,
     backupStore,
-    entryHistory,
-    loadEntryHistory,
     deleteReview,
     previewDeleteFamily,
     confirmDeleteFamily,

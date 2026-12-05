@@ -1,5 +1,6 @@
+import { cleanupCoreResources } from './helpers/core-cleanup'
 import { EventEmitter } from 'node:events'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi, afterEach } from 'vitest'
 import { createTerminalHost } from '../electron/developer-debug/pty'
 
 class FakePty extends EventEmitter {
@@ -27,19 +28,21 @@ function fixture() {
   const killTree = vi.fn(async () => {
     instances.at(-1)?.emit('exit', { exitCode: 1 })
   })
-  const host = createTerminalHost({
-    cwd: () => 'C:\\source-project',
-    loadPty: async () => ({
-      spawn: () => {
-        const pty = new FakePty()
-        instances.push(pty)
-        return pty
-      },
+  const host = trackResource(
+    createTerminalHost({
+      cwd: () => 'C:\\source-project',
+      loadPty: async () => ({
+        spawn: () => {
+          const pty = new FakePty()
+          instances.push(pty)
+          return pty
+        },
+      }),
+      killProcessTree: killTree,
+      onData: data,
+      onExit: exit,
     }),
-    killProcessTree: killTree,
-    onData: data,
-    onExit: exit,
-  })
+  )
   return { host, instances, data, exit, killTree }
 }
 
@@ -53,13 +56,15 @@ describe('terminal host', () => {
           finish = resolve
         }),
     )
-    const host = createTerminalHost({
-      cwd: () => '.',
-      loadPty: async () => ({ spawn: () => pty }),
-      killProcessTree: tree,
-      onData: vi.fn(),
-      onExit: vi.fn(),
-    })
+    const host = trackResource(
+      createTerminalHost({
+        cwd: () => '.',
+        loadPty: async () => ({ spawn: () => pty }),
+        killProcessTree: tree,
+        onData: vi.fn(),
+        onExit: vi.fn(),
+      }),
+    )
     const session = await host.connect({ ownerId: 1, workspaceId: 'w', cols: 80, rows: 24 })
     let done = false
     const closing = host
@@ -99,32 +104,34 @@ describe('terminal host', () => {
     host.dispose()
   })
 
-  it('relays input/output/resize, suppresses stale sessions and keeps the replay buffer bounded', async () => {
-    const { host, instances, data } = fixture()
-    const session = await host.connect({
-      ownerId: 7,
-      workspaceId: 'workspace-a',
-      cols: 80,
-      rows: 24,
-    })
-    host.write({
-      ownerId: 7,
-      workspaceId: 'workspace-a',
-      sessionId: session.sessionId,
-      data: 'echo 中文\r',
-    })
-    expect(instances[0]!.writes).toEqual(['echo 中文\r'])
-    instances[0]!.emit('data', '中文输出\r\n')
-    expect(data).toHaveBeenLastCalledWith({ sessionId: session.sessionId, data: '中文输出\r\n' })
-    host.resize({
-      ownerId: 7,
-      workspaceId: 'workspace-a',
-      sessionId: session.sessionId,
-      cols: 132,
-      rows: 43,
-    })
-    expect(instances[0]!.sizes.at(-1)).toEqual({ cols: 132, rows: 43 })
-    for (const cols of [0, -1, 1.5, 501]) {
+  it.each([0, -1, 1.5, 501].map((value) => [value] as const))(
+    'relays input/output/resize, suppresses stale sessions and keeps the replay buffer bounded [%j]',
+    async (cols) => {
+      const { host, instances, data } = fixture()
+      const session = await host.connect({
+        ownerId: 7,
+        workspaceId: 'workspace-a',
+        cols: 80,
+        rows: 24,
+      })
+      host.write({
+        ownerId: 7,
+        workspaceId: 'workspace-a',
+        sessionId: session.sessionId,
+        data: 'echo 中文\r',
+      })
+      expect(instances[0]!.writes).toEqual(['echo 中文\r'])
+      instances[0]!.emit('data', '中文输出\r\n')
+      expect(data).toHaveBeenLastCalledWith({ sessionId: session.sessionId, data: '中文输出\r\n' })
+      host.resize({
+        ownerId: 7,
+        workspaceId: 'workspace-a',
+        sessionId: session.sessionId,
+        cols: 132,
+        rows: 43,
+      })
+      expect(instances[0]!.sizes.at(-1)).toEqual({ cols: 132, rows: 43 })
+
       expect(() =>
         host.resize({
           ownerId: 7,
@@ -134,22 +141,27 @@ describe('terminal host', () => {
           rows: 24,
         }),
       ).toThrow()
-    }
-    for (let i = 0; i < 400; i++) instances[0]!.emit('data', 'x'.repeat(1000))
-    const reconnect = await host.connect({
-      ownerId: 7,
-      workspaceId: 'workspace-a',
-      cols: 80,
-      rows: 24,
-    })
-    expect(reconnect.buffer.length).toBeLessThanOrEqual(64 * 1024)
-    await host.disconnect({ ownerId: 7, workspaceId: 'workspace-a', sessionId: session.sessionId })
-    expect(instances[0]!.killed).toBe(false)
-    data.mockClear()
-    instances[0]!.emit('data', 'late output')
-    expect(data).not.toHaveBeenCalled()
-    host.dispose()
-  })
+
+      for (let i = 0; i < 400; i++) instances[0]!.emit('data', 'x'.repeat(1000))
+      const reconnect = await host.connect({
+        ownerId: 7,
+        workspaceId: 'workspace-a',
+        cols: 80,
+        rows: 24,
+      })
+      expect(reconnect.buffer.length).toBeLessThanOrEqual(64 * 1024)
+      await host.disconnect({
+        ownerId: 7,
+        workspaceId: 'workspace-a',
+        sessionId: session.sessionId,
+      })
+      expect(instances[0]!.killed).toBe(false)
+      data.mockClear()
+      instances[0]!.emit('data', 'late output')
+      expect(data).not.toHaveBeenCalled()
+      host.dispose()
+    },
+  )
 
   it('ends the process tree on disconnect and does not deliver an old owner output to a new window', async () => {
     const { host, instances, data, killTree, exit } = fixture()
@@ -193,19 +205,28 @@ describe('terminal host', () => {
   })
 
   it('reports spawn failures and never falls back to a fake one-line terminal', async () => {
-    const host = createTerminalHost({
-      cwd: () => 'C:\\source-project',
-      loadPty: async () => ({
-        spawn: () => {
-          throw new Error('ConPTY unavailable')
-        },
+    const host = trackResource(
+      createTerminalHost({
+        cwd: () => 'C:\\source-project',
+        loadPty: async () => ({
+          spawn: () => {
+            throw new Error('ConPTY unavailable')
+          },
+        }),
+        onData: vi.fn(),
+        onExit: vi.fn(),
       }),
-      onData: vi.fn(),
-      onExit: vi.fn(),
-    })
+    )
     await expect(
       host.connect({ ownerId: 1, workspaceId: 'w', cols: 80, rows: 24 }),
     ).rejects.toThrow(/ConPTY unavailable/)
     host.dispose()
   })
 })
+
+const tracked: (() => unknown | Promise<unknown>)[] = []
+function trackResource<T extends { dispose(): unknown }>(resource: T): T {
+  tracked.push(() => resource.dispose())
+  return resource
+}
+afterEach(() => cleanupCoreResources(tracked))

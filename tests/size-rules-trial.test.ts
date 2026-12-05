@@ -1,8 +1,11 @@
 // @vitest-environment node
+import {
+  disposeKnowledgeResources,
+  createKnowledgeTestDirectory,
+} from './helpers/knowledge-harness'
 import { afterEach, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
-import os from 'node:os'
-import path from 'node:path'
+
 import { z } from 'zod'
 import { createKnowledgeRepository } from '../electron/knowledge'
 import { createKnowledgeRuntime } from '../electron/knowledge-runtime'
@@ -11,7 +14,7 @@ import type { SizeRuleFields } from '../src/shared/contracts/size-rules'
 
 const cleanup: (() => void)[] = []
 afterEach(() => {
-  for (const dispose of cleanup.splice(0).reverse()) dispose()
+  disposeKnowledgeResources(cleanup)
 })
 
 const draft: SizeRuleFields = {
@@ -34,8 +37,8 @@ const draft: SizeRuleFields = {
 }
 
 function setup() {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'size-trial-'))
-  const sizeDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'size-trial-rules-'))
+  const directory = createKnowledgeTestDirectory('size-trial-')
+  const sizeDirectory = createKnowledgeTestDirectory('size-trial-rules-')
   cleanup.push(() => fs.rmSync(directory, { recursive: true, force: true }))
   cleanup.push(() => fs.rmSync(sizeDirectory, { recursive: true, force: true }))
   const repository = createKnowledgeRepository({ directory, workspaceId: 'workspace' })
@@ -200,4 +203,26 @@ describe('knowledge trial size integration', () => {
     })) as { answer: string }
     expect(result.answer).toBe('普通知识回答')
   })
+})
+
+it.each([
+  { workspaceId: 'old', storeId: 's' },
+  { workspaceId: 'workspace', storeId: 'foreign' },
+])('试问越权 $workspaceId/$storeId 时不调用模型或写知识', async ({ workspaceId, storeId }) => {
+  const { repository } = setup()
+  const runtime = trialRuntime(repository, { resolve: async () => null, unavailable: () => '' })
+  let calls = 0
+  runtime.setModel({
+    vision: () => ({ supported: false, reason: '', maxImages: 0 }),
+    complete: async () => {
+      calls++
+      return '不应生成'
+    },
+  })
+  const before = repository.listEntries()
+  await expect(
+    runtime.request({ workspaceId, operation: 'trial', input: { storeId, query: '推荐尺码' } }),
+  ).rejects.toThrow()
+  expect(calls).toBe(0)
+  expect(repository.listEntries()).toEqual(before)
 })

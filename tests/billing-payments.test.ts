@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent } from 'vue'
-import { flushPromises, mount } from '@vue/test-utils'
+import { flushPromises, mount, enableAutoUnmount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import ElementPlus from 'element-plus'
 import { useRuntimeStore } from '../src/shared/state/runtime'
@@ -280,5 +280,11 @@ describe('扫码渠道收银台', () => {
     await billing.checkPayment(true)
     expect(reads).toBe(stoppedAt + 1)
     wrapper.unmount()
+    const afterUnmount = reads
+    await vi.advanceTimersByTimeAsync(6000)
+    expect(reads).toBe(afterUnmount)
   })
 })
+
+// Unmount even when an assertion fails, releasing watchers and polling timers.
+enableAutoUnmount(afterEach)

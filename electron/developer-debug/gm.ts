@@ -16,7 +16,7 @@ export interface GmStore {
   sendMode: 'review' | 'auto'
 }
 export interface GmPopupStatus {
-  mode: 'allow' | 'block'
+  mode: 'default' | 'allow' | 'block'
   applied: boolean
   url: string
   message: string
@@ -189,7 +189,7 @@ export function createGmRegistry(options: GmRegistryOptions) {
       const value = options.popup.status(target.id)
       return [
         `店铺: ${target.storeName} (${target.id})`,
-        `策略: ${value.mode === 'allow' ? 'allow' : 'block（厂商默认）'}`,
+        `策略: ${value.mode === 'default' ? '站内在软件内打开（默认）' : value.mode}`,
         `生效: ${value.applied ? '是' : '否'}${value.url ? ` | ${value.url}` : ''}`,
         value.message || '策略只在本次源码运行内有效，重启恢复默认。',
       ].join('\n')

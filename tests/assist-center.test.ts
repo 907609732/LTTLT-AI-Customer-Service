@@ -1,3 +1,6 @@
+import { enableAutoUnmount } from '@vue/test-utils'
+import { afterEach as disposePlatformView } from 'vitest'
+import { isolatePlatformCases } from './helpers/platform-isolation'
 import { afterEach, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
@@ -139,16 +142,14 @@ it('默认预警只列待人工会话，平台事项没有数据时不伪装已�
   expect(wrapper.text()).toContain('同步')
   wrapper.unmount()
 })
-it('预警列表在待回复和已回复都显示闲鱼图标', async () => {
+it.each(['pending', 'replied'])('预警列表在待回复和已回复都显示闲鱼图标', async (status) => {
   const { wrapper, runtime } = await fixture()
   runtime.snapshot.stores[0]!.platform = 'xianyu'
   await flushPromises()
-  for (const status of ['pending', 'replied']) {
-    await wrapper.get(`[data-consult-status="${status}"]`).trigger('click')
-    expect(wrapper.get('[data-conversation] img[alt="闲鱼"]').attributes('src')).toContain(
-      'workbench-platform-xianyu',
-    )
-  }
+  await wrapper.get(`[data-consult-status="${status}"]`).trigger('click')
+  expect(wrapper.get('[data-conversation] img[alt="闲鱼"]').attributes('src')).toContain(
+    'workbench-platform-xianyu',
+  )
   wrapper.unmount()
 })
 it('辅助浮窗导航事件切到目标标签和工单子页', async () => {
@@ -711,6 +712,27 @@ it('店铺筛选菜单与已选项都使用对应平台的小图标', async () =
   expect(picker.props('modelValue')).toBe('')
   wrapper.unmount()
 })
+it('人工已回复后仍能把同一个买家会话转回 AI', async () => {
+  const { wrapper, runtime, run } = await fixture()
+  const row = runtime.snapshot.conversations[1]!
+  run.mockImplementationOnce(async () => {
+    row.status = 'pending'
+    row.handoffAlert = undefined
+    return { status: 'ok', message: '完成', data: {} }
+  })
+
+  await wrapper.get('[data-consult-status="replied"]').trigger('click')
+  await wrapper.get('.assist-resume').trigger('click')
+  await flushPromises()
+
+  expect(run).toHaveBeenCalledWith({
+    action: 'resume-conversation',
+    storeId: 's1',
+    conversationId: 'b',
+  })
+  expect(wrapper.find('.assist-resume').exists()).toBe(false)
+  wrapper.unmount()
+})
 it('未选中会话时可转回 AI，并显示主进程返回的店铺暂停提示', async () => {
   const { wrapper, run } = await fixture()
   const message = '会话已转回 AI。店铺 AI 仍处于暂停，暂时不会回复。'
@@ -724,7 +746,11 @@ it('未选中会话时可转回 AI，并显示主进程返回的店铺暂停提�
   })
   expect(wrapper.get('.assist-feedback').text()).toBe(message)
 })
-it('音量自动保存，三行试听分别使用已保存音量', async () => {
+it.each([
+  ['转人工', 'handoff'],
+  ['工单', 'ticket'],
+  ['售后', 'aftersale'],
+])('音量自动保存，三行试听分别使用已保存音量', async (label, kind) => {
   const { wrapper } = await fixture({ native: true })
   const state = await mockDesktop.assistState()
   mockDesktop.updateAssistPreferences.mockImplementation(async (patch) =>
@@ -740,14 +766,12 @@ it('音量自动保存，三行试听分别使用已保存音量', async () => {
     'workspace-one',
   )
   expect(wrapper.get('output').text()).toBe('23%')
-  for (const [label, kind] of [
-    ['转人工', 'handoff'],
-    ['工单', 'ticket'],
-    ['售后', 'aftersale'],
-  ]) {
-    await wrapper.get('[aria-label="试听' + label + '提醒"]').trigger('click')
-    await flushPromises()
-    expect(sound).toHaveBeenLastCalledWith(0.23, kind, 'voice')
-  }
+  await wrapper.get('[aria-label="试听' + label + '提醒"]').trigger('click')
+  await flushPromises()
+  expect(sound).toHaveBeenLastCalledWith(0.23, kind, 'voice')
   wrapper.unmount()
 })
+
+isolatePlatformCases()
+
+enableAutoUnmount(disposePlatformView)

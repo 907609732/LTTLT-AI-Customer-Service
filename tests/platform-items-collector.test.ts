@@ -1,3 +1,5 @@
+import { trackPlatformResource } from './helpers/platform-isolation'
+import { isolatePlatformCases } from './helpers/platform-isolation'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   createAssistPlatformCollector,
@@ -21,11 +23,13 @@ describe('平台只读同步', () => {
       .fn()
       .mockResolvedValueOnce({ ...empty(), recognized: false })
       .mockResolvedValue(empty())
-    const collector = createAssistPlatformCollector({
-      workspaceId: 'workspace-a',
-      stores: () => [store],
-      read,
-    })
+    const collector = trackPlatformResource(
+      createAssistPlatformCollector({
+        workspaceId: 'workspace-a',
+        stores: () => [store],
+        read,
+      }),
+    )
     expect(collector.snapshot().stores[0].total).toBeNull()
     await collector.refresh(store.id, 'ticket')
     expect(collector.snapshot().stores[0]).toMatchObject({ status: 'error', total: null })
@@ -35,18 +39,19 @@ describe('平台只读同步', () => {
       total: 0,
       complete: true,
     })
-    collector.dispose()
   })
   it('身份不符拒绝记录，登录过期准确显示未登录', async () => {
     const read = vi
       .fn()
       .mockResolvedValueOnce({ ...empty(), identityId: 'wrong-shop' })
       .mockResolvedValue({ ...empty(), authenticated: false })
-    const collector = createAssistPlatformCollector({
-      workspaceId: 'workspace-a',
-      stores: () => [store],
-      read,
-    })
+    const collector = trackPlatformResource(
+      createAssistPlatformCollector({
+        workspaceId: 'workspace-a',
+        stores: () => [store],
+        read,
+      }),
+    )
     await collector.refresh(store.id, 'ticket')
     expect(collector.snapshot().stores[0]).toMatchObject({
       status: 'error',
@@ -56,7 +61,6 @@ describe('平台只读同步', () => {
     expect(collector.snapshot().stores[0].message).toContain('身份')
     await collector.refresh(store.id, 'ticket')
     expect(collector.snapshot().stores[0].status).toBe('login_required')
-    collector.dispose()
   })
   it('分页重复按平台业务ID去重，读取失败保留上次记录与时间', async () => {
     const item = {
@@ -72,12 +76,14 @@ describe('平台只读同步', () => {
       .fn()
       .mockResolvedValueOnce({ ...empty(), items: [item, item], total: 1 })
       .mockRejectedValueOnce(new Error('页面暂时不可用'))
-    const collector = createAssistPlatformCollector({
-      workspaceId: 'workspace-a',
-      stores: () => [store],
-      read,
-      now: () => 1000,
-    })
+    const collector = trackPlatformResource(
+      createAssistPlatformCollector({
+        workspaceId: 'workspace-a',
+        stores: () => [store],
+        read,
+        now: () => 1000,
+      }),
+    )
     await collector.refresh(store.id, 'ticket')
     expect(collector.snapshot().stores[0].items).toHaveLength(1)
     await collector.refresh(store.id, 'ticket')
@@ -88,28 +94,28 @@ describe('平台只读同步', () => {
       complete: false,
     })
     expect(collector.snapshot().stores[0].items).toHaveLength(1)
-    collector.dispose()
   })
-  it('超时保留unknown，后续迟到响应不得改写', async () => {
+  it.each([20, 80])('超时保留unknown，后续迟到响应不得改写 %s', async (timeoutMs) => {
     vi.useFakeTimers()
     let resolve!: (value: AssistPageResult) => void
-    const collector = createAssistPlatformCollector({
-      workspaceId: 'workspace-a',
-      stores: () => [store],
-      timeoutMs: 20,
-      read: () =>
-        new Promise((done) => {
-          resolve = done
-        }),
-    })
+    const collector = trackPlatformResource(
+      createAssistPlatformCollector({
+        workspaceId: 'workspace-a',
+        stores: () => [store],
+        timeoutMs,
+        read: () =>
+          new Promise((done) => {
+            resolve = done
+          }),
+      }),
+    )
     const pending = collector.refresh(store.id, 'ticket')
-    await vi.advanceTimersByTimeAsync(25)
+    await vi.advanceTimersByTimeAsync(timeoutMs + 5)
     await pending
     expect(collector.snapshot().stores[0]).toMatchObject({ status: 'error', total: null })
     resolve(empty())
     await Promise.resolve()
     expect(collector.snapshot().stores[0].status).toBe('error')
-    collector.dispose()
   })
   it('关闭/切换工作区丢弃在途响应，缓存不进入新实例', async () => {
     let resolve!: (value: AssistPageResult) => void
@@ -126,25 +132,28 @@ describe('平台只读同步', () => {
     first.dispose()
     resolve(empty())
     await pending
-    const next = createAssistPlatformCollector({
-      workspaceId: 'workspace-b',
-      stores: () => [store],
-      read: async () => empty(),
-    })
+    const next = trackPlatformResource(
+      createAssistPlatformCollector({
+        workspaceId: 'workspace-b',
+        stores: () => [store],
+        read: async () => empty(),
+      }),
+    )
     expect(next.snapshot()).toMatchObject({
       workspaceId: 'workspace-b',
       stores: [expect.objectContaining({ total: null, items: [] }), expect.anything()],
     })
-    next.dispose()
   })
   it('自动刷新串行、关闭停止、最小化不改变活跃状态', async () => {
     vi.useFakeTimers()
     const read = vi.fn().mockResolvedValue(empty())
-    const collector = createAssistPlatformCollector({
-      workspaceId: 'workspace-a',
-      stores: () => [store],
-      read,
-    })
+    const collector = trackPlatformResource(
+      createAssistPlatformCollector({
+        workspaceId: 'workspace-a',
+        stores: () => [store],
+        read,
+      }),
+    )
     collector.setActive(true)
     await vi.advanceTimersByTimeAsync(1)
     expect(read).toHaveBeenCalledTimes(2)
@@ -153,18 +162,19 @@ describe('平台只读同步', () => {
     collector.setActive(false)
     await vi.advanceTimersByTimeAsync(120000)
     expect(read).toHaveBeenCalledTimes(4)
-    collector.dispose()
   })
   it('浮窗关闭不遗留正在同步状态，迟到响应不回填', async () => {
     let resolve!: (value: AssistPageResult) => void
-    const collector = createAssistPlatformCollector({
-      workspaceId: 'workspace-a',
-      stores: () => [store],
-      read: () =>
-        new Promise((done) => {
-          resolve = done
-        }),
-    })
+    const collector = trackPlatformResource(
+      createAssistPlatformCollector({
+        workspaceId: 'workspace-a',
+        stores: () => [store],
+        read: () =>
+          new Promise((done) => {
+            resolve = done
+          }),
+      }),
+    )
     collector.setActive(true)
     await Promise.resolve()
     expect(collector.snapshot().stores[0].status).toBe('syncing')
@@ -174,23 +184,23 @@ describe('平台只读同步', () => {
     await Promise.resolve()
     await Promise.resolve()
     expect(collector.snapshot().stores[0].total).toBeNull()
-    collector.dispose()
   })
   it('异常总数不能标成同步成功，分页未完整不得声称全部完成', async () => {
     const read = vi
       .fn()
       .mockResolvedValueOnce({ ...empty(), total: -1 })
       .mockResolvedValueOnce({ ...empty(), total: 10, complete: true })
-    const collector = createAssistPlatformCollector({
-      workspaceId: 'workspace-a',
-      stores: () => [store],
-      read,
-    })
+    const collector = trackPlatformResource(
+      createAssistPlatformCollector({
+        workspaceId: 'workspace-a',
+        stores: () => [store],
+        read,
+      }),
+    )
     await collector.refresh(store.id, 'ticket')
     expect(collector.snapshot().stores[0]).toMatchObject({ status: 'error', total: null })
     await collector.refresh(store.id, 'ticket')
     expect(collector.snapshot().stores[0].complete).toBe(false)
-    collector.dispose()
   })
   it('平台宣称0却有记录时拒绝矛盾结果，不伪装成功空列表', async () => {
     const item = {
@@ -202,11 +212,13 @@ describe('平台只读同步', () => {
       status: '待处理',
       detailKey: 'ticket-a',
     }
-    const collector = createAssistPlatformCollector({
-      workspaceId: 'workspace-a',
-      stores: () => [store],
-      read: async () => ({ ...empty(), items: [item], total: 0 }),
-    })
+    const collector = trackPlatformResource(
+      createAssistPlatformCollector({
+        workspaceId: 'workspace-a',
+        stores: () => [store],
+        read: async () => ({ ...empty(), items: [item], total: 0 }),
+      }),
+    )
     await collector.refresh(store.id, 'ticket')
     expect(collector.snapshot().stores[0]).toMatchObject({
       status: 'error',
@@ -214,7 +226,6 @@ describe('平台只读同步', () => {
       items: [],
       complete: false,
     })
-    collector.dispose()
   })
   it('验证码暂停整店自动采集，只有手动刷新才重新尝试', async () => {
     vi.useFakeTimers()
@@ -224,11 +235,13 @@ describe('平台只读同步', () => {
       recognized: false,
       blocked: 'verification',
     })
-    const collector = createAssistPlatformCollector({
-      workspaceId: 'workspace-a',
-      stores: () => [store],
-      read,
-    })
+    const collector = trackPlatformResource(
+      createAssistPlatformCollector({
+        workspaceId: 'workspace-a',
+        stores: () => [store],
+        read,
+      }),
+    )
     collector.setActive(true)
     await vi.advanceTimersByTimeAsync(1)
     expect(read).toHaveBeenCalledTimes(1)
@@ -239,34 +252,36 @@ describe('平台只读同步', () => {
     await collector.refresh(store.id, 'ticket')
     expect(read).toHaveBeenCalledTimes(2)
     expect(collector.snapshot().stores[0].status).toBe('success')
-    collector.dispose()
   })
   it('超时在下一kind开始前取消旧读取，防止后台并行导航', async () => {
     vi.useFakeTimers()
     const activity: string[] = []
-    const collector = createAssistPlatformCollector({
-      workspaceId: 'workspace-a',
-      stores: () => [store],
-      timeoutMs: 20,
-      read: async (_store, kind, signal) => {
-        activity.push(`start:${kind}`)
-        if (kind === 'aftersale') return empty()
-        return new Promise((_resolve, reject) =>
-          signal.addEventListener(
-            'abort',
-            () => {
-              activity.push(`abort:${kind}`)
-              reject(new Error('cancelled'))
-            },
-            { once: true },
-          ),
-        )
-      },
-    })
+    const collector = trackPlatformResource(
+      createAssistPlatformCollector({
+        workspaceId: 'workspace-a',
+        stores: () => [store],
+        timeoutMs: 20,
+        read: async (_store, kind, signal) => {
+          activity.push(`start:${kind}`)
+          if (kind === 'aftersale') return empty()
+          return new Promise((_resolve, reject) =>
+            signal.addEventListener(
+              'abort',
+              () => {
+                activity.push(`abort:${kind}`)
+                reject(new Error('cancelled'))
+              },
+              { once: true },
+            ),
+          )
+        },
+      }),
+    )
     const pending = collector.refresh(store.id)
     await vi.advanceTimersByTimeAsync(25)
     await pending
     expect(activity).toEqual(['start:ticket', 'abort:ticket', 'start:aftersale'])
-    collector.dispose()
   })
 })
+
+isolatePlatformCases()

@@ -1,3 +1,4 @@
+import { cleanupCoreResources } from './helpers/core-cleanup'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -30,7 +31,7 @@ const engine = createRequire(import.meta.url)(
 const { StoreWorker } = engine
 const cleanup: (() => void)[] = []
 afterEach(() => {
-  cleanup.splice(0).forEach((stop) => stop())
+  return cleanupCoreResources(cleanup)
 })
 
 function harness(question = '你好', goods: { goodsId?: string; goodsTitle?: string } = {}) {
@@ -677,5 +678,6 @@ describe('批准后的会话当前性', () => {
 
   it('vendor 与日志边界的发送分类 allowlist 完全一致', () => {
     expect(REVIEW_DIAGNOSTIC_CODES).toEqual(engine.SEND_DIAGNOSTIC_CODES)
+    expect(new Set(REVIEW_DIAGNOSTIC_CODES).size).toBe(REVIEW_DIAGNOSTIC_CODES.length)
   })
 })

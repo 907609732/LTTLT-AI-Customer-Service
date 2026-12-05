@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { flushPromises, mount, enableAutoUnmount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import ReplyMonitorView from '../src/modules/auxiliary/components/ReplyMonitorView.vue'
 import { useRuntimeStore } from '../src/shared/state/runtime'
@@ -288,16 +288,19 @@ it('平台已发送回显不重复候选，失败候选仍明确未确认', asyn
   expect(wrapper.find('[data-action="approve"]').exists()).toBe(false)
 })
 
-it('商品上下文缺失时明确未识别，不显示图片也不把原因输出两次', async () => {
-  const { wrapper, runtime } = fixture('review', true)
-  runtime.snapshot.review.replies[0]!.reason = '页面暂时不可读，请稍后重试'
-  await flushPromises()
-  const summary = wrapper.get('.product-summary')
-  expect(summary.text()).toContain('当前咨询商品未识别')
-  expect(summary.find('img[data-product-image]').exists()).toBe(false)
-  expect(wrapper.html()).not.toContain('javascript:')
-  expect(wrapper.text().match(/页面暂时不可读，请稍后重试/g)).toHaveLength(1)
-})
+it.each(['页面暂时不可读，请稍后重试', '请先选择对应买家'])(
+  'unknown product renders reason once: %s',
+  async (reason) => {
+    const { wrapper, runtime } = fixture('review', true)
+    runtime.snapshot.review.replies[0]!.reason = reason
+    await flushPromises()
+    const summary = wrapper.get('.product-summary')
+    expect(summary.text()).toContain('当前咨询商品未识别')
+    expect(summary.find('img[data-product-image]').exists()).toBe(false)
+    expect(wrapper.html()).not.toContain('javascript:')
+    expect(wrapper.text().split(reason)).toHaveLength(2)
+  },
+)
 
 it('最新气泡更新后把独立滚动区滚到底部', async () => {
   const { wrapper, runtime } = fixture('review', true)
@@ -314,3 +317,6 @@ it('最新气泡更新后把独立滚动区滚到底部', async () => {
   expect(wrapper.get('[data-zone="bubbles"]').text()).toContain('刚发来的最新问题')
   expect(zone.scrollTop).toBe(420)
 })
+
+// Unmount even when an assertion fails, releasing watchers and polling timers.
+enableAutoUnmount(afterEach)

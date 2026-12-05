@@ -1,18 +1,21 @@
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { createKnowledgeTestDirectory } from './helpers/knowledge-harness'
+import { rmSync } from 'node:fs'
+
 import { expect, it } from 'vitest'
 import { createKnowledgeRepository } from '../electron/knowledge'
 import { createAnswerGroupDelivery } from '../electron/knowledge/answer-group-delivery'
 
-it('uses the store FAQ variant, retains image order and rejects a stale approval', () => {
-  const directory = mkdtempSync(join(tmpdir(), 'faq-media-test-'))
+it.each([
+  ['second.png', 'first.png'],
+  ['后图.png', '前图.png'],
+])('FAQ 按原始图片顺序 %s/%s 发送，错店与过期审批均拒绝', (second, first) => {
+  const directory = createKnowledgeTestDirectory('faq-media-test-')
   const repo = createKnowledgeRepository({ directory, workspaceId: 'isolated-fixture' })
   try {
     const media = createAnswerGroupDelivery(repo, () => {})
     const image = (name: string) =>
       repo.addAsset(Buffer.from(name), { name, mimeType: 'image/png' })
-    const images = [image('second.png'), image('first.png')]
+    const images = [image(second), image(first)]
     const draft = {
       scope: { kind: 'store' as const, storeId: 'pdd-test' },
       question: '从哪里发货？',
@@ -21,6 +24,7 @@ it('uses the store FAQ variant, retains image order and rejects a stale approval
       answerImageIds: images.map((v) => v.id),
     }
     const initial = repo.saveDraft(draft)
+    expect(media.matchAnswerGroup({ storeId: 'pdd-test', query: '仓库在哪里' })).toBeNull()
     repo.publish({
       entryId: initial.id,
       expectedDraftRevision: initial.revision,
@@ -33,12 +37,10 @@ it('uses the store FAQ variant, retains image order and rejects a stale approval
     expect(media.matchAnswerGroup({ storeId: 'other-store', query })).toBeNull()
     expect(media.matchAnswerGroup({ storeId: 'pdd-test', query: '广东' })).toBeNull()
     expect(match.imageIds.map((_, i) => media.readAnswerGroupImage(match, i).filename)).toEqual([
-      'second.png',
-      'first.png',
+      second,
+      first,
     ])
-    expect(media.readAnswerGroupImage(match, 0).base64).toBe(
-      Buffer.from('second.png').toString('base64'),
-    )
+    expect(media.readAnswerGroupImage(match, 0).base64).toBe(Buffer.from(second).toString('base64'))
     const updated = repo.saveDraft({
       ...draft,
       id: match.entryId,

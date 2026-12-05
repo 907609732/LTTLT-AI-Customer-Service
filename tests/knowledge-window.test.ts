@@ -135,3 +135,29 @@ describe('trusted knowledge window', () => {
     expect(handlers.size).toBe(0)
   })
 })
+
+it.each([
+  { workspaceId: 'old', storeId: 'a' },
+  { workspaceId: 'w', storeId: 'missing' },
+])('未验证目标 $workspaceId/$storeId 不创建知识库窗口', async (target) => {
+  const f = fixture()
+  await expect(f.manager.open(target)).rejects.toThrow()
+  expect(f.create).not.toHaveBeenCalled()
+  expect(f.win.webContents.send).not.toHaveBeenCalled()
+  f.manager.dispose()
+})
+it('重绑后清除旧商品预选，外部修改返回的上下文不能污染窗口状态', async () => {
+  const f = fixture()
+  await f.manager.open({
+    workspaceId: 'w',
+    storeId: 'a',
+    tab: 'training',
+    productId: 'old-product',
+  })
+  f.manager.rebind('w', 'b')
+  const context = f.manager.context()
+  expect(context).toMatchObject({ storeId: 'b', productId: '', tab: 'training', revision: 2 })
+  context.storeId = 'untrusted'
+  expect(f.manager.context().storeId).toBe('b')
+  f.manager.dispose()
+})

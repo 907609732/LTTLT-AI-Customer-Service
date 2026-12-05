@@ -325,7 +325,11 @@ export function useAssistCenter() {
         })
       })
   }
+  function canResume(row: Conversation) {
+    return row.status === 'handoff' || Boolean(row.handoffAlert)
+  }
   async function resume(row: Conversation) {
+    if (!canResume(row)) return
     const version = epoch
     await runTask(async () => {
       const result = await runtime.run({
@@ -776,6 +780,7 @@ export function useAssistCenter() {
     selectTab,
     focusCurrent,
     acceptHandoff,
+    canResume,
     resume,
     updatePreferences,
     soundTest,

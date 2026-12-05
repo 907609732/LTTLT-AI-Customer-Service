@@ -44,3 +44,12 @@ globalThis.fetch('/shops')
     expect(checkVueSource('modules/shops/components/List.vue', source)).toHaveLength(2)
   })
 })
+
+it.each([
+  'fetch("https://example.test")',
+  'window.fetch("https://example.test")',
+  'localStorage.setItem("key","value")',
+  'sessionStorage.getItem("key")',
+])('component side effect %s is rejected', (source) => {
+  expect(checkSource('modules/shops/components/Fixture.vue', source)).not.toHaveLength(0)
+})

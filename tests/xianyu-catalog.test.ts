@@ -1,3 +1,5 @@
+import { trackPlatformWindow } from './helpers/platform-isolation'
+import { isolatePlatformCases } from './helpers/platform-isolation'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -59,9 +61,11 @@ function pageBridge(window: Window & typeof globalThis, href: string) {
 
 function profile(total: number, batches: number[][]) {
   const href = 'https://www.goofish.com/personal?userId=213'
-  const { window } = new JSDOM(
-    `<button role="tab" aria-controls="items">在售${total}</button><main id="items"><a href="/item?id=999"><span class="title">已卖商品</span></a></main>`,
-    { url: href, runScripts: 'outside-only' },
+  const { window } = trackPlatformWindow(
+    new JSDOM(
+      `<button role="tab" aria-controls="items">在售${total}</button><main id="items"><a href="/item?id=999"><span class="title">已卖商品</span></a></main>`,
+      { url: href, runScripts: 'outside-only' },
+    ),
   )
   pages.push(window)
   window.document.cookie = 'unb=213; path=/'
@@ -84,20 +88,28 @@ function profile(total: number, batches: number[][]) {
   return { window, bridge }
 }
 
-it('reads all on-sale batches from the existing DOM bridge without keeping sold cards from the previous tab', async () => {
-  const { bridge } = profile(4, [
-    [1, 2],
-    [2, 3],
-    [3, 4],
-  ])
-  const result = await readProfileCatalog(bridge, '213', new AbortController().signal)
-  expect(result).toEqual({
-    sellerId: '213',
-    total: 4,
-    complete: true,
-    items: [1, 2, 3, 4].map((id) => ({ productId: String(id), title: `商品 ${id}` })),
-  })
-})
+it.each([
+  {
+    batches: [
+      [1, 2],
+      [2, 3],
+      [3, 4],
+    ],
+  },
+  { batches: [[1], [2], [3], [4]] },
+])(
+  'reads all on-sale batches from the existing DOM bridge without keeping sold cards from the previous tab %s',
+  async ({ batches }) => {
+    const { bridge } = profile(4, batches)
+    const result = await readProfileCatalog(bridge, '213', new AbortController().signal)
+    expect(result).toEqual({
+      sellerId: '213',
+      total: 4,
+      complete: true,
+      items: [1, 2, 3, 4].map((id) => ({ productId: String(id), title: `商品 ${id}` })),
+    })
+  },
+)
 it('reads nested tab counts and scrolls the actual virtual list panel', async () => {
   const { window, bridge } = profile(3, [[1], [2], [3]])
   const tab = window.document.querySelector('button')!
@@ -157,15 +169,17 @@ it('rejects a foreign profile or switched account and stops on a visible platfor
 
 function itemPage() {
   const href = 'https://www.goofish.com/item?id=123'
-  const { window } = new JSDOM(
-    `<title>五金配件_闲鱼</title>
+  const { window } = trackPlatformWindow(
+    new JSDOM(
+      `<title>五金配件_闲鱼</title>
     <header data-spm="itemHeader"><a href="/personal?userId=213">五金店</a></header>
     <div class="item-main-container--abc"><div class="item-main-window-list-item--abc"><img src="//img.alicdn.com/main.jpg"></div>
     <div class="item-main-window-list-item--abc"><img src="https://other.invalid/unrelated.jpg"></div>
     <div class="item-main-info--abc"><div class="price--abc">39.90</div><span class="desc--abc">全新配件，适配 M6</span>
     <div class="labels--abc"><div class="item--abc"><div class="label--abc">材质</div><div class="value--abc">铜</div></div></div></div></div>
     <div class="item-feeds-container--abc"><a href="/personal?userId=999">其他卖家</a><img src="https://img.alicdn.com/other.jpg"></div>`,
-    { url: href, runScripts: 'outside-only' },
+      { url: href, runScripts: 'outside-only' },
+    ),
   )
   pages.push(window)
   window.document.cookie = 'unb=213; path=/'
@@ -231,3 +245,5 @@ it('marks only actual omitted images or attributes as partial', async () => {
   expect(limited.attributes).toHaveLength(60)
   expect(limited.partialNote).toBe('部分商品属性未读取；部分商品图片未读取')
 })
+
+isolatePlatformCases()

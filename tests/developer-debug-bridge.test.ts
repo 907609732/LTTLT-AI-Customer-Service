@@ -48,3 +48,20 @@ describe('developer debug preload capability', () => {
     expect(off).toHaveBeenCalled()
   })
 })
+
+it.each([
+  { requested: false, ready: false },
+  { requested: false, ready: true },
+  { requested: true, ready: false },
+])('failed capability gate %j never exposes or invokes IPC', ({ requested, ready }) => {
+  const invoke = vi.fn()
+  expect(
+    createDeveloperDebugBridge({
+      requested,
+      probe: () => ready,
+      invoke,
+      on: vi.fn(() => () => {}),
+    }),
+  ).toBeUndefined()
+  expect(invoke).not.toHaveBeenCalled()
+})

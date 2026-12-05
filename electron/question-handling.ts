@@ -18,6 +18,7 @@ import {
   type TurnMessage,
   type TurnView,
   type SavedTurnKnowledge,
+  type SaveTurnKnowledge,
 } from '../src/shared/contracts/qc-turns'
 type State = 'edited' | 'saved'
 const metadataKey = (store: string) => 'qc-turn-index-v1:' + JSON.stringify(store)
@@ -102,7 +103,7 @@ export class QuestionHandling {
       } else {
         const question = turnQuestion(sorted, reply)
         if (!question) throw Error('缺少对应的买家提问')
-        const answer = (turn.edit || reply.content).trim()
+        const answer = op.answer ?? (turn.edit || reply.content).trim()
         const products = new Map(this.products(store).map((b) => [b.id, b.title]))
         const scopes: { scope: KnowledgeScope; label: string }[] = []
         if (op.scope === 'store')
@@ -146,7 +147,7 @@ export class QuestionHandling {
             miss.conversationIds.includes(conversationId)
               ? miss
               : undefined
-          const saved = this.saveCorrection(scope, op.question, answer, source)
+          const saved = this.saveCorrection(scope, op, answer, source)
           turn.saves.push({ ...saved, label, question: op.question, answer, at: Date.now() })
         }
       }
@@ -290,10 +291,12 @@ export class QuestionHandling {
 
   private saveCorrection(
     scope: KnowledgeScope,
-    question: string,
+    input: SaveTurnKnowledge,
     answer: string,
     source?: KnowledgeMiss,
   ) {
+    const { question, category, keywords, matchEnabled } = input
+    const answerImageIds = input.answerImageIds && [...new Set(input.answerImageIds)]
     const entries = this.repo
       .rows<KnowledgeEntry>('entries')
       .filter(
@@ -310,25 +313,59 @@ export class QuestionHandling {
       e.draft.origin === 'manual' &&
       !e.draft.sourceRefs.length &&
       !e.draft.modelEvidence
-    const same = entries.filter((e) => editable(e) && e.draft.answer === answer)
+    const metadataMatches = (draft: KnowledgeVersion) =>
+      (category === undefined || (draft.category ?? '') === category) &&
+      (matchEnabled === undefined || (draft.matchEnabled !== false) === matchEnabled) &&
+      (answerImageIds === undefined ||
+        JSON.stringify(draft.answerImageIds ?? []) === JSON.stringify(answerImageIds))
+    const same = entries.filter(
+      (e) => editable(e) && e.draft.answer === answer && metadataMatches(e.draft),
+    )
     const old =
       exact[0] ||
       (same.length === 1 && same[0].draft.keywords.length < 100 && question.length <= 200
         ? same[0]
         : undefined)
     if (old && !editable(old)) throw Error('已有知识需要在知识库中审核')
-    if (exact.length && old?.draft.answer === answer) {
+    const alias = Boolean(old && !exact.length)
+    const mainQuestion = old?.draft.question ?? question
+    const additions = [...new Set([...(alias ? [question] : []), ...(keywords ?? [])])].filter(
+      (text) => !sameQuestion(text, mainQuestion),
+    )
+    const retainedKeywords = old?.draft.keywords ?? []
+    const newKeywords = additions.filter(
+      (text) => !retainedKeywords.some((retained) => sameQuestion(retained, text)),
+    )
+    if (
+      newKeywords.some((text) =>
+        entries.some(
+          (e) =>
+            e.id !== old?.id &&
+            [e.draft.question, ...e.draft.keywords].some((other) => sameQuestion(other, text)),
+        ),
+      )
+    )
+      throw Error('相似问题已用于本范围内的其他知识，请在知识库中确认')
+    if (retainedKeywords.length + newKeywords.length > 100) throw Error('相似问题最多 100 条')
+    if (
+      exact.length &&
+      old?.draft.answer === answer &&
+      metadataMatches(old.draft) &&
+      !newKeywords.length
+    ) {
       if (old.status === 'draft') this.linkAnswer(old.draft, source)
       return { entryId: old.id, revision: old.revision, outcome: '已存在' as const }
     }
-    const alias = Boolean(old && !exact.length)
     const draft = this.saveAnswer(
       {
         ...(old ? { id: old.id, expectedRevision: old.revision } : {}),
         scope,
-        question: old?.draft.question ?? question,
+        question: mainQuestion,
         answer,
-        keywords: alias && old ? [...old.draft.keywords, question] : old?.draft.keywords || [],
+        keywords: [...retainedKeywords, ...newKeywords],
+        category,
+        matchEnabled,
+        answerImageIds,
         origin: 'manual',
         field: 'fact',
         sourceRefs: [],

@@ -1,5 +1,9 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import {
+  disposeKnowledgeResources,
+  createKnowledgeTestDirectory,
+} from './helpers/knowledge-harness'
+import { rmSync, writeFileSync } from 'node:fs'
+
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
@@ -13,14 +17,9 @@ import type {
 import { createCollectorMaterials } from '../electron/knowledge/collector-materials'
 import type { PlatformProductDetail } from '../src/shared/contracts/platform-product'
 const disposals: (() => void)[] = []
-afterEach(() =>
-  disposals
-    .splice(0)
-    .reverse()
-    .forEach((fn) => fn()),
-)
+afterEach(() => disposeKnowledgeResources(disposals))
 function fixture() {
-  const directory = mkdtempSync(join(tmpdir(), 'knowledge-collector-'))
+  const directory = createKnowledgeTestDirectory('knowledge-collector-')
   disposals.push(() => rmSync(directory, { recursive: true, force: true }))
   const repository = createKnowledgeRepository({ directory, workspaceId: 'w' })
   disposals.push(() => repository.dispose())
@@ -344,7 +343,7 @@ describe('catalog-first durable collection', () => {
     let fail = true
     f.provider.collectProducts = async (input) => {
       if (!input.catalogOnly) {
-        for (let i = 0; i < 95; i++)
+        for (let i = 0; i < 81; i++)
           input.onDiagnostic?.({
             at: i,
             step: '读取详情',
@@ -440,9 +439,9 @@ describe('catalog-first durable collection', () => {
       f.repository.listProducts({ storeId: 's' }).items[0]?.sourceSummary.thumbnailAssetId,
     ).toBeNull()
   })
-  it('同一商品最多并行下载三张图片，按原图顺序入库', async () => {
+  it.each([1, 3, 7])('采集 %i 张图片时按三路上限调度且按原图顺序入库', async (count) => {
     const urls = Array.from(
-      { length: 7 },
+      { length: count },
       (_, index) => `https://img.pddpic.com/photo-${index}.png`,
     )
     let active = 0
@@ -466,13 +465,14 @@ describe('catalog-first durable collection', () => {
     })
     const completed = await settle(f, jobId)
     expect(completed.status).toBe('succeeded')
-    expect(peak).toBe(3)
+    expect(peak).toBe(Math.min(count, 3))
+    expect(active).toBe(0)
     const source = f.repository
       .listSources({ storeId: 's' })
       .find((s) => s.label === '平台图片资料')!
-    expect(source.assetIds.map((id) => f.repository.readAsset(id).at(-1))).toEqual([
-      0, 1, 2, 3, 4, 5, 6,
-    ])
+    expect(source.assetIds.map((id) => f.repository.readAsset(id).at(-1))).toEqual(
+      Array.from({ length: count }, (_, index) => index),
+    )
   })
 
   it('下载本件图片时提前读取下一件详情，下一件失败时仍保存本件', async () => {
@@ -901,7 +901,7 @@ it('keeps image/static revisions across signed request metadata and records fail
   expect(JSON.parse(capture.text).images[0].error).toBe('timeout')
 })
 it('pauses a persisted queued collect on reopen and retains its checkpoint', () => {
-  const directory = mkdtempSync(join(tmpdir(), 'collector-reopen-'))
+  const directory = createKnowledgeTestDirectory('collector-reopen-')
   disposals.push(() => rmSync(directory, { recursive: true, force: true }))
   const first = createKnowledgeRepository({ directory, workspaceId: 'one' })
   const job = first.createJob({ kind: 'collect', storeId: 's', payload: { explicit: true } })
@@ -1080,7 +1080,7 @@ it('withdraws old SKU dynamic facts when a new complete platform snapshot no lon
 })
 
 it('keeps collection unavailable when the real repository is in migration read-only mode', async () => {
-  const directory = mkdtempSync(join(tmpdir(), 'collector-readonly-'))
+  const directory = createKnowledgeTestDirectory('collector-readonly-')
   disposals.push(() => rmSync(directory, { recursive: true, force: true }))
   writeFileSync(join(directory, 'product-knowledge.json'), '{corrupt')
   const repository = createKnowledgeRepository({ directory, workspaceId: 'w' })

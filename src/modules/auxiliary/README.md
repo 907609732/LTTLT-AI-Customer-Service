@@ -1,6 +1,6 @@
 # auxiliary 模块
 
-职责：辅助中心、会话预览、后台聚合、助手与弹层。
+职责：辅助中心、会话预览、回复监控与实时日志。
 
 买家消息日志附带逐条 AI 处理状态、调用事实及原因，可跳转请求和显式恢复被暂停会话；历史无证据不能倒推。处理规则见 docs/MESSAGE_AI_STATUS.md。
 
@@ -8,9 +8,9 @@ RuntimeLogsView 是独立日志窗口：已采集的店铺/买家/客服消息�
 
 公开入口：index.ts。跨模块必须从该入口引用，禁止访问 components 或 demo 的内部路径。
 
-界面入口：AiAssistCenterView、MascotFloatView、SnapOverlayView、ConsultPanel、BackendHubView、HubTabBar、HubWebStage。
+界面入口：AiAssistCenterView、ConsultPanel、ReplyMonitorView、RuntimeLogsView。
 
-当前业务状态：AiAssistCenterView 已接采集会话、选择/定位、人工发送、草稿和恢复本会话 AI。其他聚合/助手还原组件尚未承担真实业务；平台真实性需用户验收。
+当前业务状态：AiAssistCenterView 已接采集会话、选择/定位、人工发送、草稿和恢复本会话 AI。平台真实性需用户验收。
 
 2026-11-18 第二轮清理删除无消费者的 `demo/AiAssistCenterView.ts`；该组件自身仍由路由使用，其他仍被组件回退使用的 demo 保留。
 

@@ -1,6 +1,10 @@
+import {
+  createKnowledgeTestDirectory,
+  deferredKnowledgeResult as deferred,
+} from './helpers/knowledge-harness'
 import { useShopSetupStore } from '../src/modules/shops/setup-store'
 import { afterEach, expect, it, vi } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { defineComponent, h } from 'vue'
 import { useRuntimeStore } from '../src/shared/state/runtime'
@@ -19,8 +23,8 @@ import KnowledgeProductPackage from '../src/modules/knowledge/components/Knowled
 import KnowledgeToolbar from '../src/modules/knowledge/components/KnowledgeToolbar.vue'
 import KnowledgeStoreSelect from '../src/modules/knowledge/components/KnowledgeStoreSelect.vue'
 import KnowledgeManagerView from '../src/modules/knowledge/components/KnowledgeManagerView.vue'
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { rmSync } from 'node:fs'
+
 import { join } from 'node:path'
 import { createKnowledgeRepository } from '../electron/knowledge/repository'
 import { inspectKnowledgeBackup, restoreKnowledgeBackup } from '../electron/knowledge/backup'
@@ -38,8 +42,6 @@ const fake = vi.hoisted(() => ({
   hide: vi.fn(),
   onContext: vi.fn(),
   onCloseRequest: vi.fn(),
-  sourceHistory: vi.fn(),
-  entryHistory: vi.fn(),
   productReplyRequests: vi.fn(),
   backup: vi.fn(),
   restorePreview: vi.fn(),
@@ -48,12 +50,11 @@ const fake = vi.hoisted(() => ({
   restore: vi.fn(),
   productProfile: vi.fn(),
   productPackage: vi.fn(),
-  productPackageHistory: vi.fn(),
   productPackageImages: vi.fn(),
   saveProductProfile: vi.fn(),
 }))
 it('shows the saved shop product code on the knowledge card', () => {
-  const directory = mkdtempSync(join(tmpdir(), 'knowledge-card-code-'))
+  const directory = createKnowledgeTestDirectory('knowledge-card-code-')
   const repository = createKnowledgeRepository({ directory, workspaceId: 'w' })
   try {
     const canonical = repository.saveCanonical({ title: '商品' })
@@ -120,6 +121,7 @@ it('renders a catalog table with thumbnail, explicit product ID, actual merchant
   wrapper.unmount()
 })
 vi.mock('../src/modules/knowledge/manager-service', () => ({ createKnowledgeClient: () => fake }))
+enableAutoUnmount(afterEach)
 afterEach(() => vi.clearAllMocks())
 it('首次快照未完成就离开时，不再注册已卸载知识库的订阅', async () => {
   const late = deferred<void>()
@@ -134,13 +136,7 @@ it('首次快照未完成就离开时，不再注册已卸载知识库的订阅'
   expect(fake.onCloseRequest).not.toHaveBeenCalled()
   refresh?.mockRestore()
 })
-function deferred<T>() {
-  let resolve!: (value: T) => void
-  const promise = new Promise<T>((done) => {
-    resolve = done
-  })
-  return { promise, resolve }
-}
+
 function savedVersion(input: KnowledgeDraftInput, revision = 1): KnowledgeVersion {
   return {
     id: input.id || 'saved',
@@ -178,15 +174,12 @@ async function setup(controller = false, canLearn = false, prepare?: () => void)
     )
   fake.hide.mockReset().mockResolvedValue(undefined)
   fake.publish.mockReset().mockResolvedValue({ affectedBindings: [] })
-  fake.sourceHistory.mockReset().mockResolvedValue([])
-  fake.entryHistory.mockReset().mockResolvedValue([])
   fake.productReplyRequests.mockReset().mockResolvedValue([])
   fake.productPackage.mockReset().mockResolvedValue({
     state: { revision: 0, authoritative: false, withdrawn: false },
     draft: null,
     published: null,
   })
-  fake.productPackageHistory.mockReset().mockResolvedValue([])
   fake.productPackageImages.mockReset().mockResolvedValue([])
   fake.backup.mockReset().mockResolvedValue({ directory: 'test-backup' })
   fake.productProfile.mockReset()
@@ -343,6 +336,12 @@ it('商品卡保留资料编辑与训练场，知识点窗口没有独立商品�
   })
   // 整理入口统一在商品编辑工作区。
   expect(wrapper.find('[data-testid="product-edit"]').exists()).toBe(true)
+  expect(fake.publish).not.toHaveBeenCalled()
+  expect(
+    fake.pipeline.mock.calls.some(
+      ([input]) => input.action === 'product-start' || input.action === 'train-product-knowledge',
+    ),
+  ).toBe(false)
   expect(wrapper.get('[data-testid="product-training"]').text()).toBe('AI训练场')
   await wrapper.get('[data-testid="product-edit"]').trigger('click')
   await flushPromises()
@@ -1257,7 +1256,7 @@ it('内嵌离开时保存失败保留草稿并阻止导航，处理中的操作�
   wrapper.unmount()
 })
 
-it.each(['estimate', 'source', 'backup'] as const)(
+it.each(['estimate', 'backup'] as const)(
   'drops late private %s responses after an account change',
   async (kind) => {
     const { wrapper, runtime, manager: state } = await setup(true),
@@ -1296,11 +1295,6 @@ it.each(['estimate', 'source', 'backup'] as const)(
           updatedAt: 1,
         }),
       )
-    } else if (kind === 'source') {
-      fake.sourceHistory.mockReturnValue(late.promise)
-      reading = manager.run(async () => {
-        manager.sourceVersions.value = await manager.client().sourceHistory('private-source')
-      })
     } else {
       fake.backup.mockReturnValue(late.promise)
       reading = manager.run(manager.backup)
@@ -1318,16 +1312,13 @@ it.each(['estimate', 'source', 'backup'] as const)(
             estimatedTokens: 1,
             message: '旧账号模型费用',
           }
-        : kind === 'source'
-          ? [{ id: 'private-source', text: '旧账号来源文本' }]
-          : { directory: 'C:/private-old-account/backup' },
+        : { directory: 'C:/private-old-account/backup' },
     )
     await reading
     await flushPromises()
     expect(manager.estimate.value).toBeUndefined()
     expect(manager.sources.value).toEqual([])
     expect(manager.detailBinding.value).toBeUndefined()
-    expect(manager.sourceVersions.value).toEqual([])
     expect(manager.notice.value).toBe('')
     expect(manager.busy.value).toBe(false)
     wrapper.unmount()
@@ -1344,6 +1335,86 @@ function pendingEntry(index: number): KnowledgeEntry {
   })
   return { id: draft.id, revision: 1, status: 'draft', draft, approved: null }
 }
+it('确认后只删除指定的待审核草稿，并刷新列表', async () => {
+  const { wrapper } = await setup()
+  fake.command.mockClear()
+  const target = pendingEntry(1)
+  const other = pendingEntry(2)
+  const reloaded = deferred<{ items: KnowledgeEntry[]; total: number; revision: number }>()
+  const original = fake.query.getMockImplementation()!
+  fake.query.mockImplementation(async (input) => {
+    if (input.type !== 'entries') return original(input)
+    if (fake.command.mock.calls.length) return reloaded.promise
+    const items = [target, other]
+    return { items, total: items.length, revision: 7 }
+  })
+  await wrapper
+    .findAll('button')
+    .find((button) => button.text().startsWith('待审核'))!
+    .trigger('click')
+  await flushPromises()
+  await wrapper
+    .findAll('button')
+    .find((button) => button.text() === '删除草稿')!
+    .trigger('click')
+  expect(fake.command).not.toHaveBeenCalled()
+  const dialog = wrapper.get('[aria-label="删除待审核草稿"]')
+  expect(dialog.text()).toContain(target.draft.question)
+  await dialog.get('.danger').trigger('click')
+  await flushPromises()
+  expect(wrapper.text()).toContain(other.draft.question)
+  expect(wrapper.text()).not.toContain('正在读取当前店铺')
+  reloaded.resolve({ items: [other], total: 1, revision: 7 })
+  await flushPromises()
+  expect(fake.command).toHaveBeenCalledTimes(1)
+  expect(fake.command).toHaveBeenCalledWith({
+    type: 'delete-entry',
+    entryId: target.id,
+    expectedRevision: target.revision,
+  })
+  expect(wrapper.text()).not.toContain(target.draft.question)
+  expect(wrapper.text()).toContain(other.draft.question)
+  wrapper.unmount()
+})
+
+it('删除末页最后一条时保留列表直至上一页返回', async () => {
+  const { wrapper } = await setup()
+  fake.command.mockClear()
+  const all = Array.from({ length: 21 }, (_, index) => pendingEntry(index))
+  const reloaded = deferred<{ items: KnowledgeEntry[]; total: number; revision: number }>()
+  const original = fake.query.getMockImplementation()!
+  fake.query.mockImplementation(async (input) => {
+    if (input.type !== 'entries') return original(input)
+    if (fake.command.mock.calls.length) return reloaded.promise
+    return { items: all.slice(input.page.offset, input.page.offset + 20), total: 21, revision: 7 }
+  })
+  await wrapper
+    .findAll('button')
+    .find((button) => button.text().startsWith('待审核'))!
+    .trigger('click')
+  await flushPromises()
+  await wrapper
+    .findAll('button')
+    .find((button) => button.text() === '下一页')!
+    .trigger('click')
+  await flushPromises()
+  await wrapper
+    .findAll('button')
+    .find((button) => button.text() === '删除草稿')!
+    .trigger('click')
+  await wrapper.get('[aria-label="删除待审核草稿"] .danger').trigger('click')
+  await flushPromises()
+  expect(wrapper.text()).not.toContain('正在读取当前店铺')
+  expect(wrapper.text()).toContain(all[20]!.draft.question)
+  reloaded.resolve({ items: all.slice(0, 20), total: 20, revision: 8 })
+  await flushPromises()
+  expect(wrapper.text()).not.toContain(all[20]!.draft.question)
+  expect(wrapper.text()).toContain(all[0]!.draft.question)
+  expect(wrapper.text()).toContain('共 20 项')
+  expect(wrapper.text()).toContain('1 / 1')
+  wrapper.unmount()
+})
+
 it('uses the same mixed pending query for display, cross-page select all and bulk review', async () => {
   const { wrapper, manager: state } = await setup(true),
     manager = state!,
@@ -1655,7 +1726,12 @@ it('shows only current product overrides, saves to A and keeps B-origin shared e
   const { wrapper } = await setup()
   const original = fake.query.getMockImplementation()!
   const fixture = sharedFamilyFixture()
-  fixture.detail.sources.find((source) => source.id === 'a-origin')!.revision = 2
+  fixture.detail.sources.push({
+    ...fixture.detail.sources[0]!,
+    id: 'removed-source',
+    label: '已删除的商品资料',
+    removed: true,
+  })
   fake.query.mockImplementation(async (input) =>
     input.type === 'products'
       ? {
@@ -1707,7 +1783,7 @@ it('shows only current product overrides, saves to A and keeps B-origin shared e
   expect(wrapper.get('form.knowledge-editor').text()).not.toContain('another-product')
   await wrapper
     .findAll('button')
-    .find((button) => button.text() === '原始资料 / 来源版本')!
+    .find((button) => button.text() === '原始资料')!
     .trigger('click')
   await wrapper
     .findAll('button')
@@ -1716,25 +1792,12 @@ it('shows only current product overrides, saves to A and keeps B-origin shared e
   await flushPromises()
   const rawSources = wrapper.get('.knowledge-sources')
   expect(rawSources.findAll('button').some((button) => button.text().includes('导出'))).toBe(false)
-  const bOrigin = fixture.detail.sources.find((source) => source.id === 'b-origin')!
-  const aOrigin = fixture.detail.sources.find((source) => source.id === 'a-origin')!
-  fake.sourceHistory.mockImplementation(async (id) =>
-    id === bOrigin.id ? [bOrigin] : [aOrigin, { ...aOrigin, revision: 1, text: '之前保存的资料' }],
-  )
   const origin = rawSources.findAll('article').find((row) => row.text().includes('b-origin'))
   expect(origin?.text()).toContain('来源店铺：b')
-  await origin!.find('button').trigger('click')
-  await flushPromises()
-  expect(fake.sourceHistory).toHaveBeenCalledWith('b-origin')
-  expect(origin!.get('.knowledge-source-history').text()).toBe('暂无旧版本')
-  const current = rawSources.findAll('article').find((row) => row.text().includes('a-origin'))!
-  await current.find('button').trigger('click')
-  await flushPromises()
-  const history = current.get('.knowledge-source-history')
-  expect(history.findAll('details')).toHaveLength(1)
-  expect(history.text()).toContain('之前保存的资料')
-  expect(history.text()).not.toContain(aOrigin.text)
-  expect(rawSources.findAll('.knowledge-source-history')).toHaveLength(1)
+  expect(rawSources.text()).toContain('text-a-origin')
+  expect(rawSources.text()).not.toContain('已删除的商品资料')
+  expect(rawSources.text()).not.toContain('版本历史')
+  expect(rawSources.find('[data-source-group="history"]').exists()).toBe(false)
   wrapper.getComponent(KnowledgeStoreSelect).vm.$emit('change', 'b')
   await flushPromises()
   await wrapper.get('[data-testid="product-knowledge"]').trigger('click')
@@ -1762,64 +1825,8 @@ it('shows only current product overrides, saves to A and keeps B-origin shared e
   wrapper.unmount()
 })
 
-it('clears entry-owned history when selecting, creating or discarding a draft', async () => {
-  const { wrapper, manager: state } = await setup(true)
-  const manager = state!
-  manager.tab.value = 'general'
-  const version = savedVersion({
-    id: 'a',
-    scope: { kind: 'store', storeId: 'a' },
-    question: 'A',
-    answer: 'A',
-  })
-  const entry: KnowledgeEntry = {
-    id: 'a',
-    revision: 1,
-    status: 'draft',
-    draft: version,
-    approved: null,
-  }
-  manager.entryHistory.value = [{ version, reviewed: false }]
-  manager.editEntry(entry)
-  expect(manager.entryHistory.value).toEqual([])
-  manager.entryHistory.value = [{ version, reviewed: false }]
-  await manager.writeOne()
-  expect(manager.entryHistory.value).toEqual([])
-  manager.entryHistory.value = [{ version, reviewed: false }]
-  manager.discardDraft()
-  expect(manager.entryHistory.value).toEqual([])
-  wrapper.unmount()
-})
-
-it('ignores delayed history from A after B or a new A draft session is selected', async () => {
-  const { wrapper, manager: state } = await setup(true)
-  const manager = state!
-  const entries = ['A', 'B'].map(
-    (id): KnowledgeEntry => ({
-      id,
-      revision: 1,
-      status: 'draft',
-      approved: null,
-      draft: savedVersion({ id, scope: { kind: 'store', storeId: 'a' }, question: id, answer: id }),
-    }),
-  )
-  manager.editEntry(entries[0]!)
-  const pending = deferred<{ version: KnowledgeVersion; reviewed: boolean }[]>()
-  fake.entryHistory.mockReturnValueOnce(pending.promise)
-  const loaded = manager.loadEntryHistory()
-  manager.editEntry(entries[1]!)
-  manager.editEntry(entries[0]!)
-  pending.resolve([{ version: entries[0]!.draft, reviewed: false }])
-  await loaded
-  expect(manager.entryHistory.value).toEqual([])
-  fake.entryHistory.mockResolvedValueOnce([{ version: entries[0]!.draft, reviewed: true }])
-  await manager.loadEntryHistory()
-  expect(manager.entryHistory.value[0]?.reviewed).toBe(true)
-  wrapper.unmount()
-})
-
 it('persists only the current-shop override through the manager and round trips its long shared question through publication and backups', async () => {
-  const directory = mkdtempSync(join(tmpdir(), 'knowledge-manager-sqlite-'))
+  const directory = createKnowledgeTestDirectory('knowledge-manager-sqlite-')
   let repo = createKnowledgeRepository({ directory: join(directory, 'live'), workspaceId: 'w' })
   const { wrapper, manager: state } = await setup(true)
   const manager = state!
@@ -1966,7 +1973,7 @@ it('keeps learning on the product list and removes task navigation', async () =>
   screen.wrapper.unmount()
 })
 it('shows loading and progress only on the owning product and preserves recovery actions inline', async () => {
-  const directory = mkdtempSync(join(tmpdir(), 'knowledge-inline-'))
+  const directory = createKnowledgeTestDirectory('knowledge-inline-')
   const repo = createKnowledgeRepository({ directory, workspaceId: 'w' })
   try {
     for (const productId of ['one', 'two']) {
@@ -2356,6 +2363,19 @@ it('opens the product profile modal from the row, saves once and returns to the 
     imageAssetIds: [],
     sourceSummary: { count: 1, kinds: ['platform'], thumbnailAssetId: null },
   }
+  const version = savedVersion({
+    id: 'profile-point',
+    scope: { kind: 'canonical', canonicalId: card.canonical.id },
+    question: '这款商品的材质？',
+    answer: '黄铜',
+  })
+  const point: KnowledgeEntry = {
+    id: version.id,
+    revision: version.revision,
+    status: 'approved',
+    draft: version,
+    approved: version,
+  }
   const opened = {
     canonical: card.canonical,
     binding: card.binding,
@@ -2369,7 +2389,7 @@ it('opens the product profile modal from the row, saves once and returns to the 
     manualSourceId: null,
     manualSourceRevision: null,
     images: [],
-    knowledgePoints: [],
+    knowledgePoints: [{ ...point, question: version.question, answer: version.answer }],
     knowledge: { approved: 2, drafts: 1 },
     platformPrice: { prices: [], capturedAt: null, expiresAt: null, expired: false },
     sources: { count: 1, kinds: ['platform' as const] },
@@ -2389,7 +2409,7 @@ it('opens the product profile modal from the row, saves once and returns to the 
       return input.type === 'products'
         ? { items: [card], total: 1, revision: 1 }
         : input.type === 'detail'
-          ? { canonical: card.canonical, bindings: [card.binding], entries: [], sources: [] }
+          ? { canonical: card.canonical, bindings: [card.binding], entries: [point], sources: [] }
           : original(input)
     })
   })
@@ -2401,6 +2421,23 @@ it('opens the product profile modal from the row, saves once and returns to the 
   expect(editor.attributes('role')).toBe('dialog')
   expect(editor.get('.knowledge-product-profile').isVisible()).toBe(true)
   await wrapper.get('[aria-label="AI上下文"]').setValue('保存说明')
+  fake.productProfile.mockResolvedValueOnce({
+    ...opened,
+    knowledgePoints: [],
+    knowledge: { approved: 1, drafts: 1 },
+  })
+  await editor.get('[aria-label="删除知识点：这款商品的材质？"]').trigger('click')
+  const deletion = wrapper.get('[aria-label="删除知识点"]')
+  expect(deletion.text()).toContain('所有关联店铺')
+  await deletion.get('.danger').trigger('click')
+  await flushPromises()
+  expect(fake.command).toHaveBeenCalledWith({
+    type: 'delete-entry',
+    entryId: point.id,
+    expectedRevision: point.revision,
+  })
+  expect(editor.find('[aria-label="删除知识点：这款商品的材质？"]').exists()).toBe(false)
+  expect(editor.get<HTMLTextAreaElement>('[aria-label="AI上下文"]').element.value).toBe('保存说明')
   expect(wrapper.find('[aria-label="手工价格"]').exists()).toBe(false)
   const tab = (label: string) => editor.findAll('nav button').find((item) => item.text() === label)!
   expect(editor.findAll('nav button').map((item) => item.text())).not.toContain('共享与SKU关联')
@@ -2537,7 +2574,7 @@ it.each(['running', 'succeeded'] as const)(
 )
 
 it('offers visible training, review, backup, raw materials and edit actions on product cards', async () => {
-  const directory = mkdtempSync(join(tmpdir(), 'knowledge-card-actions-'))
+  const directory = createKnowledgeTestDirectory('knowledge-card-actions-')
   const repository = createKnowledgeRepository({ directory, workspaceId: 'w' })
   try {
     const canonical = repository.saveCanonical({ title: '商品' })
@@ -2589,7 +2626,7 @@ it('offers visible training, review, backup, raw materials and edit actions on p
 })
 
 it('collapses long image training descriptions on the product card', async () => {
-  const directory = mkdtempSync(join(tmpdir(), 'knowledge-card-description-'))
+  const directory = createKnowledgeTestDirectory('knowledge-card-description-')
   const repository = createKnowledgeRepository({ directory, workspaceId: 'w' })
   try {
     const canonical = repository.saveCanonical({ title: '商品' })
@@ -2660,7 +2697,7 @@ it.each(['local', 'managed'] as const)(
     expect(wrapper.find('[data-testid="knowledge-detail-training"]').exists()).toBe(false)
     await wrapper
       .findAll('.knowledge-workspace > nav button')
-      .find((button) => button.text() === '原始资料 / 来源版本')!
+      .find((button) => button.text() === '原始资料')!
       .trigger('click')
     await flushPromises()
     expect(
@@ -2668,7 +2705,7 @@ it.each(['local', 'managed'] as const)(
     ).toEqual([
       '商品资料',
       '知识问答',
-      '原始资料 / 来源版本',
+      '原始资料',
       ...(modelMode === 'managed' ? ['发送上下文'] : []),
       '整理知识库',
     ])
@@ -2733,7 +2770,7 @@ it('passes explicit unlimited and retry choices through the local product estima
   await flushPromises()
   await wrapper
     .findAll('.knowledge-workspace > nav button')
-    .find((button) => button.text() === '原始资料 / 来源版本')!
+    .find((button) => button.text() === '原始资料')!
     .trigger('click')
   await flushPromises()
   await wrapper

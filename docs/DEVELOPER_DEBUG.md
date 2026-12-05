@@ -46,7 +46,7 @@ onboarding export [csv|json]
 
 ### pdd-popup
 
-策略只存在于本次源码运行的内存，按显式 `storeId` 生效；正常重启恢复厂商默认。实现位于 `electron/developer-debug/popup-policy.ts`，不改 `vendor/`：
+策略只存在于本次源码运行的内存，按显式 `storeId` 生效；正常重启使用客户端默认策略。实现位于 `electron/developer-debug/popup-policy.ts`，不改 `vendor/`：
 
 - 只接受厂家 `manager.webContentsOf(storeId)` 返回的实际 WebContents，并核对当前 URL 是 `https://mms.pinduoduo.com/...`；不接受全局 URL 扫描。
 - Electron 的 `WebContentsView.getType()` 可能返回 `window`，`BrowserWindow.fromWebContents(view.webContents)` 会返回父窗口而不是 `null`。因此不能据此判断“是否内嵌页”；必须用实际 store WebContents 与 owner WebContents 区分，owner 自身不能被当作店铺页。
@@ -78,7 +78,7 @@ onboarding export [csv|json]
 相关单元/交互测试：
 
 ```powershell
-npx vitest run tests/developer-debug-gm.test.ts tests/developer-debug-pty.test.ts tests/developer-debug-bridge.test.ts tests/developer-debug-review.test.ts tests/developer-debug-packaging.test.ts tests/developer-onboarding.test.ts tests/developer-terminal-lifecycle.test.ts tests/shop-onboarding-import.test.ts tests/sim-onboarding-store.test.ts tests/knowledge-onboarding-simulation.test.ts tests/simulation-onboarding-pipeline.test.ts tests/reply-monitor-window.test.ts tests/reply-monitor.test.ts tests/reply-monitor-developer.test.ts tests/main-sidebar.test.ts tests/shop-manage-monitor.test.ts
+npx vitest run tests/developer-debug-gm.test.ts tests/developer-debug-pty.test.ts tests/developer-debug-bridge.test.ts tests/developer-debug-review.test.ts tests/developer-debug-packaging.test.ts tests/developer-terminal-lifecycle.test.ts tests/shop-onboarding-import.test.ts tests/simulation-onboarding-pipeline.test.ts tests/reply-monitor.test.ts tests/reply-monitor-developer.test.ts
 npm run typecheck
 npm run build
 ```

@@ -1,3 +1,5 @@
+import { trackPlatformWindow } from './helpers/platform-isolation'
+import { isolatePlatformCases } from './helpers/platform-isolation'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { afterEach, expect, it } from 'vitest'
@@ -82,11 +84,13 @@ function mount(options: {
   previews: string[]
   rows: string[]
 }) {
-  const page = new JSDOM(
-    `<div id="app"><div class="chat-list"><ul class="already-unreply">${options.previews.join('')}</ul></div></div>` +
-      `<div class="middlePanel"><ul class="message-list">${options.rows.join('')}</ul></div>` +
-      `<div class="composer"><div id="editor" contenteditable="true"></div><button id="send">发送</button></div>`,
-    { url: 'https://mms.pinduoduo.com/chat-merchant/index.html', runScripts: 'outside-only' },
+  const page = trackPlatformWindow(
+    new JSDOM(
+      `<div id="app"><div class="chat-list"><ul class="already-unreply">${options.previews.join('')}</ul></div></div>` +
+        `<div class="middlePanel"><ul class="message-list">${options.rows.join('')}</ul></div>` +
+        `<div class="composer"><div id="editor" contenteditable="true"></div><button id="send">发送</button></div>`,
+      { url: 'https://mms.pinduoduo.com/chat-merchant/index.html', runScripts: 'outside-only' },
+    ),
   )
   pages.push(page)
   const { window } = page
@@ -625,3 +629,18 @@ it('已核实同一会话的机器人标签可识别 Vuex 未传来源字段的�
   expect(api.sent(A)).toEqual([])
   expect(api.reviewHistory(A).messages.map(({ content }) => content)).toEqual(['A 的问题'])
 })
+
+isolatePlatformCases()
+it.each(['missing-buyer', '999999999999'])(
+  'no native conversation for %s means no review baseline and no pending attribution',
+  (uid) => {
+    const { api } = mount({
+      currentUid: A,
+      conversations: [convA(), convB()],
+      previews: [],
+      rows: [row('9000000000001', 'buyer', 'A question')],
+    })
+    expect(api.reviewHistory(uid).known).toBe(false)
+    expect(api.pending()[uid]).toBeUndefined()
+  },
+)

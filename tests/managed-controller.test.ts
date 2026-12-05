@@ -1,8 +1,8 @@
+import { coreTempRoot } from './helpers/core-temp'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createRequire } from 'node:module'
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import {
   createManagedController,
@@ -21,11 +21,11 @@ afterEach(() => {
 })
 
 function fixture(mode: 'local' | 'managed' = 'managed') {
-  const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yunduo-managed-'))
+  const rootDir = fs.mkdtempSync(path.join(coreTempRoot(), 'yunduo-managed-'))
   disposals.push(() => {
     const resolved = path.resolve(rootDir)
     if (
-      path.dirname(resolved) !== path.resolve(os.tmpdir()) ||
+      path.dirname(resolved) !== path.resolve(coreTempRoot()) ||
       !path.basename(resolved).startsWith('yunduo-managed-')
     )
       throw new Error('Refusing cleanup outside the managed test directory')
@@ -255,55 +255,60 @@ describe('托管账号和模式隔离', () => {
     expect(() => controller.ready()).toThrow('次数已用完。请点击左下角「添加客服」')
     await expect(controller.serviceRequest('/billing')).resolves.toEqual({ plans: [] })
   })
-  it('团队和计费请求仅在主进程使用现有授权，拒绝任意路径和账号切换后的请求', async () => {
-    vi.useFakeTimers()
-    const f = fixture()
-    const login = f.make()
-    await login.execute('managed-login', {})
-    await vi.advanceTimersByTimeAsync(1100)
-    login.dispose()
-    const controller = f.make()
-    await controller.init()
-    const request = Reflect.get(controller, 'serviceRequest') as (
-      endpoint: string,
-      options?: { method?: string; body?: unknown },
-    ) => Promise<unknown>
-    expect(typeof request).toBe('function')
-    await expect(request('/billing')).resolves.toEqual({ plans: [] })
-    expect(f.calls.at(-1)?.bearer).toBe('Bearer fixture-access-secret')
-    expect(JSON.stringify(controller.snapshot())).not.toContain('secret')
-    const count = f.calls.length
-    for (const endpoint of [
-      'https://evil.test/billing/plans',
-      '/billing/../auth/logout',
-      '/billing/plans?x=1',
-      '/admin',
-      '//billing/plans',
-    ])
+  it.each([
+    'https://evil.test/billing/plans',
+    '/billing/../auth/logout',
+    '/billing/plans?x=1',
+    '/admin',
+    '//billing/plans',
+  ])(
+    '团队和计费请求仅在主进程使用现有授权，拒绝任意路径和账号切换后的请求 [%s]',
+    async (endpoint) => {
+      vi.useFakeTimers()
+      const f = fixture()
+      const login = f.make()
+      await login.execute('managed-login', {})
+      await vi.advanceTimersByTimeAsync(1100)
+      login.dispose()
+      const controller = f.make()
+      await controller.init()
+      const request = Reflect.get(controller, 'serviceRequest') as (
+        endpoint: string,
+        options?: { method?: string; body?: unknown },
+      ) => Promise<unknown>
+      expect(typeof request).toBe('function')
+      await expect(request('/billing')).resolves.toEqual({ plans: [] })
+      expect(f.calls.at(-1)?.bearer).toBe('Bearer fixture-access-secret')
+      expect(JSON.stringify(controller.snapshot())).not.toContain('secret')
+      const count = f.calls.length
+
       await expect(request(endpoint)).rejects.toThrow()
-    expect(f.calls).toHaveLength(count)
-    await controller.execute('managed-logout', {})
-    await expect(request('/billing')).rejects.toThrow()
-  })
-  it('默认保持本机模式，不恢复远程会话；仅为数字回环地址放行 HTTP', async () => {
+
+      expect(f.calls).toHaveLength(count)
+      await controller.execute('managed-logout', {})
+      await expect(request('/billing')).rejects.toThrow()
+    },
+  )
+  it.each([
+    'http://api.example.com',
+    'http://127.0.0.1.evil.test:3000',
+    'http://localhost:3000',
+    'http://127.0.0.1',
+    'https://user:password@api.example.com',
+    'https://api.example.com/path',
+    'https://api.example.com/?token=x',
+  ])('默认保持本机模式，不恢复远程会话；仅为数字回环地址放行 HTTP [%s]', async (apiOrigin) => {
     expect(defaultModelSource.mode).toBe('local')
-    for (const apiOrigin of [
-      'http://api.example.com',
-      'http://127.0.0.1.evil.test:3000',
-      'http://localhost:3000',
-      'http://127.0.0.1',
-      'https://user:password@api.example.com',
-      'https://api.example.com/path',
-      'https://api.example.com/?token=x',
-    ])
-      expect(() => validateModelSource({ ...defaultModelSource, apiOrigin })).toThrow()
+
+    expect(() => validateModelSource({ ...defaultModelSource, apiOrigin })).toThrow()
+
     expect(
       validateModelSource({ ...defaultModelSource, apiOrigin: 'http://127.0.0.1:3000' }).apiOrigin,
     ).toBe('http://127.0.0.1:3000')
     const localSession = factory.createManagedSession({
       origin: 'http://127.0.0.1:3000',
       portalOrigin: 'http://127.0.0.1:3000',
-      credentialFile: path.join(os.tmpdir(), 'unused-local-session.enc'),
+      credentialFile: path.join(coreTempRoot(), 'unused-local-session.enc'),
     })
     expect(localSession.snapshot()).toMatchObject({ status: 'signed_out' })
     localSession.dispose()

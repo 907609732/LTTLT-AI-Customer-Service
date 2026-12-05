@@ -1,3 +1,5 @@
+import { trackPlatformWindow } from './helpers/platform-isolation'
+import { isolatePlatformCases } from './helpers/platform-isolation'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -159,10 +161,12 @@ function fixture(options: {
   rows?: string[]
   withWebSocket?: boolean
 }) {
-  const page = new JSDOM(
-    `<div id="app"><div class="chat-item-box active" data-random="${options.currentUid}-0-reply"></div></div>` +
-      `<div class="middlePanel"><ul class="message-list">${(options.rows ?? []).join('')}</ul></div>`,
-    { url: 'https://mms.pinduoduo.com/chat-merchant/index.html', runScripts: 'outside-only' },
+  const page = trackPlatformWindow(
+    new JSDOM(
+      `<div id="app"><div class="chat-item-box active" data-random="${options.currentUid}-0-reply"></div></div>` +
+        `<div class="middlePanel"><ul class="message-list">${(options.rows ?? []).join('')}</ul></div>`,
+      { url: 'https://mms.pinduoduo.com/chat-merchant/index.html', runScripts: 'outside-only' },
+    ),
   )
   pages.push(page)
   const { window } = page
@@ -236,25 +240,28 @@ function pushCard(
   })
 }
 
-it('RED/GREEN target: type41 card flows from normalize through pending, claim, event and goodsContext', () => {
-  const f = fixture({ currentUid: A, withWebSocket: true })
-  pushCard(f.socket(), {
-    id: 'ws-card-41',
-    uid: A,
-    type: 41,
-    productId: Number(P1),
-    title: '合成入口卡标题',
-    content: '[商品] 合成入口卡标题',
-  })
-  expect(f.api.pending()[A].goodsId).toBe(P1)
-  expect(f.api.pending()[A].goodsTitle).toBe('合成入口卡标题')
-  expect(f.api.goodsContext(A)).toMatchObject({ goodsId: P1, goodsTitle: '合成入口卡标题' })
-  const event = f.api.drainEvents().events.find((item) => item.msgId === 'ws-card-41')
-  expect(event).toMatchObject({ goodsId: P1, goodsTitle: '合成入口卡标题' })
-  const claimed = f.api.popPending()
-  expect(claimed).toMatchObject({ uid: A, goodsId: P1, goodsTitle: '合成入口卡标题' })
-  expect(f.api.goodsContext(A)).toMatchObject({ goodsId: P1, goodsTitle: '合成入口卡标题' })
-})
+it.each(['\u5408\u6210\u5165\u53e3\u5361\u6807\u9898', '\u5546\u54c1\u6807\u9898\ud83d\ude00'])(
+  'RED/GREEN target: type41 card flows from normalize through pending, claim, event and goodsContext %s',
+  (title) => {
+    const f = fixture({ currentUid: A, withWebSocket: true })
+    pushCard(f.socket(), {
+      id: 'ws-card-41',
+      uid: A,
+      type: 41,
+      productId: Number(P1),
+      title: title,
+      content: '[\u5546\u54c1] ' + title,
+    })
+    expect(f.api.pending()[A].goodsId).toBe(P1)
+    expect(f.api.pending()[A].goodsTitle).toBe(title)
+    expect(f.api.goodsContext(A)).toMatchObject({ goodsId: P1, goodsTitle: title })
+    const event = f.api.drainEvents().events.find((item) => item.msgId === 'ws-card-41')
+    expect(event).toMatchObject({ goodsId: P1, goodsTitle: title })
+    const claimed = f.api.popPending()
+    expect(claimed).toMatchObject({ uid: A, goodsId: P1, goodsTitle: title })
+    expect(f.api.goodsContext(A)).toMatchObject({ goodsId: P1, goodsTitle: title })
+  },
+)
 
 it('type0 share card supports an explicit numeric string ID and keeps the same card title', () => {
   const f = fixture({ currentUid: B, withWebSocket: true })
@@ -796,3 +803,5 @@ it('malformed nested objects, non-numeric IDs, wrong card types and generic text
   expect(genericEvent?.goodsId || '').toBe('')
   expect(genericEvent?.goodsTitle || '').toBe('')
 })
+
+isolatePlatformCases()

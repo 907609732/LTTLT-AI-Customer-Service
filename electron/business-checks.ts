@@ -41,10 +41,58 @@ export async function businessChecks(options: {
     throw new Error('等待界面状态超时：' + expression)
   }
   async function selectSetupStep(label: string) {
-    const step = `Array.from(document.querySelectorAll('button.wizard-step:enabled')).find(button => button.lastElementChild?.textContent === ${JSON.stringify(label)})`
-    await wait(`Boolean(${step})`)
-    await win.webContents.executeJavaScript(`(${step}).click()`)
+    const controls = await win.webContents.executeJavaScript(`(() => {
+      const steps = [...document.querySelectorAll('.wizard-step')]
+      return {
+        current: steps.findIndex(step => step.getAttribute('aria-current') === 'step'),
+        target: steps.findIndex(step => step.lastElementChild.textContent.trim() === ${JSON.stringify(label)}),
+        clickable: steps.some(step => step.tagName === 'BUTTON'),
+      }
+    })()`)
+    assert.ok(controls.target >= 0 && controls.current >= 0, '缺少当前步骤或目标步骤')
+    if (controls.clickable) {
+      const button = `document.querySelectorAll('button.wizard-step')[${controls.target}]`
+      await wait(`Boolean(${button} && !${button}.disabled)`)
+      await win.webContents.executeJavaScript(`${button}.click()`)
+      return
+    }
+    for (let index = controls.current; index !== controls.target; ) {
+      const forward = index < controls.target
+      const selector = forward
+        ? index === 2
+          ? '[data-start]'
+          : index === 6
+            ? '[data-save]'
+            : '[data-next]'
+        : index === 7
+          ? '.finish-actions button:first-child'
+          : '[data-back]'
+      const button = `document.querySelector(${JSON.stringify(selector)})`
+      await wait(`Boolean(${button} && !${button}.disabled)`)
+      await win.webContents.executeJavaScript(`${button}.click()`)
+      index += forward ? 1 : -1
+      await wait(
+        `document.querySelectorAll('.wizard-step')[${index}]?.getAttribute('aria-current') === 'step'`,
+      )
+    }
   }
+  const clickText = (selector: string, text: string) =>
+    win.webContents.executeJavaScript(
+      `(() => {const node=Array.from(document.querySelectorAll(${JSON.stringify(selector)})).find(el=>el.textContent.trim()===${JSON.stringify(text)}); if(!node) throw Error('缺少可点击项：'+${JSON.stringify(text)}); node.click()})()`,
+    )
+  const chooseSelect = async (label: string, option: string) => {
+    await win.webContents.executeJavaScript(
+      `(() => {const field=document.querySelector(${JSON.stringify(`[aria-label="${label}"]`)}); const root=field?.closest('.el-select'); if(!root) throw Error('缺少下拉框：'+${JSON.stringify(label)}); root.querySelector('.el-select__wrapper').click()})()`,
+    )
+    await wait(
+      `Array.from(document.querySelectorAll('.el-select-dropdown__item')).some(node => node.textContent.trim()===${JSON.stringify(option)})`,
+    )
+    await clickText('.el-select-dropdown__item', option)
+  }
+  const chooseRadio = (label: string, text: string) =>
+    win.webContents.executeJavaScript(
+      `(() => {const group=document.querySelector(${JSON.stringify(`[aria-label="${label}"]`)}); if(!group) throw Error('缺少选项组：'+${JSON.stringify(label)}); const node=Array.from(group.querySelectorAll('.el-radio')).find(el=>el.textContent.trim()===${JSON.stringify(text)}); if(!node) throw Error('缺少选项：'+${JSON.stringify(text)}); node.click()})()`,
+    )
   // These offline policy fixtures resume at configuration, without opening a real merchant session.
   async function seedSettingsProgress(id: string) {
     const key = 'shop-onboarding-progress:v2:' + JSON.stringify(id)
@@ -99,6 +147,7 @@ export async function businessChecks(options: {
       const waitForLog = (expression: string) => wait(expression, popup)
       const evaluate = (script: string) => popup.webContents.executeJavaScript(script)
       const originalPinned = popup.isAlwaysOnTop()
+      assert.equal(originalPinned, false, '接待日志默认不置顶')
       await waitForLog("Boolean(document.querySelector('.logs-header'))")
       await waitForLog(
         "[...document.querySelectorAll('.logs-header button')].some(b => !b.disabled && (b.textContent.trim() === '置顶' || b.textContent.trim() === '取消置顶'))",
@@ -402,7 +451,25 @@ export async function businessChecks(options: {
       await win.webContents.executeJavaScript(
         `document.querySelector('[data-action="resume-onboarding"]').click()`,
       )
-      await wait(`Boolean(document.querySelector('button.wizard-step:not(:disabled)'))`)
+      await wait(`Boolean(document.querySelector('[data-start]:enabled'))`)
+      assert.equal(
+        await win.webContents.executeJavaScript(`
+        !document.querySelector('button.wizard-step, .new-store-title button') &&
+        document.querySelector('.intro-art img')?.complete === true
+      `),
+        true,
+      )
+      await wait(
+        `Boolean(document.querySelector('.workbench-shell.setup-intro-view')) && Boolean(document.querySelector('.intro-art img')?.naturalWidth)`,
+      )
+      win.show()
+      win.focus()
+      await new Promise((resolve) => setTimeout(resolve, 350))
+      fs.mkdirSync(path.resolve('.local/artifacts/desktop'), { recursive: true })
+      fs.writeFileSync(
+        path.resolve('.local/artifacts/desktop/shop-setup-intro.png'),
+        (await win.capturePage()).toPNG(),
+      )
       await selectSetupStep('客服风格')
       await wait(`Boolean(document.querySelector('.reply-pacing .el-select'))`)
       const footer = await win.webContents.executeJavaScript(
@@ -490,9 +557,7 @@ export async function businessChecks(options: {
         path.resolve('.local/artifacts/desktop/reply-pacing-settings.png'),
         (await win.webContents.capturePage()).toPNG(),
       )
-      await win.webContents.executeJavaScript(
-        `document.querySelector('.new-store-title button').click()`,
-      )
+      await load('/shop/manage?panel=shops')
     })
     await check('business:setup-reception-migration', '/', async () => {
       const previousStoreId = (await snapshot()).selection.storeId
@@ -503,12 +568,13 @@ export async function businessChecks(options: {
       const storeId = String(fixture.data.id)
       try {
         await execute({ action: 'select-store', storeId })
+        await seedSettingsProgress(storeId)
         await load('/shop/manage?panel=shops')
-        await wait(`Boolean(document.querySelector('[data-action="basic-settings"]'))`)
+        await wait(`Boolean(document.querySelector('[data-action="resume-onboarding"]'))`)
         await win.webContents.executeJavaScript(
-          `document.querySelector(${JSON.stringify(`.shop-card[data-store="${storeId}"] [data-action="basic-settings"]`)}).click()`,
+          `document.querySelector(${JSON.stringify(`.shop-card[data-store="${storeId}"] [data-action="resume-onboarding"]`)}).click()`,
         )
-        await wait(`Boolean(document.querySelector('button.wizard-step:not(:disabled)'))`)
+        await wait(`Boolean(document.querySelector('.wizard-step[aria-current="step"]'))`)
         const labels = await win.webContents.executeJavaScript(
           `Array.from(document.querySelectorAll('.wizard-step')).map(el => el.innerText)`,
         )
@@ -524,6 +590,11 @@ export async function businessChecks(options: {
             ),
             true,
           )
+        await chooseSelect('发货地', '浙江')
+        await chooseSelect('常用快递', '顺丰速运')
+        await chooseRadio('支持指定快递', '否')
+        await chooseRadio('发货时效', '24小时内')
+        await chooseRadio('提供运费险', '否')
         await selectSetupStep('接待设置')
         await wait(`Boolean(document.querySelector('textarea[aria-label="文字欢迎语"]'))`)
         assert.deepEqual(
@@ -561,11 +632,8 @@ export async function businessChecks(options: {
           path.resolve('.local/artifacts/desktop/setup-reception-migration.png'),
           (await win.webContents.capturePage()).toPNG(),
         )
-        await win.webContents.executeJavaScript(
-          `document.querySelector('.new-store-title button').click()`,
-        )
-        await wait(`!document.querySelector('.shop-setup-page')`)
         await load('/shop/manage?panel=shops')
+        await wait(`!document.querySelector('.shop-setup-page')`)
         assert.equal(
           await win.webContents.executeJavaScript(
             `Array.from(document.querySelectorAll('.sider__nav button')).some(el => ['转接人工','进店欢迎'].includes(el.textContent.trim()))`,
@@ -588,23 +656,6 @@ export async function businessChecks(options: {
       await load('/')
       const previousStoreId = (await snapshot()).selection.storeId
       const created: string[] = []
-      const clickText = (selector: string, text: string) =>
-        win.webContents.executeJavaScript(
-          `(() => {const node=Array.from(document.querySelectorAll(${JSON.stringify(selector)})).find(el=>el.textContent.trim()===${JSON.stringify(text)}); if(!node) throw Error('缺少可点击项：'+${JSON.stringify(text)}); node.click()})()`,
-        )
-      const chooseSelect = async (label: string, option: string) => {
-        await win.webContents.executeJavaScript(
-          `(() => {const field=document.querySelector(${JSON.stringify(`[aria-label="${label}"]`)}); const root=field?.closest('.el-select'); if(!root) throw Error('缺少下拉框：'+${JSON.stringify(label)}); root.querySelector('.el-select__wrapper').click()})()`,
-        )
-        await wait(
-          `Array.from(document.querySelectorAll('.el-select-dropdown__item')).some(node => node.textContent.trim()===${JSON.stringify(option)})`,
-        )
-        await clickText('.el-select-dropdown__item', option)
-      }
-      const chooseRadio = (label: string, text: string) =>
-        win.webContents.executeJavaScript(
-          `(() => {const group=document.querySelector(${JSON.stringify(`[aria-label="${label}"]`)}); if(!group) throw Error('缺少选项组：'+${JSON.stringify(label)}); const node=Array.from(group.querySelectorAll('.el-radio')).find(el=>el.textContent.trim()===${JSON.stringify(text)}); if(!node) throw Error('缺少选项：'+${JSON.stringify(text)}); node.click()})()`,
-        )
       try {
         const source = String(
           (
@@ -674,7 +725,7 @@ export async function businessChecks(options: {
           `document.querySelector(${JSON.stringify(`.shop-card[data-store="${source}"] [data-action="resume-onboarding"]`)}).click()`,
         )
         log('source-wizard-open')
-        await wait(`Boolean(document.querySelector('button.wizard-step:not(:disabled)'))`)
+        await wait(`Boolean(document.querySelector('.wizard-step[aria-current="step"]'))`)
         await selectSetupStep('客服风格')
         await wait(`Boolean(document.querySelector('[data-style="practical"]'))`)
         await win.webContents.executeJavaScript(
@@ -980,10 +1031,19 @@ export async function businessChecks(options: {
       assert.ok((final?.compression?.afterTokens || Infinity) <= 8192)
       assert.ok(traces.some((t) => t.purpose === 'compression'))
       await load('/logs')
-      await win.webContents.executeJavaScript(`document.querySelector('#tab-traces').click()`)
-      await wait(
-        `document.querySelector('#tab-traces')?.getAttribute('aria-selected') === 'true' && document.querySelector('#pane-traces')?.textContent.includes('已压缩')`,
+      assert.ok(final)
+      await win.webContents.executeJavaScript(`document.querySelector('#tab-logs').click()`)
+      const sessionKey = JSON.stringify([final.storeId, final.uid])
+      await win.webContents.executeJavaScript(
+        `Array.from(document.querySelectorAll('[data-session-key]')).find(row => row.dataset.sessionKey === ${JSON.stringify(sessionKey)})?.click()`,
       )
+      await wait(
+        `Array.from(document.querySelectorAll('[data-trace-id]')).some(row => row.dataset.traceId === ${JSON.stringify(final.id)})`,
+      )
+      await win.webContents.executeJavaScript(
+        `Array.from(document.querySelectorAll('[data-trace-id]')).find(row => row.dataset.traceId === ${JSON.stringify(final.id)})?.querySelector('.message-details-button').click()`,
+      )
+      await wait(`Boolean(document.querySelector('.message-detail .trace-card'))`)
       assert.equal(
         await win.webContents.executeJavaScript(
           `Array.from(document.querySelectorAll('article.logs-card')).some(card => card.querySelector('.trace-timing')?.textContent.includes('AI 回复耗时') && card.textContent.includes('上下文压缩测试最后诉求') && card.textContent.includes('已压缩'))`,
@@ -1038,19 +1098,10 @@ export async function businessChecks(options: {
       }
       assert.ok(popup, '日志悬浮窗没有创建')
       try {
-        // Windows 隐藏窗口的置顶状态可能尚未生效；等 ready-to-show 的显示过程完成再验收。
-        for (let i = 0; i < 400; i++) {
-          if (popup.isVisible() && popup.isAlwaysOnTop()) break
+        for (let i = 0; i < 400 && !popup.isVisible(); i++)
           await new Promise((resolve) => setTimeout(resolve, 50))
-        }
-        if (!popup.isVisible() || !popup.isAlwaysOnTop()) {
-          fs.writeFileSync(
-            path.resolve('.local/artifacts/desktop/logs-floating-not-top.png'),
-            (await popup.capturePage()).toPNG(),
-          )
-        }
         assert.equal(popup.isVisible(), true, '日志悬浮窗应在20秒内显示')
-        assert.equal(popup.isAlwaysOnTop(), true, '日志悬浮窗必须保持置顶')
+        assert.equal(popup.isAlwaysOnTop(), false, '接待日志默认不置顶')
         const ready = `document.querySelector('.logs-header h1')?.textContent.trim() === '接待日志' && Array.from(document.querySelectorAll('[role="tab"]')).some(tab => tab.textContent.startsWith('发送确认（'))`
         for (let i = 0; i < 400; i++) {
           if (await popup.webContents.executeJavaScript(ready)) break

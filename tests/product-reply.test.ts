@@ -1,6 +1,9 @@
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import {
+  disposeKnowledgeResources,
+  createKnowledgeTestDirectory,
+} from './helpers/knowledge-harness'
+import { rmSync } from 'node:fs'
+
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createKnowledgeRepository } from '../electron/knowledge'
 import { createKnowledgeRuntime } from '../electron/knowledge-runtime'
@@ -18,22 +21,50 @@ import pddSample from './fixtures/knowledge-ingestion/pdd-product-metadata.json'
 
 const cleanup: (() => void)[] = []
 
-it('only disables reasoning for learning on the existing supported local protocol', () => {
-  const settings = {
-    provider: 'openai',
+it.each([
+  {
+    purpose: 'reply' as const,
     model: 'deepseek-v4.1-flash',
     baseUrl: 'http://127.0.0.1:8788/v1',
-  }
-  expect(localKnowledgeThinking(settings, 'learning')).toEqual({ type: 'disabled' })
-  expect(localKnowledgeThinking(settings, 'reply')).toBeUndefined()
-  expect(localKnowledgeThinking(settings)).toBeUndefined()
-  expect(localKnowledgeThinking({ ...settings, model: 'gpt-unlisted' }, 'learning')).toBeUndefined()
-  expect(
-    localKnowledgeThinking({ ...settings, baseUrl: 'http://public.example/v1' }, 'learning'),
-  ).toBeUndefined()
-})
+    expected: undefined,
+  },
+  {
+    purpose: undefined,
+    model: 'deepseek-v4.1-flash',
+    baseUrl: 'http://127.0.0.1:8788/v1',
+    expected: undefined,
+  },
+  {
+    purpose: 'learning' as const,
+    model: 'gpt-unlisted',
+    baseUrl: 'http://127.0.0.1:8788/v1',
+    expected: undefined,
+  },
+  {
+    purpose: 'learning' as const,
+    model: 'deepseek-v4.1-flash',
+    baseUrl: 'http://public.example/v1',
+    expected: undefined,
+  },
+  {
+    purpose: 'learning' as const,
+    model: 'deepseek-v4.1-flash',
+    baseUrl: 'http://127.0.0.1:8788/v1',
+    expected: { type: 'disabled' },
+  },
+])(
+  '思考选项只作用于授权学习协议 $purpose/$model/$baseUrl',
+  ({ purpose, model, baseUrl, expected }) => {
+    const settings = {
+      provider: 'openai',
+      model: 'deepseek-v4.1-flash',
+      baseUrl: 'http://127.0.0.1:8788/v1',
+    }
+    expect(localKnowledgeThinking({ ...settings, model, baseUrl }, purpose)).toEqual(expected)
+  },
+)
 afterEach(() => {
-  for (const dispose of cleanup.splice(0).reverse()) dispose()
+  disposeKnowledgeResources(cleanup)
 })
 
 const answer = (reply: string, references: string[] = [], outcome = 'reply') => ({
@@ -162,7 +193,7 @@ const withSku = (response: MockCompletion): MockCompletion => {
 }
 
 function fixture() {
-  const directory = mkdtempSync(join(tmpdir(), 'lingtu-product-tool-'))
+  const directory = createKnowledgeTestDirectory('lingtu-product-tool-')
   cleanup.push(() => rmSync(directory, { recursive: true, force: true }))
   let now = Date.now()
   const repo = createKnowledgeRepository({ directory, workspaceId: 'product-test', now: () => now })

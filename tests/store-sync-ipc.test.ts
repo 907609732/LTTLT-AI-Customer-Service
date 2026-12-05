@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from 'vitest'
+import { isolatePlatformCases } from './helpers/platform-isolation'
+import { describe, expect, it, vi, onTestFinished } from 'vitest'
 import type { IpcMainInvokeEvent } from 'electron'
 import { registerStoreSyncIpc } from '../electron/store-sync-ipc'
 import { createStoreSyncClient } from '../src/shared/platform/store-sync'
@@ -37,6 +38,7 @@ describe('store sync IPC boundary', () => {
     })
     const invoke = async (channel: string, raw: unknown) =>
       handlers.get(channel)!({} as IpcMainInvokeEvent, raw)
+    onTestFinished(off)
     return {
       service,
       invoke,
@@ -48,9 +50,10 @@ describe('store sync IPC boundary', () => {
       },
     }
   }
-  it('authorizes all channels and rejects missing, extra, or stale workspace envelopes', async () => {
-    const f = fixture()
-    for (const channel of ['preview', 'apply', 'rollback', 'backups']) {
+  it.each(['preview', 'apply', 'rollback', 'backups'])(
+    '%s authorizes and rejects missing, extra, or stale workspace envelopes without side effects',
+    async (channel) => {
+      const f = fixture()
       await expect(f.invoke(`store-sync:${channel}`, { workspaceId: second })).rejects.toThrow(
         '切换',
       )
@@ -58,12 +61,18 @@ describe('store sync IPC boundary', () => {
         f.invoke(`store-sync:${channel}`, { workspaceId: first, extra: true }),
       ).rejects.toThrow()
       await expect(f.invoke(`store-sync:${channel}`, {})).rejects.toThrow()
-    }
-    expect(f.authorize).toHaveBeenCalledTimes(12)
-    expect(f.service.backups).not.toHaveBeenCalled()
-    f.off()
-    expect(f.removeHandler).toHaveBeenCalledTimes(4)
-  })
+      expect(f.authorize).toHaveBeenCalledTimes(3)
+      for (const method of [
+        f.service.preview,
+        f.service.apply,
+        f.service.rollback,
+        f.service.backups,
+      ])
+        expect(method).not.toHaveBeenCalled()
+      f.off()
+      expect(f.removeHandler).toHaveBeenCalledTimes(4)
+    },
+  )
   it('discards results when account changes during a read', async () => {
     const f = fixture()
     vi.mocked(f.service.preview).mockImplementation(async () => {
@@ -74,16 +83,25 @@ describe('store sync IPC boundary', () => {
       f.invoke('store-sync:preview', { workspaceId: first, input: request }),
     ).rejects.toThrow('丢弃')
   })
-  it('refuses all access from untrusted frames', async () => {
-    const f = fixture()
-    f.authorize.mockImplementation(() => {
-      throw Error('untrusted')
-    })
-    await expect(f.invoke('store-sync:backups', { workspaceId: first })).rejects.toThrow(
-      'untrusted',
-    )
-    expect(f.service.backups).not.toHaveBeenCalled()
-  })
+  it.each(['preview', 'apply', 'rollback', 'backups'])(
+    'refuses %s from untrusted frames before touching the service',
+    async (channel) => {
+      const f = fixture()
+      f.authorize.mockImplementation(() => {
+        throw Error('untrusted')
+      })
+      await expect(f.invoke(`store-sync:${channel}`, { workspaceId: first })).rejects.toThrow(
+        'untrusted',
+      )
+      for (const method of [
+        f.service.preview,
+        f.service.apply,
+        f.service.rollback,
+        f.service.backups,
+      ])
+        expect(method).not.toHaveBeenCalled()
+    },
+  )
   it('client adds workspace ID and also discards late results', async () => {
     let workspace = first
     const invoke = vi.fn(async () => {
@@ -95,3 +113,5 @@ describe('store sync IPC boundary', () => {
     expect(invoke).toHaveBeenCalledWith('store-sync:backups', { workspaceId: first })
   })
 })
+
+isolatePlatformCases()

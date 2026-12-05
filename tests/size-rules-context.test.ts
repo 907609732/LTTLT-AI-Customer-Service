@@ -1,7 +1,7 @@
+import { createKnowledgeTestDirectory } from './helpers/knowledge-harness'
 import { afterEach, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
-import os from 'node:os'
-import path from 'node:path'
+
 import { z } from 'zod'
 import { sizeRuleContextSchema, type SizeRuleFields } from '../src/shared/contracts/size-rules'
 import { createSizeRulesService } from '../electron/size-rules/service'
@@ -18,7 +18,7 @@ const saveResultSchema = z.object({
 })
 
 function fixture(validProducts = new Set(['a:g', 'a:h', 'b:g'])) {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'size-rules-context-'))
+  const directory = createKnowledgeTestDirectory('size-rules-context-')
   directories.push(directory)
   const service = createSizeRulesService({
     directory,
@@ -357,7 +357,7 @@ describe('size evidence resolution', () => {
   })
 
   it('returns null rather than stale evidence when the rule changes during binding validation', async () => {
-    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'size-rules-race-'))
+    const directory = createKnowledgeTestDirectory('size-rules-race-')
     directories.push(directory)
     let changeDuring = true
     const service = createSizeRulesService({
@@ -391,3 +391,23 @@ describe('size evidence resolution', () => {
     expect(context).toBeNull()
   })
 })
+
+it.each([
+  { height: 160, weight: 50, labels: ['M'] },
+  { height: 174, weight: 64, labels: ['M'] },
+  { height: 159.9, weight: 50, labels: [] },
+  { height: 170, weight: 49.9, labels: [] },
+])(
+  '尺码闭区间使用本次实测 $height cm/$weight kg，不取临近行猜测',
+  async ({ height, weight, labels }) => {
+    const f = fixture()
+    await save(f.service)
+    const question = '身高' + height + 'cm体重' + weight + 'kg，推荐什么尺码'
+    const result = sizeRuleContextSchema.parse(
+      await f.service.resolve('a', 'g', question, [buyer(question)]),
+    )
+    expect(result.eligibleLabels).toEqual(labels)
+    expect(result.storeId).toBe('a')
+    expect(result.productId).toBe('g')
+  },
+)
