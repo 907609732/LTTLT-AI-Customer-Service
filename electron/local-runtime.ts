@@ -1,6 +1,10 @@
 import { answerGroupReply } from './knowledge/answer-group-reply'
 import { createXianyuKnowledgePort } from './runtime/xianyu-knowledge-port'
 import { createJdCollectionProvider } from './jd/provider'
+import { createJdKfPlatformAdapter, type JdKfAdapter } from './jd/kf-adapter'
+import { JD_KF_PLATFORM_ID } from './jd/kf-protocol'
+import { createJdKfChatHost } from './jd/kf-window'
+import { assistPartition } from './assist-platform-host'
 import { guardedProfileValues } from './shop-profile-write'
 import { bundledProjectRoot } from './bundled-project-root'
 import { createKnowledgePlatformProducts } from './knowledge-platform-products'
@@ -16,7 +20,7 @@ import { createKnowledgeModelFetch } from './knowledge/wait-response-fetch'
 import { createManagedLearningPort } from './managed-learning'
 import { createProductCatalog } from './product-catalog'
 import { applyStoreZoom } from './store-zoom'
-import { merchantWebEntries, isMerchantWebPlatform } from '../src/shared/contracts/merchant-web'
+import { merchantWebEntries, merchantWebPlatforms, isMerchantWebPlatform } from '../src/shared/contracts/merchant-web'
 import { createStoreBackendOpener } from './store-backend'
 import { createReplyMonitorWindow } from './reply-monitor-window'
 import {
@@ -459,6 +463,7 @@ export function createLocalRuntime(options: {
       knowledge.cancelCompletions()
   }
   let updateStoreNote: ((id: string, note: string) => void) | undefined
+  let adoptJdStoreName: ((id: string, name: string) => void) | undefined
   const sendModes = new StoreSendModes(dataDir)
   const sendAuthorizations = new SendModeAuthorizations((id) => sendModes.read(id))
   let developerDebug: DeveloperDebugController | undefined
@@ -910,6 +915,56 @@ export function createLocalRuntime(options: {
     trace: traceModel,
     changed: notifyReview,
   })
+  /** 京东客服：同一登录分区的隐藏咚咚页负责收消息与信封发送（见 electron/jd/kf-*.ts）。 */
+  const jdChat = createJdKfChatHost({
+    partitionFor: (storeId) => assistPartition(managed.partitionNamespace, storeId, 'jd'),
+    getParent: options.getWindow,
+    // 客服页是原生视图，界面层看不到它的状态；只记页面加载与展示切换，便于排查。
+    logger: {
+      debug() {},
+      info: (message) => console.log(`[京麦客服] ${message}`),
+      warn: (message) => console.warn(`[京麦客服] ${message}`),
+      error: (message) => console.error(`[京麦客服] ${message}`),
+    },
+  })
+  const jdAdapters = new Map<string, JdKfAdapter>()
+  const jdOpenRetry = new Map<string, number>()
+  const closeJdChat = (storeId: string) => {
+    const adapter = jdAdapters.get(storeId)
+    if (adapter) {
+      adapter.dispose()
+      jdAdapters.delete(storeId)
+    }
+    jdChat.close(storeId)
+  }
+  const jdAdapterFor = (store: { id: string; storeName?: string; platform: string }) => {
+    const existing = jdAdapters.get(store.id)
+    if (existing) return existing
+    const adapter = createJdKfPlatformAdapter({
+      store,
+      getWebContents: () => jdChat.page(store.id) ?? null,
+      ensurePage: () => jdChat.ensure(store),
+      // 发送失败的具体原因只看界面看不到；主进程日志留一条便于排查。
+      logger: {
+        debug() {},
+        info: (message) => console.log(`[京麦客服] ${message}`),
+        warn: (message) => console.warn(`[京麦客服] ${message}`),
+        error: (message) => console.error(`[京麦客服] ${message}`),
+      },
+      // 登录态从无到有时补跑一次打开流程，消息监控才会按新状态启动。
+      onAuthenticated: () => {
+        const now = Date.now()
+        if (now - (jdOpenRetry.get(store.id) ?? 0) < 60_000) return
+        jdOpenRetry.set(store.id, now)
+        const current = backendRef.current
+        if (!current || closed) return
+        void current.execute({ action: 'open-store', storeId: store.id }).catch(() => undefined)
+      },
+    })
+    jdAdapters.set(store.id, adapter)
+    return adapter
+  }
+
   const backend = loadFactory<BackendFactory>(
     'electron/backend.cjs',
     'createBackend',
@@ -946,6 +1001,9 @@ export function createLocalRuntime(options: {
         })
         xianyuAdapters.set(store.id, xianyu)
         adapter = xianyu
+      } else if (store.platform === JD_KF_PLATFORM_ID) {
+        // 京麦客服走咚咚网页版的信封发送，不使用厂商适配器表（那里没有 jd）。
+        adapter = jdAdapterFor(store)
       } else {
         // 必须先做文案改写再交给厂商工厂：厂商适配器表里没有 sim-local，未知平台会直接抛错。
         adapter = configureDomTextAdapter(
@@ -997,6 +1055,16 @@ export function createLocalRuntime(options: {
             throw error
           }
         }
+        // 京麦登录核验后只补默认店名；商家自己改过的备注保持不动。
+        adoptJdStoreName = (id, name) => {
+          const store = registry.get(id)
+          if (!store || store.platform !== 'jd' || !updateStoreNote) return
+          const note = (store.note ?? '').trim()
+          if (note && note !== merchantWebPlatforms.jd.label) return
+          if (note === name) return
+          updateStoreNote(id, name)
+          notifyReview()
+        }
         const legacy: Record<string, string> = {
           'doudian-client': 'doudian-web',
           'pdd-client': 'pdd-web',
@@ -1008,21 +1076,49 @@ export function createLocalRuntime(options: {
         }
         const manual = (id: string) => isMerchantWebPlatform(registry.get(id)?.platform ?? '')
         return {
-          open: (id: string) =>
-            manual(id) ? assist.openBackend(registry.get(id)!) : delegate.open?.(id),
-          stateOf: (id: string) =>
-            manual(id)
-              ? {
-                  open: assist.isBackendOpen(id),
-                  online: false,
-                  authenticated: null,
-                  awaitingClient: false,
-                  lastError: '',
-                }
-              : delegate.stateOf?.(id),
-          close: (id: string) => (manual(id) ? assist.closeStore(id) : delegate.close?.(id)),
-          closeAll: () => {
-            for (const store of registry.list()) if (manual(store.id)) assist.closeStore(store.id)
+          async open(id: string) {
+            if (!manual(id)) return delegate.open?.(id)
+            const store = registry.get(id)
+            if (!store) throw Error('店铺不存在')
+            await assist.openBackend(store)
+            if (store.platform !== JD_KF_PLATFORM_ID) return
+            // 隐藏的咚咚页先准备，但不等它把网络跑完：登录态由适配器轮询回写，
+            // 就绪后 onAuthenticated 会补跑一次打开流程。
+            const preparing = jdAdapterFor(store)
+              .ensure()
+              .catch(() => undefined)
+            await Promise.race([
+              preparing,
+              new Promise<void>((resolve) => {
+                const timer = setTimeout(resolve, 7_000)
+                timer.unref?.()
+              }),
+            ])
+          },
+          stateOf(id: string) {
+            if (!manual(id)) return delegate.stateOf?.(id)
+            const platform = registry.get(id)?.platform
+            const jd = platform === JD_KF_PLATFORM_ID ? jdAdapters.get(id) : undefined
+            const authenticated = jd ? jd.authenticated() : null
+            return {
+              open: assist.isBackendOpen(id),
+              online: authenticated === true,
+              authenticated,
+              awaitingClient: false,
+              lastError: jd?.lastFailure?.detail ?? '',
+            }
+          },
+          close(id: string) {
+            if (!manual(id)) return delegate.close?.(id)
+            closeJdChat(id)
+            assist.closeStore(id)
+          },
+          closeAll() {
+            for (const store of registry.list()) {
+              if (!manual(store.id)) continue
+              closeJdChat(store.id)
+              assist.closeStore(store.id)
+            }
             delegate.closeAll?.()
           },
         }
@@ -1602,19 +1698,21 @@ export function createLocalRuntime(options: {
     provider: learningProvider,
     jdProvider: createJdCollectionProvider({
       getPage: (id) => (providerStore(id)?.platform === 'jd' ? assist.backendPage(id) : undefined),
-      createReadWindow: (session) => new BrowserWindow({
-        show: false,
-        width: 1440,
-        height: 900,
-        webPreferences: {
-          session,
-          sandbox: true,
-          contextIsolation: true,
-          nodeIntegration: false,
-          backgroundThrottling: false,
-        },
-      }),
+      createReadWindow: (session) =>
+        new BrowserWindow({
+          show: false,
+          width: 1440,
+          height: 900,
+          webPreferences: {
+            session,
+            sandbox: true,
+            contextIsolation: true,
+            nodeIntegration: false,
+            backgroundThrottling: false,
+          },
+        }),
       diagnose: (storeId, text) => review.event({ type: 'collection:jd-login', storeId, text }),
+      onStoreName: (storeId, name) => adoptJdStoreName?.(storeId, name),
     }),
     xianyuCatalog: createXianyuKnowledgePort(
       (id) => xianyuAdapters.get(id),
@@ -1636,7 +1734,8 @@ export function createLocalRuntime(options: {
     changed: () => {
       if (!closed) for (const listener of listeners) listener({ type: 'knowledge:changed' })
     },
-    onJdCollectionLog: (storeId, text) => review.event({ type: 'collection:jd-import', storeId, text }),
+    onJdCollectionLog: (storeId, text) =>
+      review.event({ type: 'collection:jd-import', storeId, text }),
     recognizeImage: options.recognizeKnowledgeImage,
     simulationSources: developerSimulationSources,
   })
@@ -1788,6 +1887,7 @@ export function createLocalRuntime(options: {
     () => disposeBrowserEnvironment(),
     () => assist.clearDetails(),
     () => assist.disposeHost(),
+    () => jdChat.closeAll(),
     () => managed.dispose(),
     () => review.dispose(),
     () => developerDebug?.dispose(),
@@ -2301,6 +2401,7 @@ export function createLocalRuntime(options: {
             // incomplete cleanup instead of showing a successful destructive action.
             simHub.forget(storeId)
             developerOnboarding?.forget(storeId)
+            closeJdChat(storeId)
             assist.closeStore(storeId)
             review.removeStore(storeId)
             throw error
@@ -2319,6 +2420,7 @@ export function createLocalRuntime(options: {
           knowledge.removeStore(command.storeId)
           simHub.forget(command.storeId)
           developerOnboarding?.forget(command.storeId)
+          closeJdChat(command.storeId)
           assist.closeStore(command.storeId)
         }
       }
@@ -2391,6 +2493,12 @@ export function createLocalRuntime(options: {
         throw new Error('店铺不存在')
       platformLayout = layout ?? 'default'
       host.setPresentation({ storeId, visible, layout: platformLayout })
+      const presented = storeId ? providerStore(storeId) : undefined
+      jdChat.present({
+        storeId: presented?.platform === JD_KF_PLATFORM_ID ? storeId : '',
+        visible,
+        layout: platformLayout,
+      })
     },
     async dispose() {
       closed = true

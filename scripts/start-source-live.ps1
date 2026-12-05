@@ -31,7 +31,9 @@
     try {
         # File-backed handles survive console log pipes disconnecting (EPIPE).
         $viteProcess = Start-Process -FilePath $NodePath -ArgumentList @('node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', '5173', '--strictPort') -WorkingDirectory $ProjectRoot -WindowStyle Hidden -RedirectStandardOutput (Join-Path $logDirectory 'vite-stdout.log') -RedirectStandardError (Join-Path $logDirectory 'vite-stderr.log') -PassThru
-        $deadline = (Get-Date).AddSeconds(25)
+        # 依赖缓存失效时 Vite 要重新预构建，冷启动可能超过 25 秒；只放宽等待上限，
+        # 仍以端口与进程归属为准，不连接其它来源的服务。
+        $deadline = (Get-Date).AddSeconds(90)
         $ready = $false
         while ((Get-Date) -lt $deadline) {
             $viteProcess.Refresh()

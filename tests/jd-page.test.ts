@@ -125,6 +125,21 @@ describe('京麦网页目录与 SKU 详情', () => {
     expect(f.original.frame.executeJavaScript).toHaveBeenCalledTimes(2)
   })
 
+  it('从顶栏账号区读取店铺名，不把导航入口当店名，没有可信节点时不猜', async () => {
+    const f = fixture()
+    const header = f.source.w.document.createElement('shop-menu-header')
+    const shadow = header.attachShadow({ mode: 'open' })
+    shadow.innerHTML =
+      '<div class="shop-menu-navigate"><span class="shop-menu-navigate__menu-name">京准通</span></div>' +
+      '<div class="shop-menu-navcommon__AccountInfo"><span class="shop-menu-accountV1__right-account-top-name" title="店口五金工作室">店口五金工作室</span></div>'
+    f.source.w.document.body.append(header)
+    await expect(f.reader.shopName('local')).resolves.toBe('店口五金工作室')
+    shadow.querySelector('.shop-menu-navcommon__AccountInfo')!.remove()
+    await expect(f.reader.shopName('local')).resolves.toBe('')
+    header.remove()
+    await expect(f.reader.shopName('local')).resolves.toBe('')
+  })
+
   it('读同店在售列表，等待异步分页且不改变原商品窗口', async () => {
     const f = fixture()
     const first = domAt(list(product('42', { code: 'M-42' }), { total: 2, last: false }), jdOnSaleListUrl)

@@ -235,6 +235,30 @@ it('后台动作独立于聊天；关闭断开而不删除店铺知识记录', a
     ),
   ).toBe(false)
 })
+it('点击京麦店铺会选中并展示右侧客服页，而不是直接返回', async () => {
+  const { wrapper, runtime, run, present } = await fixture()
+  runtime.snapshot.stores = [
+    {
+      id: 'jd-shop',
+      storeName: '京麦店铺',
+      platform: 'jd',
+      group: '',
+      aiEnabled: false,
+      runtime: { open: true, online: true, authenticated: true },
+    },
+  ]
+  runtime.platformStoreId = ''
+  await flushPromises()
+  run.mockClear()
+  present.mockClear()
+  wrapper.findAllComponents(StoreSidebarCard)[0]!.vm.$emit('open')
+  await flushPromises()
+  expect(run).toHaveBeenCalledWith({ action: 'open-store', storeId: 'jd-shop' })
+  expect(runtime.platformStoreId).toBe('jd-shop')
+  expect(present).toHaveBeenCalledWith('jd-shop', true)
+  expect(wrapper.findComponent(StoreSidebarCard).props('selected')).toBe(true)
+})
+
 it('切换工作区后晚到的打开结果不会重新展示旧店铺', async () => {
   const { wrapper, run, runtime, present } = await fixture()
   let done!: () => void

@@ -14,6 +14,8 @@ interface JdProviderOptions {
   getPage(storeId: string): WebContents | undefined
   createReadWindow(session: Session): BrowserWindow
   diagnose?(storeId: string, text: string): void
+  /** 登录核验成功后，把京麦顶栏店名交给主进程命名店铺卡片。 */
+  onStoreName?(storeId: string, name: string): void
 }
 
 // 只保存京东公开商品图，不转发页面凭据、签名参数，也不请求任意商品描述里的地址。
@@ -58,6 +60,18 @@ export function createJdCollectionProvider(
       })
     try {
       const sessionKey = await reader.identity(storeId, report)
+      // 顶栏店名只用于本地卡片显示；读取或写入失败都不改变登录核验结果。
+      if (diagnostics) {
+        const name = reader.shopName ? await reader.shopName(storeId).catch(() => '') : ''
+        if (name) {
+          report?.(`京麦顶栏店铺名：${name}`)
+          try {
+            options.onStoreName?.(storeId, name)
+          } catch {
+            /* 保存店名失败不影响登录核验。 */
+          }
+        }
+      }
       return { storeId, platform: 'jd', accountId: sessionKey, platformStoreId: windowSource }
     } catch (cause) {
       report?.('结果：失败，未进入商品导入')

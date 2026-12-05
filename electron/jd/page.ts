@@ -3,11 +3,12 @@ import { setTimeout as wait } from 'node:timers/promises'
 import type { BrowserWindow, Session, WebContents } from 'electron'
 import { z } from 'zod'
 import { jdDetailScript } from './page-fields'
-import { approvedJdLocation, jdEditLocation, jdListScript, jdOnSaleListUrl, jdOnSaleLocation } from './page-script'
+import { approvedJdLocation, jdEditLocation, jdListScript, jdOnSaleListUrl, jdOnSaleLocation, jdShopHeaderScript } from './page-script'
 
 const itemId = z.string().regex(/^\d{1,100}$/)
 const link = z.string().max(8000)
 const documentSchema = z.object({ started: z.number().finite() })
+const shopNameSchema = z.object({ name: z.string().trim().min(1).max(60) })
 const listItemSchema = z.object({
   itemId,
   title: z.string().trim().min(1).max(500),
@@ -239,6 +240,16 @@ export function createJdPageReader(
     }
   }
 
+  /** 只读顶栏店名，供登录核验后命名店铺卡片；失败返回空串，不影响身份核验。 */
+  async function shopName(storeId: string) {
+    const page = getPage(storeId)
+    if (!page || page.isDestroyed()) return ''
+    const result = shopNameSchema.safeParse(
+      await evaluate(page, jdShopHeaderScript(), new AbortController().signal, 3000, approvedJdLocation),
+    )
+    return result.success ? result.data.name : ''
+  }
+
   async function list(storeId: string, sessionKey: string, signal: AbortSignal) {
     const owner = await ownerFor(storeId, sessionKey, signal)
     const { products, declared } = await isolated(storeId, owner, signal, jdOnSaleListUrl, jdOnSaleLocation, async (page, check, active) => {
@@ -317,5 +328,5 @@ export function createJdPageReader(
     return result
   }
 
-  return { identity, list, detail }
+  return { identity, list, detail, shopName }
 }

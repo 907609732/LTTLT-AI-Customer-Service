@@ -27,6 +27,7 @@ function fixture() {
   }
   const reader = {
     identity: vi.fn(async () => '123'),
+    shopName: vi.fn(async () => '测试旗舰店'),
     list: vi.fn(async () => ({ declared: 1, products: [product] })),
     detail: vi.fn(async () => detail),
   }
@@ -34,7 +35,8 @@ function fixture() {
   const fetch = vi.fn(async () => new Response(jpeg, { headers: { 'Content-Type': 'image/jpeg' } }))
   const page = { isDestroyed: () => false, session: { fetch } } as unknown as WebContents
   const getPage = vi.fn((_id: string) => page)
-  const provider = createJdCollectionProvider({ getPage, createReadWindow: vi.fn() }, reader)
+  const onStoreName = vi.fn()
+  const provider = createJdCollectionProvider({ getPage, createReadWindow: vi.fn(), onStoreName }, reader)
   const controller = new AbortController()
   const setup = async (): Promise<PddProductCollectInput> => ({
     identity: await provider.identity('local'),
@@ -43,10 +45,20 @@ function fixture() {
     catalogOnly: true,
     signal: controller.signal,
   })
-  return { provider, reader, detail, product, controller, setup, fetch, getPage, page, jpeg }
+  return { provider, reader, detail, product, controller, setup, fetch, getPage, page, jpeg, onStoreName }
 }
 
 describe('京麦知识库商品来源', () => {
+  it('登录核验时把顶栏店名交给主进程；普通重核验不再重读顶栏', async () => {
+    const { provider, reader, onStoreName } = fixture()
+    const identity = await provider.identity('local', true)
+    expect(onStoreName).toHaveBeenCalledWith('local', '测试旗舰店')
+    await expect(provider.identity('local')).resolves.toEqual(identity)
+    expect(reader.shopName).toHaveBeenCalledTimes(1)
+    reader.shopName.mockRejectedValueOnce(Error('顶栏未加载'))
+    await expect(provider.identity('local', true)).resolves.toEqual(identity)
+    expect(onStoreName).toHaveBeenCalledTimes(1)
+  })
   it('预览只读目录；声明数量不一致或存在无效编号时不允许宣称完整', async () => {
     const { provider, reader, product, setup } = fixture()
     const input = await setup()

@@ -170,7 +170,9 @@ async function openShop(shop: LocalStore) {
     runtime.selectedStoreId = shop.id
     const firstOpen = !shop.runtime.open
     await runtime.run({ action: 'open-store', storeId: shop.id })
-    if (isMerchantWebPlatform(shop.platform)) return
+    // 京麦客服页是主窗口内的视图，按普通店铺流程选中并呈现；
+    // 其他商家后台平台（小红书/得物等）没有可嵌入页面，保持只开外部后台窗口。
+    if (isMerchantWebPlatform(shop.platform) && shop.platform !== 'jd') return
     if (
       workspace !== runtime.snapshot.workspaceId ||
       runtime.selectedStoreId !== shop.id ||

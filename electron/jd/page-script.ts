@@ -106,3 +106,53 @@ function inspectList(
 export function jdListScript(action: 'probe' | 'read' | number) {
   return `(${inspectList.toString()})((${approvedJdLocation.toString()}),(${jdEditLocation.toString()}),${JSON.stringify(action)})`
 }
+
+/**
+ * 京麦顶栏是自带 Shadow DOM 的 <shop-menu-header>；店名在账号区的
+ * right-account-top-name 节点上。导航条里的「京准通」「商智」等是入口，不是店名，
+ * 所以只认这些明确节点；找不到时返回 null，调用方保留原备注。
+ */
+function inspectShopHeader(allowed: typeof approvedJdLocation) {
+  if (window !== window.top || !allowed(location.href)) return null
+  const header = document.querySelector('shop-menu-header')
+  if (!header) return null
+  const clean = (raw: string | null | undefined) =>
+    (raw ?? '').replace(/[\u200b-\u200d\ufeff]/g, '').replace(/\s+/g, ' ').trim()
+  const useful = (raw: string | null | undefined) => {
+    const text = clean(raw)
+    if (text.length < 2 || text.length > 60) return ''
+    if (!/[A-Za-z\u4e00-\u9fa5]/.test(text)) return ''
+    return text
+  }
+  const nameSelectors = [
+    '.shop-menu-accountV1__right-account-top-name',
+    '.shop-menu-account__right-account-top-name',
+    '[class*="right-account-top-name"]',
+    '[class*="shop-name"]',
+  ]
+  const roots: ParentNode[] = [header]
+  if (header.shadowRoot) roots.push(header.shadowRoot)
+  const seen = new Set<ParentNode>()
+  while (roots.length) {
+    const root = roots.shift()!
+    if (seen.has(root)) continue
+    seen.add(root)
+    for (const selector of nameSelectors) {
+      for (const element of Array.from(root.querySelectorAll<HTMLElement>(selector))) {
+        if (element.checkVisibility && !element.checkVisibility()) continue
+        const name = useful(element.getAttribute('title')) || useful(element.textContent)
+        if (name) return { name }
+      }
+    }
+    for (const element of Array.from(root.querySelectorAll<HTMLElement>('*')))
+      if (element.shadowRoot) roots.push(element.shadowRoot)
+  }
+  const declared = ['shop-name', 'data-shop-name']
+    .map((name) => useful(header.getAttribute(name)))
+    .find(Boolean)
+  return declared ? { name: declared } : null
+}
+
+export function jdShopHeaderScript() {
+  return `(${inspectShopHeader.toString()})(${approvedJdLocation.toString()})`
+}
