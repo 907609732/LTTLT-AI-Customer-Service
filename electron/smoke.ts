@@ -18,6 +18,7 @@ import { developerDebugChecks } from './developer-debug-checks'
 import { simulationOnboardingChecks } from './simulation-onboarding-checks'
 import { businessChecks } from './business-checks'
 import { domSendChecks } from './dom-send-checks'
+import { pddManualReplyCheck } from './pdd-manual-reply-check'
 import { productReplyCheck } from './product-reply-check'
 import { simChecks } from './sim-checks'
 import { genericPhraseChecks } from './generic-phrase-checks'
@@ -771,6 +772,7 @@ app
         },
       })
     await domSendChecks(check)
+    await check('pdd:manual-reply-source', '/fixture/pdd', () => pddManualReplyCheck(output))
     await simChecks({ win, check, load })
     await check('product:training-and-approved-reply', '/shop/manage?panel=training', () =>
       productReplyCheck({

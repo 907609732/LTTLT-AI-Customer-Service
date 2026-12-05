@@ -1,7 +1,15 @@
 /** Reuses the runtime promise-queue pattern, keyed by the actual shared customer-service page. */
 export class PlatformWriteCoordinator {
   private tails = new Map<string, Promise<void>>()
+  private lastWriteSettled = new Map<string, number>()
   private closed = false
+  canAttributeManualReply(storeId: string, startedAt: number) {
+    return (
+      !this.closed &&
+      !this.tails.has(storeId) &&
+      startedAt > (this.lastWriteSettled.get(storeId) ?? 0)
+    )
+  }
   exclusive<T>(storeId: string, operation: () => Promise<T>): Promise<T> {
     const result = (this.tails.get(storeId) ?? Promise.resolve()).then(() => {
       if (this.closed) throw Error('平台写入服务已关闭')
@@ -13,6 +21,7 @@ export class PlatformWriteCoordinator {
     )
     this.tails.set(storeId, tail)
     void tail.then(() => {
+      if (!this.closed) this.lastWriteSettled.set(storeId, Date.now())
       if (this.tails.get(storeId) === tail) this.tails.delete(storeId)
     })
     return result
@@ -48,5 +57,6 @@ export class PlatformWriteCoordinator {
   dispose() {
     this.closed = true
     this.tails.clear()
+    this.lastWriteSettled.clear()
   }
 }

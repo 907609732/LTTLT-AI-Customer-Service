@@ -86,6 +86,7 @@ import { listCustomModels } from './list-custom-models'
 import { ReviewConsole, type SendProposal } from './review-console'
 import { pageReviewSchema, repeatsSellerReply } from './conversation-review'
 import { configureDomTextAdapter } from './dom-text-adapter'
+import { observePddManualReplies } from './pdd-manual-reply-source'
 import { createAssistedContext } from './generic-phrases'
 import { createManagedContextBridge } from './managed-context'
 import {
@@ -983,6 +984,28 @@ export function createLocalRuntime(options: {
       platformAdapters.set(store.id, adapter)
       if (store.platform === 'pdd-web') {
         const coordinated = platformWrites.bind(store.id, adapter)
+        if (adapter && typeof adapter === 'object')
+          observePddManualReplies(
+            adapter,
+            () => vendorManager?.webContentsOf?.(store.id),
+            ({ startedAt, ts }) => {
+              const now = Date.now()
+              return (
+                !closed &&
+                managed.canAccessWorkspace() &&
+                !managed.snapshot().restartRequired &&
+                !purgedStoreIds.has(store.id) &&
+                startedAt >= now - 10_000 &&
+                startedAt <= now &&
+                ts >= startedAt - 1000 &&
+                ts <= now + 1000 &&
+                platformWrites.canAttributeManualReply(store.id, startedAt)
+              )
+            },
+            ({ uid, msgId, ts }) => {
+              if (replySources.recordConfirmedManualReply(store.id, uid, msgId, ts)) notifyReview()
+            },
+          )
         operationAdapters.set(store.id, coordinated.operations)
         return coordinated.backend
       }

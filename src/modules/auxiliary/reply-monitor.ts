@@ -152,7 +152,7 @@ export function selectReplyMonitor(
           side === 'buyer'
             ? '买家'
             : side === 'seller'
-              ? { ai: '灵兔 AI', human: '本机人工发送', unknown: '我方 · 来源未确认' }[
+              ? { ai: '灵兔 AI', human: '人工发送', unknown: '我方 · 来源未确认' }[
                   message.replySource ?? 'unknown'
                 ]
               : message.from === 'system'
