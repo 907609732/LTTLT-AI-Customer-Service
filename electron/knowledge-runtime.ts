@@ -5,6 +5,7 @@ import path from 'node:path'
 import { tmpdir } from 'node:os'
 import { cpSync, mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs'
 import { createKnowledgeRepository } from './knowledge/repository'
+import { exportMediaFolder, mediaExportName, mediaImageType } from './knowledge/media-export'
 import { createAnswerGroupDelivery } from './knowledge/answer-group-delivery'
 import { createKnowledgeProductProfileService } from './knowledge/product-profile'
 import {
@@ -32,6 +33,7 @@ import type {
 import {
   isShopPolicyEntry,
   type KnowledgeCitation,
+  type KnowledgeAsset,
   type KnowledgeEntry,
   type KnowledgeResolution,
 } from '../src/shared/contracts/knowledge'
@@ -219,6 +221,7 @@ export function createKnowledgeRuntime(options: {
   let model: KnowledgeModelPort | undefined
   let pipeline: KnowledgePipelinePort | undefined
   let closed = false
+  let openingMediaFolder: Promise<void> | undefined
   const controllers = new Set<AbortController>()
   const resolutions = new Map<string, KnowledgeCitation[]>()
   const traces = new Map<string, KnowledgeCitation[]>()
@@ -1352,21 +1355,27 @@ export function createKnowledgeRuntime(options: {
           .sort((a, b) => a.name.localeCompare(b.name, 'zh-CN') || a.id.localeCompare(b.id))
       }
       if (request.operation === 'library-folder') {
-        const folder = path.join(repo.directory, 'assets')
-        mkdirSync(folder, { recursive: true })
-        const error = await (await import('electron')).shell.openPath(folder)
-        if (error) throw Error(error)
-        return
+        openingMediaFolder ??= (async () => {
+          const folder = await exportMediaFolder(
+            repo.directory,
+            repo.rows<KnowledgeAsset>('assets'),
+            (id) => repo.readAsset(id),
+          )
+          if (closed) return
+          const error = await (await import('electron')).shell.openPath(folder)
+          if (error) throw Error(error)
+        })().finally(() => {
+          openingMediaFolder = undefined
+        })
+        return openingMediaFolder
       }
       if (request.operation === 'library-export') {
-        const asset = repo.row<import('../src/shared/contracts/knowledge').KnowledgeAsset>(
-          'assets',
-          request.assetId,
-        )
+        const asset = repo.row<KnowledgeAsset>('assets', request.assetId)
         if (!asset) throw Error('素材不存在')
+        const bytes = Buffer.from(repo.readAsset(asset.id))
         const target = await (
           await import('electron')
-        ).dialog.showSaveDialog({ defaultPath: path.basename(asset.name) })
+        ).dialog.showSaveDialog({ defaultPath: mediaExportName(asset, bytes) })
         if (!target.canceled && target.filePath)
           await (
             await import('node:fs/promises')
@@ -1401,16 +1410,7 @@ export function createKnowledgeRuntime(options: {
       }
       if (request.operation === 'asset') {
         const bytes = Buffer.from(repo.readAsset(request.assetId))
-        const mime = bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
-          ? 'image/png'
-          : bytes[0] === 255 && bytes[1] === 216
-            ? 'image/jpeg'
-            : /^GIF8[79]a/.test(bytes.subarray(0, 6).toString())
-              ? 'image/gif'
-              : bytes.subarray(0, 4).toString() === 'RIFF' &&
-                  bytes.subarray(8, 12).toString() === 'WEBP'
-                ? 'image/webp'
-                : ''
+        const mime = mediaImageType(bytes)
         if (!mime || bytes.length > 20_000_000)
           throw Error('仅支持预览已登记的安全图片（20MB以内）')
         return `data:${mime};base64,${bytes.toString('base64')}`

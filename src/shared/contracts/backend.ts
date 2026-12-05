@@ -113,6 +113,8 @@ export type BackendCommand = z.infer<typeof commandSchema>
  */
 export const replyPacingModeSchema = z.enum([
   'random-1-3',
+  'random-2-4',
+  'random-3-5',
   'random-2-3',
   'random-3-6',
   'custom',
@@ -132,9 +134,9 @@ export const replyPacingSchema = z
   })
 export type ReplyPacing = z.infer<typeof replyPacingSchema>
 export const defaultReplyPacing: ReplyPacing = {
-  mode: 'random-1-3',
-  customMinSeconds: 1,
-  customMaxSeconds: 3,
+  mode: 'random-2-4',
+  customMinSeconds: 2,
+  customMaxSeconds: 4,
 }
 export type Action = (typeof actions)[number]
 export type CommandInput = Omit<BackendCommand, 'workspaceId' | 'values'> & {

@@ -892,8 +892,19 @@ export class KnowledgeRepository {
     const binding = this.getBinding(bindingId)
     if (!binding?.active) throw Error('商品绑定不存在或已解除')
     const source = this.getSource(sourceId)
-    if (!source || source.removed) throw Error('图片来源已移除')
-    if (!source.label.startsWith(collectorMaterialLabels.imageDescriptionPrefix))
+    if (!source || source.removed || this.getMetadata(`cleared-source:${sourceId}`) === '1')
+      throw Error('图片来源已移除')
+    const owner = source.bindingId ? this.getBinding(source.bindingId) : undefined
+    if (
+      !owner?.active ||
+      owner.storeId !== binding.storeId ||
+      owner.productId !== binding.productId
+    )
+      throw Error('图片不属于当前商品')
+    if (
+      source.kind !== 'platform' ||
+      !source.label.startsWith(collectorMaterialLabels.imageDescriptionPrefix)
+    )
       throw Error('该来源不是平台商品图片')
     let image:
       | { image_path?: string | null; assetId?: string; download_status?: string }

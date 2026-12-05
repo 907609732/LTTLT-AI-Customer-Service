@@ -31,6 +31,7 @@ const SEND_DIAGNOSTIC_CODES = Object.freeze([
   'conversation_changed_while_filling',
   'conversation_changed_while_typing',
   'dom_send_failed',
+  'duplicate_reply_warning',
   'editor_changed_before_send',
   'editor_changed_while_typing',
   'editor_still_has_text',
@@ -411,6 +412,9 @@ class StoreWorker {
       const latestTs = Number(latest.ts) || 0;
       const lastKey = messageKey(latest);
 
+      // Host-owned receipt timing; keep platform clocks and business policy out of this shim.
+      this.resolveUidIntervalMs?.receivedGate?.({owner:this,storeId:this.store.id,uid,now:this.now(),latest,random:this.random});
+
       if (this.replied.get(uid) === lastKey) {
         decision('skipped','already_replied','未重复调用 AI：这条买家消息已经回复。');
         this.logger?.debug(`会话 ${uid} 该消息已回复过，跳过`);
@@ -459,6 +463,18 @@ class StoreWorker {
         return;
       }
 
+      // Pacing is a queue delay, not a failed delivery or a manual takeover.
+      const pacing = this.#sendGate(uid);
+      if (!pacing.ok) {
+        decision('waiting',pacing.reason,pacing.reason==='uid_interval'?'尚未交给 AI：等待本次买家消息的回复间隔，约 '+Math.ceil(pacing.retryAfterMs/1000)+' 秒后重试。':'尚未交给 AI：本店每分钟发送数量已达设置上限，等待窗口恢复。');
+        this.stats.throttled += 1;
+        this.onEvent?.({ type: 'reply:throttled', storeId: this.store.id, uid,
+          reason: pacing.reason, retryAfterMs: pacing.retryAfterMs });
+        await dispose(() => this.adapter.release(uid));
+        return;
+      }
+      await this.adapter.focusConversation(uid).catch(() => null);
+
       const hit = texts.map((m) => matchKeyword(m.content, this.safety.handoffKeywords)).find(Boolean);
       if (hit) {
         decision('skipped','handoff_keyword','未交给 AI：买家消息命中转人工关键词「'+hit+'」，转人工提示仍需确认。');
@@ -467,18 +483,6 @@ class StoreWorker {
         else await dispose(() => this.adapter.discard(uid));
         return;
       }
-
-      // Pacing is a queue delay, not a failed delivery or a manual takeover.
-      const pacing = this.#sendGate(uid);
-      if (!pacing.ok) {
-        decision('waiting',pacing.reason,pacing.reason==='uid_interval'?'尚未交给 AI：同一买家回复节奏本次间隔 '+Math.round(this.#uidIntervalMs(uid)/1000)+' 秒，约 '+Math.ceil(pacing.retryAfterMs/1000)+' 秒后重试。':'尚未交给 AI：本店每分钟发送数量已达设置上限，等待窗口恢复。');
-        this.stats.throttled += 1;
-        this.onEvent?.({ type: 'reply:throttled', storeId: this.store.id, uid,
-          reason: pacing.reason, retryAfterMs: pacing.retryAfterMs });
-        await dispose(() => this.adapter.release(uid));
-        return;
-      }
-      await this.adapter.focusConversation(uid).catch(() => null);
 
       this.logger?.debug(`会话 ${uid} [回复阶段] 正在生成`);
       const generated = await this.#generate(row, latest, generation);
@@ -611,15 +615,21 @@ class StoreWorker {
 
   /** 消息诊断读取本次等待实际使用的间隔（同一策略缓存会返回同一个值）。 */
   pacingIntervalMs(uid) {
-    return this.#uidIntervalMs(uid);
+    return this.resolveUidIntervalMs?.receivedGate?.({owner:this,storeId:this.store.id,uid,now:this.now(),random:this.random})?.intervalMs ?? this.#uidIntervalMs(uid);
+  }
+
+  receivedPacing(uid) {
+    return this.resolveUidIntervalMs?.receivedGate?.peek?.({owner:this,storeId:this.store.id,uid,now:this.now(),random:this.random}) ?? null;
   }
 
   #sendGate(uid, { bypassUidInterval = false } = {}) {
     const now = this.now();
     if (!bypassUidInterval) {
-      const interval = this.#uidIntervalMs(uid);
+      const receivedGate = this.resolveUidIntervalMs?.receivedGate?.({owner:this,storeId:this.store.id,uid,now,random:this.random});
+      if (receivedGate && !receivedGate.ok) return receivedGate;
+      const interval = receivedGate ? 0 : this.#uidIntervalMs(uid);
       const last = this.lastSentAt.get(uid) || 0;
-      if (interval > 0 && last && now - last < interval) {
+      if (!receivedGate && interval > 0 && last && now - last < interval) {
         return { ok: false, reason: 'uid_interval', retryAfterMs: interval - (now - last) };
       }
     }
@@ -753,7 +763,10 @@ class StoreWorker {
         ? await this.aiClient.resolveThread({storeId:this.store.id,uid:String(row.uid),rowMessages:row.messages,history:history.messages})
         : mergeThread(row.messages, history.messages);
       generation.thread=thread;
-      const systemPrompt = `${this.getConfig()?.ai?.systemPrompt || '你是店铺客服。'}\n当前店铺：${this.store.storeName}`;
+      let systemPrompt = `${this.getConfig()?.ai?.systemPrompt || '你是店铺客服。'}\n当前店铺：${this.store.storeName}`;
+      if (this.adapter.id === 'pdd-web' && thread.some(message => message.from === 'seller')) {
+        systemPrompt += '\n根据最新买家消息继续对话。已解释的商品介绍、规格列表和曾问过的问题不要整段复述。买家再次分享同一商品但没有提出新问题时，承接上一轮，只询问一个还没确认的具体需求；已提供的信息不要再问。买家提出新问题时直接回答。只使用已知商品事实，不靠换同义词、标点或表情重复发送同一段。';
+      }
       const result = await this.aiClient.reply({
         systemPrompt,
         thread,

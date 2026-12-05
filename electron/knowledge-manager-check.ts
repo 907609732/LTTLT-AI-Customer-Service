@@ -714,7 +714,7 @@ app
           `(() => {
             const layout = document.querySelector('.metadata-layout')
             const panel = document.querySelector('.knowledge-sources')
-            return getComputedStyle(layout).gridTemplateColumns.trim().split(/\\s+/).length === 1 &&
+            return getComputedStyle(layout).gridTemplateColumns.trim().split(/\s+/).length === 1 &&
               panel.scrollWidth <= panel.clientWidth + 1
           })()`,
         ),

@@ -70,6 +70,7 @@ export const SEND_DIAGNOSTIC_CODES = Object.freeze([
   'conversation_changed_while_filling',
   'conversation_changed_while_typing',
   'dom_send_failed',
+  'duplicate_reply_warning',
   'editor_changed_before_send',
   'editor_changed_while_typing',
   'editor_still_has_text',
@@ -404,6 +405,8 @@ export class ReviewConsole {
         }
         if (!success && event.detail === 'answer_image_unconfirmed')
           row.reason = '文字已发送，配图未全部确认，请核对会话。'
+        if (!success && event.detail === 'duplicate_reply_warning')
+          row.reason = '拼多多提示内容重复。请点「去修改」，按买家当前需求改写回复。'
         if (row.traceId)
           this.messageDiagnostics.byTrace(
             row.traceId,

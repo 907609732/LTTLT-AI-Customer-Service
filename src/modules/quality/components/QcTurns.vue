@@ -13,8 +13,13 @@ import {
 import type { z } from 'zod'
 import IconEditPen from '@/UI/icons/IconEditPen.vue'
 import IconDocument from '@/UI/icons/IconDocument.vue'
-import { Goods, Link } from '@element-plus/icons-vue'
-import { describeMessageLink, messageLinkPreview } from '@/shared/ui/message-link'
+import MessageLinkCard from '@/shared/ui/MessageLinkCard.vue'
+import {
+  describeMessageLink,
+  describeMessageLinkCard,
+  indexMessageLinkProducts,
+  messageLinkPreview,
+} from '@/shared/ui/message-link'
 import QcReplyEvidence from './QcReplyEvidence.vue'
 import QcSaveAnswerDialog from './QcSaveAnswerDialog.vue'
 const props = defineProps<{
@@ -60,12 +65,15 @@ watch([active, saveTarget], () => emit('editing', Boolean(active.value || saveTa
 const entry = (m: TurnMessage) => view.value.turns[turnKey(m)]
 const effective = (m: TurnMessage) => entry(m)?.edit || m.content
 const transcript = computed(() => {
-  const titles = new Map(props.catalog?.map((item) => [item.productId, item.title]))
+  const catalog = indexMessageLinkProducts(props.catalog)
+  const evidence = indexMessageLinkProducts(
+    props.messages.map((message) => message.qcEvidence?.product),
+  )
   return props.messages.map((message) => {
     const text = effective(message)
     const link = describeMessageLink(text)
-    const title = link?.productId ? titles.get(link.productId) : undefined
-    return { message, text, link, title }
+    const card = link && describeMessageLinkCard(link, props.record.platform, catalog, evidence)
+    return { message, text, card }
   })
 })
 function begin(m: TurnMessage) {
@@ -143,7 +151,7 @@ onMounted(() => request())
 <template>
   <section class="qc-turns" aria-label="对话内容" :aria-busy="busy">
     <article
-      v-for="({ message: m, text, link, title }, index) in transcript"
+      v-for="({ message: m, text, card }, index) in transcript"
       :key="turnKey(m) + index"
       :class="'turn-' + m.from"
     >
@@ -179,15 +187,7 @@ onMounted(() => request())
           </el-button>
         </div>
       </form>
-      <div v-else-if="link" class="turn-bubble turn-link">
-        <span class="turn-link-icon" aria-hidden="true">
-          <component :is="link.productId ? Goods : Link" />
-        </span>
-        <div class="turn-link-copy">
-          <strong>{{ title || (link.productId ? '商品链接' : '链接') }}</strong>
-          <span>{{ link.productId ? '商品编号 ' + link.productId : link.hostname }}</span>
-        </div>
-      </div>
+      <MessageLinkCard v-else-if="card" class="qc-message-link" :card="card" />
       <p v-else class="turn-bubble">{{ text }}</p>
       <details v-if="entry(m)?.edit">
         <summary>查看原回复</summary>
@@ -274,8 +274,11 @@ onMounted(() => request())
 .qc-turns .turn-system {
   align-items: center;
 }
-.qc-turns .turn-bubble {
+.qc-turns .turn-bubble,
+.qc-turns .qc-message-link {
   max-width: min(82%, 600px);
+}
+.qc-turns .turn-bubble {
   margin: 0;
   padding: 12px 16px;
   border: 1px solid #dfe4ed;
@@ -286,42 +289,16 @@ onMounted(() => request())
   font-size: 15px;
   line-height: 1.55;
 }
-.qc-turns .turn-seller .turn-bubble {
+.qc-turns .turn-seller :is(.turn-bubble, .qc-message-link) {
   border-color: #cbdcff;
   border-radius: 14px 5px 14px 14px;
   background: #edf3ff;
 }
-.qc-turns .turn-system .turn-bubble {
+.qc-turns .turn-system :is(.turn-bubble, .qc-message-link) {
   border: 0;
   border-radius: 8px;
   background: #f4f6f9;
   color: #59697a;
-}
-.turn-link {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.turn-link-icon {
-  display: grid;
-  place-items: center;
-  flex: 0 0 34px;
-  height: 34px;
-  border-radius: 8px;
-  color: #315bcc;
-  background: #eaf0ff;
-}
-.turn-link-icon svg {
-  width: 18px;
-}
-.turn-link-copy {
-  display: grid;
-  gap: 2px;
-  overflow-wrap: anywhere;
-}
-.turn-link-copy span {
-  color: #59697a;
-  font-size: 12px;
 }
 .actions {
   display: flex;

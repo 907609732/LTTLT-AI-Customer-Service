@@ -3,10 +3,10 @@ import { computed, ref, watch, onBeforeUnmount, onMounted } from 'vue'
 import { Goods } from '@element-plus/icons-vue'
 import { priorityReasons } from '../priority'
 import { readUiPreference, writeUiPreference } from '@/shared/platform/ui-preferences'
-import { AddShopDialog } from '@/modules/shops'
+import { AddShopDialog, useStoreProductCatalog } from '@/modules/shops'
 import { platformBrand } from '@/shared/ui/platform-brand'
 import { describeMessageLink, messageLinkPreview } from '@/shared/ui/message-link'
-import { buildQcProductIndex, qcConversationProduct, useQcCatalog } from '../qc-products'
+import { buildQcProductIndex, qcConversationProduct } from '../qc-products'
 import QcTurns from './QcTurns.vue'
 import {
   defaults,
@@ -28,7 +28,7 @@ const selected = ref<QualityRecord | null>(null),
   status = ref<'pending' | 'passed' | 'problem'>('pending'),
   note = ref('')
 const shop = ref('')
-const catalog = useQcCatalog(shop)
+const catalog = useStoreProductCatalog(shop)
 const catalogById = computed(
   () => new Map(catalog.products.value.map((item) => [item.productId, item])),
 )

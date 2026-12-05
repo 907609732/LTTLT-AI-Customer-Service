@@ -88,6 +88,7 @@ function launch() {
     process: child,
     generation: compiled,
     ready: false,
+    agreement: false,
     restarting: false,
     relaunch: false,
   }
@@ -95,6 +96,7 @@ function launch() {
   child.on('message', (message) => {
     if (stopping) return
     if (message === 'lingtu:source-relaunch') current.relaunch = true
+    if (message === 'lingtu:source-agreement') current.agreement = true
     if (message !== 'lingtu:source-ready') return
     current.ready = true
     console.log(`[桌面] 已启动，进程 ${child.pid}`)
@@ -104,9 +106,13 @@ function launch() {
   child.once('close', (code) => {
     if (desktop === current) desktop = undefined
     if (stopping) return
-    if (current.relaunch || compiled > current.generation) launch()
+    if (
+      current.relaunch ||
+      ((!current.agreement || current.ready) && compiled > current.generation)
+    )
+      launch()
     else if (code === 0) {
-      if (!current.ready) {
+      if (!current.ready && !current.agreement) {
         process.exitCode = 1
         console.error('[桌面] 启动尚未完成，可能已有灵兔窗口使用同一资料目录，请退出后重试。')
       }

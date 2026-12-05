@@ -65,7 +65,7 @@
     "docs/legal/LICENSING.md",
     "docs/legal/COMMERCIAL_LICENSE.md",
     "docs/legal/THIRD_PARTY_NOTICES.md",
-    "docs/PACKAGING.md",
+    "docs/打包指南.md",
     "!**/*.map"
   ],
   "win": {

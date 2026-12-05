@@ -6,6 +6,7 @@ import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { z } from 'zod'
 import { currentDesktopBuildChannel } from './desktop-build-channel.ts'
+import { startupAgreementVersion } from '../src/shared/contracts/startup-agreement.ts'
 
 process.env.VITE_TEST_BUILD = currentDesktopBuildChannel() === 'test' ? '1' : '0'
 
@@ -73,6 +74,11 @@ const excluded = members.filter(
 if (excluded.length) throw new Error('Private/development files in package: ' + excluded.join(', '))
 
 const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'yunduo-packaged-'))
+// This check enters the workbench. The consent screen has its own fresh-profile verification.
+fs.writeFileSync(
+  path.join(temporary, 'startup-agreement.json'),
+  JSON.stringify({ version: startupAgreementVersion, acceptedAt: new Date().toISOString() }),
+)
 const reservation = net.createServer()
 await new Promise<void>((resolve, reject) => {
   reservation.once('error', reject)

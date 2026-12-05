@@ -27,8 +27,13 @@ import KnowledgeProductReplyRequests from './KnowledgeProductReplyRequests.vue'
 import ShopTrainingPanel from './ShopTrainingPanel.vue'
 import KnowledgeOcrPreview from './KnowledgeOcrPreview.vue'
 import KnowledgeImageEditorDialog from './KnowledgeImageEditorDialog.vue'
-import KnowledgeProductRawPanel from './KnowledgeProductRawPanel.vue'
-import { productRawView, type ProductRawItem } from '@/shared/knowledge/product-raw-material'
+import {
+  platformImageNote,
+  sortPlatformImageNotes,
+  type PlatformImageNoteSave,
+} from '../platform-image-notes'
+import { productRawView } from '@/shared/knowledge/product-raw-material'
+import { displayProductSource } from '../product-source-display'
 import {
   buildProductTrainingInput,
   type ProductTrainingDescriptions,
@@ -38,11 +43,7 @@ import KnowledgeDraftEditor from './KnowledgeDraftEditor.vue'
 import { createProductPackageActions } from '../product-package-actions'
 import KnowledgeProductPackage from './KnowledgeProductPackage.vue'
 import KnowledgeReviewDialog from './KnowledgeReviewDialog.vue'
-import type {
-  KnowledgeProductCard,
-  KnowledgeSource,
-  KnowledgeVersion,
-} from '@/shared/contracts/knowledge'
+import type { KnowledgeSource, KnowledgeVersion } from '@/shared/contracts/knowledge'
 import {
   entryStatusLabel,
   scopeLabel,
@@ -202,7 +203,6 @@ const {
   collectCatalog,
   learnProduct,
   saveImageDescriptions,
-  trainImageDescription,
   startLearn,
   chooseSources,
   learnStore,
@@ -364,15 +364,17 @@ const inlineJobs = computed(() => {
 })
 if (props.embedded) onBeforeRouteLeave(prepareLeave)
 const packagePanel = ref<{ saveBeforeClose(): Promise<void> }>()
-const organizePanel = ref<InstanceType<typeof KnowledgeImageEditorDialog>>()
+const platformLearningPanel = ref<InstanceType<typeof KnowledgeImageEditorDialog>>()
 setPackageSaveGuard(async () => {
   await packagePanel.value?.saveBeforeClose()
-  await organizePanel.value?.prepareClose()
+  await platformLearningPanel.value?.prepareClose()
 })
 /** 页签切换先保存人工包草稿，保存失败保留原页与编辑内容。 */
 async function switchDetailTab(next: typeof detailTab.value) {
   await packagePanel.value?.saveBeforeClose()
-  if (next !== detailTab.value) await saveDraft()
+  if (next === detailTab.value) return
+  platformLearningPanel.value?.prepareClose()
+  await saveDraft()
   detailTab.value = next
   if (next === 'profile') await loadEditorProfile()
 }
@@ -418,118 +420,161 @@ async function finishTitlePairs() {
 watch([storeId, () => runtime.snapshot.workspaceId], () => {
   titlePairsOpen.value = false
 })
-const imageEditor = ref<KnowledgeProductCard>()
-watch([detailBinding, detailTab], ([binding, tab]) => {
-  if (binding?.id !== imageEditor.value?.binding.id) imageEditor.value = undefined
-  if (tab === 'organize' && !imageEditor.value) imageEditor.value = editorProduct.value
+const modelImageNotes = ref(new Map<string, { revision: number; text: string }>())
+const platformImages = computed(() => {
+  const owned = new Set(editableBindings.value.map((binding) => binding.id))
+  return sortPlatformImageNotes(
+    sources.value.flatMap((source) => {
+      if (source.removed || !source.bindingId || !owned.has(source.bindingId)) return []
+      const image = platformImageNote(source, editableEntries.value)
+      if (!image) return []
+      const cached = modelImageNotes.value.get(image.sourceId)
+      const modelDescription =
+        image.modelDescription ||
+        (cached?.revision === image.sourceRevision ? cached.text : undefined)
+      return [
+        {
+          ...image,
+          ...(modelDescription && { modelDescription }),
+          status:
+            modelDescription && image.status === '暂未进行AI训练' ? '已理解，待审核' : image.status,
+        },
+      ]
+    }),
+  )
 })
-/**
- * 编辑弹窗顶部的商品原始资料：复用既有 detail 查询（与“原始资料”页签同一数据），
- * 只取本店本商品绑定下的平台来源，不新增接口；关闭或换商品后丢弃过期结果。
- */
-const imageEditorRaw = ref<ProductRawItem[]>([])
-const imageEditorRawLoading = ref(false)
-const imageEditorRawError = ref('')
-let imageEditorRawTicket = 0
+const platformImageIds = computed(
+  () => new Set(platformImages.value.map((image) => image.sourceId)),
+)
 const revealedSourceId = ref('')
 watch([() => detailBinding.value?.id, storeId, () => runtime.snapshot.workspaceId], () => {
   revealedSourceId.value = ''
 })
 const sourceGroups = computed(() => {
+  const owners = new Map(editableBindings.value.map((binding) => [binding.id, binding]))
   const rows = sources.value
-    .filter((source) => !source.removed)
-    .map((source) => ({ source, material: productMaterial(source) }))
+    .filter((source) => !source.removed && !platformImageIds.value.has(source.id))
+    .map((source) => ({
+      source,
+      material: source.bindingId && owners.has(source.bindingId) ? productMaterial(source) : null,
+    }))
     .sort((a, b) => b.source.updatedAt - a.source.updatedAt)
+  const current =
+    rows.find(
+      ({ source, material }) =>
+        material?.productId === detailBinding.value?.productId &&
+        source.bindingId &&
+        !owners.get(source.bindingId)?.skuId,
+    )?.material ?? undefined
+  const visible = rows.flatMap((row) => {
+    const { source } = row
+    const display = displayProductSource(
+      source,
+      source.bindingId ? owners.get(source.bindingId) : undefined,
+      current,
+      platformImages.value,
+    )
+    return display.hidden && source.id !== revealedSourceId.value
+      ? []
+      : [{ ...row, label: display.label }]
+  })
   return [
     {
       id: 'current',
       title: '当前商品资料',
-      rows: rows.filter(({ material }) => material),
+      rows: visible.filter(({ material }) => material),
       expanded: true,
     },
     {
       id: 'other',
       title: '其他来源资料',
-      rows: rows.filter(({ material }) => !material),
+      rows: visible.filter(({ material }) => !material),
       expanded: false,
     },
-  ].filter((group) => group.rows.length)
+  ]
 })
-watch(imageEditor, async (row) => {
-  const ticket = ++imageEditorRawTicket
-  imageEditorRaw.value = []
-  imageEditorRawError.value = ''
-  if (!row) return
-  imageEditorRawLoading.value = true
-  try {
-    const result = await client().query({ type: 'detail', canonicalId: row.canonical.id })
-    if (ticket !== imageEditorRawTicket) return
-    const bindingIds = new Set(
-      result.bindings
-        .filter((b) => b.storeId === row.binding.storeId && b.productId === row.binding.productId)
-        .map((b) => b.id),
-    )
-    imageEditorRaw.value = result.sources
-      .filter((source) => source.bindingId && bindingIds.has(source.bindingId))
-      .flatMap((source) => {
-        const view = productRawView(source)
-        return view
-          ? [
-              {
-                view,
-                origin: sourceOriginLabel(source).replace(/^来源店铺：/, ''),
-                fileLabel: sourceFileLabel(source.locator),
-              },
-            ]
-          : []
-      })
-      .sort(
-        (a, b) =>
-          Number(a.view.removed) - Number(b.view.removed) ||
-          b.view.filled - a.view.filled ||
-          b.view.updatedAt - a.view.updatedAt,
-      )
-  } catch (cause) {
-    if (ticket === imageEditorRawTicket)
-      imageEditorRawError.value = cause instanceof Error ? cause.message : String(cause)
-  } finally {
-    if (ticket === imageEditorRawTicket) imageEditorRawLoading.value = false
+let imageNotesTicket = 0
+async function refreshModelImageNotes() {
+  const ticket = ++imageNotesTicket
+  const binding = detailBinding.value
+  if (!binding || detailTab.value !== 'sources' || !supportsProductPackages.value) {
+    modelImageNotes.value = new Map()
+    return
   }
-})
-// 合并原始资料得到整件商品训练输入 JSON；只读投影，不触发模型或写库。
-// 图片说明保存在知识条目里，不写回来源 JSON，这里按 imagePath 并入 text 字段。
-const imageEditorTrainingJson = computed(() => {
-  const card = imageEditor.value
-  if (!card) return ''
-  // 保存说明后 refresh 会替换 products，优先取最新卡片，避免预览落后于数据库。
-  const latest = products.value.find((item) => item.binding.id === card.binding.id) ?? card
-  const descriptions: ProductTrainingDescriptions = {}
-  for (const image of latest.sourceSummary.imageTraining ?? [])
-    if (image.imagePath && image.description && image.description !== '暂未进行AI训练')
-      descriptions[image.imagePath] = image.description
-  return (
-    buildProductTrainingInput(
-      imageEditorRaw.value.map((item) => ({
-        json: item.view.json,
-        removed: item.view.removed,
-        updatedAt: item.view.updatedAt,
-      })),
-      descriptions,
-    ) ?? ''
+  const root = editableBindings.value.find((item) => !item.skuId) ?? binding
+  const revisions = new Map(
+    platformImages.value.map((image) => [image.sourceId, image.sourceRevision]),
   )
+  try {
+    const results = await client().productPackageImages(root.storeId, root.id)
+    if (ticket !== imageNotesTicket) return
+    const notes = new Map<string, { revision: number; text: string }>()
+    for (const result of results) {
+      const text = result.result.facts
+        .map(
+          ({ kind, text }) =>
+            `${kind === 'visible' ? '' : kind === 'marketing' ? '[宣传] ' : kind === 'inference' ? '[推断] ' : '[动态信息] '}${text}`,
+        )
+        .join('\n')
+      if (text)
+        for (const source of result.displaySources ?? []) {
+          const revision = revisions.get(source.sourceId)
+          if (revision !== undefined && !notes.has(source.sourceId))
+            notes.set(source.sourceId, { revision, text })
+        }
+    }
+    modelImageNotes.value = notes
+  } catch {
+    // Raw sources and manual notes are available even when cached model results cannot be read.
+  }
+}
+watch(
+  [
+    detailTab,
+    () => detailBinding.value?.id,
+    () => runtime.snapshot.workspaceId,
+    () =>
+      JSON.stringify(
+        platformImages.value.map(({ sourceId, sourceRevision }) => [sourceId, sourceRevision]),
+      ),
+  ],
+  () => {
+    modelImageNotes.value = new Map()
+    void refreshModelImageNotes()
+  },
+)
+const imageEditorTrainingJson = computed(() => {
+  const owned = new Set(editableBindings.value.map((binding) => binding.id))
+  const materials = sources.value.flatMap((source) => {
+    if (!source.bindingId || !owned.has(source.bindingId)) return []
+    const view = productRawView(source)
+    return view ? [{ json: view.json, removed: view.removed, updatedAt: view.updatedAt }] : []
+  })
+  const descriptions: ProductTrainingDescriptions = {}
+  for (const image of platformImages.value)
+    if (image.imagePath && image.description) descriptions[image.imagePath] = image.description
+  return buildProductTrainingInput(materials, descriptions) ?? ''
 })
-async function saveImageTraining(items: { sourceId: string; description: string }[]) {
-  if (!imageEditor.value) throw Error('商品已关闭，请重新打开编辑')
-  return saveImageDescriptions(imageEditor.value.binding, items)
+function saveImageTraining(item: PlatformImageNoteSave) {
+  return saveImageDescriptions(trainingBinding(), [item])
 }
-async function trainImage(sourceId: string) {
-  if (!imageEditor.value) throw Error('商品已关闭，请重新打开编辑')
-  return trainImageDescription(imageEditor.value.binding, sourceId)
+async function trainSourceImage(item: Omit<PlatformImageNoteSave, 'description'>) {
+  const binding = trainingBinding()
+  const workspace = runtime.snapshot.workspaceId
+  const result = await client().pipeline({
+    action: 'train-image-description',
+    storeId: binding.storeId,
+    bindingId: binding.id,
+    ...item,
+  })
+  if (detailBinding.value?.id === binding.id && runtime.snapshot.workspaceId === workspace) {
+    await refresh()
+    await refreshModelImageNotes()
+  }
+  return result
 }
-/** 把合并后的整件商品 JSON 发给模型，返回可用于核对的知识库文本（仅预览，不写库）。 */
-async function trainProductKnowledge() {
-  if (!imageEditor.value) throw Error('商品已关闭，请重新打开编辑')
-  const binding = imageEditor.value.binding
+function trainProductKnowledge() {
+  const binding = trainingBinding()
   return client().pipeline({
     action: 'train-product-knowledge',
     storeId: binding.storeId,
@@ -538,8 +583,9 @@ async function trainProductKnowledge() {
 }
 /** 训练稿按商品绑定读取/保存/审核；不要求先建立人工补充任务。 */
 function trainingBinding() {
-  if (!imageEditor.value) throw Error('商品已关闭，请重新打开编辑')
-  return imageEditor.value.binding
+  const binding = detailBinding.value
+  if (!binding || binding.storeId !== storeId.value) throw Error('商品已关闭，请重新打开编辑')
+  return binding
 }
 function readTrainingReview() {
   const binding = trainingBinding()
@@ -573,53 +619,6 @@ function withdrawTrainingReview() {
     storeId: binding.storeId,
     bindingId: binding.id,
   })
-}
-function imageLearningInfo(source: KnowledgeSource) {
-  if (!source.label.startsWith('平台商品图片学习资料：')) return undefined
-  try {
-    const data = JSON.parse(source.text) as {
-      image?: {
-        group?: string
-        position?: number
-        skuId?: string
-        image_path?: string | null
-        assetId?: string
-        download_status?: string
-        error?: string
-      }
-    }
-    const image = data.image
-    if (!image) return undefined
-    const matches = (version: KnowledgeVersion | null | undefined) =>
-      !!version &&
-      version.modelEvidence?.kind === 'pdd-image-description' &&
-      version.modelEvidence.imagePath === image.image_path &&
-      version.modelEvidence.imageAssetId === image.assetId &&
-      version.sourceRefs.some(
-        (ref) => ref.sourceId === source.id && ref.revision === source.revision,
-      )
-    const approved = detail.value?.entries.find((entry) => matches(entry.approved))?.approved
-    const pending = !approved && detail.value?.entries.some((entry) => matches(entry.draft))
-    return {
-      status: approved
-        ? '已审核'
-        : pending
-          ? '待审核'
-          : image.download_status === 'failed'
-            ? '下载失败'
-            : image.group === 'unknown'
-              ? '分组未知'
-              : '暂未进行AI训练',
-      imagePath: image.image_path ?? '',
-      description: approved?.answer ?? '暂未进行AI训练',
-      group: image.group ?? '未知分组',
-      position: image.position ?? 0,
-      skuId: image.skuId ?? '',
-      error: image.error ?? '',
-    }
-  } catch {
-    return undefined
-  }
 }
 function togglePage(checked: boolean) {
   selection.value = checked
@@ -1309,14 +1308,6 @@ async function confirmUnlink() {
         >
           发送上下文
         </button>
-        <button
-          v-if="editorProduct"
-          type="button"
-          :class="{ primary: detailTab === 'organize' }"
-          @click="run(() => switchDetailTab('organize'))"
-        >
-          整理知识库
-        </button>
       </nav>
       <div
         v-if="detailTab === 'profile' && productProfileLoading"
@@ -1345,31 +1336,6 @@ async function confirmUnlink() {
         @open-panel="openProductPanel"
         @delete-point="chooseKnowledgePointToDelete"
       />
-      <KnowledgeImageEditorDialog
-        v-if="imageEditor"
-        v-show="detailTab === 'organize'"
-        :key="imageEditor.binding.id"
-        ref="organizePanel"
-        :images="imageEditor.sourceSummary.imageTraining ?? []"
-        :load-asset="loadAsset"
-        :save-descriptions="saveImageTraining"
-        :train-image="trainImage"
-        :training-json="imageEditorTrainingJson"
-        :train-product="trainProductKnowledge"
-        :training-review="readTrainingReview"
-        :training-save="saveTrainingReview"
-        :training-approve="approveTrainingReview"
-        :training-withdraw="withdrawTrainingReview"
-        @changed="refresh"
-      >
-        <template #before-images>
-          <KnowledgeProductRawPanel
-            :items="imageEditorRaw"
-            :loading="imageEditorRawLoading"
-            :error="imageEditorRawError"
-          />
-        </template>
-      </KnowledgeImageEditorDialog>
       <KnowledgeProductPackage
         v-if="detailTab === 'package' && detailBinding && packageActions && supportsProductPackages"
         :key="`${runtime.snapshot.workspaceId}:${detailBinding.id}`"
@@ -1483,81 +1449,90 @@ async function confirmUnlink() {
             {{ supportsProductPackages ? '商品综合学习…' : '学习本商品资料' }}
           </button>
         </div>
-        <details
-          v-for="group in sourceGroups"
-          :key="group.id"
-          class="knowledge-source-group"
-          :data-source-group="group.id"
-          :open="group.expanded || group.rows.some(({ source }) => source.id === revealedSourceId)"
-        >
-          <summary>
-            <strong>{{ group.title }}</strong
-            ><small>{{ group.rows.length }} 项</small>
-          </summary>
-          <article
-            v-for="({ source, material }, index) in group.rows"
-            :key="source.id"
-            class="source-record"
+        <template v-for="group in sourceGroups" :key="group.id">
+          <KnowledgeImageEditorDialog
+            v-if="group.id === 'other' && detailBinding"
+            ref="platformLearningPanel"
+            :images="platformImages"
+            :highlighted-source-id="revealedSourceId"
+            :load-asset="loadAsset"
+            :read-only="summary?.readOnly"
+            :save-description="saveImageTraining"
+            :train-image="trainSourceImage"
+            :training-json="imageEditorTrainingJson"
+            :train-product="trainProductKnowledge"
+            :training-review="readTrainingReview"
+            :training-save="saveTrainingReview"
+            :training-approve="approveTrainingReview"
+            :training-withdraw="withdrawTrainingReview"
+            @changed="refresh"
+          />
+          <details
+            v-if="group.rows.length"
+            class="knowledge-source-group"
+            :data-source-group="group.id"
+            :open="
+              group.expanded || group.rows.some(({ source }) => source.id === revealedSourceId)
+            "
           >
-            <details
-              :open="source.id === revealedSourceId || (group.id === 'current' && index === 0)"
+            <summary>
+              <strong>{{ group.title }}</strong
+              ><small>{{ group.rows.length }} 项</small>
+            </summary>
+            <article
+              v-for="({ source, material, label }, index) in group.rows"
+              :key="source.id"
+              class="source-record"
             >
-              <summary>
-                <b>{{ source.label }}</b>
-              </summary>
-              <div class="source-record-meta">
-                <span>{{ sourceLabel(source.kind) }}</span>
-                <time :datetime="new Date(source.updatedAt).toISOString()">
-                  {{ new Date(source.updatedAt).toLocaleString() }}
-                </time>
-                <span>{{ sourceFileLabel(source.locator) }}</span>
-                <span>{{ sourceOriginLabel(source) }}</span>
-              </div>
-              <KnowledgeProductRawMetadata v-if="material" :detail="material" />
-              <details class="source-record-raw">
-                <summary>{{ material ? '查看原始 JSON' : '查看原文' }}</summary>
-                <pre>{{
-                  source.text === '原始文件已登记；尚未解析。'
-                    ? '原始文件已保存；解析内容和处理结果请查看对应商品资料。'
-                    : source.text
-                }}</pre>
+              <details
+                :open="source.id === revealedSourceId || (group.id === 'current' && index === 0)"
+              >
+                <summary>
+                  <b>{{ group.id === 'current' ? '平台采集记录' : label }}</b>
+                </summary>
+                <div class="source-record-meta">
+                  <span>{{ sourceLabel(source.kind) }}</span>
+                  <time :datetime="new Date(source.updatedAt).toISOString()">
+                    {{ new Date(source.updatedAt).toLocaleString() }}
+                  </time>
+                  <span>{{ sourceFileLabel(source.locator) }}</span>
+                  <span>{{ sourceOriginLabel(source) }}</span>
+                </div>
+                <KnowledgeProductRawMetadata v-if="material" :detail="material" />
+                <details class="source-record-raw">
+                  <summary>{{ material ? '查看原始 JSON' : '查看原文' }}</summary>
+                  <pre>{{
+                    source.text === '原始文件已登记；尚未解析。'
+                      ? '原始文件已保存；解析内容和处理结果请查看对应商品资料。'
+                      : source.text
+                  }}</pre>
+                </details>
+                <KnowledgeThumbnail
+                  v-for="assetId in source.locator.assetId
+                    ? source.locator.imageAssetId
+                      ? [source.locator.imageAssetId]
+                      : []
+                    : source.assetIds"
+                  :key="assetId"
+                  :asset-id="assetId"
+                  :load="loadAsset"
+                /><KnowledgeSourceImage
+                  v-if="source.locator.imageAssetId"
+                  :asset-id="source.locator.imageAssetId"
+                  :label="source.label"
+                  :locator="source.locator"
+                  :load="loadAsset"
+                />
               </details>
-              <KnowledgeThumbnail
-                v-for="assetId in source.locator.assetId
-                  ? source.locator.imageAssetId
-                    ? [source.locator.imageAssetId]
-                    : []
-                  : source.assetIds"
-                :key="assetId"
-                :asset-id="assetId"
-                :load="loadAsset"
-              /><KnowledgeSourceImage
-                v-if="source.locator.imageAssetId"
-                :asset-id="source.locator.imageAssetId"
-                :label="source.label"
-                :locator="source.locator"
-                :load="loadAsset"
-              />
-              <p v-if="imageLearningInfo(source)" class="knowledge-muted">
-                {{ imageLearningInfo(source)?.group }}第{{ imageLearningInfo(source)?.position }}张
-                <span v-if="imageLearningInfo(source)?.skuId"
-                  >· SKU {{ imageLearningInfo(source)?.skuId }}</span
-                >
-                <span v-if="imageLearningInfo(source)?.imagePath"
-                  >· {{ imageLearningInfo(source)?.imagePath }}</span
-                >
-                · {{ imageLearningInfo(source)?.status }}
-              </p>
-              <p v-if="imageLearningInfo(source)?.status === '已审核'">
-                {{ imageLearningInfo(source)?.description }}
-              </p>
-              <p v-if="imageLearningInfo(source)?.error" class="knowledge-alert error">
-                {{ imageLearningInfo(source)?.error }}
-              </p>
-            </details>
-          </article>
-        </details>
-        <p v-if="!sourceGroups.length" class="knowledge-empty">暂无原始资料。</p>
+            </article>
+          </details>
+        </template>
+        <p
+          v-if="!detailBinding && sourceGroups.every((group) => !group.rows.length)"
+          class="knowledge-empty"
+        >
+          暂无原始资料。
+        </p>
       </div>
       <KnowledgeProductReplyRequests
         v-else-if="detailTab === 'context' && detailBinding"

@@ -56,7 +56,7 @@ test('desktop impact on accumulated branch history', async (t) => {
   await t.test('仅换置顶图标', () => {
     const result = choose(base, icons)
     assert.equal(result.tier, 'targeted')
-    assert.deepEqual(result.tests, [suite('assist-center'), suite('assist-model')])
+    assert.deepEqual(result.tests, [suite('辅助-中心'), suite('assist-model')].sort())
     assert.deepEqual(result.related, [icon])
     assert.equal(result.desktop, false)
   })
@@ -64,24 +64,24 @@ test('desktop impact on accumulated branch history', async (t) => {
     const result = choose(icons, sounds)
     assert.equal(result.tier, 'targeted')
     assert.ok(result.tests.includes(suite('assist-window')))
-    assert.ok(result.tests.includes(suite('assist-center')))
+    assert.ok(result.tests.includes(suite('辅助-中心')))
     assert.equal(result.audio, true)
     assert.equal(result.desktop, true)
   })
   await t.test('同批先改会话恢复再换图标', () => {
     const result = choose(sounds, latest)
     assert.equal(result.tier, 'targeted')
-    assert.ok(result.tests.includes(suite('handoff-alerts')))
+    assert.ok(result.tests.includes(suite('转人工-提醒')))
     assert.ok(result.tests.includes(suite('handoff-times')))
     assert.ok(result.tests.includes(suite('assist-conversation')))
-    assert.ok(result.tests.includes(suite('assist-center')))
+    assert.ok(result.tests.includes(suite('辅助-中心')))
     assert.equal(result.desktop, true)
     assert.deepEqual(choose(recovery, latest).tests, choose(base, icons).tests)
   })
   await t.test('仅同步项目版本', () => {
     const result = choose(latest, bump)
     assert.equal(result.tier, 'targeted')
-    assert.deepEqual(result.tests, [suite('desktop-build-channel')])
+    assert.deepEqual(result.tests, [suite('桌面-构建-渠道')])
     assert.equal(choose(sounds, bump).desktop, true)
   })
   await t.test('未知路径、缺失基线、不是祖先时走全量', () => {
@@ -121,12 +121,12 @@ test('desktop impact on accumulated branch history', async (t) => {
       [shops, 'ui'],
       [suite('shops-list'), 'ui regression'],
       [scheduler, 'dialog'],
-      [suite('assist-center'), 'assist regression'],
+      [suite('辅助-中心'), 'assist regression'],
     )
     const result = choose(before, newHead)
     assert.equal(result.tier, 'targeted')
     assert.deepEqual(result.related, [shops, scheduler])
-    for (const test of ['shops-list', 'reception-scheduler-dialog', 'assist-center']) {
+    for (const test of ['shops-list', 'reception-scheduler-dialog', '辅助-中心']) {
       assert.ok(result.tests.includes(suite(test)))
     }
     assert.ok(!result.tests.includes(suite('handoff-times')))
@@ -144,7 +144,7 @@ test('desktop impact on accumulated branch history', async (t) => {
     )
     const result = choose(before, newHead)
     assert.equal(result.tier, 'targeted')
-    for (const file of [...result.tests, suite('desktop-build-channel')]) {
+    for (const file of [...result.tests, suite('桌面-构建-渠道')]) {
       assert.ok(existsSync(new URL('../' + file, import.meta.url)), file)
     }
   })

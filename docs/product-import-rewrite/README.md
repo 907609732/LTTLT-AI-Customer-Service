@@ -52,7 +52,7 @@ py docs\product-import-rewrite\pdd_collect_products.py --all --mall-id 786642609
 
 ### 当前机器验证结果（2026-11-24）
 
-文字补采定向回归已扩展至 15 项：Chrome 路由夹具实际运行与桌面同源的 DOM 表达式，并模拟延迟的属性、模板及地区响应，核对五区字段和覆盖状态、冲突/真实空值以及商品身份。该结果不是本轮真实账号的 Python 重采；本轮真实详情读取和补采在桌面同店分区单独验收，见 `docs/HANDOFF.md`。旧单品采集记录如下，旧 JSON 未带新字段时应显示未采集。
+文字补采定向回归已扩展至 15 项：Chrome 路由夹具实际运行与桌面同源的 DOM 表达式，并模拟延迟的属性、模板及地区响应，核对五区字段和覆盖状态、冲突/真实空值以及商品身份。该结果不是本轮真实账号的 Python 重采；本轮真实详情读取和补采在桌面同店分区单独验收，见 `docs/项目交接.md`。旧单品采集记录如下，旧 JSON 未带新字段时应显示未采集。
 
 ```powershell
 py -m unittest discover -s docs/product-import-rewrite -p 'test_*.py' -v

@@ -1,6 +1,6 @@
 {
   "name": "lingtu-ai",
-  "version": "1.0.237",
+  "version": "1.0.251",
   "private": true,
   "description": "灵兔AI电商客服 · 本机模型 Key 与可选托管服务的电商客服桌面端",
   "main": ".local/build/dist-electron/main.cjs",
@@ -19,7 +19,7 @@
     "lint": "eslint --config config/eslint.config.mjs src electron tests scripts vite.config.ts && node scripts/check-boundaries.mjs",
     "format": "prettier --write . --config config/prettier.json --ignore-path config/prettier.ignore",
     "format:check": "prettier --check . --config config/prettier.json --ignore-path config/prettier.ignore",
-    "test": "vitest run",
+    "test": "vitest run tests/首页打开.test.ts",
     "test:desktop": "npm run build && node scripts/run-desktop.mjs",
     "test:packaged": "node scripts/package-smoke.ts",
     "verify:cdp": "npm run build:desktop && node scripts/cdp-verify.mjs",

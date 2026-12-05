@@ -13,7 +13,7 @@ import { replyPacingRange } from '../src/shared/reply-pacing'
 /**
  * 同一买家回复节奏独立保存在本机业务目录，而不是塞进厂商 config.json：
  * 厂商配置结构固定且会整体校验，旧字段 perUidMinIntervalMs 需要原样保留用于审计/回退。
- * 首次没有该文件时按 1～3 秒随机迁移，之后不再覆盖用户保存的新模式。
+ * 首次没有该文件时按 2～4 秒随机迁移，之后不再覆盖用户保存的新模式。
  * 读取失败必须明确报错并保留原文件，不能静默回默认把用户自定义范围“缩短”。
  */
 const pacingFields = {
@@ -69,7 +69,7 @@ export class ReplyPacingStore {
 
   #load(legacyIntervalMs: number): ReplyPacing {
     if (!fs.existsSync(this.file)) {
-      // 首次迁移：旧账号的 60 秒或旧固定值一律改成 1～3 秒随机；
+      // 首次迁移：旧账号的 60 秒或旧固定值一律改成 2～4 秒随机；
       // 旧值本身仍留在 config.json（perUidMinIntervalMs），这里只记录迁移来源。
       this.migration = {
         migratedAt: Date.now(),
@@ -204,7 +204,7 @@ export class ReplyPacingStore {
  */
 export function createUidIntervalResolver(read: (storeId: string) => ReplyPacing) {
   const cache = new Map<string, number>()
-  return (context: unknown, random?: () => number): number => {
+  const resolve = (context: unknown, random?: () => number): number => {
     const value = context && typeof context === 'object' ? context : {}
     const storeId = String(Reflect.get(value, 'storeId') ?? '')
     const uid = String(Reflect.get(value, 'uid') ?? '')
@@ -236,4 +236,81 @@ export function createUidIntervalResolver(read: (storeId: string) => ReplyPacing
     cache.set(key, intervalMs)
     return intervalMs
   }
+  return Object.assign(resolve, { receivedGate: createReceivedReplyGate(read) })
+}
+
+/** Use local first observation, never a platform timestamp or the previous send.
+ * Worker ownership prevents stopped/recreated sessions inheriting old deadlines.
+ * A later buyer message resets the deadline; polling the same message does not.
+ */
+export function createReceivedReplyGate(read: (storeId: string) => ReplyPacing) {
+  const workers = new WeakMap<
+    object,
+    Map<
+      string,
+      {
+        key: string
+        receivedAt: number
+        fingerprint: string
+        intervalMs: number
+      }
+    >
+  >()
+  const gate = (context: {
+    owner: object
+    storeId: string
+    uid: string
+    now: number
+    latest?: unknown
+    random?: () => number
+  }): { ok: boolean; reason: 'uid_interval'; retryAfterMs: number; intervalMs: number } => {
+    let buyers = workers.get(context.owner)
+    if (!buyers) {
+      buyers = new Map()
+      workers.set(context.owner, buyers)
+    }
+    const id = JSON.stringify([context.storeId, context.uid])
+    const previous = buyers.get(id)
+    const latest = context.latest && typeof context.latest === 'object' ? context.latest : undefined
+    const key =
+      latest === undefined
+        ? previous?.key
+        : JSON.stringify([
+            Reflect.get(latest, 'msgId'),
+            Reflect.get(latest, 'type'),
+            Reflect.get(latest, 'content'),
+            Reflect.get(latest, 'msgId') ? null : Reflect.get(latest, 'ts'),
+          ])
+    // A send without a known buyer message must never bypass the receive gate.
+    if (key === undefined)
+      return { ok: false, reason: 'uid_interval', retryAfterMs: 1000, intervalMs: 1000 }
+    const pacing = read(context.storeId)
+    const fingerprint = JSON.stringify(pacing)
+    let current = previous
+    if (!current || current.key !== key || current.fingerprint !== fingerprint) {
+      const intervalMs = createUidIntervalResolver(read)(context, context.random)
+      current = {
+        key,
+        receivedAt: previous?.key === key ? previous.receivedAt : context.now,
+        fingerprint,
+        intervalMs,
+      }
+      buyers.set(id, current)
+      // Eviction can only make an old buyer wait again, never shorten a deadline.
+      if (buyers.size > 10_000) buyers.delete(buyers.keys().next().value!)
+    }
+    const retryAfterMs = Math.max(0, current.receivedAt + current.intervalMs - context.now)
+    return {
+      ok: retryAfterMs === 0,
+      reason: 'uid_interval',
+      retryAfterMs,
+      intervalMs: current.intervalMs,
+    }
+  }
+  return Object.assign(gate, {
+    peek: (context: Parameters<typeof gate>[0]) =>
+      workers.get(context.owner)?.has(JSON.stringify([context.storeId, context.uid]))
+        ? gate(context)
+        : null,
+  })
 }

@@ -432,265 +432,265 @@
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/AI_INTERFACE.md",
+    "path": "docs/AI接口.md",
     "badge": "文档",
     "text": "AI 接口",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/AI_STATE_RESTORE.md",
+    "path": "docs/店铺AI状态恢复.md",
     "badge": "店铺",
     "text": "店铺 AI 状态恢复",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/ARCHITECTURE.md",
+    "path": "docs/架构说明.md",
     "badge": "客户",
     "text": "客户端架构",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/ASSIST_BROWSER.md",
+    "path": "docs/辅助浏览器.md",
     "badge": "辅助",
     "text": "辅助浏览器",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/ASSIST_CENTER.md",
+    "path": "docs/辅助中心.md",
     "badge": "辅助",
     "text": "辅助中心",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/BRANDING.md",
+    "path": "docs/品牌与兼容标识.md",
     "badge": "品牌",
     "text": "品牌与数据兼容",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/CONSTRAINTS.md",
+    "path": "docs/项目约束.md",
     "badge": "开发",
     "text": "开发约束",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/CONTEXT_COMPRESSION.md",
+    "path": "docs/上下文压缩.md",
     "badge": "模型",
     "text": "模型上下文压缩",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/DECISIONS.md",
+    "path": "docs/设计决策.md",
     "badge": "技术",
     "text": "技术决策记录",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/DEVELOPER_DEBUG.md",
+    "path": "docs/源码开发调试.md",
     "badge": "源码",
     "text": "源码版开发调试",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/DEVELOPMENT.md",
+    "path": "docs/开发指南.md",
     "badge": "本地",
     "text": "本地开发指南",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/GENERIC_PHRASES.md",
+    "path": "docs/通用话术.md",
     "badge": "通用",
     "text": "通用话术",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/HANDOFF.md",
+    "path": "docs/项目交接.md",
     "badge": "项目",
     "text": "项目交接与待办",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/KNOWLEDGE_ACCEPTANCE.md",
+    "path": "docs/知识库验收.md",
     "badge": "知识",
     "text": "知识库验收",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/KNOWLEDGE_CARD_ACTIONS.md",
+    "path": "docs/知识卡片操作.md",
     "badge": "知识",
     "text": "知识卡片操作",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/KNOWLEDGE_DECISIONS.md",
+    "path": "docs/知识库设计决策.md",
     "badge": "知识",
     "text": "知识库设计决策",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/KNOWLEDGE_LIBRARY.md",
+    "path": "docs/知识库说明.md",
     "badge": "知识",
     "text": "知识库功能",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/KNOWLEDGE_STORAGE.md",
+    "path": "docs/知识库存储.md",
     "badge": "知识",
     "text": "知识库存储",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/LOCAL_INTEGRATION.md",
+    "path": "docs/本机模式接入.md",
     "badge": "本地",
     "text": "本地运行与整合",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/LOCAL_MERGE_20261117.md",
+    "path": "docs/本机合并记录_20261117.md",
     "badge": "文档",
     "text": "11 月 17 日本地整合记录",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/LOCAL_VISION_MODEL.md",
+    "path": "docs/本机视觉模型.md",
     "badge": "本地",
     "text": "本地视觉模型",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/MAIN_INTEGRATION_20261118.md",
+    "path": "docs/主线整合记录_20261118.md",
     "badge": "文档",
     "text": "11 月 18 日主线整合记录",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/MANAGED_SERVICE.md",
+    "path": "docs/托管服务.md",
     "badge": "托管",
     "text": "托管服务接入",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/MESSAGE_AI_STATUS.md",
+    "path": "docs/消息AI状态.md",
     "badge": "消息",
     "text": "消息接待 AI 状态",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/OPERATIONS.md",
+    "path": "docs/运维指南.md",
     "badge": "运维",
     "text": "运维指南",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/PACKAGING.md",
+    "path": "docs/打包指南.md",
     "badge": "打包",
     "text": "打包指南",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/PDD_COLLECTION.md",
+    "path": "docs/拼多多商品采集.md",
     "badge": "拼多",
     "text": "拼多多商品采集",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/PLATFORM_PRODUCT_DETAILS.md",
+    "path": "docs/平台商品详情.md",
     "badge": "平台",
     "text": "平台商品详情",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/PLATFORM_STATUS.md",
+    "path": "docs/平台接入状态.md",
     "badge": "平台",
     "text": "平台接入状态",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/PRODUCT_KNOWLEDGE.md",
+    "path": "docs/商品知识.md",
     "badge": "商品",
     "text": "商品知识库",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/PRODUCT_KNOWLEDGE_PACKAGES.md",
+    "path": "docs/商品知识包.md",
     "badge": "商品",
     "text": "商品知识包",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/PRODUCT_REPLY_TOOLS.md",
+    "path": "docs/商品回复工具.md",
     "badge": "商品",
     "text": "商品回复工具",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/PROJECT_LAYOUT.md",
+    "path": "docs/项目目录结构.md",
     "badge": "项目",
     "text": "项目目录与文件边界",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/RELEASE_V1.0.92.md",
+    "path": "docs/版本发布记录_V1.0.92.md",
     "badge": "文档",
     "text": "1.0.92 发布记录",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/REMAINING_FEATURES.md",
+    "path": "docs/待完成功能.md",
     "badge": "待完",
     "text": "待完成功能清单",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/REPLY_MONITOR.md",
+    "path": "docs/回复监控.md",
     "badge": "回复",
     "text": "回复监控",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/RUNTIME_LOGS.md",
+    "path": "docs/运行日志.md",
     "badge": "运行",
     "text": "运行日志",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/SHOP_SETUP_WIZARD.md",
+    "path": "docs/店铺设置向导.md",
     "badge": "新店",
     "text": "新店接入向导",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/SHOP_SIDEBAR_SETUP.md",
+    "path": "docs/店铺侧栏设置.md",
     "badge": "店铺",
     "text": "店铺侧栏设置",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/SIDEBAR_UI_MERGE.md",
+    "path": "docs/侧栏界面整合.md",
     "badge": "侧栏",
     "text": "侧栏界面合并",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/SIZE_RULES.md",
+    "path": "docs/尺码规则.md",
     "badge": "尺码",
     "text": "尺码规则",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/VALIDATION.md",
+    "path": "docs/验证指南.md",
     "badge": "项目",
     "text": "项目验收记录",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/VERSIONING.md",
+    "path": "docs/版本管理.md",
     "badge": "版本",
     "text": "版本管理规则",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/WINDOWS_BUILD.md",
+    "path": "docs/Windows本机构建.md",
     "badge": "文档",
     "text": "Windows 构建排障",
     "time": "2026-12-04 21:17:14"
@@ -720,217 +720,217 @@
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/parallel/ADD_STORE_SIMPLIFICATION_20261119.md",
+    "path": "docs/parallel/添加店铺简化_20261119.md",
     "badge": "简化",
     "text": "简化添加店铺",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/parallel/ADMIN_ACCOUNT_QUOTA_BATCH_20261120.md",
+    "path": "docs/parallel/管理账号批量额度_20261120.md",
     "badge": "后台",
     "text": "后台账号额度批量管理",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/parallel/BILLING_PLAN_VALUE_20261120.md",
+    "path": "docs/parallel/计费套餐权益_20261120.md",
     "badge": "计费",
     "text": "计费套餐价值展示",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/parallel/CONFIG_NAVIGATION_20261119.md",
+    "path": "docs/parallel/配置导航_20261119.md",
     "badge": "配置",
     "text": "配置中心导航",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/parallel/DEVICE_REGISTRATION_REDIRECT.md",
+    "path": "docs/parallel/设备注册跳转.md",
     "badge": "设备",
     "text": "设备注册跳转",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/parallel/INTEGRATION.md",
+    "path": "docs/parallel/整合记录.md",
     "badge": "并行",
     "text": "并行开发整合",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/parallel/KNOWLEDGE_BATCH_LEARNING_20261119.md",
+    "path": "docs/parallel/知识库批量学习_20261119.md",
     "badge": "知识",
     "text": "知识库批量学习",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/parallel/KNOWLEDGE_EMBEDDED_20261119.md",
+    "path": "docs/parallel/知识库内嵌_20261119.md",
     "badge": "嵌入",
     "text": "嵌入式知识库",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/parallel/KNOWLEDGE_INTEGRATION_EXPERIMENT_20261201.md",
+    "path": "docs/parallel/知识库整合实验_20261201.md",
     "badge": "知识",
     "text": "知识库整合实验",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/parallel/MANAGED_LEARNING_FIX_20261119.md",
+    "path": "docs/parallel/托管学习修复_20261119.md",
     "badge": "托管",
     "text": "托管学习修复",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/parallel/MANAGED_LEARNING_LIVE_ACCEPTANCE_20261119.md",
+    "path": "docs/parallel/托管学习实店验收_20261119.md",
     "badge": "托管",
     "text": "托管学习实测验收",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/parallel/MANAGED_MODEL_PAUSE_20261119.md",
+    "path": "docs/parallel/托管模型暂停_20261119.md",
     "badge": "托管",
     "text": "托管模型暂停",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/parallel/NEW_STORE_ONBOARDING_20261119.md",
+    "path": "docs/parallel/新店引导_20261119.md",
     "badge": "新店",
     "text": "新店引导",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/parallel/ONBOARDING_INTEGRATION_20261119.md",
+    "path": "docs/parallel/新手引导整合_20261119.md",
     "badge": "新店",
     "text": "新店引导整合",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/parallel/PACKAGE_1088_VALIDATION.md",
+    "path": "docs/parallel/安装包1088验证.md",
     "badge": "文档",
     "text": "1.0.88 安装包验收",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/parallel/PREMERGE_ACCEPTANCE.md",
+    "path": "docs/parallel/合并前验收.md",
     "badge": "合并",
     "text": "合并前验收",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/parallel/SIDEBAR_LIGHT_20261121.md",
+    "path": "docs/parallel/侧栏精简_20261121.md",
     "badge": "浅色",
     "text": "浅色侧栏",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/parallel/SIDEBAR_UPDATE_20261121.md",
+    "path": "docs/parallel/侧栏更新_20261121.md",
     "badge": "侧栏",
     "text": "侧栏更新",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/parallel/SIM_READ_106_ACCEPTANCE.md",
+    "path": "docs/parallel/模拟读取106验收.md",
     "badge": "模拟",
     "text": "模拟读取 1.0.6 验收",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/parallel/SOURCE_LAUNCHER_20261119.md",
+    "path": "docs/parallel/源码启动器_20261119.md",
     "badge": "源码",
     "text": "源码启动入口",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/parallel/TEAM_PERMISSIONS.md",
+    "path": "docs/parallel/团队权限.md",
     "badge": "团队",
     "text": "团队成员权限",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/parallel/TRAINING_CLONE_FIX_20261119.md",
+    "path": "docs/parallel/训练克隆修复_20261119.md",
     "badge": "训练",
     "text": "训练复制问题修复",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/parallel/UPDATE_CHECK_FIX_20261120.md",
+    "path": "docs/parallel/更新检查修复_20261120.md",
     "badge": "更新",
     "text": "更新检测修复",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/parallel/UPDATE_PROMPT_20261119.md",
+    "path": "docs/parallel/更新提示_20261119.md",
     "badge": "软件",
     "text": "软件更新提示",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/parallel/automation-premerge-acceptance.md",
+    "path": "docs/parallel/自动化合并前验收.md",
     "badge": "自动",
     "text": "自动化合并前验收",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/parallel/billing-handoff.md",
+    "path": "docs/parallel/计费功能交接.md",
     "badge": "计费",
     "text": "计费功能交接",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/parallel/custom-phrases-handoff.md",
+    "path": "docs/parallel/自定义话术交接.md",
     "badge": "自定",
     "text": "自定义话术交接",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/parallel/knowledge-handoff.md",
+    "path": "docs/parallel/知识库功能交接.md",
     "badge": "知识",
     "text": "知识库交接",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/parallel/knowledge-premerge-acceptance.md",
+    "path": "docs/parallel/知识库合并前验收.md",
     "badge": "知识",
     "text": "知识库合并前验收",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/parallel/pdd-pages-handoff.md",
+    "path": "docs/parallel/拼多多分页交接.md",
     "badge": "拼多",
     "text": "拼多多页面交接",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/parallel/reception-scheduler-handoff.md",
+    "path": "docs/parallel/接待定时任务交接.md",
     "badge": "接待",
     "text": "接待调度交接",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/parallel/reporting-handoff.md",
+    "path": "docs/parallel/报表功能交接.md",
     "badge": "报表",
     "text": "报表功能交接",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/parallel/reporting-premerge-acceptance.md",
+    "path": "docs/parallel/报表合并前验收.md",
     "badge": "报表",
     "text": "报表合并前验收",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/parallel/store-sync-handoff.md",
+    "path": "docs/parallel/店铺同步交接.md",
     "badge": "跨店",
     "text": "跨店同步交接",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/parallel/team-handoff.md",
+    "path": "docs/parallel/团队功能交接.md",
     "badge": "团队",
     "text": "团队管理交接",
     "time": "2026-12-04 21:17:14"
   },
   {
-    "path": "docs/product-import-rewrite/CONSTRAINTS.md",
+    "path": "docs/product-import-rewrite/商品导入重写约束.md",
     "badge": "商品",
     "text": "商品导入改版约束",
     "time": "2026-12-04 21:17:14"

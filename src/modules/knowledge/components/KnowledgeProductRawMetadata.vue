@@ -58,6 +58,14 @@ function textValue(value: string | null | undefined) {
             <dt>商品分类</dt>
             <dd>{{ detail.categoryPath?.join(' › ') || '未采集' }}</dd>
           </div>
+          <div v-if="detail.merchantCode">
+            <dt>商家编码</dt>
+            <dd>{{ detail.merchantCode }}</dd>
+          </div>
+          <div v-if="detail.listingPrice">
+            <dt>采集时的商品价格</dt>
+            <dd>{{ detail.listingPrice }}</dd>
+          </div>
         </dl>
         <template v-else-if="key === 'attributes' || key === 'services'">
           <dl
@@ -120,6 +128,21 @@ function textValue(value: string | null | undefined) {
           </div>
         </dl>
       </section>
+      <section v-if="detail.skus.length" class="metadata-section metadata-section--wide">
+        <header class="metadata-heading"><h4>SKU 资料</h4></header>
+        <dl class="metadata-fields metadata-fields--columns">
+          <div v-for="(sku, index) in detail.skus" :key="sku.skuId || index">
+            <dt>{{ sku.specs.map((spec) => spec.value).join(' / ') || sku.skuId || '规格' }}</dt>
+            <dd class="metadata-sku-values">
+              <span v-if="sku.skuId">SKU {{ sku.skuId }}</span>
+              <span v-if="sku.merchantCode">商家编码 {{ sku.merchantCode }}</span>
+              <span v-if="sku.barcode">条码 {{ sku.barcode }}</span>
+              <span v-if="sku.price">采集价 {{ sku.price }}</span>
+              <span v-if="sku.stock != null">采集库存 {{ sku.stock }}</span>
+            </dd>
+          </div>
+        </dl>
+      </section>
       <p v-if="detail.capturedAt" class="metadata-capture-time">
         采集时间
         <time :datetime="new Date(detail.capturedAt).toISOString()">
@@ -161,6 +184,12 @@ function textValue(value: string | null | undefined) {
 .metadata-section--wide,
 .metadata-capture-time {
   grid-column: 1 / -1;
+}
+
+.metadata-sku-values {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
 }
 
 .metadata-heading {

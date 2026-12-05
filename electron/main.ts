@@ -21,6 +21,8 @@ import { registerDeveloperDebugIpc } from './developer-debug/ipc'
 import { PRODUCT_NAME } from '../src/shared/brand'
 import { resolveAppUserData, WINDOWS_APP_USER_MODEL_ID } from './app-identity'
 import { createAssistWindowManager, type AssistWindowManager } from './assist-window'
+import { waitForStartupAgreement } from './startup-agreement'
+import { hasAcceptedStartupAgreement } from './startup-agreement-record'
 
 app.setName(PRODUCT_NAME)
 // Match the AppUserModelID written into the installer shortcut (builder appId).
@@ -38,6 +40,7 @@ fs.mkdirSync(userData, { recursive: true })
 app.setPath('userData', userData)
 
 let primaryWindow: BrowserWindow | undefined
+let startupWindow: BrowserWindow | undefined
 let knowledgeClose: ReturnType<typeof protectKnowledgeClose> | undefined
 let runtime: ReturnType<typeof createWorkspaceRuntime> | undefined
 let assist: AssistWindowManager | undefined
@@ -49,10 +52,11 @@ const ownsInstance = app.requestSingleInstanceLock()
 if (!ownsInstance || (sourceParent && !process.connected)) app.quit()
 if (sourceParent) process.once('disconnect', () => app.quit())
 app.on('second-instance', () => {
-  if (!primaryWindow || primaryWindow.isDestroyed()) return
-  if (primaryWindow.isMinimized()) primaryWindow.restore()
-  primaryWindow.show()
-  primaryWindow.focus()
+  const window = primaryWindow ?? startupWindow
+  if (!window || window.isDestroyed()) return
+  if (window.isMinimized()) window.restore()
+  window.show()
+  window.focus()
 })
 
 function openWindow(): void {
@@ -70,13 +74,23 @@ app
   .whenReady()
   .then(async () => {
     if (!ownsInstance || (sourceParent && !process.connected)) return
+    if (!hasAcceptedStartupAgreement(userData)) {
+      startupWindow = createWindow({ startupAgreement: true })
+      if (sourceParent && process.connected) sourceParent('lingtu:source-agreement')
+      if (!(await waitForStartupAgreement(startupWindow, userData))) {
+        app.quit()
+        return
+      }
+    }
+    primaryWindow = createWindow({ startMaximized: true })
+    startupWindow?.destroy()
+    startupWindow = undefined
     const dispose = registerDesktopIpc({
       assist: () => assist,
       primary: () => primaryWindow,
       runtime: () => runtime,
     })
     app.once('will-quit', dispose)
-    primaryWindow = createWindow({ startMaximized: true })
     knowledgeClose = protectKnowledgeClose(primaryWindow, () => shuttingDown)
     // 独立目录，绝不自动迁移或复用其他客服软件的数据和平台登录态。
     runtime = createWorkspaceRuntime({

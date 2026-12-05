@@ -84,10 +84,15 @@ import {
 import { localVisionCapability } from './model-capabilities'
 import { listCustomModels } from './list-custom-models'
 import { ReviewConsole, type SendProposal } from './review-console'
+import { pageReviewSchema, repeatsSellerReply } from './conversation-review'
 import { configureDomTextAdapter } from './dom-text-adapter'
 import { createAssistedContext } from './generic-phrases'
 import { createManagedContextBridge } from './managed-context'
-import { createConversationThread, unobservedConversationMessages } from './conversation-context'
+import {
+  createConversationThread,
+  isPddPlatformNotice,
+  unobservedConversationMessages,
+} from './conversation-context'
 import type { WorkerObservation } from './message-diagnostics'
 import {
   SIM_PLATFORM_ID,
@@ -365,7 +370,7 @@ export function createLocalRuntime(options: {
   }>('desk-v1/src/main/config.js', 'Config')
   const pacingConfig = new Config({ file: path.join(dataDir, 'config.json') })
   // 旧版固定间隔（含 60 秒）不再改写：原值留在 config.json 供审计/回退，
-  // 新的随机节奏单独保存在 reply-pacing.json，首次缺失时迁移为 1～3 秒随机。
+  // 新的随机节奏单独保存在 reply-pacing.json，首次缺失时迁移为 2～4 秒随机。
   const replyPacing = new ReplyPacingStore(dataDir, pacingConfig.all().reply.perUidMinIntervalMs)
   // 开关与关键词原文分开保存：关闭匹配不触碰 ConfigStore 中的关键词数组。
   const shopKeywords = new StoreReceptionKeywords(dataDir)
@@ -584,8 +589,16 @@ export function createLocalRuntime(options: {
       rows.filter((row) => visibleStore(row.storeId))
     const visibleRecord = <T>(record: Record<string, T>) =>
       Object.fromEntries(Object.entries(record).filter(([storeId]) => visibleStore(storeId)))
+    const pddStores = new Set(
+      snapshot.stores.filter((store) => store.platform === 'pdd-web').map((store) => store.id),
+    )
     return {
       ...snapshot,
+      conversations: visibleRows(snapshot.conversations).map((row) =>
+        pddStores.has(row.storeId)
+          ? { ...row, messages: row.messages.filter((message) => !isPddPlatformNotice(message)) }
+          : row,
+      ),
       pacingByStore: Object.fromEntries(pacingIds.map((id) => [id, replyPacing.snapshot(id)])),
       receptionKeywordsByStore: Object.fromEntries(
         snapshot.stores
@@ -611,7 +624,6 @@ export function createLocalRuntime(options: {
         })),
       ...(purgedStoreIds.size
         ? {
-            conversations: visibleRows(snapshot.conversations),
             quality: visibleRows(snapshot.quality),
             workOrders: visibleRows(snapshot.workOrders),
             welcomeByStore: visibleRecord(snapshot.welcomeByStore),
@@ -1164,7 +1176,11 @@ export function createLocalRuntime(options: {
         ? managedContext.prepare(sizeContext, prepared)
         : sizeContext(prepared)
     },
-    resolveConversationThread: createConversationThread(() => read().conversations),
+    resolveConversationThread: createConversationThread(
+      () => read().conversations,
+      (storeId) =>
+        assistStores().some((store) => store.id === storeId && store.platform === 'pdd-web'),
+    ),
     beforeSend: (proposal: SendProposal) => {
       const answerGroupReason = proposal.invalidReason
       knowledge.guardProposal(proposal)
@@ -1179,6 +1195,30 @@ export function createLocalRuntime(options: {
         proposal.invalidReason = () => previous?.() || guards.stock?.() || guards.material?.() || ''
       }
       const current = read()
+      const isPdd =
+        current.stores.find((store) => store.id === proposal.storeId)?.platform === 'pdd-web'
+      if (isPdd) {
+        const archived = current.conversations.find(
+          (row) => row.storeId === proposal.storeId && row.uid === proposal.uid,
+        )
+        const page = pageReviewSchema.safeParse(proposal.pageReview)
+        const pageMessages =
+          page.success && page.data.known && page.data.uid === proposal.uid
+            ? page.data.messages
+            : []
+        if (
+          repeatsSellerReply(proposal.text, archived?.messages ?? []) ||
+          repeatsSellerReply(proposal.text, pageMessages)
+        ) {
+          review.rejectFinalText(
+            proposal.storeId,
+            proposal.uid,
+            '刚给这位买家发过相同内容。请结合当前问题改写回复。',
+          )
+          void replyMonitor.open().catch(() => notifyReview())
+          return false
+        }
+      }
       const welcome = current.welcomeByStore[proposal.storeId]
       const greeting =
         proposal.welcome &&
@@ -1197,10 +1237,7 @@ export function createLocalRuntime(options: {
         const approved = await review.propose(proposal)
         return approved ? replyValidityGate(proposal, true) : false
       }
-      const decision =
-        read().stores.find((store) => store.id === proposal.storeId)?.platform === 'pdd-web'
-          ? sendAuthorizations.authorize(proposal, decide)
-          : decide()
+      const decision = isPdd ? sendAuthorizations.authorize(proposal, decide) : decide()
       // 新候选只显示不抢焦点的小监控窗，批准及自动模式均由统一发送门复核。
       void replyMonitor.open().catch(() => notifyReview())
       return Promise.resolve(decision).then((approved) => {

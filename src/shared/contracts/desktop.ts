@@ -28,6 +28,7 @@ export interface ScreenPoint {
 }
 
 export interface DesktopApi extends Partial<ReceptionBridge> {
+  decideStartupAgreement?(version: string, accept: boolean): Promise<void>
   checkForUpdates?(manual: boolean): Promise<import('./app-update').AppUpdateResult>
   managedBusinessRequest?(input: ManagedBusinessRequest): Promise<ManagedServiceResponse>
   platformLearning?: PlatformLearningTransport

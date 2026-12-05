@@ -10,6 +10,7 @@ defineProps<{
   approving: boolean
   dirty: boolean
   readOnly?: boolean
+  closeLabel?: string
   error?: string
   notice?: string
 }>()
@@ -61,7 +62,7 @@ function onInput(event: Event) {
         >
           {{ approved ? '撤回审核' : '通过审核' }}
         </button>
-        <button @click="emit('close')">返回知识包</button>
+        <button @click="emit('close')">{{ closeLabel || '返回知识包' }}</button>
       </div>
     </header>
     <p v-if="error" role="alert" class="xlian-error">{{ error }}</p>

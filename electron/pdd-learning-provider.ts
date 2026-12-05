@@ -391,7 +391,7 @@ function nativeDetail(
 }
 
 /** Owns only independent collection windows; chat reads reuse the fixed vendor platform-history call. */
-// 真实店铺须正常启动并沿用原登录资料，禁止调试启动或附加调试器。见 docs/PDD_COLLECTION.md。
+// 真实店铺须正常启动并沿用原登录资料，禁止调试启动或附加调试器。见 docs/拼多多商品采集.md。
 export function createPddLearningProvider(options: PddLearningProviderOptions) {
   const windows = new Map<string, PddLearningWindow>()
   const historyObservers = new Map<LearningPage, NativeHistoryObserver>()

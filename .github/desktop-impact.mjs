@@ -1,15 +1,15 @@
 import { execFileSync } from 'node:child_process'
 import { isDeepStrictEqual } from 'node:util'
 
-const center = ['assist-center', 'assist-model']
+const center = ['辅助-中心', 'assist-model']
 const interaction = [...center, 'assist-window', 'assist-runtime']
 const handoff = [
   ...interaction,
-  'handoff-alerts',
+  '转人工-提醒',
   'handoff-times',
   'assist-conversation',
   'dashboard-panel',
-  'ai-state-restore',
+  'AI-状态-恢复',
 ]
 
 // Every fast-path entry must name owning tests even when Vite cannot follow the asset/IPC edge.
@@ -76,8 +76,8 @@ const impactRules = [
     paths: ['src/modules/workbench/components/ScheduledTasksDialog.vue'],
     tests: [
       'reception-scheduler-dialog',
-      'reception-scheduler',
-      'reception-scheduler-ipc',
+      '接待-定时任务',
+      '接待-定时任务-进程通信',
       'reception-scheduler-storage',
     ],
   },
@@ -85,9 +85,10 @@ const impactRules = [
 
 const testFile = (name) => 'tests/' + name + '.test.ts'
 const ownedTests = new Map(
-  [...new Set(['desktop-build-channel', ...impactRules.flatMap((rule) => rule.tests)])].map(
-    (name) => [testFile(name), name],
-  ),
+  [...new Set(['桌面-构建-渠道', ...impactRules.flatMap((rule) => rule.tests)])].map((name) => [
+    testFile(name),
+    name,
+  ]),
 )
 
 function git(cwd, ...args) {
@@ -165,7 +166,7 @@ export function selectImpact({ baseline, current, release, cwd = process.cwd() }
       )
         return full('项目清单或锁文件包含自身版本以外的改动')
       reasons.add('项目自身版本同步')
-      suites.add('desktop-build-channel')
+      suites.add('桌面-构建-渠道')
     }
     for (const path of paths.filter((file) => !versionFiles.includes(file))) {
       const ownedTest = ownedTests.get(path)
@@ -184,7 +185,7 @@ export function selectImpact({ baseline, current, release, cwd = process.cwd() }
     }
     if (!paths.length) {
       reasons.add('与已验收基线文件树相同')
-      suites.add('desktop-build-channel')
+      suites.add('桌面-构建-渠道')
     }
     return {
       tier: 'targeted',

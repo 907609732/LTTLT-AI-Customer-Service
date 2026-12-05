@@ -182,8 +182,8 @@ function toggleDescription(sourceId: string) {
                 : '未取得动态快照'
             }}
           </small>
-          <details v-if="row.sourceSummary.imageTraining?.length">
-            <summary>图片学习状态（{{ row.sourceSummary.imageTraining.length }}）</summary>
+          <section v-if="row.sourceSummary.imageTraining?.length">
+            <span>图片学习状态（{{ row.sourceSummary.imageTraining.length }}）</span>
             <div class="knowledge-card-image-training" aria-label="商品图片学习状态">
               <article v-for="image in row.sourceSummary.imageTraining" :key="image.sourceId">
                 <KnowledgeThumbnail
@@ -214,7 +214,7 @@ function toggleDescription(sourceId: string) {
                 </template>
               </article>
             </div>
-          </details>
+          </section>
         </details>
         <small v-if="row.copyLength" class="card-copy-count"
           >AI上下文 · 说明 {{ row.copyLength }} 字</small

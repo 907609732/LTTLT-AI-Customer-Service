@@ -4,6 +4,9 @@ import { useRuntimeStore } from '@/shared/state/runtime'
 import { getDesktop } from '@/shared/platform/desktop'
 import { useTask } from '@/shared/ui/use-task'
 import type { MonitorRobotMessage } from '@/shared/contracts/backend'
+import { useStoreProductCatalog } from '@/modules/shops'
+import MessageLinkCard from '@/shared/ui/MessageLinkCard.vue'
+import { describeMessageLinkCard, indexMessageLinkProducts } from '@/shared/ui/message-link'
 import { readMonitorRobotMessages, selectReplyMonitor } from '../reply-monitor'
 
 const runtime = useRuntimeStore(),
@@ -15,6 +18,26 @@ const robots = ref<MonitorRobotMessage[]>([])
 const monitor = computed(() =>
   robots.value.length ? selectReplyMonitor(runtime.snapshot, robots.value) : selected.value,
 )
+const linkedStoreId = computed(() => {
+  const { store, conversation, log, bubbles } = monitor.value
+  if (store?.id !== (conversation?.storeId ?? log?.storeId)) return ''
+  return store && bubbles.some(({ link }) => link?.productId && link.platform === store.platform)
+    ? store.id
+    : ''
+})
+const catalog = useStoreProductCatalog(linkedStoreId)
+const bubblesWithCards = computed(() => {
+  const { bubbles, conversation, product, store } = monitor.value
+  const products = indexMessageLinkProducts(catalog.products.value)
+  const evidence = indexMessageLinkProducts([
+    product,
+    ...(conversation?.messages.map((message) => message.qcEvidence?.product) ?? []),
+  ])
+  return bubbles.map((bubble) => ({
+    ...bubble,
+    card: bubble.link && describeMessageLinkCard(bubble.link, store?.platform, products, evidence),
+  }))
+})
 watch(
   [
     () => runtime.snapshot.workspaceId,
@@ -91,7 +114,7 @@ async function scrollLatest() {
   const element = bubbleZone.value
   if (element) element.scrollTop = element.scrollHeight
 }
-watch(() => monitor.value.bubbles, scrollLatest, { flush: 'post' })
+watch(bubblesWithCards, scrollLatest, { flush: 'post' })
 onMounted(scrollLatest)
 async function decide(approve: boolean) {
   const id = monitor.value.reply?.id
@@ -158,14 +181,19 @@ async function close() {
             aria-live="polite"
           >
             <article
-              v-for="bubble in monitor.bubbles"
+              v-for="bubble in bubblesWithCards"
               :key="bubble.key"
               class="bubble"
-              :class="[`from-${bubble.side}`, bubble.status ? `candidate-${bubble.status}` : '']"
+              :class="[
+                `from-${bubble.side}`,
+                bubble.status ? `candidate-${bubble.status}` : '',
+                { 'link-bubble': bubble.card },
+              ]"
               :data-side="bubble.side"
             >
               <span class="bubble-label">{{ bubble.label }}</span>
-              <p>{{ bubble.text }}</p>
+              <MessageLinkCard v-if="bubble.card" :card="bubble.card" />
+              <p v-else>{{ bubble.text }}</p>
             </article>
             <p v-if="!monitor.bubbles.length" class="bubble-empty">
               {{ monitor.conversation ? '本会话暂无消息' : '等待买家消息' }}
@@ -363,6 +391,15 @@ button:disabled {
   display: block;
   color: #8a95a5;
   font-size: 9px;
+}
+.bubble.link-bubble {
+  max-width: 94%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.link-bubble .bubble-label {
+  margin: 0 0 2px 2px;
 }
 .from-buyer {
   align-self: flex-start;

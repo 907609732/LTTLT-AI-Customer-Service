@@ -35,7 +35,7 @@ export async function resolveSuites(plan) {
   return [...suites].sort()
 }
 
-const slowSuite = 'tests/product-learning.test.ts'
+const slowSuite = 'tests/商品-学习.test.ts'
 
 export function groupArgs(group) {
   if (group === 'product-learning') return [slowSuite]

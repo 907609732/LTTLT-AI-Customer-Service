@@ -83,9 +83,7 @@ export function useKnowledgeManager(initialProblems = false) {
     allScope = ref(false)
   const detail = ref<KnowledgeDetail>(),
     detailBinding = ref<ProductBinding>(),
-    detailTab = ref<'profile' | 'qa' | 'sources' | 'package' | 'trial' | 'context' | 'organize'>(
-      'qa',
-    )
+    detailTab = ref<'profile' | 'qa' | 'sources' | 'package' | 'trial' | 'context'>('qa')
   let packageSaveGuard: (() => Promise<void>) | undefined
   function setPackageSaveGuard(guard?: () => Promise<void>) {
     packageSaveGuard = guard
@@ -161,7 +159,6 @@ export function useKnowledgeManager(initialProblems = false) {
     startLearn,
     learnStore,
     saveImageDescriptions,
-    trainImageDescription,
     reset: resetLearning,
   } = useKnowledgeProductLearning({
     client,
@@ -549,12 +546,20 @@ export function useKnowledgeManager(initialProblems = false) {
         total.value = result.total
       }
       if (detail.value && detailBinding.value && detailTab.value === 'sources') {
+        const bindingId = detailBinding.value.id
         const latest = await service.query({
           type: 'detail',
           canonicalId: detail.value.canonical!.id,
         })
         assertLease(w, s)
-        if (id === ticket) sources.value = projectedSources(latest)
+        if (
+          id === ticket &&
+          detailBinding.value?.id === bindingId &&
+          detailTab.value === 'sources'
+        ) {
+          detail.value = latest
+          sources.value = projectedSources(latest)
+        }
       }
     } catch (cause) {
       if (id === ticket && !disposed) error.value = reason(cause)
@@ -1449,6 +1454,7 @@ export function useKnowledgeManager(initialProblems = false) {
     }
     if (!(await productProfile.prepareLeave())) return
     await run(async () => {
+      await packageSaveGuard?.()
       do {
         await saveDraft()
       } while (dirty.value)
@@ -1462,9 +1468,9 @@ export function useKnowledgeManager(initialProblems = false) {
       return false
     }
     if (!(await productProfile.prepareLeave())) return false
-    if (!dirty.value) return true
     try {
-      await saveDraft()
+      await packageSaveGuard?.()
+      if (dirty.value) await saveDraft()
       return true
     } catch (cause) {
       error.value = `草稿未保存：${reason(cause)}。请重试后再离开`
@@ -1742,7 +1748,6 @@ export function useKnowledgeManager(initialProblems = false) {
     chooseSources,
     learnStore,
     saveImageDescriptions,
-    trainImageDescription,
     applyImport,
     importPreview,
     batchResults,
