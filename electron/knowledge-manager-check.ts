@@ -1092,7 +1092,7 @@ app
     await evaluate(`${pendingTab}.click()`)
     const reviewButton = `[...document.querySelectorAll('.knowledge-content .knowledge-card')].find(card=>card.querySelector('b')?.textContent==='隔离发货问题')?.querySelector('.knowledge-card-actions button.primary')`
     // The cards can render before the view-change operation releases its busy guard.
-    const pendingReady = `[...document.querySelectorAll('button:enabled')].some(button=>button.textContent.trim()==='全选本页')`
+    const pendingReady = `Boolean(document.querySelector('.knowledge-selection input[type="checkbox"]:enabled'))`
     await until(
       `(${pendingReady})&&Boolean(${reviewButton})&&!document.querySelector('[aria-label="知识编辑与审核"]')`,
     )
