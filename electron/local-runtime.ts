@@ -34,6 +34,7 @@ import { SendModeAuthorizations } from './send-mode-authorizations'
 import { createRequire } from 'node:module'
 import { ReplyPacingStore, createUidIntervalResolver } from './reply-pacing'
 import { createReplyValidityGate } from './welcome-delay'
+import { readStoreReplyState, storeReplyIssue } from './store-reply-state'
 import { normalizeWelcomeSetting } from '../src/shared/contracts/welcome'
 import { describeReplyPacing } from '../src/shared/reply-pacing'
 import { MANUAL_REPLY_KEYWORDS_SCREEN, normalizeManualReplyKeywords } from './manual-reply-keywords'
@@ -718,12 +719,7 @@ export function createLocalRuntime(options: {
       const setting = readWelcomeCheck().welcomeByStore[storeId]
       return setting ? normalizeWelcomeSetting(setting) : undefined
     },
-    readStore: (storeId) => {
-      const store = readWelcomeCheck().stores.find((row) => row.id === storeId)
-      return store
-        ? { online: store.runtime.online === true, aiEnabled: store.aiEnabled }
-        : undefined
-    },
+    readStore: (storeId) => readStoreReplyState(readWelcomeCheck(), storeId),
     conversation: (storeId, uid) => {
       const messages =
         readWelcomeCheck().conversations.find((row) => row.storeId === storeId && row.uid === uid)
@@ -2315,6 +2311,9 @@ export function createLocalRuntime(options: {
       ) {
         handoffTimes.resume(command.storeId, command.conversationId)
         handoffAlerts.resume(command.storeId, command.conversationId)
+        const issue = storeReplyIssue(readStoreReplyState(read(), command.storeId))
+        if (issue?.code === 'paused')
+          result = { ...result, message: '会话已转回 AI。店铺 AI 仍处于暂停，暂时不会回复。' }
       }
       if (command.action === 'open-store' && command.storeId)
         developerDebug?.syncPopupPolicy(command.storeId)

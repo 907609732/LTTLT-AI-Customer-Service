@@ -326,15 +326,15 @@ export function useAssistCenter() {
       })
   }
   async function resume(row: Conversation) {
-    if (row)
-      await runTask(async () => {
-        await runtime.run({
-          action: 'resume-conversation',
-          storeId: row.storeId,
-          conversationId: row.uid,
-        })
-        task.message.value = '该会话已转回 AI'
+    const version = epoch
+    await runTask(async () => {
+      const result = await runtime.run({
+        action: 'resume-conversation',
+        storeId: row.storeId,
+        conversationId: row.uid,
       })
+      if (version === epoch && !disposed) task.message.value = result.message
+    })
   }
   let preferenceSave = Promise.resolve()
   function updatePreferences(patch: AssistPreferencesPatch) {

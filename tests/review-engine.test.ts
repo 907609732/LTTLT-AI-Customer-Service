@@ -12,10 +12,12 @@ import { configureDomTextAdapter } from '../electron/dom-text-adapter'
 import { PlatformWriteCoordinator } from '../electron/platform-write-coordinator'
 import { SendModeAuthorizations } from '../electron/send-mode-authorizations'
 import { createReplyValidityGate } from '../electron/welcome-delay'
+import { readStoreReplyState } from '../electron/store-reply-state'
 
 interface Worker {
   start(): void
   stop(): void
+  pause(): void
   tick(): Promise<unknown>
   settle(): Promise<void>
 }
@@ -223,7 +225,7 @@ function approvalHarness(
       delayMinSeconds: 1,
       delayMaxSeconds: 1,
     }),
-    readStore: () => ({ online: true, aiEnabled: true }),
+    readStore: (id) => readStoreReplyState(snap, id),
     conversation: (storeId, uid) => {
       const rows = snap.conversations.find((row) => row.storeId === storeId && row.uid === uid)
       const current = rows?.messages ?? []
@@ -477,6 +479,45 @@ describe('真实回复引擎的确认门', () => {
     expect(sent).toEqual([])
     expect(review.snapshot().replies[0].status).toBe('expired')
   })
+})
+
+describe('发送前的店铺暂停状态', () => {
+  it('审核放行前拒绝暂停店铺的候选并写入原因', async () => {
+    const f = approvalHarness()
+    f.worker.start()
+    await f.worker.tick()
+    await vi.waitFor(() => expect(f.review.snapshot().replies).toHaveLength(1))
+    const [row] = f.review.snapshot().replies
+
+    f.snap.engine.shop = { paused: true, running: true }
+    await expect(f.review.decide({ id: row.id, approve: true })).rejects.toThrow('店铺 AI 已暂停')
+    await f.worker.settle()
+    expect(f.review.snapshot().replies[0].status).toBe('expired')
+    expect(f.prepares).toBe(0)
+    expect(f.clicks).toBe(0)
+  })
+
+  it.each([false, true])(
+    '审核后暂停会在平台填写和点击前取消，并显示暂停原因（引擎先暂停：%s）',
+    async (workerPaused) => {
+      const f = approvalHarness(true)
+      f.worker.start()
+      await f.worker.tick()
+      await vi.waitFor(() => expect(f.review.snapshot().replies).toHaveLength(1))
+      const [row] = f.review.snapshot().replies
+      const approval = f.review.decide({ id: row.id, approve: true })
+      await vi.waitFor(() => expect(f.focusBlocked).toBe(true))
+
+      f.snap.engine.shop = { paused: true, running: true }
+      if (workerPaused) f.worker.pause()
+      f.release()
+      await approval
+      await f.worker.settle()
+      expect(f.review.snapshot().replies[0].reason).toContain('店铺 AI 已暂停')
+      expect(f.prepares).toBe(0)
+      expect(f.clicks).toBe(0)
+    },
+  )
 })
 
 describe('批准后的会话当前性', () => {

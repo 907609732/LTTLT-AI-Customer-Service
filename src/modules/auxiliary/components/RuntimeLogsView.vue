@@ -301,7 +301,12 @@ function showTrace(id: string) {
 }
 async function resume(storeId: string, uid: string) {
   await task.run(async () => {
-    await runtime.run({ action: 'resume-conversation', storeId, conversationId: uid })
+    const result = await runtime.run({
+      action: 'resume-conversation',
+      storeId,
+      conversationId: uid,
+    })
+    task.message.value = result.message
   })
 }
 </script>

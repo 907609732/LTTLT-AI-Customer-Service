@@ -711,14 +711,18 @@ it('店铺筛选菜单与已选项都使用对应平台的小图标', async () =
   expect(picker.props('modelValue')).toBe('')
   wrapper.unmount()
 })
-it('未选中会话时也可以从该行直接转回 AI', async () => {
+it('未选中会话时可转回 AI，并显示主进程返回的店铺暂停提示', async () => {
   const { wrapper, run } = await fixture()
+  const message = '会话已转回 AI。店铺 AI 仍处于暂停，暂时不会回复。'
+  run.mockResolvedValueOnce({ status: 'ok', message, data: {} })
   await wrapper.get('.assist-resume').trigger('click')
+  await flushPromises()
   expect(run).toHaveBeenCalledWith({
     action: 'resume-conversation',
     storeId: 's1',
     conversationId: 'a',
   })
+  expect(wrapper.get('.assist-feedback').text()).toBe(message)
 })
 it('音量自动保存，三行试听分别使用已保存音量', async () => {
   const { wrapper } = await fixture({ native: true })
