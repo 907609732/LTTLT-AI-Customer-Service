@@ -94,13 +94,9 @@ jobs:
           retention-days: 30
 
   vitest:
-    name: vitest（并行自动化测试） / ${{ matrix.group }}
+    name: vitest（自动化测试）
     needs: scope
     if: needs.scope.outputs.tier == 'full'
-    strategy:
-      fail-fast: false
-      matrix:
-        group: [product-learning, remaining-1, remaining-2, remaining-3, remaining-4]
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -108,15 +104,16 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/desktop-toolchain
-      - name: Run Vitest group
+        with:
+          electron: 'true'
+      - name: Run all discovered Vitest suites
         env:
           LINGTU_CI_VITEST_REPORT: .local/artifacts/desktop-impact/vitest.json
-          TEST_GROUP: ${{ matrix.group }}
-        run: node .github/desktop-ci.mjs group
+        run: node .github/desktop-ci.mjs full
       - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
-          name: lingtu-ai-vitest-${{ matrix.group }}-${{ github.sha }}
+          name: lingtu-ai-vitest-${{ github.sha }}
           path: |
             .local/artifacts/desktop-impact/vitest.json
           include-hidden-files: true

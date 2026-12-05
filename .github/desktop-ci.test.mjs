@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { groupArgs, verifyGate } from './desktop-ci.mjs'
+import { resolvePlan, verifyGate } from './desktop-ci.mjs'
 
 function results(tier = 'full', desktop = 'true', audio = 'true') {
   return {
@@ -40,42 +40,17 @@ test('仅允许跳过范围之外的任务，晋级仍须来源验证', () => {
   verifyGate(full, false, true)
 })
 
-test('商品学习独立执行，其他测试由互补的 Vitest 分片自动发现', () => {
-  const [file] = groupArgs('product-learning')
-  for (const shard of [1, 2, 3, 4]) {
-    assert.deepEqual(groupArgs('remaining-' + shard), ['--exclude', file, '--shard', shard + '/4'])
+test('所属用例仍有效时保留定向范围，文件缺失时回退完整验证', async () => {
+  const plan = {
+    tier: 'targeted',
+    tests: ['tests/首页打开.test.ts'],
+    related: [],
+    desktop: false,
+    audio: false,
   }
-  assert.throws(() => groupArgs('remaining-5'))
-  assert.throws(() => groupArgs('unexpected'))
-})
-
-test('五组实际收集的文件互斥，合并后覆盖当前项目的全部用例文件', async (t) => {
-  const { createVitest, parseCLI, BaseSequencer } = await import('vitest/node')
-  async function collect(args) {
-    const { filter, options } = parseCLI(['vitest', 'run', ...args])
-    const ctx = await createVitest('test', { ...options, watch: false })
-    try {
-      let specs = await ctx.globTestSpecs(filter)
-      if (ctx.config.shard) specs = await new BaseSequencer(ctx).shard(specs)
-      return specs.map((spec) => spec.moduleId)
-    } finally {
-      await ctx.close()
-    }
-  }
-  const expected = await collect([])
-  const covered = []
-  for (const group of [
-    'product-learning',
-    'remaining-1',
-    'remaining-2',
-    'remaining-3',
-    'remaining-4',
-  ]) {
-    const files = await collect(groupArgs(group))
-    assert.ok(files.length > 0)
-    if (group === 'product-learning') assert.equal(files.length, 1)
-    t.diagnostic(group + ': ' + files.length)
-    covered.push(...files)
-  }
-  assert.deepEqual(covered.sort(), expected.sort())
+  assert.deepEqual(await resolvePlan(plan), plan)
+  const fallback = await resolvePlan({ ...plan, tests: ['tests/nonexistent-owning.test.ts'] })
+  assert.equal(fallback.tier, 'full')
+  assert.equal(fallback.desktop, true)
+  assert.equal(fallback.audio, true)
 })

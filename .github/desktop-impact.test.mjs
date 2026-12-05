@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { selectImpact } from './desktop-impact.mjs'
@@ -131,22 +131,6 @@ test('desktop impact on accumulated branch history', async (t) => {
     }
     assert.ok(!result.tests.includes(suite('handoff-times')))
     assert.equal(result.audio, false)
-  })
-  await t.test('每条路径规则所选的模块回归都存在于项目源码', () => {
-    const before = git('rev-parse', 'HEAD')
-    const newHead = commit(
-      [icon, 'check all suites'],
-      [audio, 'check all suites'],
-      [state, 'check all suites'],
-      ['src/modules/shops/components/ShopsListPanel.vue', 'check all suites'],
-      ['src/modules/shops/components/StoreSidebarCard.vue', 'check all suites'],
-      ['src/modules/workbench/components/ScheduledTasksDialog.vue', 'check all suites'],
-    )
-    const result = choose(before, newHead)
-    assert.equal(result.tier, 'targeted')
-    for (const file of [...result.tests, suite('桌面-构建-渠道')]) {
-      assert.ok(existsSync(new URL('../' + file, import.meta.url)), file)
-    }
   })
   await t.test('删除旧资源和重命名按原路径保守回退', () => {
     const before = git('rev-parse', 'HEAD')

@@ -247,39 +247,29 @@ app
       })
       const fixtureStoreId = String(fixture.data.id)
       try {
-        await load('/shop/manage')
-        for (let i = 0; i < 80; i++) {
-          if (
-            await win.webContents.executeJavaScript(
-              `Boolean(document.querySelector('[data-action="basic-settings"]'))`,
-            )
-          )
-            break
-          await new Promise((resolve) => setTimeout(resolve, 50))
-        }
+        const key = 'shop-onboarding-progress:v2:' + JSON.stringify(fixtureStoreId)
         await win.webContents.executeJavaScript(
-          `document.querySelector('[data-action="basic-settings"]').click()`,
+          `localStorage.setItem(${JSON.stringify(key)}, JSON.stringify({ phase: 'settings', position: 0 }))`,
         )
-        for (let i = 0; i < 80; i++) {
-          const started = await win.webContents.executeJavaScript(
-            `(() => { const start = Array.from(document.querySelectorAll('.wizard-step:enabled')).find(el => el.lastElementChild?.textContent === '客服风格'); start?.click(); return Boolean(start) })()`,
-          )
-          if (started) break
-          await new Promise((resolve) => setTimeout(resolve, 50))
-        }
-        for (let i = 0; i < 80; i++) {
-          if (
-            await win.webContents.executeJavaScript(
+        await load('/shop/manage')
+        const resume = `document.querySelector('[data-action="resume-onboarding"][aria-label^="隔离风格测试店"]:enabled')`
+        await waitFor(
+          () => win.webContents.executeJavaScript(`Boolean(${resume})`),
+          '未找到隔离店的继续引导按钮',
+        )
+        await win.webContents.executeJavaScript(`${resume}.click()`)
+        const start = `document.querySelector('[data-start]:enabled')`
+        await waitFor(
+          () => win.webContents.executeJavaScript(`Boolean(${start})`),
+          '未找到开始配置按钮',
+        )
+        await win.webContents.executeJavaScript(`${start}.click()`)
+        await waitFor(
+          () =>
+            win.webContents.executeJavaScript(
               `Boolean(document.querySelector('textarea[aria-label="客服回复要求"]'))`,
-            )
-          )
-            break
-          await new Promise((resolve) => setTimeout(resolve, 50))
-        }
-        assert.ok(
-          await win.webContents.executeJavaScript(
-            `Boolean(document.querySelector('textarea[aria-label="客服回复要求"]'))`,
-          ),
+            ),
+          '进入客服风格后未找到客服回复要求',
         )
         assert.ok(
           await win.webContents.executeJavaScript(
@@ -594,7 +584,7 @@ app
         )
         assert.equal(
           await win.webContents.executeJavaScript(
-            `document.querySelectorAll('.new-store-header button.wizard-step, .new-store-title button').length`,
+            `document.querySelectorAll('.new-store-header button.wizard-step:enabled, .new-store-title button:enabled').length`,
           ),
           0,
           '登录引导不应允许跳转或跳过',

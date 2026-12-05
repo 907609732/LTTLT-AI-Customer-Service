@@ -7,7 +7,7 @@ import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
 import { estimateContextTokens, modelMessagesSchema } from './context-compression'
-import { SHOP_RECEPTION_KEYWORDS_SCREEN } from '../src/shared/contracts/backend'
+import { defaultReplyPacing, SHOP_RECEPTION_KEYWORDS_SCREEN } from '../src/shared/contracts/backend'
 import type { BackendSnapshot, BackendResult, CommandInput } from '../src/shared/contracts/backend'
 import type { KnowledgeBridge, KnowledgeDetail } from '../src/shared/contracts/knowledge-client'
 import type { KnowledgePage, KnowledgeProductCard } from '../src/shared/contracts/knowledge'
@@ -43,11 +43,9 @@ export async function businessChecks(options: {
   async function selectSetupStep(label: string) {
     const controls = await win.webContents.executeJavaScript(`(() => {
       const steps = [...document.querySelectorAll('.wizard-step')]
-      return {
-        current: steps.findIndex(step => step.getAttribute('aria-current') === 'step'),
-        target: steps.findIndex(step => step.lastElementChild.textContent.trim() === ${JSON.stringify(label)}),
-        clickable: steps.some(step => step.tagName === 'BUTTON'),
-      }
+      const current = steps.findIndex(step => step.getAttribute('aria-current') === 'step')
+      const target = steps.findIndex(step => step.lastElementChild.textContent.trim() === ${JSON.stringify(label)})
+      return { current, target, clickable: steps[target]?.matches('button:enabled') === true }
     })()`)
     assert.ok(controls.target >= 0 && controls.current >= 0, '缺少当前步骤或目标步骤')
     if (controls.clickable) {
@@ -454,8 +452,13 @@ export async function businessChecks(options: {
       await wait(`Boolean(document.querySelector('[data-start]:enabled'))`)
       assert.equal(
         await win.webContents.executeJavaScript(`
-        !document.querySelector('button.wizard-step, .new-store-title button') &&
-        document.querySelector('.intro-art img')?.complete === true
+        (() => {
+          const steps = [...document.querySelectorAll('button.wizard-step')]
+          return steps[2]?.getAttribute('aria-current') === 'step' &&
+            steps.slice(3).every(step => step.disabled) &&
+            !document.querySelector('.new-store-title button:enabled') &&
+            document.querySelector('.intro-art img')?.complete === true
+        })()
       `),
         true,
       )
@@ -485,21 +488,17 @@ export async function businessChecks(options: {
         screenId: 'REPLY_PACING',
         storeId: pacingStoreId,
         values: {
-          mode: 'random-1-3',
-          customMinSeconds: before.customMinSeconds,
-          customMaxSeconds: before.customMaxSeconds,
+          ...defaultReplyPacing,
           expected: before,
         },
       })
       const initialPacing = (await snapshot()).pacingByStore[pacingStoreId]!
-      assert.equal(initialPacing.mode, 'random-1-3')
-      assert.equal(initialPacing.customMinSeconds, 1)
-      assert.equal(initialPacing.customMaxSeconds, 3)
+      assert.deepEqual(initialPacing, defaultReplyPacing)
       assert.match(
         await win.webContents.executeJavaScript(
           `document.querySelector('.reply-pacing .pacing-current').title`,
         ),
-        /1～3 秒随机/,
+        /2～4 秒随机/,
       )
       assert.equal(
         await win.webContents.executeJavaScript(
