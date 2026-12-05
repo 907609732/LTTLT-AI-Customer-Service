@@ -329,12 +329,13 @@ export class QuestionHandling {
     if (old && !editable(old)) throw Error('已有知识需要在知识库中审核')
     const alias = Boolean(old && !exact.length)
     const mainQuestion = old?.draft.question ?? question
-    const additions = [...new Set([...(alias ? [question] : []), ...(keywords ?? [])])].filter(
-      (text) => !sameQuestion(text, mainQuestion),
-    )
     const retainedKeywords = old?.draft.keywords ?? []
+    const additions = [...(alias ? [question] : []), ...(keywords ?? [])]
     const newKeywords = additions.filter(
-      (text) => !retainedKeywords.some((retained) => sameQuestion(retained, text)),
+      (text, index) =>
+        !sameQuestion(text, mainQuestion) &&
+        additions.findIndex((candidate) => sameQuestion(candidate, text)) === index &&
+        !retainedKeywords.some((retained) => sameQuestion(retained, text)),
     )
     if (
       newKeywords.some((text) =>

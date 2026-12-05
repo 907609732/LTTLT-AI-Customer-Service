@@ -7,6 +7,109 @@ import { QuestionHandling } from '../electron/question-handling'
 import { turnKey, turnQuestion } from '../src/shared/contracts/qc-turns'
 
 describe('逐轮质检', () => {
+  it('按编辑后的补答及匹配设置保存草稿，不改写原对话或合并不同用途的答案', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'qc-knowledge-draft-'))
+    const repo = createKnowledgeRepository({ directory, workspaceId: 'qc' })
+    try {
+      const service = new QuestionHandling(repo)
+      const store = 'shop'
+      const id = 'qc'
+      const originalQuestion = '锁芯怎么安装？'
+      const question = '锁芯安装步骤'
+      const answer = '确认型号后按安装说明操作。'
+      const messages = [
+        { from: 'buyer', content: originalQuestion, ts: 1 },
+        { from: 'seller', content: '请查看说明书', ts: 2 },
+      ]
+      const reply = messages[1]!
+      const key = turnKey(reply)
+      const miss = repo.recordMiss({
+        storeId: store,
+        question: originalQuestion,
+        conversationId: 'buyer',
+      })
+      const image = repo.addAsset(
+        Buffer.from(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRdcAAAAASUVORK5CYII=',
+          'base64',
+        ),
+        { name: '安装说明.png', mimeType: 'image/png' },
+      )
+      const save = (revision: number, fields: Record<string, unknown>) =>
+        service.change(
+          store,
+          id,
+          messages,
+          {
+            key,
+            original: reply.content,
+            revision,
+            operation: { kind: 'save', question, scope: 'store', bindings: [], ...fields },
+          },
+          new Map(),
+          'buyer',
+        )
+      const metadata = {
+        answer,
+        category: '安装',
+        keywords: [originalQuestion, '安装方法', originalQuestion],
+        matchEnabled: false,
+      }
+      expect(() => save(0, { ...metadata, answerImageIds: ['missing'] })).toThrow('回答图片不存在')
+      expect(repo.rows('entries')).toHaveLength(0)
+      save(0, { ...metadata, answerImageIds: [image.id] })
+      let turn = service.details(store, id).turns[key]!
+      const first = turn.saves[0]!
+      expect(first.answer).toBe(answer)
+      expect(first.reviewStatus).toBe('pending')
+      expect(turn.edit).toBeUndefined()
+      expect(reply.content).toBe('请查看说明书')
+      expect(repo.getEntry(first.entryId)).toMatchObject({
+        approved: null,
+        draft: {
+          answer,
+          category: '安装',
+          answerImageIds: [image.id],
+          matchEnabled: false,
+          keywords: [originalQuestion, '安装方法'],
+        },
+      })
+      save(1, { answer, keywords: ['安装方法'] })
+      turn = service.details(store, id).turns[key]!
+      expect(turn.saves.at(-1)).toMatchObject({
+        entryId: first.entryId,
+        revision: first.revision,
+        outcome: '已存在',
+      })
+      expect(() => save(2, { answer: '直接更换整锁。' })).toThrow('已有知识需要在知识库中审核')
+      save(2, { answer, keywords: ['锁芯装法'] })
+      const updated = repo.getEntry(first.entryId)!
+      expect(updated.draft).toMatchObject({
+        category: '安装',
+        answerImageIds: [image.id],
+        matchEnabled: false,
+        keywords: [originalQuestion, '安装方法', '锁芯装法'],
+      })
+      expect(() =>
+        save(3, { question: '其他说明', answer, category: '售后', keywords: [originalQuestion] }),
+      ).toThrow('相似问题已用于')
+      save(3, { question: '其他说明', answer, category: '售后' })
+      expect(repo.rows('entries')).toHaveLength(2)
+      service.publish({
+        type: 'publish',
+        review: {
+          entryId: updated.id,
+          expectedDraftRevision: updated.revision,
+          expectedSourceRevisions: {},
+        },
+      })
+      expect(repo.getMiss(miss.id)?.status).toBe('open')
+    } finally {
+      repo.dispose()
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
   it('保留实际发言、支持恢复与版本检查，按商品事务保存并回查撤回', () => {
     const directory = mkdtempSync(join(tmpdir(), 'qc-turns-'))
     const repo = createKnowledgeRepository({ directory, workspaceId: 'qc' })

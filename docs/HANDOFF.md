@@ -1,3 +1,13 @@
+## v1.0.237 对话质检改写与保存知识
+
+客服回复可在原气泡位置改写，取消与保存并排靠右。质检顶部固定当前商品，聊天记录独立滚动。
+
+存进知识库在独立弹窗办理，支持店铺通用或指定商品、编辑买家问题与回答、问题类型、相似问法、素材库图片和参与匹配。保存进入待审核，只有主动调整匹配选项才覆盖已有知识点的设置。
+
+15 项定向测试、类型检查、源码构建和隔离 Electron 桌面及窄窗口验收通过。界面验收使用样例对话。
+
+改动文件：`src/modules/quality/components/QcReplyPanel.vue`、`src/modules/quality/components/QcTurns.vue`、`src/modules/quality/components/QcSaveAnswerDialog.vue`、`src/shared/contracts/qc-turns.ts`、`electron/question-handling.ts`、`tests/qc-turns.test.ts`、`tests/qc-answer-editor.test.ts`、`package.json`、`package-lock.json`、`docs/HANDOFF.md`。
+
 ## v1.0.236 对话质检顶部商品卡
 
 质检从买家发送的同平台商品链接补齐当前商品，按会话时间与已有商品证据对照。目录按本店及准确商品编号匹配标题、图片和价格；没有目录资料时突出显示已确认的商品编号，没有商品依据时标明未识别。上一条、下一条随对话更新顶部商品卡。

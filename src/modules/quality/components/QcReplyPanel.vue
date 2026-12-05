@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch, onBeforeUnmount, onMounted } from 'vue'
+import { Goods } from '@element-plus/icons-vue'
 import { priorityReasons } from '../priority'
 import { readUiPreference, writeUiPreference } from '@/shared/platform/ui-preferences'
 import { AddShopDialog } from '@/modules/shops'
@@ -204,10 +205,11 @@ const detailProduct = computed(() => {
   }
 })
 const failedProductImage = ref('')
+const turnEditing = ref(false)
 function resetDetailScroll() {
-  const body = detailBody.value?.parentElement
-  if (body) body.scrollTop = 0
+  if (detailBody.value) detailBody.value.scrollTop = 0
   failedProductImage.value = ''
+  turnEditing.value = false
 }
 const detailBody = ref<HTMLElement>()
 watch(() => selected.value?.id, resetDetailScroll, { flush: 'post' })
@@ -231,12 +233,14 @@ watch(
 const detailIds = ref<string[]>([])
 const index = computed(() => detailIds.value.indexOf(selected.value?.id || ''))
 function move(delta: number) {
+  if (turnEditing.value) return
   const row = rows.value.find((r) => r.q.id === detailIds.value[index.value + delta])
   if (row) edit(row.q, false)
 }
 function keyboard(e: KeyboardEvent) {
   if (
     !selected.value ||
+    turnEditing.value ||
     e.defaultPrevented ||
     (e.target instanceof Element &&
       e.target.closest('input,textarea,select,[contenteditable=true],[role=combobox]'))
@@ -471,79 +475,96 @@ async function review() {
       width="820px"
       align-center
       append-to-body
-      @update:model-value="$event || (selected = null)"
+      :close-on-click-modal="!turnEditing"
+      :close-on-press-escape="!turnEditing"
+      :show-close="!turnEditing"
+      @update:model-value="$event || turnEditing || (selected = null)"
     >
-      <div v-if="selected" ref="detailBody" class="qc-detail-content">
-        <div class="qc-detail-meta">
-          <span v-if="detailShop">{{ detailShop.storeName }} · </span>
-          <strong>{{ selected.name || selected.uid }}</strong>
-          <span v-if="detail?.start"> · {{ new Date(detail.start).toLocaleString() }}</span>
-        </div>
-        <section class="qc-detail-product" aria-label="当前商品">
-          <img
-            v-if="detailProduct?.imageUrl && detailProduct.imageUrl !== failedProductImage"
-            :src="detailProduct.imageUrl"
-            alt=""
-            referrerpolicy="no-referrer"
-            @error="failedProductImage = detailProduct.imageUrl || ''"
-          />
-          <div class="qc-detail-product-info">
-            <span>当前商品</span>
-            <b v-if="detailProduct?.title">{{ detailProduct.title }}</b>
-            <b v-else-if="detailProduct?.id">商品编号 {{ detailProduct.id }}</b>
-            <span v-else>未识别到商品</span>
-            <span v-if="detailProduct?.title && detailProduct.id"
-              >商品编号 {{ detailProduct.id }}</span
-            >
+      <div v-if="selected" class="qc-detail-content">
+        <div class="qc-detail-summary">
+          <div class="qc-detail-meta">
+            <span v-if="detailShop">{{ detailShop.storeName }} · </span>
+            <strong>{{ selected.name || selected.uid }}</strong>
+            <span v-if="detail?.start"> · {{ new Date(detail.start).toLocaleString() }}</span>
           </div>
-          <b v-if="detailProduct?.price" class="qc-detail-price">{{ detailProduct.price }}</b>
-        </section>
-        <p v-if="detail?.reasons.length">建议优先查看：{{ detail.reasons.join('、') }}</p>
-        <el-alert
-          v-if="task.error.value"
-          :title="task.error.value"
-          type="error"
-          :closable="false"
-        />
-        <QcTurns
-          v-if="detail"
-          :key="detail.q.id"
-          :record="detail.q"
-          :messages="detail.list"
-          :catalog="catalog.products.value"
-        />
-        <div
-          v-for="event in selected.events"
-          :key="event.code + event.buyerMessage"
-          class="runtime-card"
-        >
-          <b>{{ event.code }} · {{ event.delivery }}</b>
-          <p>{{ messageLinkPreview(event.buyerMessage) }}</p>
-          <p>{{ messageLinkPreview(event.reply) }}</p>
+          <section class="qc-detail-product" aria-label="当前商品">
+            <img
+              v-if="detailProduct?.imageUrl && detailProduct.imageUrl !== failedProductImage"
+              :src="detailProduct.imageUrl"
+              alt=""
+              referrerpolicy="no-referrer"
+              @error="failedProductImage = detailProduct.imageUrl || ''"
+            />
+            <div v-else class="qc-detail-product-placeholder" aria-hidden="true"><Goods /></div>
+            <div class="qc-detail-product-info">
+              <span>当前商品</span>
+              <b v-if="detailProduct?.title" :title="detailProduct.title">{{
+                detailProduct.title
+              }}</b>
+              <b v-else-if="detailProduct?.id">商品编号 {{ detailProduct.id }}</b>
+              <span v-else>未识别到商品</span>
+              <span v-if="detailProduct?.title && detailProduct.id"
+                >商品编号 {{ detailProduct.id }}</span
+              >
+            </div>
+            <b v-if="detailProduct?.price" class="qc-detail-price">{{ detailProduct.price }}</b>
+          </section>
         </div>
-        <details class="qc-detail-review" :key="selected.id">
-          <summary>质检状态与备注</summary>
-          <form class="runtime-form" @submit.prevent="review">
-            <label>
-              质检状态
-              <el-select v-model="status">
-                <el-option value="pending" label="待检查" />
-                <el-option value="passed" label="通过" />
-                <el-option value="problem" label="存在问题" />
-              </el-select>
-            </label>
-            <label>质检备注<el-input v-model="note" type="textarea" maxlength="2000" /></label>
-            <el-button native-type="submit" :loading="task.pending.value">保存质检</el-button>
-          </form>
-        </details>
+        <div ref="detailBody" class="qc-detail-log">
+          <p v-if="detail?.reasons.length">建议优先查看：{{ detail.reasons.join('、') }}</p>
+          <el-alert
+            v-if="task.error.value"
+            :title="task.error.value"
+            type="error"
+            :closable="false"
+          />
+          <QcTurns
+            v-if="detail"
+            :key="detail.q.id"
+            :record="detail.q"
+            :messages="detail.list"
+            :catalog="catalog.products.value"
+            @editing="turnEditing = $event"
+          />
+          <div
+            v-for="event in selected.events"
+            :key="event.code + event.buyerMessage"
+            class="runtime-card"
+          >
+            <b>{{ event.code }} · {{ event.delivery }}</b>
+            <p>{{ messageLinkPreview(event.buyerMessage) }}</p>
+            <p>{{ messageLinkPreview(event.reply) }}</p>
+          </div>
+          <details class="qc-detail-review" :key="selected.id">
+            <summary>质检状态与备注</summary>
+            <form class="runtime-form" @submit.prevent="review">
+              <label>
+                质检状态
+                <el-select v-model="status">
+                  <el-option value="pending" label="待检查" />
+                  <el-option value="passed" label="通过" />
+                  <el-option value="problem" label="存在问题" />
+                </el-select>
+              </label>
+              <label>质检备注<el-input v-model="note" type="textarea" maxlength="2000" /></label>
+              <el-button native-type="submit" :loading="task.pending.value">保存质检</el-button>
+            </form>
+          </details>
+        </div>
       </div>
       <template #footer>
         <div v-if="selected" class="qc-detail-nav">
-          <el-button :disabled="index <= 0" @click="move(-1)">上一条</el-button>
-          <el-button :disabled="index < 0 || index >= detailIds.length - 1" @click="move(1)"
+          <el-button :disabled="turnEditing || index <= 0" @click="move(-1)">上一条</el-button>
+          <el-button
+            :disabled="turnEditing || index < 0 || index >= detailIds.length - 1"
+            @click="move(1)"
             >下一条</el-button
           >
-          <el-button class="qc-detail-close" type="primary" @click="selected = null"
+          <el-button
+            class="qc-detail-close"
+            type="primary"
+            :disabled="turnEditing"
+            @click="selected = null"
             >关闭</el-button
           >
         </div>
@@ -554,7 +575,7 @@ async function review() {
 
 <style scoped>
 .qc-detail-meta {
-  margin-bottom: 16px;
+  margin-bottom: 11px;
   color: #536174;
   overflow-wrap: anywhere;
 }
@@ -565,21 +586,27 @@ async function review() {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: 16px;
-  margin-bottom: 24px;
-  padding: 16px;
+  gap: 12px;
+  padding: 11px 13px;
   border: 1px solid #dce2e9;
   border-radius: 14px;
-  background: #fff;
+  background: #f8fafd;
 }
-.qc-detail-product img {
-  width: clamp(48px, 8vw, 72px);
+.qc-detail-product img,
+.qc-detail-product-placeholder {
+  width: clamp(40px, 7vw, 58px);
   aspect-ratio: 1;
   border-radius: 8px;
   object-fit: cover;
 }
-.qc-detail-product:not(:has(img)) .qc-detail-product-info {
-  grid-column: 1 / 3;
+.qc-detail-product-placeholder {
+  display: grid;
+  place-items: center;
+  color: #395caa;
+  background: #e9effa;
+}
+.qc-detail-product-placeholder svg {
+  width: 22px;
 }
 .qc-detail-product-info {
   grid-column: 2;
@@ -592,6 +619,10 @@ async function review() {
   color: #202c38;
   font-size: 16px;
   line-height: 1.4;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
 }
 .qc-detail-product-info span {
   color: #59697a;
@@ -930,11 +961,28 @@ async function review() {
   font-weight: 700;
 }
 .qc-detail-dialog .el-dialog__body {
-  flex: 1;
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 0;
+}
+.qc-detail-content {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+.qc-detail-summary {
+  flex: 0 0 auto;
+  padding: 14px var(--qc-detail-inset);
+  border-bottom: 1px solid #e6ebf3;
+}
+.qc-detail-log {
+  flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  padding: 22px var(--qc-detail-inset) 24px;
+  padding: 16px var(--qc-detail-inset) 24px;
 }
 .qc-detail-dialog .el-dialog__footer {
   flex-shrink: 0;
