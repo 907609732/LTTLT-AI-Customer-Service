@@ -455,7 +455,7 @@ export async function businessChecks(options: {
         (() => {
           const steps = [...document.querySelectorAll('button.wizard-step')]
           return steps[2]?.getAttribute('aria-current') === 'step' &&
-            steps.slice(3).every(step => step.disabled) &&
+            steps.filter(step => step.disabled).map(step => steps.indexOf(step)).join(',') === '0,2,8' &&
             !document.querySelector('.new-store-title button:enabled') &&
             document.querySelector('.intro-art img')?.complete === true
         })()
@@ -559,6 +559,7 @@ export async function businessChecks(options: {
       await load('/shop/manage?panel=shops')
     })
     await check('business:setup-reception-migration', '/', async () => {
+      await load('/')
       const previousStoreId = (await snapshot()).selection.storeId
       const fixture = await execute({
         action: 'add-store',
@@ -567,7 +568,10 @@ export async function businessChecks(options: {
       const storeId = String(fixture.data.id)
       try {
         await execute({ action: 'select-store', storeId })
-        await seedSettingsProgress(storeId)
+        const progressKey = 'shop-onboarding-progress:v2:' + JSON.stringify(storeId)
+        await win.webContents.executeJavaScript(
+          `localStorage.setItem(${JSON.stringify(progressKey)}, JSON.stringify({phase: 'import', position: 0}))`,
+        )
         await load('/shop/manage?panel=shops')
         await wait(`Boolean(document.querySelector('[data-action="resume-onboarding"]'))`)
         await win.webContents.executeJavaScript(
@@ -580,7 +584,47 @@ export async function businessChecks(options: {
         assert.equal(labels.length, 9)
         assert.match(labels[4], /物流与发货/)
         assert.match(labels[5], /接待设置/)
-        await selectSetupStep('物流与发货')
+        const stepLabels = '.new-store-steps button:enabled > span:last-child'
+        await wait(
+          `document.querySelector('.new-store-steps [aria-current="step"]').lastElementChild.textContent === '读取商品'`,
+        )
+        const point = (await win.webContents.executeJavaScript(`(() => {
+          const button = [...document.querySelectorAll('.new-store-steps button:enabled')].find(item => item.lastElementChild.textContent === '售后政策')
+          if (!button) throw Error('读取商品页不能直接点击售后政策')
+          const rect = button.lastElementChild.getBoundingClientRect()
+          const x = Math.floor(rect.x + rect.width / 2), y = Math.floor(rect.y + rect.height / 2)
+          if (!button.contains(document.elementFromPoint(x, y))) throw Error('售后政策点击区域被遮挡')
+          return {x, y}
+        })()`)) as { x: number; y: number }
+        win.webContents.focus()
+        win.webContents.sendInputEvent({
+          type: 'mouseDown',
+          button: 'left',
+          clickCount: 1,
+          ...point,
+        })
+        win.webContents.sendInputEvent({ type: 'mouseUp', button: 'left', clickCount: 1, ...point })
+        await wait(
+          `document.querySelector('.new-store-steps [aria-current="step"]').lastElementChild.textContent === '售后政策'`,
+        )
+        assert.equal(
+          await win.webContents.executeJavaScript(
+            `[...document.querySelectorAll('.new-store-steps .wizard-step.passed')].map(node => node.lastElementChild.textContent).join(',')`,
+          ),
+          '登录',
+        )
+        await clickText(stepLabels, '确认信息')
+        await wait(`Boolean(document.querySelector('.finish-actions button:last-child'))`)
+        await clickText('.finish-actions button', '确认并保存')
+        await wait(
+          `document.querySelector('.wizard-error')?.textContent.includes('请至少选择一个发货地')`,
+        )
+        assert.equal(
+          await win.webContents.executeJavaScript(
+            `document.querySelector('.new-store-steps [aria-current="step"]').lastElementChild.textContent`,
+          ),
+          '物流与发货',
+        )
         await wait(`Boolean(document.querySelector('[aria-label="发货时效"]'))`)
         for (const label of ['发货地', '常用快递', '支持指定快递', '提供运费险', '其他发货说明'])
           assert.equal(
@@ -594,6 +638,12 @@ export async function businessChecks(options: {
         await chooseRadio('支持指定快递', '否')
         await chooseRadio('发货时效', '24小时内')
         await chooseRadio('提供运费险', '否')
+        await clickText(stepLabels, '确认信息')
+        await clickText('.finish-actions button', '确认并保存')
+        await wait(
+          `document.querySelector('.new-store-content')?.textContent.includes('请先完成商品读取或导入，再确认保存')`,
+        )
+        await wait(`Boolean(document.querySelector('.new-store-content [data-onboarding-start]'))`)
         await selectSetupStep('接待设置')
         await wait(`Boolean(document.querySelector('textarea[aria-label="文字欢迎语"]'))`)
         assert.deepEqual(
@@ -609,6 +659,12 @@ export async function businessChecks(options: {
           0,
         )
         await setInput('文字欢迎语', '隔离接待欢迎语')
+        await clickText(stepLabels, '读取商品')
+        await wait(`Boolean(document.querySelector('.new-store-content [data-onboarding-start]'))`)
+        await clickText(stepLabels, '接待设置')
+        await wait(
+          `document.querySelector('textarea[aria-label="文字欢迎语"]')?.value === '隔离接待欢迎语'`,
+        )
         await win.webContents.executeJavaScript(`document.querySelector('[data-next]').click()`)
         await wait(`Boolean(document.querySelector('[data-save]'))`)
         await win.webContents.executeJavaScript(`document.querySelector('[data-back]').click()`)

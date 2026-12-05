@@ -5,6 +5,8 @@ import ShopWizardSteps from './ShopWizardSteps.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { platformBrand } from '@/shared/ui/platform-brand'
+import { isMerchantWebPlatform } from '@/shared/contracts/merchant-web'
+import { SIM_PLATFORM_ID } from '@/shared/contracts/simulation'
 import {
   LearningRateLimitWait,
   KnowledgeThumbnail,
@@ -107,7 +109,11 @@ const jobEchoTitles = computed(() => {
   const unique = [...new Set(titles.filter((title): title is string => Boolean(title?.trim())))]
   return unique
 })
-const simulationStore = computed(() => setup.shop?.platform === 'sim-local')
+const merchantLogin = computed(() => isMerchantWebPlatform(setup.shop?.platform ?? ''))
+const simulationStore = computed(() => setup.shop?.platform === SIM_PLATFORM_ID)
+const simulationSample = computed(
+  () => simulationStore.value && Boolean(setup.shop?.developerSimulation),
+)
 const viewOnlyCatalog = computed(
   () => setup.viewingOnboardingProducts || !importing.value.canCollect,
 )
@@ -117,6 +123,11 @@ const supportsCatalog = computed(
 const catalogStage = computed(
   () => supportsCatalog.value && !importing.value.jobId && !importing.value.submissionUnknown,
 )
+const sourceAction = computed(() => {
+  if (supportsCatalog.value) return { label: '读取在售商品', run: importing.value.loadCatalog }
+  if (simulationSample.value) return { label: '读取模拟样例', run: importing.value.loadSimulation }
+  return { label: '选择资料文件', run: importing.value.chooseFiles }
+})
 const collectionReady = computed(
   () => importing.value.canStartLearning && !setup.viewingOnboardingProducts,
 )
@@ -229,14 +240,28 @@ async function finish() {
       class="new-store-steps"
       :steps="steps"
       :current="setup.onboardingIndex"
+      :passed-through="
+        setup.onboardingPhase === 'settings' ? (setup.onboardingProductsPending ? 1 : 2) : undefined
+      "
       label="新店铺设置步骤"
       :disabled="(index) => !setup.canSelectOnboardingStep(index)"
       @select="setup.selectOnboardingStep"
     />
     <div v-if="setup.onboardingPhase === 'login'" class="login-confirm">
-      <span>请在下方完成平台登录</span
-      ><AppActionButton highlight :loading="setup.pending" @click="setup.confirmLogin"
-        >我已登录</AppActionButton
+      <span>{{
+        merchantLogin
+          ? '请在独立商家后台完成登录，再返回这里确认'
+          : simulationStore
+            ? '本机模拟店铺已打开后即可继续'
+            : '请在下方完成平台登录'
+      }}</span
+      ><AppActionButton highlight :loading="setup.pending" @click="setup.confirmLogin">{{
+        merchantLogin && !setup.shop?.runtime.open
+          ? '打开商家后台'
+          : simulationStore
+            ? '继续'
+            : '我已登录'
+      }}</AppActionButton
       ><span v-if="setup.error" role="alert">{{ setup.error }}</span>
     </div>
   </section>
@@ -276,17 +301,6 @@ async function finish() {
           继续设置
         </el-button>
       </template>
-      <h1 v-if="!catalogStage">读取商品</h1>
-      <p
-        v-if="
-          !setup.viewingOnboardingProducts && simulationStore && setup.shop?.developerSimulation
-        "
-      >
-        模拟验收店将读取本店固定的本机样例。
-      </p>
-      <p v-else-if="!setup.viewingOnboardingProducts && !simulationStore && !supportsCatalog">
-        此平台暂不支持自动读取，请选择商品资料文件。
-      </p>
       <el-alert
         v-if="importing.submissionUnknown"
         title="任务提交结果未确认，请到知识库核对，勿重复提交。"
@@ -298,7 +312,7 @@ async function finish() {
           <AppActionButton @click="openLearningPage">查看商品资料</AppActionButton>
         </div>
         <div
-          v-if="!setup.viewingOnboardingProducts && catalogStage && !importing.catalog"
+          v-if="!setup.viewingOnboardingProducts && !importing.catalog && !importing.preview"
           class="catalog-start"
         >
           <div class="catalog-scene">
@@ -321,7 +335,7 @@ async function finish() {
               class="catalog-ring"
               :class="{ spinning: importing.busy && readPercent === null }"
               :role="importing.busy ? 'progressbar' : undefined"
-              aria-label="读取在售商品"
+              :aria-label="sourceAction.label"
               :aria-valuenow="readPercent ?? undefined"
             >
               <svg viewBox="0 0 100 100" aria-hidden="true">
@@ -336,9 +350,7 @@ async function finish() {
                   :stroke-dasharray="(readPercent ?? 24) + ' 100'"
                 />
               </svg>
-              <span v-if="!importing.busy" class="catalog-prompt"
-                >点击下方按钮<br /><strong>开始读取</strong></span
-              >
+              <span v-if="!importing.busy" class="catalog-prompt"><strong>读取商品</strong></span>
               <b v-else>{{
                 readPercent === null
                   ? importing.readProgress?.count
@@ -351,18 +363,11 @@ async function finish() {
           <AppActionButton
             :disabled="importing.busy"
             data-onboarding-start
-            @click="importing.loadCatalog"
-            >{{ importing.busy ? '正在读取…' : '读取在售商品' }}</AppActionButton
+            @click="sourceAction.run"
+            >{{ importing.busy ? '正在处理…' : sourceAction.label }}</AppActionButton
           >
-          <span v-if="importing.error" role="alert">{{ importing.error }}</span>
+          <span v-if="catalogStage && importing.error" role="alert">{{ importing.error }}</span>
         </div>
-        <AppActionButton
-          v-if="!setup.viewingOnboardingProducts && !catalogStage && !importing.preview"
-          :disabled="importing.busy"
-          data-onboarding-start
-          @click="simulationStore ? importing.loadSimulation() : importing.chooseFiles()"
-          >{{ simulationStore ? '读取模拟样例' : '选择资料文件' }}</AppActionButton
-        >
         <div v-if="visibleCatalog" class="import-selection catalog-picker">
           <h2>{{ viewOnlyCatalog ? '在售商品目录' : '选择在售商品' }}</h2>
           <p>{{ setup.shop?.storeName }} · 已读取 {{ importing.catalog?.items.length }} 件</p>

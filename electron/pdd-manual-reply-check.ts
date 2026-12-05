@@ -72,7 +72,7 @@ export async function pddManualReplyCheck(output: string) {
       if (source(id) === 'human') return
       await delay(100)
     }
-    assert.equal(source(id), 'human')
+    assert.equal(source(id), 'human', `确认卖家消息 ${id}`)
   }
   try {
     const html = `<!doctype html><html><body>
@@ -85,7 +85,7 @@ export async function pddManualReplyCheck(output: string) {
         const conv = {userInfo:{uid:'buyer'},messageList:[]};
         document.querySelector('#app').__vue__ = {$store:{state:{selectingChatUid:'buyer',
           currentUserInfo:conv,chatList:[conv]},getters:{}}};
-        window.echo = (id, role, content) => {
+        window.echo = (id, role, content, status) => {
           const row = document.createElement('li');
           row.id = 'middlePanel_list_' + id;
           row.className = 'clearfix onemsg';
@@ -93,6 +93,11 @@ export async function pddManualReplyCheck(output: string) {
             (role === 'user' ? 'buyer-item' : 'cs-item') +
             '"><p class="msg-content-box"></p></div></div>';
           row.querySelector('p').textContent = content;
+          if (status) {
+            const receipt = document.createElement('span');
+            receipt.textContent = status;
+            row.querySelector('.merchantMessage').append(receipt);
+          }
           document.querySelector('.message-list').append(row);
           conv.messageList.push({msg_id:id,from:{role},content,ts:Date.now()});
         };
@@ -144,7 +149,7 @@ export async function pddManualReplyCheck(output: string) {
     await coordinator.exclusive('fixture-shop', async () => {
       await execute('input.value = "灵兔模拟点击"')
       await click()
-      await execute('window.echo("9005", "mall_cs", window.submittedText)')
+      await execute('window.echo("9005", "mall_cs", window.submittedText, "未读")')
     })
     await execute('input.value = "发送失败"')
     await click()
@@ -163,6 +168,27 @@ export async function pddManualReplyCheck(output: string) {
     for (const id of ['9004', '9005', 'ui-9006', '9007', '9008', '9009'])
       assert.equal(source(id), 'unknown', id)
     assert.equal(historyReads, 3, '仅人工候选发起平台历史核验')
+
+    // The actual chat can include platform notices outside the chat store and a second editor.
+    await execute(`
+      const notice = document.createElement('li');
+      notice.id = 'middlePanel_list_9010';
+      notice.innerHTML = '<p class="msg-content-box">机器人未找到对应的回复，点击添加</p>';
+      document.querySelector('.message-list').append(notice);
+      const extraEditor = document.createElement('textarea');
+      extraEditor.value = '右侧备注草稿';
+      document.body.append(extraEditor);
+      document.querySelector('button').innerHTML = '<span class="btn-icon" aria-hidden="true" style="position:absolute;inset:0"></span>发送';
+      input.value = '';
+      input.focus();
+      window.__pddWeb.reviewHistory('buyer').reason
+    `).then((reason) => assert.equal(reason, 'conversation_identity_unconfirmed'))
+    await page.insertText('客服手动确认')
+    assert.equal(await execute('input.value'), '客服手动确认')
+    await click()
+    await execute('window.echo("9011", "mall_cs", window.submittedText, "未读")')
+    await waitForSource('9011')
+    assert.equal(historyReads, 3, '平台已显示未读回执，无需读取历史接口')
 
     sources.observe({
       type: 'reply:sent',

@@ -6,6 +6,7 @@ const receiptSchema = z.object({
   msgId: z.string().regex(/^\d{1,40}$/),
   startedAt: z.number().int().positive(),
   ts: z.number().int().positive(),
+  statusConfirmed: z.boolean(),
 })
 
 export type PddManualReplyReceipt = z.infer<typeof receiptSchema>
@@ -23,7 +24,7 @@ export function readPddManualReplyReceipts(): PddManualReplyReceipt[] {
   }
   type Bridge = {
     currentUid(): string
-    reviewHistory(uid: string): { known: boolean; uid: string; page: string }
+    reviewHistory(uid: string): { known: boolean; uid: string; page: string; reason?: string }
     drainEvents(input: { sinceSeq: number }): { seq: number; events: PageEvent[] }
   }
   type Attempt = {
@@ -35,6 +36,7 @@ export function readPddManualReplyReceipts(): PddManualReplyReceipt[] {
     seq: number
     existingIds: Set<string>
     submitted: boolean
+    lookedUp?: string
   }
   const page = window as Window & {
     __pddWeb?: Bridge
@@ -59,11 +61,64 @@ export function readPddManualReplyReceipts(): PddManualReplyReceipt[] {
   const attempts: Attempt[] = []
   const maxAge = 8000
   const rowPrefix = 'middlePanel_list_'
-  const editorSelector = 'textarea,[contenteditable="true"]'
+  const editorSelector = 'textarea,[contenteditable="true"],[contenteditable="plaintext-only"]'
   const buttonSelector = 'button,[role="button"],[class*="send"],[class*="btn"]'
+  const bodySelector = '.msg-content-box,.msg-content .text,.msg-content .content'
   const normalized = (value: string) => value.replace(/\r\n?/g, '\n').normalize('NFC').trim()
   const editorText = (node: HTMLElement) =>
-    normalized(node instanceof HTMLTextAreaElement ? node.value : node.innerText || '')
+    normalized(
+      node instanceof HTMLTextAreaElement ? node.value : node.innerText || node.textContent || '',
+    )
+  const visible = (node: HTMLElement) =>
+    node.getClientRects().length > 0 &&
+    getComputedStyle(node).visibility === 'visible' &&
+    !node.closest('[hidden],[aria-hidden="true"]')
+  const isEditor = (node: Element | null): node is HTMLElement =>
+    node instanceof HTMLElement &&
+    visible(node) &&
+    !node.closest('[class*="sidebar"],[class*="search"]') &&
+    !node.matches(':disabled,[aria-disabled="true"]')
+  let lastEditor: HTMLElement | undefined
+
+  function conversationPage(uid: string) {
+    const history = bridge.reviewHistory(uid)
+    if (history.uid !== uid || !history.page) return ''
+    if (
+      history.known ||
+      history.reason === 'role_unconfirmed' ||
+      history.reason === 'messages_not_loaded'
+    )
+      return history.page
+    if (history.reason !== 'conversation_identity_unconfirmed') return ''
+    // The full-history check also rejects unindexed notices. Confirm the active conversation
+    // independently and later require the specific new seller row and its own send confirmation.
+    const app = document.querySelector('#app') as
+      | (Element & {
+          __vue__?: {
+            $store?: {
+              state?: {
+                selectingChatUid?: string | number
+                currentUserInfo?: { userInfo?: { uid?: string | number } }
+              }
+            }
+          }
+        })
+      | null
+    const state = app?.__vue__?.$store?.state
+    const cleanUid = (value: unknown) =>
+      String(value ?? '')
+        .trim()
+        .replace(/-\d+-reply$|-0-all$/g, '')
+    const selected = document.querySelector(
+      '.chat-item-box[data-random]:is(.active,.selected,[class*="active"])',
+    )
+    const activeUid = selected?.getAttribute('data-random')?.split('-')[0]
+    return cleanUid(state?.selectingChatUid) === uid &&
+      cleanUid(state?.currentUserInfo?.userInfo?.uid) === uid &&
+      (!activeUid || activeUid === uid)
+      ? history.page
+      : ''
+  }
   function expire(now: number, uid: string) {
     for (let index = attempts.length - 1; index >= 0; index--)
       if (attempts[index].uid !== uid || now - attempts[index].startedAt > maxAge)
@@ -72,15 +127,30 @@ export function readPddManualReplyReceipts(): PddManualReplyReceipt[] {
 
   function onInput(event: Event) {
     if (!event.isTrusted) return
+    const editor = event.target instanceof Element ? event.target.closest(editorSelector) : null
+    if (!isEditor(editor)) return
+    lastEditor = editor
     for (let index = attempts.length - 1; index >= 0; index--) {
       const attempt = attempts[index]
-      if (!attempt.submitted && event.target === attempt.editor) attempts.splice(index, 1)
+      if (!attempt.submitted && editor === attempt.editor) attempts.splice(index, 1)
     }
+  }
+
+  function onFocus(event: FocusEvent) {
+    const editor = event.target instanceof Element ? event.target.closest(editorSelector) : null
+    if (isEditor(editor)) lastEditor = editor
+  }
+
+  function onPointerDown(event: PointerEvent) {
+    if (!event.isTrusted) return
+    const editor = document.activeElement?.closest(editorSelector) ?? null
+    if (isEditor(editor)) lastEditor = editor
   }
 
   function onSend(event: MouseEvent | KeyboardEvent) {
     if (!event.isTrusted || event.defaultPrevented || !(event.target instanceof Element)) return
     const target = event.target
+    let editor: HTMLElement
     if (event instanceof KeyboardEvent) {
       if (
         event.key !== 'Enter' ||
@@ -88,38 +158,38 @@ export function readPddManualReplyReceipts(): PddManualReplyReceipt[] {
         event.keyCode === 229 ||
         event.repeat ||
         event.shiftKey ||
-        event.altKey ||
-        !target.closest(editorSelector)
+        event.altKey
       )
         return
+      const focused = target.closest(editorSelector)
+      if (!isEditor(focused)) return
+      editor = focused
     } else {
-      const send = target.closest<HTMLElement>(buttonSelector)
-      if (
-        !send ||
-        event.button !== 0 ||
-        !send.getClientRects().length ||
-        send.matches(':disabled,[aria-disabled="true"]') ||
+      if (event.button !== 0) return
+      let send = target.closest<HTMLElement>(buttonSelector)
+      while (
+        send &&
         !/^(发送|send)(?:\s*[(（][^()（）]*[)）])?$/i.test(
           (send.innerText || send.textContent || '').trim(),
         )
       )
-        return
+        send = send.parentElement?.closest<HTMLElement>(buttonSelector) ?? null
+      if (!send || !visible(send) || send.matches(':disabled,[aria-disabled="true"]')) return
+      const editors = Array.from(document.querySelectorAll(editorSelector)).filter(
+        (node): node is HTMLElement => isEditor(node) && Boolean(editorText(node)),
+      )
+      const focused = document.activeElement?.closest(editorSelector) ?? null
+      if (isEditor(focused) && editors.includes(focused)) editor = focused
+      else if (lastEditor && editors.includes(lastEditor)) editor = lastEditor
+      else if (editors.length === 1) editor = editors[0]
+      else return
     }
-    const editors = Array.from(document.querySelectorAll<HTMLElement>(editorSelector)).filter(
-      (node) =>
-        node.getClientRects().length &&
-        !node.closest('[class*="sidebar"],[class*="search"]') &&
-        !node.matches(':disabled,[aria-disabled="true"]'),
-    )
-    if (editors.length !== 1) return
-    const [editor] = editors
-    if (event instanceof KeyboardEvent && !editor.contains(target)) return
     const text = editorText(editor)
     if (!text || text.length > 2000) return
     const uid = bridge.currentUid()
     if (!uid) return
-    const history = bridge.reviewHistory(uid)
-    if (!history.known || history.uid !== uid || !history.page) return
+    const conversation = conversationPage(uid)
+    if (!conversation) return
     const seq = bridge.drainEvents({ sinceSeq: Number.MAX_SAFE_INTEGER }).seq
     if (!Number.isSafeInteger(seq) || seq < 0) return
     const startedAt = Date.now()
@@ -133,7 +203,7 @@ export function readPddManualReplyReceipts(): PddManualReplyReceipt[] {
     )
     const attempt = {
       uid,
-      page: history.page,
+      page: conversation,
       editor,
       text,
       startedAt,
@@ -154,19 +224,31 @@ export function readPddManualReplyReceipts(): PddManualReplyReceipt[] {
     const uid = bridge.currentUid()
     expire(now, uid)
     if (!attempts.length) return []
-    const history = bridge.reviewHistory(uid)
-    if (history.uid !== uid || attempts.some((row) => row.page !== history.page)) {
+    const conversation = conversationPage(uid)
+    if (!conversation) return []
+    if (attempts.some((row) => row.page !== conversation)) {
       attempts.length = 0
       return []
     }
-    if (!history.known) return []
     const { events } = bridge.drainEvents({ sinceSeq: attempts[0].seq })
-    const visibleSellerRows = new Map<string, string>()
+    const visibleSellerRows = new Map<string, { text: string; statusConfirmed: boolean }>()
     for (const row of Array.from(document.querySelectorAll<HTMLElement>(`[id^="${rowPrefix}"]`))) {
       const id = row.id.slice(rowPrefix.length)
-      const body = row.querySelector<HTMLElement>('.cs-item .msg-content-box')
-      if (/^\d{1,40}$/.test(id) && body && row.getClientRects().length)
-        visibleSellerRows.set(id, normalized(body.innerText || body.textContent || ''))
+      const seller = row.querySelector<HTMLElement>('.cs-item')
+      const body = seller?.querySelector<HTMLElement>(bodySelector)
+      if (!/^\d{1,40}$/.test(id) || !seller || !body || !visible(row)) continue
+      // The platform's read receipt is outside the message body and appears on accepted sends.
+      const statusConfirmed = Array.from(row.querySelectorAll<HTMLElement>('span,div,p')).some(
+        (node) =>
+          !node.childElementCount &&
+          !node.closest(bodySelector) &&
+          /^(已读|未读)$/.test((node.textContent || '').trim()) &&
+          visible(node),
+      )
+      visibleSellerRows.set(id, {
+        text: normalized(body.innerText || body.textContent || ''),
+        statusConfirmed,
+      })
     }
     const matches = attempts.map((attempt) => {
       if (attempt.editor.isConnected && !editorText(attempt.editor)) attempt.submitted = true
@@ -181,7 +263,7 @@ export function readPddManualReplyReceipts(): PddManualReplyReceipt[] {
           event.ts >= attempt.startedAt - 1000 &&
           event.ts <= now + 1000 &&
           !attempt.existingIds.has(event.msgId) &&
-          visibleSellerRows.get(event.msgId) === attempt.text &&
+          visibleSellerRows.get(event.msgId)?.text === attempt.text &&
           normalized(event.content) === attempt.text
         )
           unique.set(event.msgId, event)
@@ -194,16 +276,29 @@ export function readPddManualReplyReceipts(): PddManualReplyReceipt[] {
       const [message] = matches[index]
       if (!message || now - attempt.startedAt < 1000) continue
       const newRowsWithText = [...visibleSellerRows].filter(
-        ([id, body]) => !attempt.existingIds.has(id) && body === attempt.text,
+        ([id, row]) => !attempt.existingIds.has(id) && row.text === attempt.text,
       )
       if (
         attempt.submitted &&
         matches[index].length === 1 &&
         newRowsWithText.length === 1 &&
         matches.filter((rows) => rows.some((row) => row.msgId === message.msgId)).length === 1
-      )
-        receipts.push({ uid, msgId: message.msgId, startedAt: attempt.startedAt, ts: message.ts })
-      attempts.splice(index, 1)
+      ) {
+        const statusConfirmed = visibleSellerRows.get(message.msgId)?.statusConfirmed === true
+        if (statusConfirmed || !attempt.lookedUp) {
+          receipts.push({
+            uid,
+            msgId: message.msgId,
+            startedAt: attempt.startedAt,
+            ts: message.ts,
+            statusConfirmed,
+          })
+          attempt.lookedUp = message.msgId
+        }
+        if (statusConfirmed) attempts.splice(index, 1)
+      } else if (matches[index].length > 1 || newRowsWithText.length > 1) {
+        attempts.splice(index, 1)
+      }
     }
     return receipts
   }
@@ -211,6 +306,8 @@ export function readPddManualReplyReceipts(): PddManualReplyReceipt[] {
   document.addEventListener('click', onSend, true)
   document.addEventListener('keydown', onSend, true)
   document.addEventListener('input', onInput, true)
+  document.addEventListener('focusin', onFocus, true)
+  document.addEventListener('pointerdown', onPointerDown, true)
   page.__lingtuManualReplyObserver = {
     bridge,
     read,
@@ -218,6 +315,8 @@ export function readPddManualReplyReceipts(): PddManualReplyReceipt[] {
       document.removeEventListener('click', onSend, true)
       document.removeEventListener('keydown', onSend, true)
       document.removeEventListener('input', onInput, true)
+      document.removeEventListener('focusin', onFocus, true)
+      document.removeEventListener('pointerdown', onPointerDown, true)
     },
   }
   return []
@@ -277,22 +376,18 @@ export function observePddManualReplies(
     const result: unknown = await Reflect.apply(drain, adapter, args)
     try {
       const page = getPage()
-      if (verifying || !page || page.isDestroyed() || !isPddChatPage(page.getURL())) return result
+      if (!page || page.isDestroyed() || !isPddChatPage(page.getURL())) return result
       const receipts = z
         .array(receiptSchema)
         .max(8)
         .parse(await page.executeJavaScript(script))
         .filter(eligible)
-      const uid = receipts[0]?.uid
-      if (
-        uid &&
-        !verifying &&
-        page === getPage() &&
-        !page.isDestroyed() &&
-        isPddChatPage(page.getURL()) &&
-        receipts.every((receipt) => receipt.uid === uid)
-      )
-        void verify(page, receipts, uid)
+      if (page !== getPage() || page.isDestroyed() || !isPddChatPage(page.getURL())) return result
+      for (const receipt of receipts) if (receipt.statusConfirmed) confirmed(receipt)
+      const pending = receipts.filter((receipt) => !receipt.statusConfirmed)
+      const uid = pending[0]?.uid
+      if (uid && !verifying && pending.every((receipt) => receipt.uid === uid))
+        void verify(page, pending, uid)
     } catch {
       // Navigation or missing source evidence must not interrupt the message monitor.
     }

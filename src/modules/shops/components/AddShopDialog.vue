@@ -133,15 +133,9 @@ async function save() {
         throw new Error('添加店铺未返回有效店铺编号')
       // 创建成功后保留编号，打开失败只重试打开，不重复建立店铺记录。
       createdId.value = result.data.id
-      if (!simulated.value && !isMerchantWebPlatform(platform.value))
-        setup.registerOnboarding(createdId.value)
+      setup.registerOnboarding(createdId.value)
     }
     runtime.selectedStoreId = createdId.value
-    if (simulated.value) {
-      await router.push('/')
-      if (current()) emit('update:modelValue', false)
-      return
-    }
     try {
       await runtime.run({ action: 'open-store', storeId: createdId.value })
     } catch (error) {
@@ -154,12 +148,10 @@ async function save() {
     if (!current()) return
     // 先收起弹窗，再让主布局的呈现监听器显示平台，避免登录页覆盖弹窗。
     emit('update:modelValue', false)
-    if (!isMerchantWebPlatform(platform.value)) runtime.platformStoreId = createdId.value
+    runtime.platformStoreId = isMerchantWebPlatform(platform.value) ? '' : createdId.value
   })
-  if (ok && current()) {
-    if (simulated.value) setup.open(createdId.value)
-    else if (!isMerchantWebPlatform(platform.value)) setup.queueAfterLogin(createdId.value)
-  }
+  if (ok && current() && (runtime.onboardingSupported || !isMerchantWebPlatform(platform.value)))
+    setup.queueAfterLogin(createdId.value)
 }
 </script>
 <template>

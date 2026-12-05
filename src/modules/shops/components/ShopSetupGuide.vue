@@ -1004,7 +1004,10 @@ const afterSales = [
               </div>
               <footer v-if="setup.onboardingPhase" class="finish-actions">
                 <el-button :disabled="setup.saving" @click="editAgain">返回修改</el-button>
-                <AppActionButton :loading="setup.saving" @click="setup.completeOnboarding"
+                <AppActionButton
+                  :disabled="setup.loading || navigationBusy"
+                  :loading="setup.saving || setup.pending"
+                  @click="setup.completeOnboarding"
                   >确认并保存</AppActionButton
                 >
               </footer>
