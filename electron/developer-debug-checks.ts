@@ -78,6 +78,12 @@ export async function developerDebugChecks(options: CheckOptions) {
         await logs!.webContents.executeJavaScript('typeof window.yunduoDesktop.developerDebug'),
         'object',
       )
+      await waitFor(
+        () =>
+          logs!.webContents.executeJavaScript("Boolean(document.querySelector('#tab-commands'))"),
+        Boolean,
+        '高级日志 GM / CMD 标签',
+      )
       await logs!.webContents.executeJavaScript("document.querySelector('#tab-commands').click()")
       await waitFor(
         () =>
@@ -116,10 +122,10 @@ export async function developerDebugChecks(options: CheckOptions) {
       await waitFor(
         () =>
           logs!.webContents.executeJavaScript(
-            "Boolean(document.querySelector('[data-terminal-host]'))",
+            "Boolean(document.querySelector('.terminal-toolbar button'))",
           ),
         Boolean,
-        'xterm 容器',
+        'CMD 连接按钮',
       )
       await logs!.webContents.executeJavaScript(
         "document.querySelector('.terminal-toolbar button').click()",
@@ -131,6 +137,14 @@ export async function developerDebugChecks(options: CheckOptions) {
           ),
         (value) => value === 'connected',
         'CMD 连接',
+      )
+      await waitFor(
+        () =>
+          logs!.webContents.executeJavaScript(
+            "Boolean(document.querySelector('.xterm-helper-textarea'))",
+          ),
+        Boolean,
+        'xterm 输入区域',
       )
       // Exercise xterm's actual input -> renderer bridge -> ConPTY path, not only direct IPC.
       await logs!.webContents.executeJavaScript(`(() => {
