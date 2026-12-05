@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
   pull_request:
   push:
-    branches: [trunk, main]
+    branches: [cyc, trunk, main]
 
 permissions:
   contents: read
