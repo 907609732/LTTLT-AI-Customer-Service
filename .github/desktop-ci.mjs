@@ -12,7 +12,10 @@ const run = (args) => execFileSync(process.execPath, args, { stdio: 'inherit' })
 // Use Vitest's related dependency graph, then run its union with the explicit owning suites once.
 export async function resolveSuites(plan) {
   const suites = new Set(plan.tests)
-  if (!suites.size || [...suites].some((file) => !fs.statSync(file).isFile()))
+  if (
+    !suites.size ||
+    [...suites].some((file) => !fs.statSync(file, { throwIfNoEntry: false })?.isFile())
+  )
     throw Error('所属测试文件缺失')
   if (plan.related.length) {
     const { createVitest } = await import('vitest/node')
@@ -35,13 +38,14 @@ export async function resolveSuites(plan) {
   return [...suites].sort()
 }
 
-const slowSuite = 'tests/product-learning.test.ts'
-
-export function groupArgs(group) {
-  if (group === 'product-learning') return [slowSuite]
-  if (/^remaining-[1-4]$/.test(group))
-    return ['--exclude', slowSuite, '--shard', group.slice(-1) + '/4']
-  throw Error('未知测试组：' + group)
+export async function resolvePlan(plan) {
+  if (plan.tier !== 'targeted') return plan
+  try {
+    return { ...plan, tests: await resolveSuites(plan) }
+  } catch (error) {
+    console.warn('Vitest 相关测试解析失败', error.message)
+    return { ...selectImpact({}), reason: '测试映射或依赖图不可用，执行全量' }
+  }
 }
 
 export function verifyGate(jobs, release, promotion) {
@@ -64,21 +68,20 @@ export function verifyGate(jobs, release, promotion) {
   }
 }
 
+export function fullVitestArgs(shard) {
+  const args = ['node_modules/vitest/vitest.mjs', 'run']
+  if (shard === undefined) return args
+  if (!/^[1-3]\/3$/.test(shard)) throw Error('全量 Vitest 分片必须是 1/3、2/3 或 3/3')
+  return [...args, '--shard=' + shard]
+}
+
 async function main() {
   if (process.argv[2] === 'select') {
     const current = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
     if (current !== process.env.GITHUB_SHA) throw Error('检出的提交与本次构建 SHA 不一致')
     const release = process.env.GITHUB_REF === 'refs/heads/main'
     const baseline = await findBaseline()
-    let plan = selectImpact({ baseline: baseline.sha, current, release })
-    if (plan.tier === 'targeted') {
-      try {
-        plan.tests = await resolveSuites(plan)
-      } catch (error) {
-        console.warn('Vitest 相关测试解析失败', error.message)
-        plan = { ...selectImpact({ current, release }), reason: '测试映射或依赖图不可用，执行全量' }
-      }
-    }
+    const plan = await resolvePlan(selectImpact({ baseline: baseline.sha, current, release }))
     const report = { ...plan, current, baseline: baseline.sha, baselineReason: baseline.reason }
     fs.mkdirSync(output, { recursive: true })
     fs.writeFileSync(planFile, JSON.stringify(report, null, 2))
@@ -87,9 +90,9 @@ async function main() {
       process.env.GITHUB_OUTPUT,
       ['tier', 'audio', 'desktop'].map((name) => name + '=' + plan[name]).join('\n') + '\n',
     )
-  } else if (process.argv[2] === 'group') {
+  } else if (process.argv[2] === 'full') {
     fs.mkdirSync(output, { recursive: true })
-    run(['node_modules/vitest/vitest.mjs', 'run', ...groupArgs(process.env.TEST_GROUP)])
+    run(fullVitestArgs(process.argv[3]))
   } else if (process.argv[2] === 'targeted') {
     const plan = JSON.parse(fs.readFileSync(planFile, 'utf8'))
     if (plan.tier !== 'targeted' || !plan.tests.length) throw Error('缺少定向验证范围')

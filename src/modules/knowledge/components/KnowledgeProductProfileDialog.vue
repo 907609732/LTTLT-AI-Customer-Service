@@ -11,6 +11,7 @@ const props = withDefaults(
   defineProps<{
     profile: KnowledgeProductProfile
     saving: boolean
+    deleting?: boolean
     error: string
     loadAsset: (id: string) => Promise<string>
   }>(),
@@ -21,6 +22,7 @@ const emit = defineEmits<{
   cancel: []
   save: []
   'open-panel': [panel: KnowledgeProductProfilePanel, create?: boolean, entryId?: string]
+  'delete-point': [entryId: string]
 }>()
 const form = ref<KnowledgeProductProfileForm>({
   title: props.profile.title,
@@ -181,13 +183,25 @@ onMounted(async () => {
           <li v-for="point in profile.knowledgePoints" :key="point.id">
             <button
               type="button"
+              class="point-open"
               :disabled="saving"
               @click="emit('open-panel', 'qa', false, point.id)"
             >
               <strong>{{ point.question }}</strong>
               <span class="point-answer">{{ point.answer }}</span>
-              <small>{{ entryStatusLabel(point.status) }}</small>
             </button>
+            <div class="point-footer">
+              <small>{{ entryStatusLabel(point.status) }}</small>
+              <button
+                type="button"
+                class="danger"
+                :aria-label="'删除知识点：' + point.question"
+                :disabled="saving || deleting"
+                @click="emit('delete-point', point.id)"
+              >
+                删除
+              </button>
+            </div>
           </li>
         </ul>
         <p v-else class="product-knowledge-empty">暂无知识点</p>
@@ -422,16 +436,38 @@ onMounted(async () => {
   padding: 0;
 }
 .product-knowledge-cards li {
+  display: flex;
+  flex-direction: column;
   min-width: 0;
+  border: 1px solid var(--km-border, #e1dfda);
+  border-radius: 8px;
+  background: #fff;
 }
-.product-knowledge-cards button {
+.product-knowledge-cards .point-open {
   display: grid;
   align-content: start;
   gap: 6px;
-  width: 100%;
-  height: 100%;
+  flex: 1;
+  border: 0;
+  background: transparent;
   text-align: left;
   overflow-wrap: anywhere;
+}
+.product-knowledge-cards .point-open:hover {
+  background: #f7f8fa;
+}
+.point-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 10px 6px;
+}
+.point-footer button {
+  min-height: 28px;
+  padding: 0 6px;
+  border: 0;
+  background: transparent;
 }
 .product-knowledge-cards .point-answer,
 .product-knowledge-cards strong {

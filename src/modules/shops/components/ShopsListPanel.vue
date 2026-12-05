@@ -5,6 +5,7 @@ import { useRouter } from 'vue-router'
 import { useRuntimeStore } from '@/shared/state/runtime'
 import { useTask } from '@/shared/ui/use-task'
 import type { LocalStore } from '@/shared/contracts/backend'
+import { isMerchantWebPlatform } from '@/shared/contracts/merchant-web'
 import { openKnowledgeManager } from '@/modules/knowledge'
 import AddShopDialog from './AddShopDialog.vue'
 import RemoveShopDialog from './RemoveShopDialog.vue'
@@ -146,7 +147,7 @@ async function connect(shop: LocalStore, continueGuide = false, basicSettings = 
     if (workspace !== runtime.snapshot.workspaceId || !stores.value.some((s) => s.id === shop.id))
       return
     runtime.selectedStoreId = shop.id
-    runtime.platformStoreId = shop.id
+    runtime.platformStoreId = isMerchantWebPlatform(shop.platform) ? '' : shop.id
     await router.push('/')
     // 模拟验收店仍走正常新店引导；真实店铺没有该标记。
     if (

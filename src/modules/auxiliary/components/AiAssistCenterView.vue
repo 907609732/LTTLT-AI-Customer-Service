@@ -57,6 +57,7 @@ const {
   selectTab,
   focusCurrent,
   acceptHandoff,
+  canResume,
   resume,
   updatePreferences,
   soundTest,
@@ -203,7 +204,7 @@ const orderLabels = { pending: '待处理', working: '处理中', waiting: '等�
             >
           </button>
           <button
-            v-if="row.status === 'handoff' || row.handoffAlert === 'pending'"
+            v-if="canResume(row)"
             class="assist-resume"
             :disabled="task.pending.value"
             @click="resume(row)"
@@ -231,7 +232,13 @@ const orderLabels = { pending: '待处理', working: '处理中', waiting: '等�
             @click="acceptHandoff"
           >
             {{ current.handoffAcceptedAt ? '已接手' : '接手' }}</button
-          ><button v-if="current.status === 'handoff'" @click="resume(current)">转回 AI</button>
+          ><button
+            v-if="canResume(current)"
+            :disabled="task.pending.value"
+            @click="resume(current)"
+          >
+            转回 AI
+          </button>
         </div>
         <div class="assist-current-message">
           <span>最新</span

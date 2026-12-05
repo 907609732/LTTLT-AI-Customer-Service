@@ -73,13 +73,20 @@ watch(
   () => route.query.panel,
   (panel) => {
     if (panel === 'training' || panel === 'sim') void openLegacyTraining()
-    if (panel === 'knowledge' && route.name !== 'knowledge-manager')
-      void router.replace({ name: 'knowledge-manager' })
+    if ((panel === 'knowledge' || panel === 'qc') && route.name !== 'knowledge-manager')
+      void router.replace({
+        name: 'knowledge-manager',
+        query: panel === 'qc' ? { view: 'problems' } : {},
+      })
   },
   { immediate: true },
 )
 const activeKey = computed(() =>
-  route.name === 'knowledge-manager' ? 'knowledge' : resolvePanelKey(route.query.panel),
+  route.name === 'knowledge-manager'
+    ? route.query.view === 'problems'
+      ? 'qc'
+      : 'knowledge'
+    : resolvePanelKey(route.query.panel),
 )
 const expanded = ref<Partial<Record<PanelKey, boolean>>>({ shops: true, intent: true })
 const currentPanel = computed(() => panelRegistry[activeKey.value].component)
@@ -91,8 +98,8 @@ function toggle(key: PanelKey) {
   expanded.value[key] = !expanded.value[key]
 }
 function select(key: PanelKey) {
-  if (key === 'knowledge') {
-    void router.push({ name: 'knowledge-manager' })
+  if (key === 'knowledge' || key === 'qc') {
+    void router.push({ name: 'knowledge-manager', query: key === 'qc' ? { view: 'problems' } : {} })
     return
   }
   const { source: _source, ...rest } = route.query
@@ -217,7 +224,7 @@ async function openMonitor() {
             </button>
           </div>
           <div class="shop-main-panel-host is-active" data-v-105c9fec="">
-            <router-view v-if="activeKey === 'knowledge'" class="shop-main-panel" />
+            <router-view v-if="route.name === 'knowledge-manager'" class="shop-main-panel" />
             <component
               v-else
               :is="currentPanel"

@@ -9,7 +9,10 @@ const props = defineProps<{
   workspaceId: string
   showTask?: boolean
   catalogState?: 'pending' | 'imported'
+  collectionOnly?: boolean
+  requireSavedProducts?: boolean
 }>()
+const emit = defineEmits<{ 'open-products': [] }>()
 const liveJob = ref<KnowledgeJob>()
 const completed = ref(false)
 const existing = ref(false)
@@ -17,7 +20,15 @@ const checking = ref(false)
 const readCount = ref(0)
 const error = ref('')
 watch(
-  () => [props.workspaceId, props.storeId, props.showTask, props.catalogState] as const,
+  () =>
+    [
+      props.workspaceId,
+      props.storeId,
+      props.showTask,
+      props.catalogState,
+      props.collectionOnly,
+      props.requireSavedProducts,
+    ] as const,
   async ([workspaceId, storeId, showTask, catalogState], _, cleanup) => {
     let current = true
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -35,7 +46,7 @@ watch(
     checking.value = true
     async function refresh() {
       try {
-        if (!catalogState)
+        if (!catalogState && !props.requireSavedProducts)
           readCount.value =
             Number(
               readUiPreference(
@@ -43,6 +54,18 @@ watch(
               ),
             ) || 0
         const client = createKnowledgeClient(workspaceId)
+        // 读取与学习独立：读取页只恢复商品入库状态，不展示或续接学习任务。
+        if (props.collectionOnly) {
+          if (!catalogState) {
+            const products = await client.query({
+              type: 'products',
+              page: { storeId, offset: 0, limit: 1 },
+            })
+            if (current)
+              existing.value = products.items.some((item) => item.binding?.storeId === storeId)
+          }
+          return
+        }
         let hasCompleted = false
         for (let offset = 0; current; offset += 100) {
           const page = await client.query({ type: 'jobs', page: { storeId, offset, limit: 100 } })
@@ -81,6 +104,10 @@ watch(
   { immediate: true },
 )
 async function openProducts() {
+  if (props.collectionOnly) {
+    emit('open-products')
+    return
+  }
   try {
     await openKnowledgeManager(props.storeId, { tab: 'products' })
   } catch (cause) {
@@ -114,13 +141,17 @@ async function openProducts() {
       </svg>
       <span class="check">✓</span>
     </div>
-    <h2>导入商品与学习</h2>
+    <h2>{{ collectionOnly ? '读取商品' : '导入商品与学习' }}</h2>
     <p v-if="completed">已完成初次学习，请到知识库训练商品。</p>
     <p v-else-if="existing">商品资料已入库，可在知识库选择商品学习。</p>
     <p v-else-if="readCount">已读取 {{ readCount }} 件商品，可前往知识库继续导入。</p>
     <div class="actions">
       <AppActionButton @click="openProducts">{{
-        completed || existing || readCount ? '前往知识库' : '导入商品与学习'
+        collectionOnly
+          ? '前往商品学习页'
+          : completed || existing || readCount
+            ? '前往知识库'
+            : '导入商品与学习'
       }}</AppActionButton>
       <slot v-if="completed || existing || readCount" name="continue" />
     </div>

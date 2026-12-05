@@ -53,8 +53,9 @@ export function storeClosure(db: DatabaseSync, storeId: string) {
         : version.scope.kind === 'binding'
           ? primaryBindings.has(version.scope.bindingId)
           : primaryCanonicals.has(version.scope.canonicalId)
+  const currentEntries = rows<KnowledgeEntry>(db, 'entries')
   const entries = new Set(
-    rows<KnowledgeEntry>(db, 'entries')
+    currentEntries
       .filter((entry) => owns(entry.draft) || Boolean(entry.approved && owns(entry.approved)))
       .map((entry) => entry.id),
   )
@@ -133,6 +134,9 @@ export function storeClosure(db: DatabaseSync, storeId: string) {
     bindings,
     primaryBindings,
     entries,
+    liveEntryIds: new Set(
+      currentEntries.filter((entry) => entries.has(entry.id)).map((entry) => entry.id),
+    ),
     sources,
     assets,
     metadataKeys,

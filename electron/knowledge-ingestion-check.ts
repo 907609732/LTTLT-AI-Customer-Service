@@ -308,7 +308,7 @@ app
     await click('编辑')
     await until(`Boolean(document.querySelector('[aria-label="编辑商品资料"]'))`)
     await until(`Boolean(document.querySelector('[aria-label="知识编辑与审核"]'))`)
-    await click('原始资料 / 来源版本')
+    await click('原始资料')
     assert(
       await evaluate<boolean>(
         `(()=>{const n=[...document.querySelectorAll('button')].find(n=>n.textContent.trim()==='导入本商品资料'),r=n.getBoundingClientRect();return r.width>0&&r.height>0&&n.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))})()`,

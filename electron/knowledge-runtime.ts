@@ -1,9 +1,11 @@
+import { QuestionHandling } from './question-handling'
 import { currentBuyerMessage } from './current-buyer-message'
 import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import { tmpdir } from 'node:os'
 import { cpSync, mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs'
 import { createKnowledgeRepository } from './knowledge/repository'
+import { exportMediaFolder, mediaExportName, mediaImageType } from './knowledge/media-export'
 import { createAnswerGroupDelivery } from './knowledge/answer-group-delivery'
 import { createKnowledgeProductProfileService } from './knowledge/product-profile'
 import {
@@ -31,6 +33,7 @@ import type {
 import {
   isShopPolicyEntry,
   type KnowledgeCitation,
+  type KnowledgeAsset,
   type KnowledgeEntry,
   type KnowledgeResolution,
 } from '../src/shared/contracts/knowledge'
@@ -211,12 +214,14 @@ export function createKnowledgeRuntime(options: {
   packageReceptionEnabled?(storeId: string): boolean
 }) {
   const repo = options.repository
+  const questionHandling = new QuestionHandling(repo)
   // Daily collection is an explicit opt-in for each runtime session, including existing accounts.
   if (!repo.readOnly && repo.getSettings().dailyCheckEnabled)
     repo.saveSettings({ dailyCheckEnabled: false })
   let model: KnowledgeModelPort | undefined
   let pipeline: KnowledgePipelinePort | undefined
   let closed = false
+  let openingMediaFolder: Promise<void> | undefined
   const controllers = new Set<AbortController>()
   const resolutions = new Map<string, KnowledgeCitation[]>()
   const traces = new Map<string, KnowledgeCitation[]>()
@@ -443,6 +448,7 @@ export function createKnowledgeRuntime(options: {
       )
     })
   const api = {
+    questionHandling,
     repository: repo,
     ...createAnswerGroupDelivery(repo, store),
     prepareClear(token: string, confirmation: string) {
@@ -867,7 +873,7 @@ export function createKnowledgeRuntime(options: {
           throw Error('商品正式知识只能操作当前店铺的有效根商品')
         if (request.input.action === 'images') return productImageLearningViews(repo, bindingId)
         const result = repo.productPacks.request(request.input)
-        if (!['read', 'history'].includes(request.input.action)) options.changed()
+        if (request.input.action !== 'read') options.changed()
         return result
       }
       if (request.operation === 'product-reply-requests') {
@@ -876,7 +882,6 @@ export function createKnowledgeRuntime(options: {
         store(binding.storeId)
         return options.productReplyRequests?.(binding.storeId, binding.productId) ?? []
       }
-      if (request.operation === 'entry-history') return repo.entryVersions(request.entryId)
       if (request.operation === 'recommendations') {
         const binding = repo.getBinding(request.bindingId)
         if (!binding?.active) throw Error('商品关联已移除')
@@ -1156,7 +1161,6 @@ export function createKnowledgeRuntime(options: {
         store(request.input.storeId)
         return result
       }
-      if (request.operation === 'source-history') return repo.sourceVersions(request.sourceId)
       if (request.operation === 'general-entries') {
         const { storeId, search, offset, limit } = request.page
         if (storeId) store(storeId)
@@ -1195,6 +1199,12 @@ export function createKnowledgeRuntime(options: {
         if ('page' in query && query.page.storeId) store(query.page.storeId)
         if ('storeId' in query && query.storeId) store(query.storeId)
         if (query.type === 'resolve') store(query.input.storeId)
+        if (query.type === 'miss-answer-target') {
+          const miss = repo.getMiss(query.missId)
+          if (!miss) throw Error('问题不存在')
+          store(miss.storeId)
+          return questionHandling.missAnswerBinding(miss)
+        }
         if (query.type === 'jobs') {
           const page = repo.listJobs(query.page)
           const cache = new Map<
@@ -1244,12 +1254,17 @@ export function createKnowledgeRuntime(options: {
             if (old && old.draft.scope.kind !== 'template') checkScope(old.draft.scope)
           }
         }
-        if (command.type === 'publish' || command.type === 'withdraw') {
+        if (
+          command.type === 'publish' ||
+          command.type === 'withdraw' ||
+          command.type === 'delete-entry'
+        ) {
           const entry = repo.getEntry(
             command.type === 'publish' ? command.review.entryId : command.entryId,
           )
           if (!entry) throw Error('知识条目不存在')
           checkScope(entry.draft.scope)
+          if (command.type === 'delete-entry' && entry.approved) checkScope(entry.approved.scope)
         }
         if (command.type === 'unlink') {
           const binding = repo.getBinding(command.bindingId)
@@ -1279,12 +1294,23 @@ export function createKnowledgeRuntime(options: {
           if (!job) throw Error('任务不存在')
           store(job.storeId)
         }
-        if (command.type === 'update-miss') {
-          const miss = repo.getMiss(command.missId)
+        const missId =
+          command.type === 'update-miss' || command.type === 'save-draft'
+            ? command.missId
+            : undefined
+        if (missId && (command.type === 'update-miss' || command.type === 'save-draft')) {
+          const miss = repo.getMiss(missId)
           if (!miss) throw Error('问题不存在')
           store(miss.storeId)
+          const result =
+            command.type === 'update-miss'
+              ? questionHandling.updateMiss(miss.id, command.status)
+              : questionHandling.saveMissAnswer(miss, command.draft)
+          options.changed()
+          return result
         }
-        const result = repo.execute(request.command)
+        const result =
+          command.type === 'publish' ? questionHandling.publish(command) : repo.execute(command)
         options.changed()
         return result
       }
@@ -1329,21 +1355,27 @@ export function createKnowledgeRuntime(options: {
           .sort((a, b) => a.name.localeCompare(b.name, 'zh-CN') || a.id.localeCompare(b.id))
       }
       if (request.operation === 'library-folder') {
-        const folder = path.join(repo.directory, 'assets')
-        mkdirSync(folder, { recursive: true })
-        const error = await (await import('electron')).shell.openPath(folder)
-        if (error) throw Error(error)
-        return
+        openingMediaFolder ??= (async () => {
+          const folder = await exportMediaFolder(
+            repo.directory,
+            repo.rows<KnowledgeAsset>('assets'),
+            (id) => repo.readAsset(id),
+          )
+          if (closed) return
+          const error = await (await import('electron')).shell.openPath(folder)
+          if (error) throw Error(error)
+        })().finally(() => {
+          openingMediaFolder = undefined
+        })
+        return openingMediaFolder
       }
       if (request.operation === 'library-export') {
-        const asset = repo.row<import('../src/shared/contracts/knowledge').KnowledgeAsset>(
-          'assets',
-          request.assetId,
-        )
+        const asset = repo.row<KnowledgeAsset>('assets', request.assetId)
         if (!asset) throw Error('素材不存在')
+        const bytes = Buffer.from(repo.readAsset(asset.id))
         const target = await (
           await import('electron')
-        ).dialog.showSaveDialog({ defaultPath: path.basename(asset.name) })
+        ).dialog.showSaveDialog({ defaultPath: mediaExportName(asset, bytes) })
         if (!target.canceled && target.filePath)
           await (
             await import('node:fs/promises')
@@ -1378,16 +1410,7 @@ export function createKnowledgeRuntime(options: {
       }
       if (request.operation === 'asset') {
         const bytes = Buffer.from(repo.readAsset(request.assetId))
-        const mime = bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
-          ? 'image/png'
-          : bytes[0] === 255 && bytes[1] === 216
-            ? 'image/jpeg'
-            : /^GIF8[79]a/.test(bytes.subarray(0, 6).toString())
-              ? 'image/gif'
-              : bytes.subarray(0, 4).toString() === 'RIFF' &&
-                  bytes.subarray(8, 12).toString() === 'WEBP'
-                ? 'image/webp'
-                : ''
+        const mime = mediaImageType(bytes)
         if (!mime || bytes.length > 20_000_000)
           throw Error('仅支持预览已登记的安全图片（20MB以内）')
         return `data:${mime};base64,${bytes.toString('base64')}`

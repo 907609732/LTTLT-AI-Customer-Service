@@ -381,7 +381,7 @@ app
       await until('Boolean(document.querySelector(\'[aria-label="商品综合知识包"]\'))')
       assert.equal(calls.length, beforeOpeningCardTraining, '商品卡训练入口只能导航，不能调用模型')
       const beforeOpeningLearning = calls.length
-      await click('原始资料 / 来源版本')
+      await click('原始资料')
       await click('商品综合学习…')
       assert.equal(
         calls.length,
@@ -610,12 +610,40 @@ app
         text: '历史原始正文',
         removed: true,
       })
+      const makePoint = (question: string) =>
+        repo.saveDraft({
+          scope: { kind: 'binding', bindingId: productBinding.id },
+          question,
+          answer: '隔离验收回答',
+        })
+      const oldPoint = makePoint('隔离验收：旧撤回知识点')
+      repo.withdraw(oldPoint.id, oldPoint.revision)
+      const point = makePoint('隔离验收：待删除知识点')
+      repo.publish({
+        entryId: point.id,
+        expectedDraftRevision: point.revision,
+        expectedSourceRevisions: {},
+      })
       await click('商品 8')
-      await evaluate("document.querySelector('[data-testid=product-knowledge]').click()")
-      await until(
-        "Boolean([...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='原始资料 / 来源版本'))",
+      await evaluate("document.querySelector('[data-testid=product-edit]').click()")
+      const deleteButton = '[aria-label="删除知识点：隔离验收：待删除知识点"]'
+      await until(`Boolean(document.querySelector(${JSON.stringify(deleteButton)}))`)
+      assert(
+        !(
+          await evaluate<string>("document.querySelector('.product-knowledge-cards').innerText")
+        ).includes(oldPoint.question),
       )
-      await click('原始资料 / 来源版本')
+      await evaluate(`document.querySelector(${JSON.stringify(deleteButton)}).click()`)
+      await until("Boolean(document.querySelector('[aria-label=删除知识点]'))")
+      await click('确认删除')
+      await until(`!document.querySelector(${JSON.stringify(deleteButton)})`)
+      assert.equal(repo.getEntry(point.id), null)
+      assert.equal(repo.getBinding(productBinding.id)?.active, true)
+      await screenshot('product-knowledge-deleted.png')
+      await until(
+        "Boolean([...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='原始资料'))",
+      )
+      await click('原始资料')
       await until("Boolean(document.querySelector('.product-raw-metadata'))")
       const content = await evaluate<string>(
         "document.querySelector('.product-raw-metadata').innerText",
@@ -643,7 +671,21 @@ app
           "[...document.querySelectorAll('.knowledge-source-group')].filter(node => node.dataset.sourceGroup !== 'current').every(node => !node.open)",
         ),
         true,
-        '历史及其他来源组应默认折叠',
+        '其他来源组应默认折叠',
+      )
+      assert.equal(
+        await evaluate("Boolean(document.querySelector('[data-source-group=history]'))"),
+        false,
+      )
+      assert(
+        !(
+          await evaluate<string>("document.querySelector('.knowledge-sources').textContent")
+        ).includes('历史资料验收'),
+      )
+      assert(
+        !(
+          await evaluate<string>("document.querySelector('.knowledge-sources').innerText")
+        ).includes('版本历史'),
       )
       assert.equal(await evaluate('document.documentElement.scrollWidth>innerWidth'), false)
       assert(
@@ -665,6 +707,20 @@ app
         "[...document.querySelectorAll('.product-raw-metadata h4')].find(n=>n.textContent.includes('配送规则')).scrollIntoView({block:'center'})",
       )
       await screenshot('product-metadata-shipping.png')
+      win!.setContentSize(820, 850)
+      await until('innerWidth <= 830')
+      assert(
+        await evaluate(
+          `(() => {
+            const layout = document.querySelector('.metadata-layout')
+            const panel = document.querySelector('.knowledge-sources')
+            return getComputedStyle(layout).gridTemplateColumns.trim().split(/\\s+/).length === 1 &&
+              panel.scrollWidth <= panel.clientWidth + 1
+          })()`,
+        ),
+        '窄窗口的原始资料应使用单列且没有横向滚动',
+      )
+      await screenshot('product-metadata-narrow.png')
       fs.writeFileSync(
         path.join(output, 'product-metadata-report.json'),
         JSON.stringify(
@@ -677,9 +733,11 @@ app
               '属性与服务承诺分组展示',
               '完整收费原文及地区',
               '不展示库存',
-              '历史和其他来源分组折叠，原料JSON默认隐藏',
-              '原始资料保留三个来源分组，文件留存使用知识库备份',
+              '其他来源分组折叠，原始 JSON 默认隐藏',
+              '仅显示当前商品与其他有效来源，文件留存使用知识库备份',
+              '已撤回知识点不显示；确认删除后从数据库和当前商品卡片移除',
               '无页面横向溢出',
+              '窄窗口单列且原始资料无横向滚动',
             ],
           },
           null,
@@ -805,8 +863,13 @@ app
       repo.updateMiss(ignored.id, 'ignored')
       repo.recordMiss({ storeId: b, question: '乙店问题不得出现在甲店' })
       await evaluate(
-        `(()=>{const n=[...document.querySelectorAll('button')].find(n=>n.textContent.includes('待学问题'));n.click()})()`,
+        `(()=>{const n=[...document.querySelectorAll('.knowledge-tools button')].find(n=>n.textContent.includes('问题处理'));n.click()})()`,
       )
+      await until(`document.body.innerText.includes('隔离验收：售后如何处理？')`)
+      await click('对话质检')
+      await until(`Boolean(document.querySelector('.qc-workspace'))`)
+      await screenshot('questions-conversation-quality.png')
+      await click('待学问题')
       await until(`document.body.innerText.includes('隔离验收：售后如何处理？')`)
       assert(
         !(await evaluate<string>('document.body.innerText')).includes('乙店问题不得出现在甲店'),
@@ -844,6 +907,28 @@ app
       await click('已忽略')
       await until(`document.querySelectorAll('.knowledge-card').length === 2`)
       await screenshot('miss-ignored-history.png')
+      const unanswered = repo.recordMiss({ storeId: a, question: '隔离验收：如何开售后单？' })
+      await click('待处理')
+      await until(
+        `document.querySelector('.knowledge-card')?.textContent.includes('隔离验收：如何开售后单？')`,
+      )
+      await click('补充答案')
+      await until(`Boolean(document.querySelector('[data-testid="draft-answer"]'))`)
+      await input('[data-testid="draft-answer"]', '测试答案：在订单详情提交售后申请。')
+      await click('保存草稿')
+      await until(`document.body.innerText.includes('草稿已自动保存')`)
+      const draft = repo.listEntries({ storeId: a, search: unanswered.question }).items[0]
+      assert(draft)
+      assert.equal(draft.approved, null)
+      assert.equal(repo.getMiss(unanswered.id)?.status, 'open')
+      await click('审核并发布…')
+      await until(`Boolean(document.querySelector('[aria-label="审核发布"]'))`)
+      await click('明确审核并发布所选条目')
+      for (let i = 0; i < 100 && repo.getMiss(unanswered.id)?.status === 'open'; i++)
+        await delay(40)
+      assert.equal(repo.getMiss(unanswered.id)?.status, 'resolved')
+      assert.equal(repo.getEntry(draft.id)?.status, 'approved')
+      checks.push('question tabs share the store, and native draft review resolves its linked gap')
       checks.push(
         'native miss resolution persists through real IPC, gives feedback, removes open record, exposes resolved/ignored history, and reopens without leaking another shop',
       )
@@ -1006,8 +1091,10 @@ app
     // list to review the autosaved draft through the full confirmation flow.
     await evaluate(`${pendingTab}.click()`)
     const reviewButton = `[...document.querySelectorAll('.knowledge-content .knowledge-card')].find(card=>card.querySelector('b')?.textContent==='隔离发货问题')?.querySelector('.knowledge-card-actions button.primary')`
+    // The cards can render before the view-change operation releases its busy guard.
+    const pendingReady = `Boolean(document.querySelector('.knowledge-selection input[type="checkbox"]:enabled'))`
     await until(
-      `Boolean(${reviewButton})&&!document.querySelector('[aria-label="知识编辑与审核"]')`,
+      `(${pendingReady})&&Boolean(${reviewButton})&&!document.querySelector('[aria-label="知识编辑与审核"]')`,
     )
     await evaluate(`${reviewButton}.click()`)
     await until(`Boolean(document.querySelector('[aria-label="审核发布"]'))`)

@@ -37,7 +37,12 @@ export function createKnowledgeImageTraining(options: {
 }) {
   function save(
     bindingId: string,
-    items: ReadonlyArray<{ sourceId: string; description: string }>,
+    items: ReadonlyArray<{
+      sourceId: string
+      description: string
+      expectedSourceRevision?: number
+      expectedAssetId?: string
+    }>,
   ) {
     options.assertActive()
     const saved: { sourceId: string; imagePath: string }[] = []
@@ -45,8 +50,7 @@ export function createKnowledgeImageTraining(options: {
       options.assertActive()
       const written = options.repository.saveImageTrainingDescription({
         bindingId,
-        sourceId: item.sourceId,
-        description: item.description,
+        ...item,
         origin: 'manual',
       })
       saved.push({ sourceId: item.sourceId, imagePath: written.imagePath })

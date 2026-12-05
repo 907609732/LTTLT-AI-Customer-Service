@@ -38,7 +38,8 @@ export function familyClosure(db: DatabaseSync, canonicalId: string) {
       : v.scope.kind === 'binding' && bindings.has(v.scope.bindingId)
   const versions = bodyRows<KnowledgeVersion>(db, 'entry_versions')
   const entries = new Set(versions.filter(owns).map((v) => v.id))
-  for (const e of bodyRows<KnowledgeEntry>(db, 'entries'))
+  const currentEntries = bodyRows<KnowledgeEntry>(db, 'entries')
+  for (const e of currentEntries)
     if (owns(e.draft) || (e.approved && owns(e.approved))) entries.add(e.id)
   const productPackages = productPackageClosure(db, bindings)
   productPackages.entryIds.forEach((id) => entries.add(id))
@@ -107,6 +108,9 @@ export function familyClosure(db: DatabaseSync, canonicalId: string) {
     bindings,
     primaryBindings,
     entries,
+    liveEntryIds: new Set(
+      currentEntries.filter((entry) => entries.has(entry.id)).map((entry) => entry.id),
+    ),
     sources,
     assets,
     metadataKeys,
@@ -175,6 +179,14 @@ export function familyMergeState(target: DatabaseSync, source: DatabaseSync, can
       .filter((e) => !owned(e.draft) || (e.approved && !owned(e.approved)))
       .map((e) => e.id),
   )
+  if (old) {
+    const otherBindings = new Set(
+      bodyRows<ProductBinding>(target, 'bindings')
+        .filter((binding) => !old.primaryBindings.has(binding.id))
+        .map((binding) => binding.id),
+    )
+    for (const id of productPackageClosure(target, otherBindings).entryIds) externalEntries.add(id)
+  }
   const replaceableEntries = new Set(
     [...(old?.entries ?? [])].filter((id) => !externalEntries.has(id)),
   )

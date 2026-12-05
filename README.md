@@ -80,7 +80,7 @@ Windows x64 安装程序和 ZIP 便携版均在[最新正式发布页](https://g
 
 自 **v1.0.70** 起，源码版的 MCP 与 CLI 还可读取、预览和修改**回复间隔、店铺欢迎语与延迟、识图开关**，共用软件现有的配置校验、版本冲突检查和保存后回读。配置工具不返回模型密钥，也不提供开启 AI 或给买家发送消息的操作。
 
-启动软件后，将 `%APPDATA%/yunduo-ui-restored/ai-interface/mcp-config.json` 中的配置加入 AI 客户端。在源码项目根目录，也可执行 `npm run ai -- config schema` 查询可调用的配置字段。接入步骤与完整工具清单见 [AI 调用接口说明](docs/AI_INTERFACE.md)。
+启动软件后，将 `%APPDATA%/yunduo-ui-restored/ai-interface/mcp-config.json` 中的配置加入 AI 客户端。在源码项目根目录，也可执行 `npm run ai -- config schema` 查询可调用的配置字段。接入步骤与完整工具清单见 [AI 调用接口说明](docs/AI接口.md)。
 
 CLI 和上述受限配置读写从 **v1.0.70** 起支持。旧 **v1.0.48** 仅包含基础 MCP 连接器；请核对安装版本，或[从源码构建运行](#从源码运行)。
 
@@ -92,7 +92,7 @@ CLI 和上述受限配置读写从 **v1.0.70** 起支持。旧 **v1.0.48** 仅�
 | 闲鱼网页版   | **支持正常使用，已开放。** 支持闲鱼网页版客服接待和文字/图片回复；采样当前打开/待回复会话，知识库可读取本店在售商品目录，勾选后导入详情页展示的描述、售价、属性和商品图片。未打开会话的全局监听和视频发送暂未接入。 |
 | 本机模拟店铺 | 在本机模拟店铺、客服台和顾客页验证消息、模型请求与发送确认流程，不连接真实平台，也不代表平台已送达。                                                                                                                |
 
-**状态更新（2026-11-19）：项目维护者已实店试用，确认拼多多、闲鱼可以正常使用。** 当前支持范围见[平台状态说明](docs/PLATFORM_STATUS.md)。订单来源缺少的退款或时间字段保持未知，不将实收合计视为净营收。当前安装包已包含闲鱼接入和共用本机工作区；知识库入口打开商品知识管理，基础设置通过店铺配置向导完成。
+**状态更新（2026-11-19）：项目维护者已实店试用，确认拼多多、闲鱼可以正常使用。** 当前支持范围见[平台状态说明](docs/平台接入状态.md)。订单来源缺少的退款或时间字段保持未知，不将实收合计视为净营收。当前安装包已包含闲鱼接入和共用本机工作区；知识库入口打开商品知识管理，基础设置通过店铺配置向导完成。
 
 ## 快速使用
 
@@ -110,7 +110,7 @@ CLI 和上述受限配置读写从 **v1.0.70** 起支持。旧 **v1.0.48** 仅�
 
 模型 Key 由 Electron 主进程通过系统加密保存。生成回复和图片识别时，相关上下文会发送至所选模型服务；平台接入需要连接对应电商平台，托管模式还会连接配置的托管后端。日志只保留本次运行的有界内存记录，不记录 HTTP 头、API Key 或服务商完整错误响应。
 
-提交问题时请附版本、平台、复现步骤及脱敏日志，不要上传模型 Key、令牌、Cookie、买家资料或本机业务数据目录。日志和逐条发送确认机制见[运行日志说明](docs/RUNTIME_LOGS.md)。
+提交问题时请附版本、平台、复现步骤及脱敏日志，不要上传模型 Key、令牌、Cookie、买家资料或本机业务数据目录。日志和逐条发送确认机制见[运行日志说明](docs/运行日志.md)。
 
 ## 从源码运行
 
@@ -125,15 +125,15 @@ npm.cmd start
 
 开发模式使用 `npm.cmd run electron:dev`；浏览器预览使用 `npm.cmd run dev`。日常修改只验证直接影响的流程，Release 打包时执行全量检查和成品验收。
 
-Windows 源码版在仓库根目录运行 `powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File .\scripts\start-source.ps1`。首次运行补齐缺失依赖，每次构建当前源码并打开桌面程序。控制台显示运行日志，关闭控制台或按 Ctrl+C 会停止本次程序。启动前先退出已运行的源码版；此入口只启动桌面端。
+Windows 源码版在仓库根目录运行 `powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File .\scripts\start-source.ps1`。首次运行补齐缺失依赖，再启动同一个开发循环。保存界面代码时由 Vite 热更新，主进程或 preload 的依赖改动在编译成功后自动重启 Electron。编译失败时保留当前窗口，可修复后再保存。启动前先退出已运行的源码版；关闭控制台或按 Ctrl+C 会停止本次程序。
 
-已准备好依赖和桌面运行文件时，可在命令末尾加 `-NoBuild`，只启动 Vite 和现有 Electron 运行文件，继续使用原账号和知识数据。界面源码实时加载；主进程修改需要另行构建。日志位于 `.local/artifacts/source-live/`。
+只验证界面时可加 `-NoBuild`，使用现有 Electron 运行文件并关闭主进程监听。两个入口均默认沿用原账号和知识数据。Electron 日志位于 `.local/artifacts/source-live/`。`npm start` 保留构建后正常启动入口，也可用于真实店铺验收。
 
-更多说明见 [当前状态](docs/HANDOFF.md)、[目录说明](docs/PROJECT_LAYOUT.md)、[版本说明](docs/VERSIONING.md)、[架构](docs/ARCHITECTURE.md)、[AI 状态恢复](docs/AI_STATE_RESTORE.md)、[本地接入](docs/LOCAL_INTEGRATION.md)、[托管服务](docs/MANAGED_SERVICE.md)和[云端构建](.github/BUILDING.md)。
+更多说明见 [当前状态](docs/项目交接.md)、[目录说明](docs/项目目录结构.md)、[版本说明](docs/版本管理.md)、[架构](docs/架构说明.md)、[AI 状态恢复](docs/店铺AI状态恢复.md)、[本地接入](docs/本机模式接入.md)、[托管服务](docs/托管服务.md)和[云端构建](.github/BUILDING.md)。
 
 ## 开源许可
 
-项目原创代码和文档中的授权范围采用 [Apache-2.0](LICENSE)。客户端随附的 [灵兔运行时](vendor/lingtu-runtime/LICENSE) 自 2026-12-04 起同样采用 Apache-2.0（此前版本为 AGPL-3.0-only，变更记录见其 [许可说明](vendor/lingtu-runtime/LICENSING.md)）。
+项目原创代码和文档中的授权范围采用 [Apache-2.0](LICENSE)。客户端随附的 [灵兔运行时](vendor/lingtu-runtime/LICENSE) 自 2026-12-04 起同样采用 Apache-2.0（历史许可变更见其 [许可说明](vendor/lingtu-runtime/LICENSING.md)）。
 
 [许可范围](docs/legal/LICENSE_SCOPE.md) · [第三方声明](docs/legal/THIRD_PARTY_NOTICES.md) · [企业合作](docs/legal/COMMERCIAL_LICENSE.md)
 

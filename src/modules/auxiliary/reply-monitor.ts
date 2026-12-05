@@ -1,6 +1,7 @@
 import type { BackendSnapshot, Conversation, LocalStore } from '@/shared/contracts/backend'
 import { monitorRobotMessagesSchema, type MonitorRobotMessage } from '@/shared/contracts/backend'
 import { getBackendBridge } from '@/shared/platform/backend'
+import { describeMessageLink, type MessageLink } from '@/shared/ui/message-link'
 export async function readMonitorRobotMessages(
   workspaceId: string,
   storeId: string,
@@ -28,6 +29,7 @@ export interface MonitorBubble {
   label: string
   text: string
   at: number
+  link?: MessageLink | null
   status?: ReplyReview['status']
 }
 export interface MonitorSelection {
@@ -150,13 +152,14 @@ export function selectReplyMonitor(
           side === 'buyer'
             ? '买家'
             : side === 'seller'
-              ? { ai: '灵兔 AI', human: '本机人工发送', unknown: '我方 · 来源未确认' }[
+              ? { ai: '灵兔 AI', human: '人工发送', unknown: '我方 · 来源未确认' }[
                   message.replySource ?? 'unknown'
                 ]
               : message.from === 'system'
                 ? '系统'
                 : '未识别来源',
         text: displayText(message),
+        link: side === 'buyer' ? describeMessageLink(message.content) : undefined,
         at: message.ts,
       })
     })
@@ -167,6 +170,7 @@ export function selectReplyMonitor(
       side: log.kind === '买家消息' ? 'buyer' : 'seller',
       label: log.kind === '买家消息' ? '买家' : '我方 · 来源未确认',
       text: log.text,
+      link: log.kind === '买家消息' ? describeMessageLink(log.text) : undefined,
       at: log.at,
     })
   for (const robot of robots) {

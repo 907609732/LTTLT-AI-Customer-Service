@@ -6,6 +6,7 @@ import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { z } from 'zod'
 import { currentDesktopBuildChannel } from './desktop-build-channel.ts'
+import { startupAgreementVersion } from '../src/shared/contracts/startup-agreement.ts'
 
 process.env.VITE_TEST_BUILD = currentDesktopBuildChannel() === 'test' ? '1' : '0'
 
@@ -73,6 +74,11 @@ const excluded = members.filter(
 if (excluded.length) throw new Error('Private/development files in package: ' + excluded.join(', '))
 
 const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'yunduo-packaged-'))
+// This check enters the workbench. The consent screen has its own fresh-profile verification.
+fs.writeFileSync(
+  path.join(temporary, 'startup-agreement.json'),
+  JSON.stringify({ version: startupAgreementVersion, acceptedAt: new Date().toISOString() }),
+)
 const reservation = net.createServer()
 await new Promise<void>((resolve, reject) => {
   reservation.once('error', reject)
@@ -310,17 +316,35 @@ try {
       && gap >= 0 && gap <= 12 && footer.innerText.includes(${JSON.stringify(expectedVersion)})
   })()`)
   if (!footerLayout) throw new Error('Configuration sidebar footer layout mismatch')
+  // Embedded conversation quality requires a selected shop. Use the same isolated
+  // simulation shop for this route and the later file-ingestion check.
+  const qualityStoreId = z
+    .string()
+    .min(1)
+    .parse(
+      await evaluate(`(async () => {
+      const desktop = window.yunduoDesktop;
+      const before = await desktop.backendSnapshot();
+      const added = await desktop.backendExecute({ workspaceId: before.workspaceId,
+        action: 'add-store', values: { platform: 'sim-local', storeName: '隔离安装包验收店' } });
+      return added.data.id;
+    })()`),
+    )
   await evaluate("location.hash = '/shop/manage?panel=qc'")
   let qcReady = false
   for (let attempt = 0; attempt < 80; attempt++) {
     qcReady =
       (await evaluate(
-        "document.body.innerText.includes('还没有店铺') && document.body.innerText.includes('添加店铺')",
+        `location.hash === '#/knowledge?view=problems' &&
+          Boolean(document.querySelector('.qc-workspace [aria-label="筛选对话"]'))`,
       )) === true
     if (qcReady) break
     await delay(250)
   }
-  if (!qcReady) throw new Error('Packaged conversation quality panel unavailable')
+  if (!qcReady)
+    throw new Error(
+      'Packaged conversation quality panel unavailable: ' + (await evaluate('location.hash')),
+    )
   await evaluate(`location.hash = '/'`)
   interface PackagedSidebar {
     ok: boolean
@@ -452,9 +476,7 @@ try {
   const knowledge = await evaluate(`(async () => {
     const desktop = window.yunduoDesktop;
     const before = await desktop.backendSnapshot();
-    const added = await desktop.backendExecute({workspaceId: before.workspaceId,
-      action:'add-store', values:{platform:'sim-local',storeName:'隔离安装包知识验收'}});
-    const storeId = added.data.id;
+    const storeId = ${JSON.stringify(qualityStoreId)};
     const request = input => desktop.knowledge.request({workspaceId:before.workspaceId,
       operation:'pipeline', input});
     const selected = await request({action:'choose-sources',storeId});

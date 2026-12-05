@@ -8,4 +8,4 @@
 
 当前没有可见同步页面或前端调用方；前端模块入口已移除，主进程固定 IPC、共享契约、备份与回滚服务保持不变。
 
-服务维护见 electron/store-sync-service.ts、store-sync-ipc.ts 和 docs/parallel/store-sync-handoff.md（仅有历史状态，无当前界面）。保留测试：store-sync.test.ts、store-sync-integration.test.ts、store-sync-ipc.test.ts（client 契约由该测试直接使用 `shared/platform/store-sync.ts`）。原生整合检查验证旧路由跳转及隔离服务备份，不再操作已删除页面。
+服务维护见 electron/store-sync-service.ts、store-sync-ipc.ts 和 docs/parallel/店铺同步交接.md（仅有历史状态，无当前界面）。保留测试：店铺-同步.test.ts、店铺-同步-集成.test.ts、店铺-同步-进程通信.test.ts（client 契约由该测试直接使用 `shared/platform/store-sync.ts`）。原生整合检查验证旧路由跳转及隔离服务备份，不再操作已删除页面。

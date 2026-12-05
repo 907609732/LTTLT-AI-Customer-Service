@@ -9,11 +9,11 @@
 1.0.9采用官方[modelcontextprotocol/typescript-sdk](https://github.com/modelcontextprotocol/typescript-sdk)的`@modelcontextprotocol/server`2.4.0及其core依赖；验证使用`@modelcontextprotocol/client`2.4.0（开发依赖）。许可证为Apache-2.0，版权与完整许可保留在各包的LICENSE；分发连接器时通过extraResources附带server/core原许可证，不以本项目许可替代。Zod沿用项目已有依赖；MCP注册和协议传输复用官方SDK。
 ### 客户端固定运行时（`vendor/lingtu-runtime/`）
 
-`vendor/lingtu-runtime/` 是固定来源的客户端运行时。权利人于 2026-12-04 把该目录自有原创代码的发布许可由 **AGPL-3.0-only** 改为 **Apache-2.0**，目录内 `LICENSE` 已替换为与根 `LICENSE` 逐字节一致的 Apache-2.0 全文，因此该目录现纳入根 Apache-2.0 覆盖范围。上游来源为 [PR #18](https://github.com/907609732/LTTLT-AI-Customer-Service/pull/18)，固定提交 `5b6293cc9c75e6e25fdaa16d6187effb0a9d1a5e`。该目录的 `LICENSE`、`LICENSING.md`、`THIRD_PARTY_NOTICES.md`、`PROVENANCE.md` 和 `source-files.json` 保留来源、许可变更及本地补丁记录。2026-12-04 之前的版本在该版本上继续按 AGPL-3.0-only 有效。该目录内随附的第三方声明（New API 派生服务端、npm 依赖、字体、测试文档、平台素材）仍按各自条款处理，不因本次重新许可改变。
+`vendor/lingtu-runtime/` 是固定来源的客户端运行时。权利人于 2026-12-04 把该目录自有原创代码的发布许可改为 **Apache-2.0**，目录内 `LICENSE` 已替换为与根 `LICENSE` 逐字节一致的 Apache-2.0 全文，因此该目录现纳入根 Apache-2.0 覆盖范围。上游来源为 [PR #18](https://github.com/907609732/LTTLT-AI-Customer-Service/pull/18)，固定提交 `5b6293cc9c75e6e25fdaa16d6187effb0a9d1a5e`。该目录的 `LICENSE`、`LICENSING.md`、`THIRD_PARTY_NOTICES.md`、`PROVENANCE.md` 和 `source-files.json` 保留来源、许可变更及本地补丁记录。2026-12-04 之前的版本在该版本上按其当时的许可声明继续有效。该目录内随附的第三方声明（New API 派生服务端、npm 依赖、字体、测试文档、平台素材）仍按各自条款处理，不因本次重新许可改变。
 
 项目各开发分支的 `package.json` 和 `package-lock.json` 记录其实际依赖版本。它们可能包括 React、React DOM、Lucide、Electron、Vite、TypeScript、Playwright、electron-builder，以及 Figma 重构分支中的 [openfig-core](https://github.com/OpenFig-org/openfig-core)。
 
-这些依赖及其传递依赖分别适用自己的许可证。锁文件中出现 MIT、ISC、BSD、Apache-2.0、MPL-2.0 等不同许可；不能将所有依赖一概声明为 AGPL 或本项目自有代码。锁文件的元数据也不能替代实际包中的许可证全文。
+这些依赖及其传递依赖分别适用自己的许可证。锁文件中出现 MIT、ISC、BSD、Apache-2.0、MPL-2.0 等不同许可；不能将所有依赖一概声明为本项目自有代码或单一许可。锁文件的元数据也不能替代实际包中的许可证全文。
 
 发布源码、安装包或其他构建产物时，须根据实际包含的组件、版本和分发方式保留其要求的版权、许可、NOTICE、源码提供或其他材料。根 Apache-2.0 和企业服务合同均不豁免这些义务；业务数据与源码分离也不替代任何许可证要求的源码或安装材料。
 
@@ -31,7 +31,7 @@
 
 ## 外部贡献与商业交付
 
-Apache-2.0 只覆盖权利人有书面依据的原创部分；企业服务合同只能覆盖服务方拥有或取得有效再许可权的材料。贡献者保留其合法权利；无书面再许可依据的外部贡献、按 AGPL 获得的贡献及 Git 作者无法证明权属的修改，不得直接推定为 Apache-2.0 或可闭源再许可。维护者须按 [CONTRIBUTING.md](../../CONTRIBUTING.md) 核实相应授权。
+Apache-2.0 只覆盖权利人有书面依据的原创部分；企业服务合同只能覆盖服务方拥有或取得有效再许可权的材料。贡献者保留其合法权利；无书面再许可依据的外部贡献、按上游许可获得的贡献及 Git 作者无法证明权属的修改，不得直接推定为 Apache-2.0 或可闭源再许可。维护者须按 [CONTRIBUTING.md](../../CONTRIBUTING.md) 核实相应授权。
 
 若具体文件含有更具体的第三方许可或权利声明，应保留并遵守该声明。发现缺失或错误的来源信息时，可在本仓库提交仅包含必要公开信息的 Issue，由维护者核实更正；不要公开上传未授权的私密材料。
 

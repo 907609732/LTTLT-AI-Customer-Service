@@ -63,6 +63,7 @@ export interface KnowledgeQueryResults {
   resolve: KnowledgeResolution
   jobs: KnowledgePage<KnowledgeJob>
   misses: KnowledgePage<KnowledgeMiss>
+  'miss-answer-target': ProductBinding | null
   settings: KnowledgeSettings
 }
 export const knowledgeExportFormatSchema = z.enum([
@@ -71,7 +72,6 @@ export const knowledgeExportFormatSchema = z.enum([
   'image-training-jsonl',
   'source-current-json',
   'source-materials-json',
-  'source-history-json',
 ])
 export type KnowledgeExportFormat = z.infer<typeof knowledgeExportFormatSchema>
 export const knowledgeReassociateSchema = z
@@ -145,13 +145,6 @@ export const knowledgeRequestSchema = z
     z
       .object({
         workspaceId: z.string().min(1),
-        operation: z.literal('entry-history'),
-        entryId: z.string().min(1).max(200),
-      })
-      .strict(),
-    z
-      .object({
-        workspaceId: z.string().min(1),
         operation: z.literal('recommendations'),
         bindingId: z.string().min(1).max(200),
       })
@@ -208,13 +201,6 @@ export const knowledgeRequestSchema = z
         workspaceId: z.string().min(1),
         operation: z.literal('pipeline'),
         input: knowledgePipelineInputSchema,
-      })
-      .strict(),
-    z
-      .object({
-        workspaceId: z.string().min(1),
-        operation: z.literal('source-history'),
-        sourceId: z.string().min(1).max(200),
       })
       .strict(),
     z

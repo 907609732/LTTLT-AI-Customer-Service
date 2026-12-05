@@ -5,7 +5,6 @@ import { getBackendBridge } from '@/shared/platform/backend'
 import type {
   ProductPackageRequest,
   ProductPackageView,
-  ProductKnowledgeVersion,
   ProductImageLearningView,
 } from '@/shared/contracts/product-knowledge'
 import type {
@@ -56,7 +55,7 @@ export function createKnowledgeClient(workspaceId: string) {
   }
   return {
     /** 包操作仍走受信知识桥，审核身份和证书只由主进程产生。 */
-    productPackage(input: Exclude<ProductPackageRequest, { action: 'history' | 'images' }>) {
+    productPackage(input: Exclude<ProductPackageRequest, { action: 'images' }>) {
       return request({
         workspaceId,
         operation: 'product-package',
@@ -70,13 +69,6 @@ export function createKnowledgeClient(workspaceId: string) {
         input: { action: 'images', storeId, bindingId },
       }) as Promise<ProductImageLearningView[]>
     },
-    productPackageHistory(storeId: string, bindingId: string) {
-      return request({
-        workspaceId,
-        operation: 'product-package',
-        input: { action: 'history', storeId, bindingId },
-      }) as Promise<ProductKnowledgeVersion[]>
-    },
     recommendations(bindingId: string) {
       return request({ workspaceId, operation: 'recommendations', bindingId }) as Promise<
         {
@@ -84,11 +76,6 @@ export function createKnowledgeClient(workspaceId: string) {
           reasons: string[]
           score: number
         }[]
-      >
-    },
-    entryHistory(entryId: string) {
-      return request({ workspaceId, operation: 'entry-history', entryId }) as Promise<
-        { version: KnowledgeVersion; reviewed: boolean }[]
       >
     },
     deleteFamily(input: {
@@ -132,11 +119,11 @@ export function createKnowledgeClient(workspaceId: string) {
     command(command: KnowledgeCommand) {
       return request({ workspaceId, operation: 'command', command })
     },
-    saveDraft(draft: KnowledgeDraftInput) {
+    saveDraft(draft: KnowledgeDraftInput, missId?: string) {
       return request({
         workspaceId,
         operation: 'command',
-        command: { type: 'save-draft', draft },
+        command: { type: 'save-draft', draft, ...(missId ? { missId } : {}) },
       }) as Promise<KnowledgeVersion>
     },
     publish(entry: KnowledgeVersion) {
@@ -179,11 +166,6 @@ export function createKnowledgeClient(workspaceId: string) {
     },
     asset(assetId: string) {
       return request({ workspaceId, operation: 'asset', assetId }) as Promise<string>
-    },
-    sourceHistory(sourceId: string) {
-      return request({ workspaceId, operation: 'source-history', sourceId }) as Promise<
-        import('@/shared/contracts/knowledge').KnowledgeSource[]
-      >
     },
     pipeline<T extends KnowledgePipelineInput>(
       // product-estimate的调用/重试选择由共享契约携带，不在service补默认授权。

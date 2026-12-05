@@ -24,7 +24,6 @@ export function exportKnowledge(
   const sourceFormats: Partial<Record<KnowledgeExportFormat, KnowledgeSourceGroup>> = {
     'source-current-json': 'current',
     'source-materials-json': 'materials',
-    'source-history-json': 'history',
   }
   const group = sourceFormats[input.format]
   if (group) {

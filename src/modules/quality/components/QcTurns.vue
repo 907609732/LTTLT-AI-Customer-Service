@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted, computed } from 'vue'
+import { ref, onMounted, computed, nextTick, watch } from 'vue'
 import { useRuntimeStore } from '@/shared/state/runtime'
 import type { QualityRecord } from '@/shared/contracts/backend'
 import {
@@ -13,13 +13,21 @@ import {
 import type { z } from 'zod'
 import IconEditPen from '@/UI/icons/IconEditPen.vue'
 import IconDocument from '@/UI/icons/IconDocument.vue'
-import ProductSelect from '@/shared/ui/ProductSelect.vue'
+import MessageLinkCard from '@/shared/ui/MessageLinkCard.vue'
+import {
+  describeMessageLink,
+  describeMessageLinkCard,
+  indexMessageLinkProducts,
+  messageLinkPreview,
+} from '@/shared/ui/message-link'
 import QcReplyEvidence from './QcReplyEvidence.vue'
+import QcSaveAnswerDialog from './QcSaveAnswerDialog.vue'
 const props = defineProps<{
   record: QualityRecord
   messages: TurnMessage[]
   catalog?: { productId?: string; title?: string; imageUrl?: string }[]
 }>()
+const emit = defineEmits<{ editing: [active: boolean] }>()
 const runtime = useRuntimeStore(),
   view = ref<TurnView>({ turns: {}, products: [] })
 const options = computed(() => {
@@ -44,28 +52,54 @@ const options = computed(() => {
   ]
 })
 const active = ref(''),
-  mode = ref<'edit' | 'save'>('edit'),
   answer = ref(''),
-  question = ref('')
-const scope = ref<'store' | 'products'>('store'),
-  bindings = ref<string[]>([]),
-  busy = ref(false),
+  rewriteInput = ref<HTMLTextAreaElement[]>([]),
+  saveTarget = ref<{ message: TurnMessage; question: string; answer: string }>()
+const busy = ref(false),
   error = ref(''),
   notice = ref('')
 const revision = ref(0)
+watch([active, saveTarget], () => emit('editing', Boolean(active.value || saveTarget.value)), {
+  flush: 'sync',
+})
 const entry = (m: TurnMessage) => view.value.turns[turnKey(m)]
 const effective = (m: TurnMessage) => entry(m)?.edit || m.content
-function open(m: TurnMessage, action: 'edit' | 'save') {
-  active.value = turnKey(m)
-  mode.value = action
-  answer.value = effective(m)
-  question.value = turnQuestion(props.messages, m)
-  scope.value = 'store'
-  bindings.value = []
+const transcript = computed(() => {
+  const catalog = indexMessageLinkProducts(props.catalog)
+  const evidence = indexMessageLinkProducts(
+    props.messages.map((message) => message.qcEvidence?.product),
+  )
+  return props.messages.map((message) => {
+    const text = effective(message)
+    const link = describeMessageLink(text)
+    const card = link && describeMessageLinkCard(link, props.record.platform, catalog, evidence)
+    return { message, text, card }
+  })
+})
+function begin(m: TurnMessage) {
   revision.value = entry(m)?.revision || 0
   error.value = ''
   notice.value = ''
 }
+async function openRewrite(m: TurnMessage) {
+  begin(m)
+  active.value = turnKey(m)
+  answer.value = effective(m)
+  await nextTick()
+  rewriteInput.value[0]?.focus()
+}
+function openSave(m: TurnMessage) {
+  begin(m)
+  saveTarget.value = { message: m, question: turnQuestion(props.messages, m), answer: effective(m) }
+}
+function cancelEdit() {
+  if (busy.value) return
+  active.value = ''
+  saveTarget.value = undefined
+  error.value = ''
+}
+const canRewrite = (m: TurnMessage) =>
+  !busy.value && Boolean(answer.value.trim()) && answer.value.trim() !== effective(m).trim()
 async function request(m?: TurnMessage, operation?: z.infer<typeof turnChangeSchema>['operation']) {
   if (busy.value) return
   busy.value = true
@@ -84,7 +118,10 @@ async function request(m?: TurnMessage, operation?: z.infer<typeof turnChangeSch
               change: {
                 key: turnKey(m),
                 original: m.content,
-                revision: active.value === turnKey(m) ? revision.value : entry(m)?.revision || 0,
+                revision:
+                  active.value === turnKey(m) || operation?.kind === 'save'
+                    ? revision.value
+                    : entry(m)?.revision || 0,
                 operation,
               },
             }
@@ -95,9 +132,10 @@ async function request(m?: TurnMessage, operation?: z.infer<typeof turnChangeSch
     view.value = result.data as unknown as TurnView
     if (m) {
       active.value = ''
+      saveTarget.value = undefined
       notice.value =
         operation?.kind === 'save'
-          ? '知识已保存'
+          ? '补充答案已保存，可在记录中查看审核状态'
           : operation?.kind === 'restore'
             ? '已恢复原回复'
             : '改写已保存'
@@ -112,7 +150,11 @@ onMounted(() => request())
 </script>
 <template>
   <section class="qc-turns" aria-label="对话内容" :aria-busy="busy">
-    <article v-for="(m, index) in messages" :key="turnKey(m) + index" :class="'turn-' + m.from">
+    <article
+      v-for="({ message: m, text, card }, index) in transcript"
+      :key="turnKey(m) + index"
+      :class="'turn-' + m.from"
+    >
       <header>
         <b>{{
           m.from === 'buyer'
@@ -125,21 +167,42 @@ onMounted(() => request())
         }}</b>
         <time>{{ new Date(m.ts).toLocaleString() }}</time>
       </header>
-      <p class="turn-bubble">{{ effective(m) }}</p>
+      <form
+        v-if="active === turnKey(m)"
+        class="turn-rewrite"
+        @submit.prevent="canRewrite(m) && request(m, { kind: 'edit', answer })"
+      >
+        <textarea
+          ref="rewriteInput"
+          v-model="answer"
+          aria-label="改写回复"
+          rows="3"
+          maxlength="8000"
+          :disabled="busy"
+        />
+        <div class="turn-rewrite-actions">
+          <el-button text :disabled="busy" @click="cancelEdit">取消</el-button>
+          <el-button type="primary" native-type="submit" :disabled="!canRewrite(m)" :loading="busy">
+            保存改写
+          </el-button>
+        </div>
+      </form>
+      <MessageLinkCard v-else-if="card" class="qc-message-link" :card="card" />
+      <p v-else class="turn-bubble">{{ text }}</p>
       <details v-if="entry(m)?.edit">
         <summary>查看原回复</summary>
-        <p>{{ m.content }}</p>
+        <p>{{ messageLinkPreview(m.content) }}</p>
       </details>
       <QcReplyEvidence v-if="m.from === 'seller'" :evidence="m.qcEvidence" />
       <template v-if="editableTurn(m)">
-        <div class="actions">
-          <el-button link :icon="IconEditPen" :disabled="busy" @click="open(m, 'edit')">
+        <div v-if="active !== turnKey(m)" class="actions">
+          <el-button link :icon="IconEditPen" :disabled="busy || !!active" @click="openRewrite(m)">
             改写
           </el-button>
           <el-button
             v-if="entry(m)?.edit"
             text
-            :disabled="busy"
+            :disabled="busy || !!active"
             @click="request(m, { kind: 'restore' })"
             >恢复原回复</el-button
           >
@@ -148,62 +211,26 @@ onMounted(() => request())
             link
             type="primary"
             :icon="IconDocument"
-            :disabled="busy"
-            @click="open(m, 'save')"
-            >存入知识库</el-button
+            :disabled="busy || !!active"
+            @click="openSave(m)"
+            >存进知识库</el-button
           >
-        </div>
-        <div v-if="active === turnKey(m)" class="form">
-          <template v-if="mode === 'edit'"
-            ><label>改写回复</label
-            ><el-input v-model="answer" type="textarea" :rows="3" maxlength="8000" />
-            <el-button
-              type="primary"
-              :disabled="busy || !answer.trim()"
-              @click="request(m, { kind: 'edit', answer })"
-              >保存改写</el-button
-            ></template
-          >
-          <template v-else
-            ><label>买家问法</label><el-input v-model="question" maxlength="1000" />
-            <label>标准答案</label>
-            <p>{{ effective(m) }}</p>
-            <el-radio-group v-model="scope"
-              ><el-radio-button value="store">本店通用</el-radio-button
-              ><el-radio-button value="products">指定商品</el-radio-button></el-radio-group
-            >
-            <ProductSelect
-              v-if="scope === 'products'"
-              v-model="bindings"
-              :options="options"
-              label="选择一个或多个商品"
-              multiple
-            />
-            <el-button
-              type="primary"
-              :disabled="busy || !question.trim() || (scope === 'products' && !bindings.length)"
-              @click="
-                request(m, {
-                  kind: 'save',
-                  question,
-                  scope,
-                  bindings: bindings
-                    .filter((id) => id.startsWith('binding:'))
-                    .map((id) => id.slice(8)),
-                  catalogProductIds: bindings
-                    .filter((id) => id.startsWith('catalog:'))
-                    .map((id) => id.slice(8)),
-                })
-              "
-              >确认存入</el-button
-            ></template
-          >
-          <el-button :disabled="busy" @click="active = ''">取消</el-button>
         </div>
         <details v-if="entry(m)?.saves.length">
           <summary>存入记录（{{ entry(m).saves.length }}）</summary>
           <section v-for="(saved, i) in entry(m).saves" :key="i">
-            <b>{{ saved.label }} · {{ saved.outcome }}{{ saved.removed ? ' · 已移除' : '' }}</b>
+            <b
+              >{{ saved.label }} · {{ saved.outcome
+              }}{{
+                saved.removed
+                  ? ' · 已移除'
+                  : saved.reviewStatus === 'pending'
+                    ? ' · 待审核'
+                    : saved.reviewStatus === 'published'
+                      ? ' · 已发布'
+                      : ' · 已被更新版本替代'
+              }}</b
+            >
             <time>{{ new Date(saved.at).toLocaleString() }}</time>
             <p>{{ saved.question }}</p>
             <p>{{ saved.answer }}</p>
@@ -212,10 +239,21 @@ onMounted(() => request())
         </details>
       </template>
     </article>
-    <div v-if="error" role="alert">
+    <div v-if="error && !saveTarget" role="alert">
       {{ error }} <el-button text @click="request()">刷新</el-button>
     </div>
     <div v-if="notice" role="status">{{ notice }}</div>
+    <QcSaveAnswerDialog
+      v-if="saveTarget"
+      :workspace-id="runtime.snapshot.workspaceId"
+      :question="saveTarget.question"
+      :answer="saveTarget.answer"
+      :options="options"
+      :saving="busy"
+      :error="error"
+      @close="cancelEdit"
+      @save="(operation) => saveTarget && request(saveTarget.message, operation)"
+    />
   </section>
 </template>
 <style scoped>
@@ -236,8 +274,11 @@ onMounted(() => request())
 .qc-turns .turn-system {
   align-items: center;
 }
-.qc-turns .turn-bubble {
+.qc-turns .turn-bubble,
+.qc-turns .qc-message-link {
   max-width: min(82%, 600px);
+}
+.qc-turns .turn-bubble {
   margin: 0;
   padding: 12px 16px;
   border: 1px solid #dfe4ed;
@@ -248,12 +289,12 @@ onMounted(() => request())
   font-size: 15px;
   line-height: 1.55;
 }
-.qc-turns .turn-seller .turn-bubble {
+.qc-turns .turn-seller :is(.turn-bubble, .qc-message-link) {
   border-color: #cbdcff;
   border-radius: 14px 5px 14px 14px;
   background: #edf3ff;
 }
-.qc-turns .turn-system .turn-bubble {
+.qc-turns .turn-system :is(.turn-bubble, .qc-message-link) {
   border: 0;
   border-radius: 8px;
   background: #f4f6f9;
@@ -302,15 +343,37 @@ onMounted(() => request())
   cursor: pointer;
   color: #385d82;
 }
-.form {
+.turn-rewrite {
   display: grid;
   gap: 8px;
-  width: min(100%, 580px);
-  box-sizing: border-box;
-  padding: 12px;
-  background: #f6f8fb;
+  width: min(84%, 560px);
+  min-width: 0;
 }
-.form .el-button {
+.turn-rewrite textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 90px;
+  padding: 11px 13px;
+  border: 1px solid #9bb0de;
+  border-radius: 11px 4px 11px 11px;
+  background: #fff;
+  color: #202c38;
+  font: inherit;
+  line-height: 1.55;
+  resize: vertical;
+}
+.turn-rewrite textarea:focus-visible {
+  outline: 2px solid #4c72e3;
+  outline-offset: 1px;
+}
+.turn-rewrite-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.turn-rewrite-actions .el-button {
   margin: 0;
 }
 .qc-turns [role='alert'] {

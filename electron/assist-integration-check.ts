@@ -159,7 +159,8 @@ app
         true,
       )
       assert.equal(created, 1)
-      assert.equal(auxiliary.getBounds().width, 300)
+      // Windows can round native bounds by one logical pixel at fractional display scaling.
+      assert.ok(Math.abs(auxiliary.getBounds().width - 300) <= 1)
       assert.equal(primary.webContents.getURL(), initialUrl)
       assert.equal(primary.isDestroyed(), false)
       assert.equal(

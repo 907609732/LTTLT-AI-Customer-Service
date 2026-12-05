@@ -67,6 +67,7 @@ export function createWindow(
     startMaximized?: boolean
     compact?: boolean
     native?: boolean
+    startupAgreement?: boolean
     knowledge?: boolean
     parent?: BrowserWindow
     /** Source-only advanced log window; app.isPackaged remains the main-process authority. */
@@ -75,14 +76,15 @@ export function createWindow(
 ): BrowserWindow {
   const auxiliary = options.auxiliary === true
   const compact = options.compact === true
-  const native = Boolean(options.native || options.knowledge)
+  const agreement = options.startupAgreement === true
+  const native = Boolean(options.native || options.knowledge || agreement)
   const win = new BrowserWindow({
-    width: compact ? 340 : auxiliary ? 300 : 1440,
-    height: compact ? 300 : auxiliary ? 900 : 920,
-    minWidth: options.knowledge ? 540 : compact ? 340 : auxiliary ? 300 : 1160,
+    width: agreement ? 740 : compact ? 340 : auxiliary ? 300 : 1440,
+    height: agreement ? 620 : compact ? 300 : auxiliary ? 900 : 920,
+    minWidth: options.knowledge || agreement ? 540 : compact ? 340 : auxiliary ? 300 : 1160,
     maxWidth: auxiliary ? 300 : undefined,
-    minHeight: options.knowledge ? 420 : compact ? 300 : auxiliary ? 420 : 720,
-    maximizable: !auxiliary && !compact,
+    minHeight: options.knowledge || agreement ? 420 : compact ? 300 : auxiliary ? 420 : 720,
+    maximizable: !auxiliary && !compact && !agreement,
     resizable: !compact,
     parent: options.parent,
     skipTaskbar: compact,
@@ -90,7 +92,7 @@ export function createWindow(
     autoHideMenuBar: native || auxiliary,
     show: false,
     backgroundColor: options.knowledge ? '#ffffff' : '#f4f6fb',
-    title: PRODUCT_NAME,
+    title: agreement ? '使用前请阅读 · ' + PRODUCT_NAME : PRODUCT_NAME,
     icon: appIconPath,
     webPreferences: {
       additionalArguments: app.isPackaged ? ['--lingtu-packaged'] : [],
@@ -118,11 +120,11 @@ export function createWindow(
       win.show()
     })
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (isExternalUrl(url)) void shell.openExternal(url).catch(console.error)
+    if (!agreement && isExternalUrl(url)) void shell.openExternal(url).catch(console.error)
     return { action: 'deny' }
   })
   win.webContents.on('will-navigate', (event, url) => {
-    if (!isTrustedRenderer(url)) event.preventDefault()
+    if (agreement || !isTrustedRenderer(url)) event.preventDefault()
   })
   win.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) =>
     callback(false),

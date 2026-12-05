@@ -1,5 +1,6 @@
 import { bundledProjectRoot } from './bundled-project-root'
 import { BrowserWindow } from 'electron'
+import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import assert from 'node:assert/strict'
@@ -13,6 +14,11 @@ type Check = (name: string, route: string, run: () => Promise<void>) => Promise<
 interface TestAdapter {
   reviewHistory(uid: string, focus?: boolean): Promise<unknown>
   ensure(): Promise<{ ok: boolean }>
+  preparePending(): Promise<{ ok: boolean }>
+  drainEvents(): Promise<{
+    ok: boolean
+    events?: Array<{ uid: string; from: string; type: string; content: string; msgId: string }>
+  }>
   sendText(
     uid: string,
     text: string,
@@ -22,9 +28,13 @@ interface TestAdapter {
 /** 本机离线 HTML 中执行真实 PDD hook 与适配器，严禁触碰真实店铺或真实发送接口。 */
 export async function domSendChecks(check: Check) {
   const loader = createRequire(path.join(__dirname, 'smoke.cjs'))
-  const { PddWebAdapter } = loader(
+  const { PddWebAdapter, HOOK_PATH, versionOf } = loader(
     path.join(bundledProjectRoot, 'vendor/lingtu-runtime/desk-v1/src/adapters/pdd-web.js'),
-  ) as { PddWebAdapter: new (options: Record<string, unknown>) => unknown }
+  ) as {
+    PddWebAdapter: new (options: Record<string, unknown>) => unknown
+    HOOK_PATH: string
+    versionOf(source: string): number
+  }
   const fixture = new BrowserWindow({
     show: false,
     webPreferences: {
@@ -63,22 +73,37 @@ export async function domSendChecks(check: Check) {
   ) as TestAdapter
   const load = async (mode: string) => {
     nativeInputs = 0
-    // 旧 DOM 夹具没有真实 MMS 的 LI#middlePanel_list_<msgId>，因此显式声明聊天消息区
-    // `.chatMessage` 边界；hook 的 legacy 兜底只在该边界内读无 ID 气泡，绝不读左侧
-    // 联系人预览。真实中间消息结构另由下方 dom-send:real-middle-row 覆盖。
-    const html = `<!doctype html><html><body><div class="chat-item-box active" data-random="buyer-1">测试买家</div><div class="chatMessage"><div id="buyer-history"><div class="chat-item customerMessage"><p class="chat-message-content">买家原始问题</p></div></div></div><textarea style="width:400px;height:80px"></textarea>${mode === 'no-button' ? '' : '<button>发送</button>'}<div class="chatMessage"><div id="messages"></div></div><script>
+    // 合成消息同时进入会话状态和可见消息行，保证角色核验和页面回显都走真实的离线验收通路。
+    const html = `<!doctype html><html><body>
+      <div id="app"><div class="chat-item-box active" data-random="buyer-1">测试买家</div></div>
+      <div class="middlePanel"><ul id="buyer-history" class="message-list"></ul><ul id="messages" class="message-list"></ul></div>
+      <textarea style="width:400px;height:80px"></textarea>${mode === 'no-button' ? '' : '<button>发送</button>'}<script>
       window.clicks=0;window.keys=0;window.inputs=[];document.addEventListener('keydown',()=>window.keys++);
+      const conv={userInfo:{uid:'buyer'},messageList:[]};
+      document.querySelector('#app').__vue__={$store:{state:{selectingChatUid:'buyer',currentUserInfo:conv,chatList:[conv]},getters:{}}};
+      let sequence=9001;
+      window.addFixtureMessage=(container,role,content)=>{
+        const id=String(sequence++);
+        const row=document.createElement('li');
+        row.id='middlePanel_list_'+id;
+        row.className='clearfix onemsg';
+        row.innerHTML='<div class="merchantMessage"><div class="'+(role==='user'?'buyer-item':'cs-item')+'"><div class="msg-content"><p class="msg-content-box"></p></div></div></div>';
+        row.querySelector('.msg-content-box').textContent=content;
+        document.getElementById(container).append(row);
+        conv.messageList.push({msg_id:id,from:{role},content,ts:Date.now()});
+      };
+      window.addFixtureMessage('buyer-history','user','买家原始问题');
+      ${mode === 'buyer-image' ? "conv.messageList.push({msg_id:'fixture-image',from:{role:'user'},type:2,content:'https://fixture.example.test/buyer.png',ts:Date.now()});" : ''}
       const input=document.querySelector('textarea');
       input.addEventListener('input',event=>window.inputs.push({value:input.value,data:event.data}));
       ${mode === 'busy' ? "input.value='人工草稿';" : ''}
       ${mode === 'edited' ? "input.addEventListener('input',()=>{input.value='人工改写';});" : ''}
-      document.querySelector('button')?.addEventListener('click',(event)=>{window.trusted=event.isTrusted;window.clicks++;const value=input.value;input.value='';${mode === 'no-echo' ? '' : "const bubble=document.createElement('div');bubble.className='chat-item merchantMessage';const p=document.createElement('p');p.className='chat-message-content';p.textContent=value;bubble.append(p);document.querySelector('#messages').append(bubble);"}});
+      document.querySelector('button')?.addEventListener('click',(event)=>{window.trusted=event.isTrusted;window.clicks++;const value=input.value;input.value='';${mode === 'no-echo' ? '' : "window.addFixtureMessage('messages','mall_cs',value);"}});
       </script></body></html>`
     await fixture.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html))
     assert.equal((await adapter.ensure()).ok, true)
   }
-  // 真实 1.0.62/1.0.64 中央消息结构：LI#middlePanel_list_<msgId> + 同 UID Vuex 角色，
-  // 左侧只放联系人预览。用于确认 v15 发送/回显通路，不替代上面的 legacy 兼容断言。
+  // 单独验证中央消息结构与左侧联系人预览并存时，只读取中间会话。
   const loadV13 = async () => {
     nativeInputs = 0
     const html = `<!doctype html><html><body><div id="app"><div class="chat-item-box active" data-random="buyer-0-reply"><p class="chat-message-content">左侧预览旧缓存</p></div></div><div class="middlePanel"><ul class="message-list"><li id="middlePanel_list_9001" class="clearfix onemsg"><div class="merchantMessage"><div class="buyer-item"><div class="msg-content"><p class="msg-content-box">买家原始问题</p></div></div></div></li></ul></div><textarea style="width:400px;height:80px"></textarea><button>发送</button><script>
@@ -97,6 +122,27 @@ export async function domSendChecks(check: Check) {
       `({clicks:window.clicks,keys:window.keys,value:document.querySelector('textarea').value,text:document.querySelector('#messages').textContent})`,
     ) as Promise<{ clicks: number; keys: number; value: string; text: string }>
   try {
+    await check('dom-receive:buyer-text-and-image', '/fixture/pdd', async () => {
+      await load('buyer-image')
+      assert.equal((await bulkAdapter.preparePending()).ok, true)
+      const received = await bulkAdapter.drainEvents()
+      assert.equal(received.ok, true)
+      const messages = received.events?.filter((message) => message.uid === 'buyer')
+      assert.ok(
+        messages?.some(
+          (message) =>
+            message.from === 'buyer' &&
+            message.type === 'text' &&
+            message.content === '买家原始问题',
+        ),
+      )
+      const image = messages?.filter((message) => message.msgId === 'fixture-image')
+      assert.ok(image)
+      assert.equal(image.length, 1)
+      assert.equal(image[0]?.from, 'buyer')
+      assert.equal(image[0]?.type, 'image')
+      assert.equal(image[0]?.content, 'https://fixture.example.test/buyer.png')
+    })
     await check('dom-fill:whole-reply-single-input', '/fixture/pdd', async () => {
       await load('success')
       const text = '您好👨‍👩‍👧‍👦，这是整段回复。\n换行和规格信息也一次填入。'.repeat(20)
@@ -114,7 +160,7 @@ export async function domSendChecks(check: Check) {
         await load(mode === 'new-message' ? 'success' : mode)
         if (mode === 'new-message')
           await fixture.webContents.executeJavaScript(
-            `document.querySelector('textarea').addEventListener('input',()=>{const item=document.createElement('div');item.className='chat-item customerMessage';item.innerHTML='<p class="chat-message-content">买家刚发的新消息</p>';document.querySelector('#buyer-history').append(item)},{once:true});void 0`,
+            `document.querySelector('textarea').addEventListener('input',()=>window.addFixtureMessage('buyer-history','user','买家刚发的新消息'),{once:true});void 0`,
           )
         assert.equal((await bulkAdapter.sendText('buyer', '不能误发的整段回复')).ok, false)
         assert.equal((await stats()).clicks, 0)
@@ -140,7 +186,7 @@ export async function domSendChecks(check: Check) {
       await check(`dom-typing:${mode}-stops`, '/fixture/pdd', async () => {
         await load('success')
         await fixture.webContents.executeJavaScript(
-          `document.querySelector('textarea').addEventListener('input',()=>{${mode === 'switch-buyer' ? "document.querySelector('.chat-item-box').setAttribute('data-random','other-1')" : "const item=document.createElement('div');item.className='chat-item customerMessage';item.innerHTML='<p class=\"chat-message-content\">新的买家消息</p>';document.querySelector('#buyer-history').append(item)"}},{once:true})`,
+          `document.querySelector('textarea').addEventListener('input',()=>{${mode === 'switch-buyer' ? "document.querySelector('.chat-item-box').setAttribute('data-random','other-1')" : "window.addFixtureMessage('buyer-history','user','新的买家消息')"}},{once:true})`,
         )
         assert.equal((await adapter.sendText('buyer', '正在逐字输入，不得发错买家')).ok, false)
         assert.equal((await stats()).clicks, 0)
@@ -164,7 +210,7 @@ export async function domSendChecks(check: Check) {
       const baseline = await adapter.reviewHistory('buyer', true)
       assert.ok(pageReviewFingerprint(baseline))
       await fixture.webContents.executeJavaScript(
-        `document.querySelector('#buyer-history').innerHTML='<div class="chat-item customerMessage"><p class="chat-message-content">买家原始问题</p></div>'; window.fetch=()=>Promise.reject(Error('历史接口不可用')); void 0`,
+        `const history=document.querySelector('#buyer-history'); history.replaceWith(history.cloneNode(true)); window.fetch=()=>Promise.reject(Error('历史接口不可用')); void 0`,
       )
       assert.equal(
         pageReviewFingerprint(await adapter.reviewHistory('buyer', false)),
@@ -226,7 +272,9 @@ export async function domSendChecks(check: Check) {
       )) as { clicks: number; keys: number; hook: number; rows: number; text: string }
       assert.equal(s.clicks, 1)
       assert.equal(s.keys, 0)
-      assert.equal(s.hook, 17)
+      const expectedHook = versionOf(readFileSync(HOOK_PATH, 'utf8'))
+      assert.ok(expectedHook > 0, '应能识别固定上游 hook 版本')
+      assert.equal(s.hook, expectedHook)
       assert.equal(s.rows, 2, '初始消息 + 一条真实回显')
       assert.ok(s.text.includes(text))
       const history = (await adapter.reviewHistory('buyer', false)) as {

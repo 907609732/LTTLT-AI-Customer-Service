@@ -2,6 +2,7 @@
 defineProps<{
   steps: readonly string[]
   current: number
+  passedThrough?: number
   label: string
   deferred?: number
   disabled?: (index: number) => boolean
@@ -17,7 +18,10 @@ const emit = defineEmits<{ select: [index: number] }>()
       v-for="(step, index) in steps"
       :key="step"
       class="wizard-step"
-      :class="{ active: current === index, passed: current > index && deferred !== index }"
+      :class="{
+        active: current === index,
+        passed: index < Math.min(current, passedThrough ?? current) && deferred !== index,
+      }"
       :type="disabled ? 'button' : undefined"
       :disabled="disabled?.(index)"
       :title="deferred === index ? '稍后继续' : stepTitle?.(index, step)"
@@ -25,7 +29,11 @@ const emit = defineEmits<{ select: [index: number] }>()
       @click="disabled && emit('select', index)"
     >
       <span class="step-circle">{{
-        deferred === index ? '—' : current > index ? '✓' : index + 1
+        deferred === index
+          ? '—'
+          : index < Math.min(current, passedThrough ?? current)
+            ? '✓'
+            : index + 1
       }}</span>
       <span>{{ step }}</span>
     </component>
@@ -56,6 +64,9 @@ const emit = defineEmits<{ select: [index: number] }>()
 button.wizard-step:enabled {
   cursor: pointer;
 }
+button.wizard-step:enabled:not(.active, .passed) {
+  color: #536780;
+}
 button.wizard-step:enabled:hover {
   color: #2468ff;
 }
@@ -75,6 +86,7 @@ button.wizard-step:enabled:hover {
   right: calc(-50% + 11px);
   top: 10px;
   background: #aab2be;
+  pointer-events: none;
 }
 .wizard-step.passed::after {
   background: #63c83d;

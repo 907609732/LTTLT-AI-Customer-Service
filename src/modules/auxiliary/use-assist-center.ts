@@ -325,16 +325,20 @@ export function useAssistCenter() {
         })
       })
   }
+  function canResume(row: Conversation) {
+    return row.status === 'handoff' || Boolean(row.handoffAlert)
+  }
   async function resume(row: Conversation) {
-    if (row)
-      await runTask(async () => {
-        await runtime.run({
-          action: 'resume-conversation',
-          storeId: row.storeId,
-          conversationId: row.uid,
-        })
-        task.message.value = '该会话已转回 AI'
+    if (!canResume(row)) return
+    const version = epoch
+    await runTask(async () => {
+      const result = await runtime.run({
+        action: 'resume-conversation',
+        storeId: row.storeId,
+        conversationId: row.uid,
       })
+      if (version === epoch && !disposed) task.message.value = result.message
+    })
   }
   let preferenceSave = Promise.resolve()
   function updatePreferences(patch: AssistPreferencesPatch) {
@@ -776,6 +780,7 @@ export function useAssistCenter() {
     selectTab,
     focusCurrent,
     acceptHandoff,
+    canResume,
     resume,
     updatePreferences,
     soundTest,

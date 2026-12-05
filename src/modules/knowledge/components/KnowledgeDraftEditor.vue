@@ -8,6 +8,7 @@ const props = defineProps<{
   stores: { id: string; storeName: string }[]
   hasCanonical: boolean
   productEditor?: boolean
+  requireReview?: boolean
   scopeValue?: string
   loadAsset?: (id: string) => Promise<string>
 }>()
@@ -54,7 +55,7 @@ const minDate = computed(() => new Date().toISOString().slice(0, 16))
           本店 {{ binding.skuId ? 'SKU ' + binding.skuId : '商品覆盖' }}
         </option>
         <option value="store">本店通用问答</option>
-        <option value="template">公共模板（选择应用店铺）</option>
+        <option v-if="!requireReview" value="template">公共模板（选择应用店铺）</option>
       </select></label
     >
     <fieldset v-if="draft.scope.kind === 'template'">
@@ -99,7 +100,7 @@ const minDate = computed(() => new Date().toISOString().slice(0, 16))
         "
     /></label>
     <p class="knowledge-muted">
-      {{ draft.sourceRefs?.length || 0 }} 个精确来源版本；手写修改不会自动审核。
+      {{ draft.sourceRefs?.length || 0 }} 条来源；手写修改须审核后生效。
     </p>
     <KnowledgeVisualEvidence
       v-if="draft.modelEvidence && loadAsset"
@@ -108,9 +109,9 @@ const minDate = computed(() => new Date().toISOString().slice(0, 16))
     />
     <div class="knowledge-editor-actions">
       <button data-testid="save-draft" type="submit">
-        {{ draft.scope.kind === 'store' ? '保存并生效' : '保存草稿' }}</button
+        {{ draft.scope.kind === 'store' && !requireReview ? '保存并生效' : '保存草稿' }}</button
       ><button
-        v-if="draft.scope.kind !== 'store'"
+        v-if="draft.scope.kind !== 'store' || requireReview"
         type="button"
         class="primary"
         @click="emit('review')"

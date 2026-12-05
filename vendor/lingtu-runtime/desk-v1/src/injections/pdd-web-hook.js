@@ -22,7 +22,7 @@
 (function () {
   'use strict';
 
-  var VER = 17;
+  var VER = 19;
   var reviewPageId=Date.now().toString(36)+Math.random().toString(36).slice(2);
   window.__PDD_WEB_VER = VER;
 
@@ -332,9 +332,9 @@
   function roleToFrom(role) {
     var r = trimStr(role).toLowerCase();
     if (!r) return '';
-    if (/mall|merchant|seller|shop|cs|kefu|客服|商家/.test(r)) return 'seller';
-    if (/user|buyer|consumer|买家|顾客|customer/.test(r)) return 'buyer';
     if (/system|notice|系统/.test(r)) return 'system';
+    if (/^(mall_cs|mall|merchant|seller|shop|cs|kefu|客服|商家)$/.test(r)) return 'seller';
+    if (/^(user|buyer|consumer|customer|买家|顾客)$/.test(r)) return 'buyer';
     return '';
   }
   function typeFromNumber(v) {
@@ -455,12 +455,27 @@
   }
 
   function nativeRole(node) {
+    if (!node) return '';
     var sender = node && (node.from || node.sender) || {};
+    var type = Number(node && (node.type !== undefined ? node.type : node.msg_type));
+    var template = trimStr(node && node.template_name).toLowerCase();
+    if ((type === 41 && template === 'user_source') ||
+        (type === 31 && template === 'mall_robot_man_intervention_and_restart') ||
+        platformNoticeText(extractContent(node).content)) return 'system';
     return roleToFrom(sender.role || sender.type || (node && (node.role || node.send_type)));
   }
 
+  // 旧页面/历史只剩正文时，仅识别这两个已确认的平台模板。
+  function platformNoticeText(content) {
+    var text = trimStr(content).replace(/\s+/g, '');
+    return /^(?:\[商品\])?\[?当前用户来自商品详情页\]?$/.test(text) ||
+      /^您接待过此消费者[，,]为避免插嘴[、，,]抢答[，,]机器人已暂停接待[，,](?:(?:&gt;|>){2})?点此【立即恢复接待】(?:(?:&lt;|<){2})?$/.test(text);
+  }
+
   function nativePlatformRobot(node) {
-    return isPlatformRobot(node) && nativeRole(node) !== 'buyer';
+    if (!isPlatformRobot(node)) return false;
+    var role = nativeRole(node);
+    return role !== 'buyer' && role !== 'system';
   }
 
   function normalizeNode(node) {
@@ -470,6 +485,7 @@
     var fromUid = trimStr(from.uid || node.from_uid || node.uid || '');
     var toUid = trimStr(to.uid || node.to_uid || node.uid || '');
     var dir = nativeRole(node);
+    if (dir === 'system') return null;
     if (!dir) {
       if (state.selfUid && fromUid && fromUid === state.selfUid) dir = 'seller';
       else if (node.manual_reply === 1 || node.is_aut === 0) dir = 'seller';
@@ -602,12 +618,7 @@
 
     // 方向未知的帧不进入任何队列，也不写 seen/水位：稍后 store/DOM 提供明确角色时
     // 必须仍能按真实买家/卖家归属；真正的 system 提示才按历史规则吸收。
-    if (m.from === 'unknown') return;
-    // 系统提示不进入待回复队列
-    if (m.from === 'system') {
-      absorb(uid, m);
-      return;
-    }
+    if (m.from === 'unknown' || m.from === 'system' || platformNoticeText(m.content)) return;
     // 持久化水位：页面重载后历史消息在这里被拦住
     if (isReplayByWatermark(uid, m)) {
       state.stats.replayed++;
@@ -915,7 +926,6 @@
     '#chat-container',
   ];
   var NODE_SELECTORS = '[class*="bubble"],[class*="msg"],[class*="message"],[class*="text"]';
-  var SYSTEM_RE = /^(\d{1,2}:\d{2}|昨天|今天|前天|星期|系统提示|对方正在输入|已读|未读|查看更多|转接)/;
 
   function visible(el) {
     if (!el || !el.getBoundingClientRect) return false;
@@ -1089,15 +1099,6 @@
     } catch (e) {}
     return '';
   }
-  function legacyRowRole(row) {
-    if (rowMessageId(row)) return '';
-    try {
-      if (row.classList && row.classList.contains('merchantMessage')) return 'seller';
-      if (row.querySelector && row.querySelector('.merchantMessage')) return 'seller';
-    } catch (e) {}
-    // 历史 DOM 无明确标记时的原有口径：非卖家气泡按买家处理。
-    return 'buyer';
-  }
   // 只取已核实的正文节点；时间、昵称、机器人标签、菜单动作、卡片价格和按钮都不进入正文。
   // floor_item.text 在实店样本里与菜单项同级，未证明是正文，故不列入。
   var ROW_CONTENT_SEL = '.msg-content-box, .good-name, .msg-content .text, .msg-content .title, .msg-content .content';
@@ -1191,7 +1192,7 @@
       var m = list[i];
       var id = trimStr(m && (m.msg_id || m.msgId || m.message_id || ''));
       if (!id) continue;
-      var role = roleToFrom((m.from && (m.from.role || m.from.type)) || '');
+      var role = nativeRole(m);
       // 与 normalizeNode 同口径：ts/time/create_time，秒级时间戳转毫秒。
       var ts = Number(m.ts !== undefined ? m.ts : m.time !== undefined ? m.time : m.create_time);
       if (isFinite(ts) && ts > 0 && ts < 1e12) ts = ts * 1000;
@@ -1249,14 +1250,20 @@
     return rowText(row, max || 500);
   }
   // 有 middlePanel ID 的行只认同一 msgId 的 Vuex 角色（权威）；新行先于 Vuex 时等待，
-  // 不按 DOM 类名猜角色。历史无 ID 面板才用原有局部标记兜底。
+  // 不按 DOM 布局猜角色。无 ID 的旧行须匹配同会话原文，且角色无歧义。
   function rowRole(row, known) {
     var id = rowMessageId(row);
     if (id) {
       var stored = known && known[id];
       return stored && stored.role ? stored.role : '';
     }
-    return legacyRowRole(row);
+    var text = rowText(row, 2000);
+    if (!text) return '';
+    if (platformNoticeText(text)) return 'system';
+    var roles = new Set(Object.keys(known).filter(function (key) {
+      return known[key].content === text;
+    }).map(function (key) { return known[key].role; }));
+    return roles.size === 1 ? roles.values().next().value : '';
   }
   /**
    * 已知会话数据下，真实消息行必须属于当前买家；否则说明消息区仍是旧会话
@@ -1304,12 +1311,13 @@
         var dom = rowDomRole(row);
         var stored = known[id] && known[id].role;
         // 同一消息的 DOM 方向与 Vuex 角色冲突时，页面数据不可信。
-        if (dom && stored && dom !== stored) return false;
+        if (dom && stored && stored !== 'system' && dom !== stored) return false;
         continue;
       }
       // 历史无 ID 行：单条相同文本可能只是两位买家的公共问候，不能据此把整个旧面板
       // 认成当前买家；只要有一条无法证明归属就 fail closed。
       var text = rowText(row, 500);
+      if (platformNoticeText(text)) continue;
       if (!text || !knownTexts[text]) return false;
     }
     return true;
@@ -1395,11 +1403,9 @@
     for (var i = start; i < list.length; i++) {
       var m = list[i];
       if (!m || typeof m !== 'object' || nativePlatformRobot(m)) continue;
-      var role = (m.from && m.from.role) || '';
       var from = nativeRole(m);
       if (buyerStart !== undefined && from !== 'buyer') continue;
-      if (!from) from = /user|buyer/.test(String(role).toLowerCase()) ? 'buyer' : 'seller';
-      if (from === 'system') continue;
+      if (from !== 'buyer' && from !== 'seller') continue;
       var body = bodyOf(m);
       if (!body.content) continue;
       state.stats.storeMsgs++;
@@ -1646,10 +1652,10 @@
       return;
     }
     if (!pr || pr.width < 50) return;
-    var mid = pr.left + pr.width / 2;
     var nodes = panel.querySelectorAll(NODE_SELECTORS);
     state.stats.domNodes += nodes.length;
     var uid = scanUid || resolveActiveUid();
+    var known = uid ? knownMessageIndex(uid) : null;
     for (var i = 0; i < nodes.length; i++) {
       var el = nodes[i];
       if (el.querySelector(NODE_SELECTORS)) continue; // 只取叶子节点，避免父容器重复文本
@@ -1668,12 +1674,9 @@
         state.stats.domSeen++;
         continue;
       }
-      var from;
-      if (SYSTEM_RE.test(text)) from = 'system';
-      else {
-        var center = r.left + r.width / 2;
-        from = center > mid ? 'seller' : 'buyer';
-      }
+      // 无法证实消息行与发送方时，网页文字不能进入会话。
+      var from = rowRole(el, known);
+      if (from !== 'buyer' && from !== 'seller') continue;
       var t = typeFromContent(text);
       try {
         var gts = timeNear(el);
@@ -1864,7 +1867,25 @@
     }
     return count;
   }
-  async function waitForEcho(uid, text, timeoutMs, since, baseline) {
+  function duplicateReplyWarning() {
+    var controls = document.querySelectorAll('button,[role="button"]');
+    for (var i = 0; i < controls.length; i++) {
+      var edit = controls[i];
+      if (trimStr(edit.textContent) !== '去修改' || !visible(edit) || hiddenByStyle(edit)) continue;
+      var box = edit.parentElement;
+      for (var depth = 0; box && box !== document.body && depth < 6; depth++, box = box.parentElement) {
+        var text = trimStr(box.textContent).replace(/\s+/g, '');
+        if (!text.startsWith('服务态度提醒') ||
+            !/您已向当前消费者发送过\d+条相同内容的消息[，,]确认继续发送[？?]/.test(text)) continue;
+        var buttons = box.querySelectorAll('button,[role="button"]');
+        if (Array.prototype.some.call(buttons, function (button) {
+          return trimStr(button.textContent) === '继续发送' && visible(button) && !hiddenByStyle(button);
+        })) return true;
+      }
+    }
+    return false;
+  }
+  async function waitForEcho(uid, text, timeoutMs, since, baseline, interrupted) {
     var target = trimStr(text, 2000);
     var key = normUid(uid || '');
     var from = Number(since) || Date.now();
@@ -1874,6 +1895,7 @@
       if (e && e.text === target && e.at >= from && e.uid === key &&
           !knownPlatformRobot(key, e.msgId)) return true;
       if(sellerEchoCount(key,target)>baseline)return true;
+      if (interrupted && interrupted()) return false;
       await sleep(80);
     }
     return false;
@@ -2307,6 +2329,7 @@
         // 未知方向的行不猜测：既不当买家写入待回复，也不当卖家确认回显；
         // 页面仍有无法归属的可见行时不能声称基线完整，否则批准后新未知消息会被指纹忽略。
         var from=rowRole(row,known);
+        if(from==='system')continue;
         if(from!=='seller'&&from!=='buyer'){complete=false;continue;}
         if(from==='seller'&&platformRobotRow(row,known))continue;
         var content=rowContent(row,known,2000),media=rowMedia(row);
@@ -2440,6 +2463,7 @@
       }
       var el = findInput();
       if (!el) return { ok: false, reason: 'input_not_found' };
+      if (duplicateReplyWarning()) return { ok: false, reason: 'input_busy', detail: 'duplicate_reply_warning' };
       if (trimStr(readEditor(el))) return { ok: false, reason: 'input_busy' };
       var ctx = { uid: key, text: content, editor: el, baseline: sellerEchoCount(uid, content),
         at: Date.now(), token: operationId, attempted: false, cancelled: false };
@@ -2497,7 +2521,13 @@
       var ctx = nativeTextSend;
       if (!ctx || ctx.uid !== normUid(uid) || ctx.token !== token) return { ok: false, reason: 'send_unconfirmed' };
       try {
-        var confirmed = await waitForEcho(uid, ctx.text, CONF.sendConfirmMs, ctx.at, ctx.baseline);
+        var duplicate = false;
+        var confirmed = await waitForEcho(uid, ctx.text, CONF.sendConfirmMs, ctx.at, ctx.baseline, function () {
+          duplicate = ctx.attempted && !ctx.cancelled && resolveActiveUid() === ctx.uid &&
+            trimStr(readEditor(ctx.editor)) === ctx.text && duplicateReplyWarning();
+          return duplicate;
+        });
+        if (duplicate) return { ok: false, reason: 'send_unconfirmed', detail: 'duplicate_reply_warning' };
         if (!confirmed || !ctx.attempted || ctx.cancelled) return { ok: false, reason: 'send_unconfirmed', detail: 'no_native_send_echo' };
         var msgId = 'ui-' + Date.now().toString(36) + '-' + hash32(ctx.text);
         pushSent(uid, { msgId: msgId, from: 'seller', type: 'text', content: ctx.text, ts: Date.now() });

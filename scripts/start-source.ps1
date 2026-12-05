@@ -1,6 +1,12 @@
 ﻿param([switch]$NoBuild)
 
 $ErrorActionPreference = 'Stop'
+# Node emits UTF-8; Windows PowerShell otherwise decodes native output using
+# the system code page, corrupting Chinese when it passes through a log pipe.
+$utf8 = New-Object System.Text.UTF8Encoding($false)
+[Console]::InputEncoding = $utf8
+[Console]::OutputEncoding = $utf8
+$OutputEncoding = $utf8
 Set-Location (Split-Path $PSScriptRoot -Parent)
 
 try {
@@ -69,21 +75,14 @@ public static class SourceConsoleLifetime {
     }
 
     if (-not (Test-Path 'node_modules\vite\bin\vite.js') -or -not (Test-Path $electron)) {
-        Write-Host '[1/4] 正在安装项目依赖…'
+        Write-Host '正在安装项目依赖…'
         & npm.cmd ci
         if ($LASTEXITCODE -ne 0) { throw '依赖安装失败，请检查网络和上方错误后重试。' }
     } else {
-        Write-Host '[1/4] 项目依赖已就绪。'
+        Write-Host '项目依赖已就绪。'
     }
-    Write-Host '[2/4] 正在构建界面…'
-    & node.exe node_modules/vite/bin/vite.js build
-    if ($LASTEXITCODE -ne 0) { throw '界面构建失败。' }
-    Write-Host '[3/4] 正在构建桌面程序…'
-    & node.exe scripts/build-electron.mjs
-    if ($LASTEXITCODE -ne 0) { throw '桌面程序构建失败。' }
-    Write-Host '[4/4] 正在运行，以下显示程序日志。' -ForegroundColor Green
-    $app = Start-Process -FilePath $electron -ArgumentList '.' -NoNewWindow -Wait -PassThru
-    if ($app.ExitCode -ne 0) { throw "程序异常退出，退出码：$($app.ExitCode)" }
+    & node.exe scripts/start-source-dev.mjs
+    if ($LASTEXITCODE -ne 0) { throw "源码程序异常退出，退出码：$LASTEXITCODE" }
     Write-Host '程序已停止。'
     exit 0
 } catch {

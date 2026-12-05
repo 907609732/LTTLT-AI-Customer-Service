@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import type { Conversation } from './backend'
+import { knowledgeDraftSchema } from './knowledge'
 
 export type TurnMessage = Conversation['messages'][number]
 export function turnKey(message: TurnMessage) {
@@ -28,12 +29,21 @@ export const turnChangeSchema = z.object({
     z.object({
       kind: z.literal('save'),
       question: z.string().trim().min(1).max(1000),
+      answer: z.string().trim().min(1).max(8000).optional(),
+      category: knowledgeDraftSchema.shape.category,
+      keywords: knowledgeDraftSchema.shape.keywords.removeDefault().optional(),
+      answerImageIds: knowledgeDraftSchema.shape.answerImageIds,
+      matchEnabled: knowledgeDraftSchema.shape.matchEnabled,
       scope: z.enum(['store', 'products']),
       bindings: z.array(z.string().min(1)).max(100),
       catalogProductIds: z.array(z.string().min(1).max(200)).max(100).optional(),
     }),
   ]),
 })
+export type SaveTurnKnowledge = Extract<
+  z.infer<typeof turnChangeSchema>['operation'],
+  { kind: 'save' }
+>
 export interface SavedTurnKnowledge {
   entryId: string
   revision: number
@@ -43,6 +53,7 @@ export interface SavedTurnKnowledge {
   label: string
   outcome: '新增' | '更新' | '已存在' | '新增问法'
   removed?: boolean
+  reviewStatus?: 'pending' | 'published' | 'superseded'
 }
 export interface TurnEntry {
   revision: number

@@ -34,6 +34,7 @@ import { SendModeAuthorizations } from './send-mode-authorizations'
 import { createRequire } from 'node:module'
 import { ReplyPacingStore, createUidIntervalResolver } from './reply-pacing'
 import { createReplyValidityGate } from './welcome-delay'
+import { readStoreReplyState, storeReplyIssue } from './store-reply-state'
 import { normalizeWelcomeSetting } from '../src/shared/contracts/welcome'
 import { describeReplyPacing } from '../src/shared/reply-pacing'
 import { MANUAL_REPLY_KEYWORDS_SCREEN, normalizeManualReplyKeywords } from './manual-reply-keywords'
@@ -83,10 +84,16 @@ import {
 import { localVisionCapability } from './model-capabilities'
 import { listCustomModels } from './list-custom-models'
 import { ReviewConsole, type SendProposal } from './review-console'
+import { pageReviewSchema, repeatsSellerReply } from './conversation-review'
 import { configureDomTextAdapter } from './dom-text-adapter'
+import { observePddManualReplies } from './pdd-manual-reply-source'
 import { createAssistedContext } from './generic-phrases'
 import { createManagedContextBridge } from './managed-context'
-import { createConversationThread, unobservedConversationMessages } from './conversation-context'
+import {
+  createConversationThread,
+  isPddPlatformNotice,
+  unobservedConversationMessages,
+} from './conversation-context'
 import type { WorkerObservation } from './message-diagnostics'
 import {
   SIM_PLATFORM_ID,
@@ -107,9 +114,9 @@ import {
 } from './xianyu'
 import { createSimServer } from './sim-server'
 import { registerStoreBrowserEnvironment } from './store-browser'
+import { installPddStorePopups } from './pdd-store-popups'
 import { QcEvidenceArchive } from './qc-evidence'
 import { turnChangeSchema } from '../src/shared/contracts/qc-turns'
-import { QcTurnRepository } from './qc-turns'
 import { QcSignals } from './qc-signals'
 import { QcReviewed } from './qc-reviewed'
 import { HandoffAlerts } from './handoff-alerts'
@@ -364,7 +371,7 @@ export function createLocalRuntime(options: {
   }>('desk-v1/src/main/config.js', 'Config')
   const pacingConfig = new Config({ file: path.join(dataDir, 'config.json') })
   // 旧版固定间隔（含 60 秒）不再改写：原值留在 config.json 供审计/回退，
-  // 新的随机节奏单独保存在 reply-pacing.json，首次缺失时迁移为 1～3 秒随机。
+  // 新的随机节奏单独保存在 reply-pacing.json，首次缺失时迁移为 2～4 秒随机。
   const replyPacing = new ReplyPacingStore(dataDir, pacingConfig.all().reply.perUidMinIntervalMs)
   // 开关与关键词原文分开保存：关闭匹配不触碰 ConfigStore 中的关键词数组。
   const shopKeywords = new StoreReceptionKeywords(dataDir)
@@ -518,7 +525,7 @@ export function createLocalRuntime(options: {
     load: (win) => loadRenderer(win, '/reply-monitor'),
   })
   const qcEvidence = new QcEvidenceArchive(dataDir)
-  const qcTurns = new QcTurnRepository(knowledgeRepository)
+  const qcTurns = knowledge.questionHandling
   const qcSignals = new QcSignals(dataDir)
   function firstMessages(conversations: ReturnType<typeof read>['conversations']) {
     return new Map(
@@ -583,8 +590,16 @@ export function createLocalRuntime(options: {
       rows.filter((row) => visibleStore(row.storeId))
     const visibleRecord = <T>(record: Record<string, T>) =>
       Object.fromEntries(Object.entries(record).filter(([storeId]) => visibleStore(storeId)))
+    const pddStores = new Set(
+      snapshot.stores.filter((store) => store.platform === 'pdd-web').map((store) => store.id),
+    )
     return {
       ...snapshot,
+      conversations: visibleRows(snapshot.conversations).map((row) =>
+        pddStores.has(row.storeId)
+          ? { ...row, messages: row.messages.filter((message) => !isPddPlatformNotice(message)) }
+          : row,
+      ),
       pacingByStore: Object.fromEntries(pacingIds.map((id) => [id, replyPacing.snapshot(id)])),
       receptionKeywordsByStore: Object.fromEntries(
         snapshot.stores
@@ -597,7 +612,7 @@ export function createLocalRuntime(options: {
         // 按平台独立判断：缺某个加载项时该平台显示"缺少加载项"，其余平台不受影响。
         platforms: [
           ...snapshot.capabilities.platforms.filter((item) => item.id !== 'doudian-client'),
-          ...platformAddonEntries(app.getAppPath()),
+          ...platformAddonEntries(app.isPackaged ? app.getAppPath() : bundledProjectRoot),
         ],
         visionModel: visionAssemblyRef.current?.snapshot() ?? defaultVisionModelSnapshot(),
       },
@@ -610,7 +625,6 @@ export function createLocalRuntime(options: {
         })),
       ...(purgedStoreIds.size
         ? {
-            conversations: visibleRows(snapshot.conversations),
             quality: visibleRows(snapshot.quality),
             workOrders: visibleRows(snapshot.workOrders),
             welcomeByStore: visibleRecord(snapshot.welcomeByStore),
@@ -718,12 +732,7 @@ export function createLocalRuntime(options: {
       const setting = readWelcomeCheck().welcomeByStore[storeId]
       return setting ? normalizeWelcomeSetting(setting) : undefined
     },
-    readStore: (storeId) => {
-      const store = readWelcomeCheck().stores.find((row) => row.id === storeId)
-      return store
-        ? { online: store.runtime.online === true, aiEnabled: store.aiEnabled }
-        : undefined
-    },
+    readStore: (storeId) => readStoreReplyState(readWelcomeCheck(), storeId),
     conversation: (storeId, uid) => {
       const messages =
         readWelcomeCheck().conversations.find((row) => row.storeId === storeId && row.uid === uid)
@@ -801,7 +810,6 @@ export function createLocalRuntime(options: {
     const win = createWindow({ native: true, developerDebug: !app.isPackaged })
     logWindow = win
     developerDebug?.attach(win)
-    win.setAlwaysOnTop(true)
     const parent = options.getWindow()
     const closeLog = () => {
       if (!win.isDestroyed()) win.destroy()
@@ -976,6 +984,28 @@ export function createLocalRuntime(options: {
       platformAdapters.set(store.id, adapter)
       if (store.platform === 'pdd-web') {
         const coordinated = platformWrites.bind(store.id, adapter)
+        if (adapter && typeof adapter === 'object')
+          observePddManualReplies(
+            adapter,
+            () => vendorManager?.webContentsOf?.(store.id),
+            ({ startedAt, ts }) => {
+              const now = Date.now()
+              return (
+                !closed &&
+                managed.canAccessWorkspace() &&
+                !managed.snapshot().restartRequired &&
+                !purgedStoreIds.has(store.id) &&
+                startedAt >= now - 10_000 &&
+                startedAt <= now &&
+                ts >= startedAt - 1000 &&
+                ts <= now + 1000 &&
+                platformWrites.canAttributeManualReply(store.id, startedAt)
+              )
+            },
+            ({ uid, msgId, ts }) => {
+              if (replySources.recordConfirmedManualReply(store.id, uid, msgId, ts)) notifyReview()
+            },
+          )
         operationAdapters.set(store.id, coordinated.operations)
         return coordinated.backend
       }
@@ -1026,8 +1056,20 @@ export function createLocalRuntime(options: {
         }
         const manual = (id: string) => isMerchantWebPlatform(registry.get(id)?.platform ?? '')
         return {
-          open: (id: string) =>
-            manual(id) ? assist.openBackend(registry.get(id)!) : delegate.open?.(id),
+          open: async (id: string) => {
+            if (manual(id)) return assist.openBackend(registry.get(id)!)
+            const opened = await delegate.open?.(id)
+            const page = delegate.webContentsOf?.(id)
+            if (registry.get(id)?.platform === 'pdd-web' && page && !page.isDestroyed()) {
+              installPddStorePopups(
+                page,
+                (options) => new BrowserWindow(options),
+                (url) => shell.openExternal(url),
+              )
+              developerDebug?.syncPopupPolicy(id)
+            }
+            return opened
+          },
           stateOf: (id: string) =>
             manual(id)
               ? {
@@ -1157,7 +1199,11 @@ export function createLocalRuntime(options: {
         ? managedContext.prepare(sizeContext, prepared)
         : sizeContext(prepared)
     },
-    resolveConversationThread: createConversationThread(() => read().conversations),
+    resolveConversationThread: createConversationThread(
+      () => read().conversations,
+      (storeId) =>
+        assistStores().some((store) => store.id === storeId && store.platform === 'pdd-web'),
+    ),
     beforeSend: (proposal: SendProposal) => {
       const answerGroupReason = proposal.invalidReason
       knowledge.guardProposal(proposal)
@@ -1172,6 +1218,30 @@ export function createLocalRuntime(options: {
         proposal.invalidReason = () => previous?.() || guards.stock?.() || guards.material?.() || ''
       }
       const current = read()
+      const isPdd =
+        current.stores.find((store) => store.id === proposal.storeId)?.platform === 'pdd-web'
+      if (isPdd) {
+        const archived = current.conversations.find(
+          (row) => row.storeId === proposal.storeId && row.uid === proposal.uid,
+        )
+        const page = pageReviewSchema.safeParse(proposal.pageReview)
+        const pageMessages =
+          page.success && page.data.known && page.data.uid === proposal.uid
+            ? page.data.messages
+            : []
+        if (
+          repeatsSellerReply(proposal.text, archived?.messages ?? []) ||
+          repeatsSellerReply(proposal.text, pageMessages)
+        ) {
+          review.rejectFinalText(
+            proposal.storeId,
+            proposal.uid,
+            '刚给这位买家发过相同内容。请结合当前问题改写回复。',
+          )
+          void replyMonitor.open().catch(() => notifyReview())
+          return false
+        }
+      }
       const welcome = current.welcomeByStore[proposal.storeId]
       const greeting =
         proposal.welcome &&
@@ -1190,10 +1260,7 @@ export function createLocalRuntime(options: {
         const approved = await review.propose(proposal)
         return approved ? replyValidityGate(proposal, true) : false
       }
-      const decision =
-        read().stores.find((store) => store.id === proposal.storeId)?.platform === 'pdd-web'
-          ? sendAuthorizations.authorize(proposal, decide)
-          : decide()
+      const decision = isPdd ? sendAuthorizations.authorize(proposal, decide) : decide()
       // 新候选只显示不抢焦点的小监控窗，批准及自动模式均由统一发送门复核。
       void replyMonitor.open().catch(() => notifyReview())
       return Promise.resolve(decision).then((approved) => {
@@ -2000,7 +2067,7 @@ export function createLocalRuntime(options: {
             (c) => c.storeId === store && c.uid === record.uid,
           )
           if (!conversation) throw Error('原对话不存在')
-          qcTurns.change(store, record.id, conversation.messages, change, catalog)
+          qcTurns.change(store, record.id, conversation.messages, change, catalog, record.uid)
           notifyReview()
         }
         return {
@@ -2315,6 +2382,9 @@ export function createLocalRuntime(options: {
       ) {
         handoffTimes.resume(command.storeId, command.conversationId)
         handoffAlerts.resume(command.storeId, command.conversationId)
+        const issue = storeReplyIssue(readStoreReplyState(read(), command.storeId))
+        if (issue?.code === 'paused')
+          result = { ...result, message: '会话已转回 AI。店铺 AI 仍处于暂停，暂时不会回复。' }
       }
       if (command.action === 'open-store' && command.storeId)
         developerDebug?.syncPopupPolicy(command.storeId)

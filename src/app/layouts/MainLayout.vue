@@ -2,11 +2,13 @@
 import { isMerchantWebPlatform } from '@/shared/contracts/merchant-web'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { isNavigationFailure, useRoute, useRouter } from 'vue-router'
+import { Check, ZoomIn } from '@element-plus/icons-vue'
 import BrandMark from '@/shared/ui/BrandMark.vue'
 import ContactQrDialog from '@/shared/ui/ContactQrDialog.vue'
 import TopComputeCapsule from '@/app/components/TopComputeCapsule.vue'
 import SidebarFooter from '@/app/components/SidebarFooter.vue'
 import IconHomeFilled from '@/UI/icons/IconHomeFilled.vue'
+import IconArrowDown from '@/UI/icons/IconArrowDown.vue'
 import IconShop from '@/UI/icons/IconShop.vue'
 import IconMonitor from '@/UI/icons/IconMonitor.vue'
 import IconSearch from '@/UI/icons/IconSearch.vue'
@@ -39,10 +41,13 @@ const handoffCount = computed(
       (c) => c.handoffAlert === 'pending' || (!c.handoffAlert && c.status === 'handoff'),
     ).length,
 )
+const zoomOptions = [75, 100, 125, 150, 175, 200]
 const zoomPercent = ref(100)
+const zoomMenuOpen = ref(false)
 watch(
   () => runtime.platformStoreId,
   () => {
+    zoomMenuOpen.value = false
     zoomPercent.value = 100
     if (runtime.platformStoreId && desktop.setStoreZoom) {
       void desktop
@@ -55,15 +60,15 @@ watch(
     }
   },
 )
-async function changeZoom(event: Event) {
-  const percent = Number((event.target as HTMLSelectElement).value)
+async function changeZoom(percent: unknown) {
+  const storeId = runtime.platformStoreId
+  if (!storeId || typeof percent !== 'number' || !zoomOptions.includes(percent)) return
+  const workspaceId = runtime.snapshot.workspaceId
   await task.run(async () => {
     if (!desktop.setStoreZoom) throw Error('当前环境不支持网页缩放')
-    zoomPercent.value = await desktop.setStoreZoom({
-      workspaceId: runtime.snapshot.workspaceId,
-      storeId: runtime.platformStoreId,
-      percent,
-    })
+    const applied = await desktop.setStoreZoom({ workspaceId, storeId, percent })
+    if (storeId === runtime.platformStoreId && workspaceId === runtime.snapshot.workspaceId)
+      zoomPercent.value = applied
   })
 }
 const inConfigurationCenter = computed(
@@ -128,6 +133,7 @@ const platformViewVisible = computed(
     !contactVisible.value &&
     // The native WebContentsView would cover the renderer's quota dialog regardless of its CSS.
     !computeDetailsOpen.value &&
+    !zoomMenuOpen.value &&
     !rechargeNavigationPending.value &&
     !setup.visible,
 )
@@ -165,6 +171,7 @@ async function windowAction(action: 'minimize' | 'toggleMaximize' | 'close') {
 }
 async function openShop(shop: LocalStore) {
   sidebarCollapsed.value = false
+  if (setup.visible && setup.onboardingPhase && setup.storeId === shop.id) return
   if (setup.visible || (setup.storeId && setup.storeId !== shop.id)) setup.dismiss()
   const workspace = runtime.snapshot.workspaceId
   await task.run(async () => {
@@ -175,13 +182,16 @@ async function openShop(shop: LocalStore) {
     runtime.selectedStoreId = shop.id
     const firstOpen = !shop.runtime.open
     await runtime.run({ action: 'open-store', storeId: shop.id })
-    if (isMerchantWebPlatform(shop.platform)) return
     if (
       workspace !== runtime.snapshot.workspaceId ||
       runtime.selectedStoreId !== shop.id ||
       !runtime.snapshot.stores.some((item) => item.id === shop.id)
     )
       return
+    if (isMerchantWebPlatform(shop.platform)) {
+      runtime.platformStoreId = ''
+      return
+    }
     // 仅首次点击源码 GM 创建的模拟验收店时进入正常新店引导；真实店铺不受影响。
     if (firstOpen && shop.developerSimulation && !setup.visible) setup.queueAfterLogin(shop.id)
     if (route.path !== '/') {
@@ -304,6 +314,7 @@ async function openRecharge() {
   }
 }
 async function navigate(path: string) {
+  if (path === '/' && setup.onboardingPhase && !setup.returnAvailable) return
   if (setup.visible) {
     if (path === '/') setup.dismiss()
     else setup.pauseForConfiguration()
@@ -319,7 +330,17 @@ async function navigate(path: string) {
 }
 </script>
 <template>
-  <div :class="['workbench-shell', { 'sidebar-collapsed': sidebarCollapsed }]">
+  <div
+    class="workbench-shell"
+    :class="{
+      'sidebar-collapsed': sidebarCollapsed,
+      'setup-intro-view':
+        setup.visible &&
+        setup.onboardingPhase === 'settings' &&
+        setup.step === 0 &&
+        !setup.viewingOnboardingProducts,
+    }"
+  >
     <header class="workbench-titlebar" data-window-drag @dblclick="windowAction('toggleMaximize')">
       <div class="top-brand-block"><BrandMark size="md" /></div>
       <nav class="top-navigation">
@@ -348,27 +369,49 @@ async function navigate(path: string) {
       />
       <div class="titlebar-drag-region" aria-hidden="true"></div>
       <div class="top-actions">
-        <label
+        <el-dropdown
           v-if="runtime.platformStoreId"
-          data-no-drag
-          style="display: flex; align-items: center; gap: 4px; font-size: 12px"
+          trigger="click"
+          placement="bottom-end"
+          popper-class="platform-zoom-menu"
+          :disabled="task.pending.value"
+          @command="changeZoom"
+          @visible-change="zoomMenuOpen = $event"
         >
-          网页缩放
-          <select
-            aria-label="平台网页缩放"
-            :value="zoomPercent"
+          <button
+            type="button"
+            class="platform-zoom-trigger"
+            :class="{ 'is-open': zoomMenuOpen }"
+            :aria-label="`平台网页缩放，当前 ${zoomPercent}%`"
             :disabled="task.pending.value"
-            @change="changeZoom"
+            title="平台网页缩放"
+            data-no-drag
           >
-            <option
-              v-for="percent in [75, 100, 125, 150, 175, 200]"
-              :key="percent"
-              :value="percent"
-            >
-              {{ percent }}%{{ percent === 100 ? '（原始）' : '' }}
-            </option>
-          </select>
-        </label>
+            <ZoomIn class="platform-zoom-icon" aria-hidden="true" />
+            <span class="platform-zoom-label">网页缩放</span>
+            <span>{{ zoomPercent }}%</span>
+            <IconArrowDown class="platform-zoom-chevron" aria-hidden="true" />
+          </button>
+          <template #dropdown>
+            <el-dropdown-menu aria-label="网页缩放选项">
+              <el-dropdown-item
+                v-for="percent in zoomOptions"
+                :key="percent"
+                :command="percent"
+                :class="{ 'platform-zoom-selected': percent === zoomPercent }"
+                :aria-label="percent === zoomPercent ? `当前缩放 ${percent}%` : undefined"
+              >
+                <span>{{ percent }}%</span>
+                <span v-if="percent === 100" class="platform-zoom-default">原始</span>
+                <Check
+                  v-if="percent === zoomPercent"
+                  class="platform-zoom-check"
+                  aria-hidden="true"
+                />
+              </el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
         <div class="window-controls" data-no-drag>
           <button aria-label="最小化" title="最小化" @click="windowAction('minimize')">
             <el-icon><IconMinus /></el-icon></button
@@ -493,7 +536,10 @@ async function navigate(path: string) {
             v-for="shop in shops"
             :key="shop.id"
             :shop="shop"
-            :onboarding-pending="setup.hasPendingOnboarding(shop.id)"
+            :onboarding-pending="
+              setup.hasPendingOnboarding(shop.id) &&
+              !(setup.storeId === shop.id && setup.onboardingPhase && !setup.returnAvailable)
+            "
             :pause-reason="managedIssueMessage(runtime.snapshot.modelIssue)"
             :selected="runtime.platformStoreId === shop.id"
             :busy="task.pending.value"
@@ -535,6 +581,82 @@ async function navigate(path: string) {
   </div>
 </template>
 <style scoped>
+.platform-zoom-trigger {
+  -webkit-app-region: no-drag;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 9px;
+  border: 1px solid #dbe4f0;
+  border-radius: 8px;
+  background: #f5f8fd;
+  color: #344963;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.platform-zoom-label {
+  white-space: nowrap;
+  font-weight: 500;
+}
+.platform-zoom-trigger:enabled:hover,
+.platform-zoom-trigger.is-open {
+  border-color: #c8d9fa;
+  background: #eaf2ff;
+  color: #2456d8;
+}
+.platform-zoom-trigger:focus-visible {
+  outline: 2px solid #3e6cdb;
+  outline-offset: 2px;
+}
+.platform-zoom-trigger:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.platform-zoom-icon,
+.platform-zoom-chevron,
+.platform-zoom-check {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
+}
+.platform-zoom-chevron {
+  width: 11px;
+  height: 11px;
+  color: #647791;
+}
+:global(.platform-zoom-menu.el-popper) {
+  z-index: 5400 !important;
+  border-color: #dce6f4;
+  border-radius: 9px;
+}
+:global(.platform-zoom-menu .el-dropdown-menu) {
+  min-width: 112px;
+  padding: 5px;
+}
+:global(.platform-zoom-menu .el-dropdown-menu__item) {
+  gap: 7px;
+  height: 32px;
+  padding: 0 9px;
+  border-radius: 5px;
+  font-variant-numeric: tabular-nums;
+}
+:global(.platform-zoom-menu .platform-zoom-selected) {
+  background: #edf3ff;
+  color: #2456d8;
+  font-weight: 600;
+}
+.platform-zoom-default {
+  color: #63748a;
+  font-size: 11px;
+}
+.platform-zoom-check {
+  margin-left: auto;
+}
+
 .sidebar-ai-controls {
   display: flex;
   flex: 0 0 auto;
@@ -565,6 +687,27 @@ async function navigate(path: string) {
 .sidebar-ai-controls button:disabled {
   opacity: 0.55;
   cursor: default;
+}
+
+.setup-intro-view .sidebar-ai-controls {
+  gap: 10px;
+  padding-block: 10px;
+}
+.setup-intro-view .sidebar-ai-controls span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.setup-intro-view .sidebar-ai-controls button {
+  flex: 1;
+  min-height: 30px;
+}
+.setup-intro-view .sidebar-ai-controls .stop-ai {
+  border-color: #d6dfe9;
+  background: #fff;
+  color: #33445d;
 }
 
 /* 低窗口优先保证店铺列表可滚动，footer 在自身高度内滚动而不是压住列表。 */

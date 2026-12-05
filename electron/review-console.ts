@@ -4,6 +4,7 @@ import { z } from 'zod'
 import type { BackendSnapshot } from '../src/shared/contracts/backend'
 import { SIM_PLATFORM_ID } from '../src/shared/contracts/simulation'
 import { pageReviewFingerprint, pageReviewSchema } from './conversation-review'
+import { readStoreReplyState, storeReplyIssue } from './store-reply-state'
 import { unobservedConversationMessages } from './conversation-context'
 import { MessageDiagnostics, aiState, type WorkerObservation } from './message-diagnostics'
 import {
@@ -69,6 +70,7 @@ export const SEND_DIAGNOSTIC_CODES = Object.freeze([
   'conversation_changed_while_filling',
   'conversation_changed_while_typing',
   'dom_send_failed',
+  'duplicate_reply_warning',
   'editor_changed_before_send',
   'editor_changed_while_typing',
   'editor_still_has_text',
@@ -308,12 +310,20 @@ export class ReviewConsole {
     const imageUrl = httpsImage(resolved?.imageUrl)
     return { productId, title, ...(imageUrl ? { imageUrl } : {}) }
   }
-  private log(kind: string, body: string, storeId = '', uid = '', at = Date.now()) {
+  private log(
+    kind: string,
+    body: string,
+    storeId = '',
+    uid = '',
+    at = Date.now(),
+    traceId?: string,
+  ) {
     const entry: LogEntry = {
       id: randomUUID(),
       at,
       ...this.identity(storeId, uid),
       kind,
+      ...(traceId ? { traceId } : {}),
       text: redact(body).slice(0, 12000),
     }
     this.logs.push(entry)
@@ -343,14 +353,13 @@ export class ReviewConsole {
     // 去重集合有界；归档本身最多 200 个会话，每个 100 条消息。
     if (this.seen.size > 25000) this.seen = new Set([...this.seen].slice(-20000))
     this.messageDiagnostics.refresh(this.logs)
-    for (const item of this.pending.values())
-      if (!this.current(item))
-        this.finish(
-          item,
-          'expired',
-          item.proposal.invalidReason?.() ||
-            '出现新消息、人工回复、店铺断开或 AI 状态变化，旧候选已作废。',
-        )
+    for (const item of this.pending.values()) {
+      const issue = this.currentIssue(
+        item,
+        '出现新消息、人工回复、店铺断开或 AI 状态变化，旧候选已作废。',
+      )
+      if (issue) this.finish(item, 'expired', issue)
+    }
   }
   event(input: unknown) {
     if (!input || typeof input !== 'object' || this.closed) return
@@ -389,8 +398,15 @@ export class ReviewConsole {
           row.reason = success
             ? '平台已确认发送'
             : '发送失败、会话已改变或结果不确定，请在平台核对，不自动重发。'
+        // The worker can stop before it reaches the proposal callback after focusing the buyer.
+        if (type === 'reply:review-result' && !success && event.reason === 'cancelled') {
+          const issue = storeReplyIssue(readStoreReplyState(this.read(), storeId))
+          if (issue?.code === 'paused') row.reason = issue.message
+        }
         if (!success && event.detail === 'answer_image_unconfirmed')
           row.reason = '文字已发送，配图未全部确认，请核对会话。'
+        if (!success && event.detail === 'duplicate_reply_warning')
+          row.reason = '拼多多提示内容重复。请点「去修改」，按买家当前需求改写回复。'
         if (row.traceId)
           this.messageDiagnostics.byTrace(
             row.traceId,
@@ -417,6 +433,9 @@ export class ReviewConsole {
         type === 'reply:failed' || (type === 'reply:review-result' && event.ok === false)
           ? sendDiagnosticCode(event.detail)
           : ''
+      const trace = this.traces.find(
+        (row) => row.id === event.traceId && row.storeId === storeId && row.uid === uid,
+      )
       this.log(
         type,
         [
@@ -429,6 +448,8 @@ export class ReviewConsole {
           .join('\n') || type,
         storeId,
         uid,
+        undefined,
+        trace?.id,
       )
     }
   }
@@ -481,7 +502,14 @@ export class ReviewConsole {
           id,
         ),
       )
-      this.log('AI 上下文准备', '开始准备本次回复；尚未发起正式模型请求。', storeId, uid)
+      this.log(
+        'AI 上下文准备',
+        '开始准备本次回复；尚未发起正式模型请求。',
+        storeId,
+        uid,
+        undefined,
+        id,
+      )
       const retained = new Set(this.traces.map((row) => row.id))
       for (const key of this.traceStarted.keys())
         if (!retained.has(key)) this.traceStarted.delete(key)
@@ -496,7 +524,14 @@ export class ReviewConsole {
         row.model = text(event.model)
         if (compression.success)
           row.compression = { ...compression.data, summary: redact(compression.data.summary) }
-        this.log('AI 上下文已准备', '已构造正式模型 messages，尚未发起模型请求。', storeId, uid)
+        this.log(
+          'AI 上下文已准备',
+          '已构造正式模型 messages，尚未发起模型请求。',
+          storeId,
+          uid,
+          undefined,
+          row.id,
+        )
         this.changed()
         return row.id
       }
@@ -552,6 +587,8 @@ export class ReviewConsole {
           : '已按时间合并本机已采集聊天、可读的平台历史及当前消息；展开请求查看实际上下文。',
         storeId,
         uid,
+        undefined,
+        id,
       )
       return id
     }
@@ -632,7 +669,14 @@ export class ReviewConsole {
               row.id,
             ),
           )
-        this.log(row.purpose === 'compression' ? '摘要结果' : 'AI 生成', row.reply, storeId, uid)
+        this.log(
+          row.purpose === 'compression' ? '摘要结果' : 'AI 生成',
+          row.reply,
+          storeId,
+          uid,
+          undefined,
+          row.id,
+        )
       }
       if (event.type === 'error') {
         row.error = text(event.error)
@@ -646,22 +690,25 @@ export class ReviewConsole {
             row.id,
           ),
         )
-        this.log('AI 失败', row.error, storeId, uid)
+        this.log('AI 失败', row.error, storeId, uid, undefined, row.id)
       }
     }
     this.changed()
   }
-  private current(item: Pending) {
+  private currentIssue(item: Pending, fallback: string) {
     const mode = this.mode(item.row.storeId)
-    return (
-      !this.closed &&
-      Date.now() - item.row.at <= 10 * 60 * 1000 &&
-      (item.sendMode.mode !== 'auto' ||
-        (mode.mode === 'auto' && mode.revision === item.sendMode.revision)) &&
-      item.proposal.isCurrent() &&
-      this.fingerprint(item.proposal) === item.baseline &&
-      !!this.read().stores.find((s) => s.id === item.row.storeId && s.runtime.online && s.aiEnabled)
+    const issue = storeReplyIssue(readStoreReplyState(this.read(), item.row.storeId))
+    if (issue) return issue.message
+    if (
+      this.closed ||
+      Date.now() - item.row.at > 10 * 60 * 1000 ||
+      (item.sendMode.mode === 'auto' &&
+        (mode.mode !== 'auto' || mode.revision !== item.sendMode.revision)) ||
+      !item.proposal.isCurrent() ||
+      this.fingerprint(item.proposal) !== item.baseline
     )
+      return item.proposal.invalidReason?.() || fallback
+    return ''
   }
   private mode(storeId: string): StoreSendModeState {
     return this.options.readMode?.(storeId) ?? { mode: 'review', revision: 0 }
@@ -819,8 +866,8 @@ export class ReviewConsole {
         proposal,
         baseline: this.fingerprint(proposal),
         timer: setInterval(() => {
-          if (!this.current(item) || Date.now() - row.at > 10 * 60 * 1000)
-            this.finish(item, 'expired', '候选已过期或会话状态已改变，旧回复已作废。')
+          const issue = this.currentIssue(item, '候选已过期或会话状态已改变，旧回复已作废。')
+          if (issue) this.finish(item, 'expired', issue)
           else if (proposal.getPageReview && !item.checking) {
             item.checking = true
             void proposal
@@ -853,6 +900,8 @@ export class ReviewConsole {
         proposal.text,
         proposal.storeId,
         proposal.uid,
+        undefined,
+        row.traceId,
       )
       if (sendMode.mode === 'auto')
         void this.approve(item, true).catch(() => {
@@ -889,6 +938,8 @@ export class ReviewConsole {
       reason,
       item.row.storeId,
       item.row.uid,
+      undefined,
+      item.row.traceId,
     )
   }
   async decide(input: unknown) {
@@ -904,12 +955,9 @@ export class ReviewConsole {
   /** 人工与显式自动模式共用当前性、历史、过期及一次性放行检查。 */
   private async approve(item: Pending, automatic: boolean) {
     const id = item.row.id
-    if (!this.current(item)) {
-      this.finish(
-        item,
-        'expired',
-        item.proposal.invalidReason?.() || '会话或店铺状态已变化，未发送，请重新生成。',
-      )
+    const initialIssue = this.currentIssue(item, '会话或店铺状态已变化，未发送，请重新生成。')
+    if (initialIssue) {
+      this.finish(item, 'expired', initialIssue)
       throw new Error(item.row.reason)
     }
     let history: Awaited<ReturnType<ReviewConsole['historyCurrent']>>
@@ -924,12 +972,12 @@ export class ReviewConsole {
     }
     if (this.pending.get(id) !== item || item.row.status !== 'pending')
       throw new Error('候选已在其他窗口处理或失效')
-    if (!this.current(item)) {
-      this.finish(
-        item,
-        'expired',
-        item.proposal.invalidReason?.() || '复核期间会话或店铺状态已变化，未发送，请重新生成。',
-      )
+    const historyIssue = this.currentIssue(
+      item,
+      '复核期间会话或店铺状态已变化，未发送，请重新生成。',
+    )
+    if (historyIssue) {
+      this.finish(item, 'expired', historyIssue)
       throw new Error(item.row.reason)
     }
     if (!history.ok) {
@@ -958,14 +1006,13 @@ export class ReviewConsole {
       item.proposal.text,
       item.row.storeId,
       item.row.uid,
+      undefined,
+      item.row.traceId,
     )
     // changed 回调可能触发模式变更或停止 AI；在向原发送 worker 放行前最后核对。
-    if (!this.current(item)) {
-      this.finish(
-        item,
-        'expired',
-        item.proposal.invalidReason?.() || '放行前店铺、会话或发送模式已变化，未发送。',
-      )
+    const finalIssue = this.currentIssue(item, '放行前店铺、会话或发送模式已变化，未发送。')
+    if (finalIssue) {
+      this.finish(item, 'expired', finalIssue)
       return
     }
     item.resolve(true)

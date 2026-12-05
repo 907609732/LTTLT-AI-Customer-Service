@@ -52,6 +52,7 @@ export const reviewStatusSchema = z.enum([
 ])
 export const logEntrySchema = z.object({
   ai: messageAiSchema.optional(),
+  traceId: z.string().optional(),
   id: z.string(),
   at: z.number(),
   storeId: z.string(),

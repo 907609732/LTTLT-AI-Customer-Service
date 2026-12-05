@@ -204,9 +204,21 @@ try {
       logPath: path.join(OUT, 'electron.log'),
     },
   )
+  const agreementTarget = await Target.open(
+    APP_PORT,
+    (item) => item.url.endsWith('#/startup-agreement'),
+    '使用前请阅读',
+  )
+  await agreementTarget.waitFor(
+    `[...document.querySelectorAll('button')].some(button => button.textContent.trim() === '同意并继续')`,
+    '协议页没有同意按钮',
+  )
+  await agreementTarget.evaluate(
+    `[...document.querySelectorAll('button')].find(button => button.textContent.trim() === '同意并继续').click()`,
+  )
   const app = await Target.open(
     APP_PORT,
-    (item) => item.url.includes('127.0.0.1:5173'),
+    (item) => item.url.includes('127.0.0.1:5173') && !item.url.endsWith('#/startup-agreement'),
     'Electron 窗口',
   )
   appTarget = app
