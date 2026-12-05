@@ -1091,8 +1091,10 @@ app
     // list to review the autosaved draft through the full confirmation flow.
     await evaluate(`${pendingTab}.click()`)
     const reviewButton = `[...document.querySelectorAll('.knowledge-content .knowledge-card')].find(card=>card.querySelector('b')?.textContent==='隔离发货问题')?.querySelector('.knowledge-card-actions button.primary')`
+    // The cards can render before the view-change operation releases its busy guard.
+    const pendingReady = `[...document.querySelectorAll('button:enabled')].some(button=>button.textContent.trim()==='全选本页')`
     await until(
-      `Boolean(${reviewButton})&&!document.querySelector('[aria-label="知识编辑与审核"]')`,
+      `(${pendingReady})&&Boolean(${reviewButton})&&!document.querySelector('[aria-label="知识编辑与审核"]')`,
     )
     await evaluate(`${reviewButton}.click()`)
     await until(`Boolean(document.querySelector('[aria-label="审核发布"]'))`)
