@@ -14,6 +14,11 @@ type Check = (name: string, route: string, run: () => Promise<void>) => Promise<
 interface TestAdapter {
   reviewHistory(uid: string, focus?: boolean): Promise<unknown>
   ensure(): Promise<{ ok: boolean }>
+  preparePending(): Promise<{ ok: boolean }>
+  drainEvents(): Promise<{
+    ok: boolean
+    events?: Array<{ uid: string; from: string; type: string; content: string; msgId: string }>
+  }>
   sendText(
     uid: string,
     text: string,
@@ -88,6 +93,7 @@ export async function domSendChecks(check: Check) {
         conv.messageList.push({msg_id:id,from:{role},content,ts:Date.now()});
       };
       window.addFixtureMessage('buyer-history','user','买家原始问题');
+      ${mode === 'buyer-image' ? "conv.messageList.push({msg_id:'fixture-image',from:{role:'user'},type:2,content:'https://fixture.example.test/buyer.png',ts:Date.now()});" : ''}
       const input=document.querySelector('textarea');
       input.addEventListener('input',event=>window.inputs.push({value:input.value,data:event.data}));
       ${mode === 'busy' ? "input.value='人工草稿';" : ''}
@@ -116,6 +122,27 @@ export async function domSendChecks(check: Check) {
       `({clicks:window.clicks,keys:window.keys,value:document.querySelector('textarea').value,text:document.querySelector('#messages').textContent})`,
     ) as Promise<{ clicks: number; keys: number; value: string; text: string }>
   try {
+    await check('dom-receive:buyer-text-and-image', '/fixture/pdd', async () => {
+      await load('buyer-image')
+      assert.equal((await bulkAdapter.preparePending()).ok, true)
+      const received = await bulkAdapter.drainEvents()
+      assert.equal(received.ok, true)
+      const messages = received.events?.filter((message) => message.uid === 'buyer')
+      assert.ok(
+        messages?.some(
+          (message) =>
+            message.from === 'buyer' &&
+            message.type === 'text' &&
+            message.content === '买家原始问题',
+        ),
+      )
+      const image = messages?.filter((message) => message.msgId === 'fixture-image')
+      assert.ok(image)
+      assert.equal(image.length, 1)
+      assert.equal(image[0]?.from, 'buyer')
+      assert.equal(image[0]?.type, 'image')
+      assert.equal(image[0]?.content, 'https://fixture.example.test/buyer.png')
+    })
     await check('dom-fill:whole-reply-single-input', '/fixture/pdd', async () => {
       await load('success')
       const text = '您好👨‍👩‍👧‍👦，这是整段回复。\n换行和规格信息也一次填入。'.repeat(20)
